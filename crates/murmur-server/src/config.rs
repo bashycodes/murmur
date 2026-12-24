@@ -104,6 +104,10 @@ pub struct Config {
     /// start with ([`crate::org_setup`]). Env `MURMUR_ORG_SETUP` when the
     /// config sets none. A missing or broken file never stops the server.
     pub org_setup: Option<PathBuf>,
+    /// D224: the plugins file the apps can add plugins from
+    /// ([`crate::plugins`]). Env `MURMUR_PLUGINS` when the config sets none.
+    /// A missing or broken file never stops the server.
+    pub plugins: Option<PathBuf>,
     /// D220: people sign in with their own key for `ai_url`
     /// ([`crate::sign_in`]). Env `MURMUR_AI_SIGN_IN` when the config doesn't
     /// say; unset = off.
@@ -143,6 +147,7 @@ impl Default for Config {
             library: Default::default(),
             ai_url: None,
             org_setup: None,
+            plugins: None,
             ai_sign_in: None,
             tts: Default::default(),
         }
@@ -174,6 +179,14 @@ impl Config {
     pub fn apply_org_setup_env(&mut self, env: Option<String>) {
         if self.org_setup.is_none() {
             self.org_setup = env.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        }
+    }
+
+    /// `plugins` when the config sets none: the `MURMUR_PLUGINS` variable
+    /// (D224). An empty value is none.
+    pub fn apply_plugins_env(&mut self, env: Option<String>) {
+        if self.plugins.is_none() {
+            self.plugins = env.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
         }
     }
 
@@ -323,6 +336,9 @@ impl Config {
         if let Some(p) = self.org_setup.as_ref().filter(|p| !p.is_absolute()) {
             return Err(format!("org_setup {} must be absolute", p.display()));
         }
+        if let Some(p) = self.plugins.as_ref().filter(|p| !p.is_absolute()) {
+            return Err(format!("plugins {} must be absolute", p.display()));
+        }
         if let Some(d) = self.library.dir.as_ref().filter(|d| !d.is_absolute()) {
             return Err(format!("[library] dir {} must be absolute", d.display()));
         }
@@ -460,6 +476,21 @@ mod tests {
         assert_eq!(c.org_setup, None);
         c.apply_org_setup_env(Some("b.toml".into()));
         assert!(c.validate().unwrap_err().contains("org_setup"));
+    }
+
+    #[test]
+    fn plugins_fall_back_to_env_and_must_be_absolute() {
+        let mut c = Config::from_toml("plugins = \"/srv/a.json\"\n").unwrap();
+        c.apply_plugins_env(Some("/srv/b.json".into()));
+        assert_eq!(c.plugins.as_deref(), Some(Path::new("/srv/a.json")));
+        let mut c = Config {
+            token: Some("0123456789abcdef".into()),
+            ..Config::default()
+        };
+        c.apply_plugins_env(Some(" ".into()));
+        assert_eq!(c.plugins, None);
+        c.apply_plugins_env(Some("b.json".into()));
+        assert!(c.validate().unwrap_err().contains("plugins"));
     }
 
     #[test]

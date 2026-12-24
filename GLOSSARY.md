@@ -80,6 +80,10 @@ _Avoid_: login, single sign-on, account
 The one file on a **Murmur server** that offers default settings to the apps signed in to it: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is for setting up an app without typing them in: an app applies it once, or again on "Reset to organization defaults" (D222). Nothing in it is enforced, and it never carries keys, addresses or consent.
 _Avoid_: policy, managed settings, profile
 
+**Plugin catalogue**:
+The one plugins file on a **Murmur server** that its admin offers to the apps signed in to it (D224). A list to pick from: nobody gets a **Plugin** by itself, one that is added arrives off, and a later change there is offered as an update. The UI says "From your Murmur server".
+_Avoid_: plugin store, marketplace, managed plugins
+
 **OpenRouter**:
 The online engine reached with the user's OpenRouter key. Its Engines page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
 _Avoid_: Cloud (as a page or label), AI provider, online service

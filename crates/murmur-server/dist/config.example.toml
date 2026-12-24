@@ -10,6 +10,7 @@ token_file = "/etc/murmur-server/token"  # create with: murmur-server gen-token 
 # The token_file above is imported once as the admin key "owner".
 # state_dir = "/var/lib/murmur-server"  # keys.json + key-usage.json; default: $STATE_DIRECTORY, else ~/.local/state/murmur-server
 # org_setup = "/etc/murmur-server/org-setup.toml"  # the settings new apps start with (D214; docs/server-setup.md); else $MURMUR_ORG_SETUP
+# plugins = "/etc/murmur-server/plugins.json"  # plugins people can add in the apps (D224; docs/server-setup.md); else $MURMUR_PLUGINS
 # ai_url = "https://ai.example.lan"  # an AI server the apps offer (D121; docs/server-setup.md); else $MURMUR_AI_URL
 # ai_sign_in = true               # people sign in with their own key for ai_url (D220; docs/server-setup.md); else $MURMUR_AI_SIGN_IN
 workers = 1            # MurmurCore instances; each holds its models (Parakeet ~0.9 GB RSS)

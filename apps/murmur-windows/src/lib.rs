@@ -48,6 +48,7 @@ pub mod secrets;
 pub mod server_admin;
 #[cfg(feature = "remote")]
 pub mod server_library;
+pub mod server_plugins;
 pub mod shell;
 pub mod single_instance;
 pub mod sounds;

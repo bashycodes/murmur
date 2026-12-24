@@ -23,7 +23,9 @@ pub mod limits;
 pub mod logging;
 pub mod net;
 pub mod org_setup;
+pub mod plugins;
 pub mod pool;
+pub mod served_file;
 pub mod sign_in;
 pub mod team_dict;
 pub mod tts;
@@ -69,7 +71,9 @@ pub(crate) struct AppState {
     /// The team dictionary; `None` = auth off (no keys, no team list).
     pub team_dict: Option<Arc<team_dict::TeamDictStore>>,
     /// The organization setup file (D214); `None` = not configured.
-    pub org_setup: Option<Arc<org_setup::OrgSetupStore>>,
+    pub org_setup: Option<Arc<served_file::ServedFile<murmur_protocol::org_setup::OrgSetup>>>,
+    /// The plugins file (D224); `None` = not configured.
+    pub plugins: Option<Arc<served_file::ServedFile<serde_json::Value>>>,
     /// AI key sign-in (D220); `None` = off, or it can't work.
     pub sign_in: Option<Arc<sign_in::AiSignIn>>,
     /// The Read aloud voice (D137); `None` = no `[tts]` model.
@@ -315,8 +319,9 @@ pub async fn serve_with_pool(
     let library = library::Library::from_config(&cfg).map(Arc::new);
     let org_setup = cfg.org_setup.clone().map(|p| {
         let dir = library.as_ref().map(|l| l.dir().to_path_buf());
-        Arc::new(org_setup::OrgSetupStore::open(p, dir))
+        Arc::new(org_setup::open(p, dir))
     });
+    let plugins = cfg.plugins.clone().map(|p| Arc::new(plugins::open(p)));
     let sign_in = sign_in::AiSignIn::from_config(&cfg).unwrap_or_else(|why| {
         tracing::warn!("AI key sign-in: on, but it can't work: {why}");
         None
@@ -364,6 +369,7 @@ pub async fn serve_with_pool(
         library,
         team_dict,
         org_setup,
+        plugins,
         sign_in,
         tts,
         tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
@@ -383,6 +389,7 @@ pub async fn serve_with_pool(
         .merge(admin::routes())
         .merge(team_dict::routes())
         .merge(org_setup::routes())
+        .merge(plugins::routes())
         .merge(sign_in::routes())
         .merge(tts::routes())
         .with_state(state.clone());

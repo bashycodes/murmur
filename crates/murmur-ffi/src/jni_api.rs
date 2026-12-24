@@ -1192,12 +1192,13 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsImport
     _c: JClass,
     actions: JString,
     file: JString,
+    server: jboolean,
 ) -> jstring {
     let a = guard(None, || opt_jstr(&mut env, &actions)).unwrap_or_default();
     let f = guard(None, || opt_jstr(&mut env, &file)).unwrap_or_default();
     let r = guard(
         r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
-        || crate::plugins_api::import_preview(&a, &f),
+        || crate::plugins_api::import_preview(&a, &f, server != 0),
     );
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
@@ -1209,12 +1210,13 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsImport
     actions: JString,
     file: JString,
     choices: JString,
+    server: jboolean,
 ) -> jstring {
     let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
     let (a, f, c) = (s(&actions), s(&file), s(&choices));
     let r = guard(
         r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
-        || crate::plugins_api::import_apply(&a, &f, &c),
+        || crate::plugins_api::import_apply(&a, &f, &c, server != 0),
     );
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }

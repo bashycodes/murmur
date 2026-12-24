@@ -135,15 +135,18 @@ pub fn valid_ai_model_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Unicode's invisible direction marks: they can make a folder or a name read
-/// as another one, and a person decides by what they read (D222).
-fn turns_text(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+/// Unicode's invisible direction marks and zero-width characters: they can
+/// make a folder, a name or an address read as another one, and a person
+/// decides by what they read (D222, D224). Not the two joiners (U+200C,
+/// U+200D): some scripts and emoji need them.
+pub(crate) fn hides_text(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
 /// `s` is one line of 1 to `max` characters that shows as it is.
 fn one_line(s: &str, max: usize) -> bool {
-    let odd = |c: char| c.is_control() || turns_text(c);
+    let odd = |c: char| c.is_control() || hides_text(c);
     !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(odd)
 }
 
@@ -214,7 +217,7 @@ impl OrgSetup {
             ("", "name") => (
                 take(&mut self.name, v, |n: &String| one_line(n, MAX_NAME_CHARS)),
                 format!(
-                    "must be one line of 1-{MAX_NAME_CHARS} characters, without direction marks"
+                    "must be one line of 1-{MAX_NAME_CHARS} characters, without invisible characters"
                 ),
             ),
             ("", "languages") => {
@@ -282,7 +285,7 @@ impl OrgSetup {
                     (
                         s.filter(|f| windows_folder(f))
                             .map(|f| SpeechModelSource::Folder(f.into())),
-                        r"must be a full Windows path like 'C:\Models\parakeet' (in single quotes), without direction marks",
+                        r"must be a full Windows path like 'C:\Models\parakeet' (in single quotes), without invisible characters",
                     )
                 } else {
                     (
@@ -419,7 +422,7 @@ mod tests {
     /// `C:\Models\<RLO>…` can show as another folder than the one it opens.
     #[test]
     fn a_name_or_folder_with_hidden_direction_marks_is_refused() {
-        let marks = "\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let marks = "\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\u{200b}\u{2060}\u{feff}";
         for c in marks.chars() {
             for doc in [
                 json!({"name": format!("Example{c}Org")}),
@@ -427,7 +430,10 @@ mod tests {
             ] {
                 let (s, refused) = OrgSetup::read(&doc);
                 assert!(s == OrgSetup::default(), "{doc}");
-                assert!(refused[0].to_string().contains("direction marks"), "{doc}");
+                assert!(
+                    refused[0].to_string().contains("invisible characters"),
+                    "{doc}"
+                );
             }
         }
         // Hebrew itself is fine.

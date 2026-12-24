@@ -18,6 +18,7 @@ use murmur_protocol::dictionary::TeamDictionary;
 use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
 use murmur_remote::org_setup::OrgSetupCache;
+use murmur_remote::plugins::PluginsCache;
 use murmur_remote::team_dict::TeamDictCache;
 use murmur_router::ServerConfig;
 use serde::Serialize;
@@ -230,6 +231,28 @@ pub fn org_setup_refresh(server_json: &str, cache_path: &str) -> String {
         return err(&AdminError::new(code::BAD_REQUEST, "no cache path"));
     }
     answer(client(server_json).map(|c| OrgSetupCache::new(cache_path).refresh(&c)))
+}
+
+/// The server's plugins (D224) with the last good copy at `cache_path`
+/// (only that copy, without the network, unless `fetch`): `value` =
+/// `{file, error?}`, `file` being a plugins file's text without any plugins
+/// when the server has none.
+pub fn server_plugins(server_json: &str, cache_path: &str, fetch: bool) -> String {
+    if cache_path.trim().is_empty() {
+        return err(&AdminError::new(code::BAD_REQUEST, "no cache path"));
+    }
+    answer(client(server_json).map(|c| {
+        let cache = PluginsCache::new(cache_path);
+        let (va, error) = match fetch {
+            true => cache.refresh(&c),
+            false => (cache.cached(&c), None),
+        };
+        let mut v = serde_json::json!({"file": murmur_core::plugins_file::export(&va)});
+        if let Some(e) = error {
+            v["error"] = serde_json::to_value(e).unwrap_or_default();
+        }
+        v
+    }))
 }
 
 /// Overwrite a string's bytes in place (best effort: copies made by

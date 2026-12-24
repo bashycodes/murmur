@@ -22,8 +22,8 @@ import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
-import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { arrowKeys, initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, held, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, newerStep, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -50,6 +50,7 @@ const TEMPLATE = `
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
   <div class="lw-plugin-file">
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_server" hidden></button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_import">Import…</button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_export">Export…</button>
   </div>
@@ -183,6 +184,14 @@ print("Got", len(d["text"].split()), "words")</pre></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_import_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="va_import_ok">Import</button>
+  </div>
+</dialog>
+
+<dialog id="va_server_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_server_title">
+  <h3 id="va_server_title">From your Murmur server</h3>
+  <div class="lw-import-rows" id="va_server_rows" role="group" aria-labelledby="va_server_title"></div>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_server_cancel">Cancel</button>
   </div>
 </dialog>
 
@@ -339,7 +348,7 @@ function nodeBody(a, id, s) {
     };
     const mono = (text) => el("div", "lw-pg-mono", text);
     if (id === TRIGGER_NODE) {
-        if (a.trigger.kind !== "hold")
+        if (!held(a))
             return card("Trigger", triggerLabel(a));
         const k = el("div", "lw-pg-keys");
         const ks = keys(a.trigger.chord ?? "");
@@ -352,6 +361,8 @@ function nodeBody(a, id, s) {
         return card("Speech to text", "Transcribe and clean up", row("Engine", "Same as dictation"));
     if (!s)
         return [];
+    if (newerStep(s))
+        return card("Newer app", stepLabel(s));
     if (s.kind === "interpret") {
         const f = el("div", "lw-pg-fields");
         const names = (s.fields ?? []).map((x) => x.name);
@@ -370,12 +381,9 @@ function nodeBody(a, id, s) {
         return card("Send to webhook", "", url, row("Method", "POST JSON"), row("Success", "any 2xx, 10 s"));
     }
     // action_script.rs: the runner by extension, stopped after 10 s.
-    if (s.kind === "script") {
-        const path = s.path?.trim() ?? "";
-        const runner = scriptRunner(path);
-        return card("Run script", path ? fileName(path) : "No file yet", ...(path ? [mono(path)] : []), ...(runner ? [row("Interpreter", runner)] : []), row("Timeout", "10 s"));
-    }
-    return card("Newer app", stepLabel(s));
+    const path = s.path?.trim() ?? "";
+    const runner = scriptRunner(path);
+    return card("Run script", path ? fileName(path) : "No file yet", ...(path ? [mono(path)] : []), ...(runner ? [row("Interpreter", runner)] : []), row("Timeout", "10 s"));
 }
 /** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
  *  down (never up) to fit the box's width; refitted when the box resizes
@@ -519,9 +527,11 @@ function importRow(r, chosen, changed) {
     const row = el("div", "lw-import-row");
     const text = el("div", "lw-import-text");
     text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
+    // Its switch on the page is the consent for what it sends of a meeting (D217).
+    text.append(el("span", "fl-help", (!r.newer && meetingDoes(r.plugin)) || pluginDoes(r.plugin)));
     if (r.note)
         text.append(el("span", "fl-help lw-import-note", r.note));
-    for (const t of r.targets ?? [])
+    for (const t of r.targets)
         text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
     const pick = el("select", "fl-select");
     pick.setAttribute("aria-label", r.name);
@@ -531,8 +541,22 @@ function importRow(r, chosen, changed) {
         chosen[r.id] = pick.value;
         changed();
     });
-    row.append(text, pick);
+    row.append(text);
+    if (r.choices.length > 1 || r.choice === "skip")
+        row.append(pick);
     return row;
+}
+/** The import preview of `rows`; `ok` = its title and button. False = Cancel. */
+function previewImport(rows, chosen, title, ok, counts) {
+    const count = () => {
+        $("va_import_counts").textContent = counts();
+    };
+    return askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
+        $("va_import_title").textContent = title;
+        $("va_import_ok").textContent = ok;
+        $("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
+        count();
+    });
 }
 /** "Import…": pick a file, preview it (nothing changes), then merge and save as chosen. */
 async function importPlugins() {
@@ -542,17 +566,70 @@ async function importPlugins() {
             return;
         const rows = await invoke("plugins_import_preview", { path });
         const chosen = {};
-        const count = () => {
-            $("va_import_counts").textContent = importCounts(rows, chosen);
-        };
-        const ok = await askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
-            $("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
-            count();
-        });
-        if (!ok)
+        if (!(await previewImport(rows, chosen, "Import plugins", "Import", () => importCounts(rows, chosen))))
             return;
         prefsStore.adopt(await writes.run(() => invoke("plugins_import", { path, choices: chosen })));
         say(`Imported: ${importCounts(rows, chosen)}`);
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+/** Read the server's plugins (D224) and show the button when it has any:
+ *  the kept copy, or with `fetch` the server's now. */
+async function loadServer(fetch) {
+    const rows = await invoke("server_plugins", { fetch });
+    const label = serverLabel(rows);
+    $("va_server").hidden = label === null;
+    $("va_server").textContent = label;
+    return rows;
+}
+/** The page opened: the kept copy at once, then the server's. */
+async function refreshServer() {
+    try {
+        await loadServer(false);
+        await loadServer(true);
+    }
+    catch (e) {
+        console.error("server_plugins", e);
+    }
+}
+/** "From your Murmur server…": pick one of its plugins. */
+async function openServer() {
+    try {
+        const rows = await loadServer(false);
+        const dlg = $("va_server_dlg");
+        $("va_server_rows").replaceChildren(...rows.map((r) => {
+            const b = el("button", "fl-card lw-pick-card");
+            b.type = "button";
+            b.disabled = r.choice === "skip";
+            // Added, or why this PC can't take or run it; the preview says the rest.
+            const state = r.choice === "replace" ? "Update" : b.disabled || r.newer ? r.note : "";
+            b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
+            b.addEventListener("click", () => {
+                dlg.close();
+                void addFromServer(r);
+            });
+            return b;
+        }));
+        $("va_server_cancel").onclick = () => dlg.close();
+        dlg.showModal();
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+/** Preview the picked plugin, then add it, switched off, or update the saved one. */
+async function addFromServer(r) {
+    const chosen = {};
+    const update = r.choice === "replace";
+    const row = { ...r, choices: r.choices.filter((c) => c !== "skip") };
+    try {
+        if (!(await previewImport([row], chosen, update ? "Update plugin" : "Add plugin", update ? "Update" : "Add", () => "")))
+            return;
+        prefsStore.adopt(await writes.run(() => invoke("server_plugin_add", { plugin: r.plugin, choice: chosen[r.id] ?? r.choice })));
+        say(`${update ? "Updated" : "Added"} ${r.name}`);
+        await loadServer(false);
     }
     catch (e) {
         say(String(e), false);
@@ -637,7 +714,7 @@ function drawGraph() {
     line.textContent = problem ?? actionStatus(draft).text;
     line.classList.toggle("err", !!problem);
     const hook = selStep();
-    const gets = afterMeeting(draft) && hook ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
+    const gets = afterMeeting(draft) && hook && !draft.steps.some(newerStep) ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
     $("va_hook_hint").textContent = `${gets} http:// isn't encrypted.`;
     $("va_save").disabled = !!problem;
     setTesting(testing);
@@ -662,7 +739,7 @@ function badges() {
 /** What the editor offers and says for the draft's trigger. */
 function showTrigger() {
     const meeting = afterMeeting(draft);
-    const hold = draft.trigger.kind === "hold";
+    const hold = held(draft);
     // A newer app's trigger can't be changed here: it shows as text.
     $("va_trigger_row").hidden = !hold && !meeting;
     $("va_trigger").value = meeting ? MEETING_END : "hold";
@@ -700,8 +777,8 @@ function switchTrigger(kind) {
 /** Fill the panel for the selected node (`openOutput`: see showResult). */
 function showInspector(openOutput = false) {
     const s = selStep();
-    const kind = s?.kind ?? "";
-    const sink = !!s && isSinkKind(kind);
+    const kind = s && !newerStep(s) ? s.kind : "";
+    const sink = isSinkKind(kind);
     $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? sourceName(draft) : s ? stepLabel(s) : "";
     // The trigger or nothing selected: no "Selected step".
     $("va_insp_over").hidden = sel === TRIGGER_NODE || !$("va_insp_title").textContent;
@@ -1306,6 +1383,8 @@ export const pluginsPage = {
         listen("va_new", "click", openPicker);
         listen("va_export", "click", () => void exportPlugins());
         listen("va_import", "click", () => void importPlugins());
+        listen("va_server", "click", () => void openServer());
+        arrowKeys($("va_server_rows"));
         listen("va_save", "click", () => void saveEditor());
         listen("va_test_copy", "click", (b) => {
             invoke("clipboard_copy", { text: copyText }).then(() => (b.textContent = "Copied"), (e) => announce(String(e), true));
@@ -1348,8 +1427,10 @@ export const pluginsPage = {
         router.onNavigate((id, prev) => {
             if (prev === "plugins" && id !== "plugins")
                 stopRecording();
-            if (id === "plugins")
-                void loadRuns();
+            if (id !== "plugins")
+                return;
+            void loadRuns();
+            void refreshServer();
         });
         void onEvent("meetings:changed", () => {
             if (router.active() === "plugins")

@@ -174,3 +174,35 @@ pub async fn http_post(
     let text = out.split_once("\r\n\r\n").unwrap().1.to_string();
     (out[9..12].parse().unwrap(), out, text)
 }
+
+/// (status, etag, body)
+pub type Tagged = (u16, Option<String>, String);
+
+/// A `GET` with `If-None-Match`.
+pub async fn get_tagged(
+    addr: SocketAddr,
+    path: &str,
+    token: Option<&str>,
+    if_none_match: Option<&str>,
+) -> Tagged {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut c = TcpStream::connect(addr).await.unwrap();
+    let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
+    let inm = if_none_match.map_or(String::new(), |t| format!("If-None-Match: {t}\r\n"));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\n{auth}{inm}Connection: close\r\n\r\n");
+    c.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    c.read_to_string(&mut out).await.unwrap();
+    let (head, body) = out.split_once("\r\n\r\n").unwrap();
+    let etag = head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case("etag").then(|| v.trim().to_string())
+    });
+    (out[9..12].parse().unwrap(), etag, body.to_string())
+}
+
+/// The error code of an answer.
+pub fn err(body: &str) -> String {
+    let e: murmur_protocol::admin::AdminError = serde_json::from_str(body).unwrap();
+    e.code
+}

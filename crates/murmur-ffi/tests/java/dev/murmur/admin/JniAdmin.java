@@ -30,6 +30,9 @@ public class JniAdmin {
         System.out.println(NativeAdmin.nativeTeamDictionaryRemove(cfg, edits, "quillon"));
         System.out.println(NativeAdmin.nativeTeamDictionaryAdd(cfg, edits, null, ""));
         System.out.println(NativeAdmin.nativeOrgSetupRefresh(cfg, args[2] + "/setup.json"));
+        String plugins = args[2] + "/plugins-cache.json";
+        System.out.println(NativeAdmin.nativeServerPlugins(cfg, plugins, true));
+        System.out.println(NativeAdmin.nativeServerPlugins(cfg, plugins, false));
         // Sign-in is off on this server.
         String device = "synthetic-device-id-0001";
         System.out.println(NativeAdmin.nativeSignIn(cfg, "sk-LEAKCHECK-a", device, null));
@@ -56,5 +59,6 @@ class NativeAdmin {
     static native String nativeTeamDictionaryAdd(String serverConfigJson, String cachePath, String word, String replacement);
     static native String nativeTeamDictionaryRemove(String serverConfigJson, String cachePath, String word);
     static native String nativeOrgSetupRefresh(String serverConfigJson, String cachePath);
+    static native String nativeServerPlugins(String serverConfigJson, String cachePath, boolean fetch);
     static native String nativeSignIn(String serverConfigJson, String aiKey, String deviceId, String deviceName);
 }

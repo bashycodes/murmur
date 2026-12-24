@@ -181,10 +181,10 @@ class PluginsUiTest {
     }
 
     private val importRows = """{"ok":true,"rows":[
-        {"id":"va_new1","name":"Morning notes","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":""},
-        {"id":"va_k3m9","name":"Add a task","match":"same_id","existing_id":"va_k3m9","existing_name":"Add a task","choice":"replace","choices":["replace","skip"],"problem":""},
-        {"id":"va_a7q2","name":"Start coding agent","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":"Windows only"},
-        {"id":"va_twin","name":"Home lights","match":"same_name","existing_id":"va_q1w2","existing_name":"Home lights","choice":"keep_both","choices":["keep_both","replace","skip"],"problem":""}]}"""
+        {"id":"va_new1","name":"Morning notes","enabled":true,"sink_kind":"popup","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":""},
+        {"id":"va_k3m9","name":"Add a task","enabled":true,"sink_kind":"webhook","match":"same_id","existing_id":"va_k3m9","existing_name":"Add a task","choice":"replace","choices":["replace","skip"],"problem":""},
+        {"id":"va_a7q2","name":"Start coding agent","enabled":true,"sink_kind":"script","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":"Windows only"},
+        {"id":"va_twin","name":"Home lights","enabled":true,"sink_kind":"webhook","match":"same_name","existing_id":"va_q1w2","existing_name":"Home lights","choice":"keep_both","choices":["keep_both","replace","skip"],"problem":""}]}"""
 
     /** The screen reads the file on a thread, then draws. */
     private fun settle(a: android.app.Activity) {
@@ -235,6 +235,113 @@ class PluginsUiTest {
         val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(RuntimeEnvironment.getApplication(), uri)).setup().get()
         settle(a)
         assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Couldn't read the file") })
+    }
+
+    // ---- D224: plugins from the server ----
+
+    /** A preview row of `importPreview(server = true)`: [r] as the server has it. */
+    private fun serverRow(r: dev.murmur.data.PluginRow, match: String, vararg choices: String, off: Boolean = false, edits: Boolean = false) =
+        fake.item(r).put("match", match).put("existing_id", "").put("existing_name", r.name).put("choice", choices[0])
+            .put("choices", org.json.JSONArray(choices.toList())).put("switches_off", off).put("undoes_edits", edits)
+
+    private fun serverPreview(vararg rows: org.json.JSONObject) {
+        fake.preview = org.json.JSONObject().put("ok", true).put("rows", org.json.JSONArray(rows.toList())).toString()
+    }
+
+    private val sample = FakePluginsNative.SAMPLE
+    private val offered get() = arrayOf(
+        serverRow(sample[0], "same_id", "replace", "skip", off = true, edits = true), serverRow(sample[1], "new", "add", "skip"),
+        serverRow(sample[2], "same_id", "skip"), serverRow(sample[4], "new", "add", "skip"),
+    )
+
+    /** The Plugins page once both reads of the server's file are in. */
+    private fun pluginsPage(file: String): PluginsActivity {
+        val load = dev.murmur.admin.ServerPlugins.load
+        val asked = java.util.concurrent.CountDownLatch(2)
+        dev.murmur.admin.ServerPlugins.load = { _, fetch -> asked.countDown(); if (fetch) file else "" }
+        try {
+            val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().visible().get()
+            assertTrue(asked.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            var n = 0
+            while (file.isNotEmpty() && PluginsActivity.FROM_SERVER !in texts(a) && n++ < 200) { Thread.sleep(10); idle() }
+            return a
+        } finally { dev.murmur.admin.ServerPlugins.load = load }
+    }
+
+    private fun serverScreen(id: String): PluginImportActivity {
+        val load = dev.murmur.admin.ServerPlugins.load
+        dev.murmur.admin.ServerPlugins.load = { _, _ -> "file" }
+        try {
+            val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.openServer(RuntimeEnvironment.getApplication(), id)).setup().visible().get()
+            settle(a)
+            return a
+        } finally { dev.murmur.admin.ServerPlugins.load = load }
+    }
+
+    @Test fun withoutAServerOrItsPluginsTheRowIsNotShown() {
+        serverPreview(*offered)
+        assertFalse(PluginsActivity.FROM_SERVER in texts(pluginsPage("")))
+        serverPreview()
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        idle()
+        assertFalse("no server saved", PluginsActivity.FROM_SERVER in texts(a))
+        assertTrue("a catalogue without plugins", dev.murmur.admin.ServerPlugins.rows("", "file").isEmpty())
+    }
+
+    @Test fun thePickerSaysWhatEachDoesAndWhatCantRunHere() {
+        fake.rows = sample.take(3)
+        serverPreview(*offered)
+        val a = pluginsPage("file")
+        assertTrue(texts(a).toString(), "1 update" in texts(a))
+        walk(a.window.decorView).first { it.contentDescription == "${PluginsActivity.FROM_SERVER}, 1 update" }.performClick(); idle()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val rows = walk(dialog).filter { it.isClickable && it.contentDescription != null }.associateBy { it.contentDescription.toString() }
+        assertEquals(
+            setOf("Add a task, Sends to hooks.example.com · Update", "Ask my notes, Shows in a card", "Reply politely, Pastes where you are · Added", "Start coding agent, Runs a script · Windows only"),
+            rows.keys,
+        )
+        assertFalse("nothing to do for an added one", rows.getValue("Reply politely, Pastes where you are · Added").isEnabled)
+        rows.getValue("Start coding agent, Runs a script · Windows only").performClick()
+        assertEquals("va_a7q2", org.robolectric.Shadows.shadowOf(a).nextStartedActivity.extras!!.getString("server_plugin"))
+    }
+
+    @Test fun addingOneFromTheServerSendsOnlyItsChoice() {
+        app.settings.voiceActions = "before"
+        serverPreview(*offered)
+        val a = serverScreen("va_abcd")
+        val t = texts(a)
+        for (w in listOf(PluginImportActivity.ADD, "Ask my notes", "New", "Shows in a card", PluginImportActivity.ARRIVES_OFF)) assertTrue("$w in $t", w in t)
+        assertFalse("only the picked one", "Add a task" in t || "Skip" in t)
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Add" }.performClick(); idle()
+        assertEquals(listOf("before", "file", """{"va_abcd":"add"}""", "true"), fake.applied.single())
+        assertEquals("imported", app.settings.voiceActions)
+        UiTestKit.assertTouchTargets(a, "server plugin")
+    }
+
+    @Test fun anUpdateSaysItReplacesEditsAndSwitchesOff() {
+        serverPreview(*offered)
+        val t = texts(serverScreen("va_k3m9"))
+        for (w in listOf(PluginImportActivity.UPDATE, "Sends to hooks.example.com", "${PluginImportActivity.UNDOES_EDITS}. ${PluginImportActivity.CHECK_IT}", "Update")) assertTrue("$w in $t", w in t)
+        assertTrue("an added one without an update has no preview", serverScreen("va_0002").isFinishing)
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test fun serverPluginShots() = serverShots("light")
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-night-xxhdpi")
+    @Test fun serverPluginShotsDark() = serverShots("dark")
+
+    private fun serverShots(mode: String) {
+        fake.rows = sample.take(3)
+        serverPreview(*offered)
+        val a = pluginsPage("file")
+        UiTestKit.shot(a, "server-plugins", "android-page-$mode.png")
+        walk(a.window.decorView).first { it.contentDescription == "${PluginsActivity.FROM_SERVER}, 1 update" }.performClick(); idle()
+        UiTestKit.shot(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "server-plugins", "android-pick-$mode.png")
+        UiTestKit.shot(serverScreen("va_abcd"), "server-plugins", "android-add-$mode.png")
+        UiTestKit.shot(serverScreen("va_k3m9"), "server-plugins", "android-update-$mode.png")
     }
 
     @Test fun theListOffersImportAndExport() {

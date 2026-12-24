@@ -10,6 +10,8 @@
 //! The URL is user config and stays in the JSON (it syncs with the PC), but
 //! no message here ever holds its query string (D21).
 
+use std::collections::BTreeMap;
+
 use murmur_core::actions::{
     Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
     MAX_USE_WHEN_CHARS, MODEL_VERSION, SYSTEM_ACTIONS,
@@ -443,18 +445,34 @@ pub fn export(json: &str) -> String {
     }))
 }
 
-/// The import preview of `file` against the saved block:
-/// `{"ok":true,"rows":[{"id","name","match","existing_id","existing_name","choice","choices","problem"}]}`
+/// The saved block and the plugins of `file`, which came from the `server`
+/// (D224) or from a file.
+fn both(json: &str, file: &str, server: bool) -> Result<(VoiceActions, VoiceActions), String> {
+    let (saved, incoming) = (load(json)?, plugins_file::read(file)?);
+    let incoming = match server {
+        true => plugins_file::from_server(&saved, &incoming),
+        false => incoming,
+    };
+    Ok((saved, incoming))
+}
+
+/// The import preview of `file` against the saved block; `server` = it is
+/// the server's plugins file (D224):
+/// `{"ok":true,"rows":[{"id","name","match","existing_id","existing_name","choice","choices","switches_off","undoes_edits",…}]}`
+/// and each row also has the entries of a [`summary`] item
 /// (`problem` = why it won't run on the phone, as the list's badge says it; it is imported anyway).
-pub fn import_preview(json: &str, file: &str) -> String {
+pub fn import_preview(json: &str, file: &str, server: bool) -> String {
     answer((|| {
-        let (saved, incoming) = (load(json)?, plugins_file::read(file)?);
+        let (saved, incoming) = both(json, file, server)?;
         let rows: Vec<Value> = plugins_file::preview(&saved, &incoming)
             .into_iter()
             .zip(&incoming.items)
             .map(|(r, a)| {
-                let mut v = serde_json::to_value(r).unwrap_or_default();
-                v["problem"] = problem(a).into();
+                let mut v = item(a);
+                let row = serde_json::to_value(r).unwrap_or_default();
+                if let (Some(v), Value::Object(row)) = (v.as_object_mut(), row) {
+                    v.extend(row);
+                }
                 v
             })
             .collect();
@@ -466,15 +484,21 @@ pub fn import_preview(json: &str, file: &str) -> String {
 /// send to shows "No valid web address" on the list ([`problem`]) and [`run`]
 /// checks it again before any send.
 /// Merge `file` into the saved block by `choices` (`{"<id>":"add|replace|keep_both|skip"}`;
-/// a missing id takes the preview's default): `{"ok":true,"json":<new block>,"imported":n}`.
-pub fn import_apply(json: &str, file: &str, choices: &str) -> String {
+/// a missing id takes the preview's default, or is left out when `file` is the `server`'s,
+/// which people pick from): `{"ok":true,"json":<new block>,"imported":n}`.
+pub fn import_apply(json: &str, file: &str, choices: &str, server: bool) -> String {
     answer((|| {
-        let (saved, incoming) = (load(json)?, plugins_file::read(file)?);
-        let chosen = if choices.trim().is_empty() {
+        let (saved, incoming) = both(json, file, server)?;
+        let mut chosen: BTreeMap<String, plugins_file::Choice> = if choices.trim().is_empty() {
             Default::default()
         } else {
             serde_json::from_str(choices).map_err(|e| format!("bad choices: {e}"))?
         };
+        for a in incoming.items.iter().filter(|_| server) {
+            chosen
+                .entry(a.id.clone())
+                .or_insert(plugins_file::Choice::Skip);
+        }
         let (va, ids) = plugins_file::merge(&saved, &incoming, &chosen)?;
         Ok(json!({
             "ok": true,
@@ -796,7 +820,7 @@ mod tests {
     fn a_windows_file_imports_on_the_phone_and_exports_back_unchanged() {
         let pc = v(&export(WINDOWS));
         let file = pc["file"].as_str().unwrap();
-        let p = v(&import_preview("", file));
+        let p = v(&import_preview("", file, false));
         let rows = p["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 7);
         let by = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap().clone();
@@ -809,29 +833,63 @@ mod tests {
         assert_eq!(by("Show it")["problem"], "");
         assert_eq!(by("Diary note")["problem"], "");
         assert_eq!(by("Calendar event")["problem"], "");
-        let r = v(&import_apply("", file, ""));
+        let r = v(&import_apply("", file, "", false));
         assert_eq!(r["imported"], 7);
         let phone = r["json"].as_str().unwrap();
         assert_eq!(v(&export(phone))["file"].as_str().unwrap(), file);
         // Back on the PC: each one updates itself.
-        let again = v(&import_preview(WINDOWS, file));
+        let again = v(&import_preview(WINDOWS, file, false));
         assert!(again["rows"]
             .as_array()
             .unwrap()
             .iter()
             .all(|r| r["match"] == "same_id"));
-        let skip = v(&import_apply(phone, file, r#"{"va_k3m9":"skip"}"#));
+        let skip = v(&import_apply(phone, file, r#"{"va_k3m9":"skip"}"#, false));
         assert_eq!(skip["imported"], 6);
+    }
+
+    /// D224: the phone picks one plugin of the server's; it arrives off with
+    /// what it does in the row, and the rest stay out.
+    #[test]
+    fn one_plugin_from_the_server_arrives_off() {
+        let file = v(&export(WINDOWS))["file"].as_str().unwrap().to_owned();
+        let p = v(&import_preview("", &file, true));
+        let row = &p["rows"][0];
+        assert_eq!(
+            (&row["id"], &row["choice"]),
+            (&json!("va_k3m9"), &json!("add"))
+        );
+        assert_eq!(row["sink_kind"], "webhook", "{row}");
+        let pick = r#"{"va_k3m9":"add"}"#;
+        let r = v(&import_apply("", &file, pick, true));
+        assert_eq!(r["imported"], 1, "{r}");
+        let mine = r["json"].as_str().unwrap();
+        let list = items(mine);
+        assert_eq!((list.len(), &list[0]["enabled"]), (1, &json!(false)));
+        // Unchanged there: nothing to take. Elsewhere it sends: off again.
+        let row = v(&import_preview(mine, &file, true))["rows"][0].clone();
+        assert_eq!(row["choices"], json!(["skip"]));
+        let on = save(mine, r#"{"op":"enable","id":"va_k3m9","enabled":true}"#);
+        let on = v(&on)["json"].as_str().unwrap().to_owned();
+        let moved = file.replace("token=abc123", "token=other");
+        assert_ne!(moved, file);
+        let row = v(&import_preview(&on, &moved, true))["rows"][0].clone();
+        assert_eq!(
+            (&row["choice"], &row["switches_off"]),
+            (&json!("replace"), &json!(true))
+        );
+        let r = v(&import_apply(&on, &moved, r#"{"va_k3m9":"replace"}"#, true));
+        assert_eq!(items(r["json"].as_str().unwrap())[0]["enabled"], false);
     }
 
     #[test]
     fn import_errors_are_sentences() {
         let newer = r#"{"format":"murmur-plugins","version":9,"voice_actions":{"v":1,"items":[]}}"#;
-        let r = v(&import_preview("", newer));
+        let r = v(&import_preview("", newer, false));
         assert_eq!(r["ok"], false);
         assert!(r["error"].as_str().unwrap().contains("Update Murmur"));
         let file = v(&export(WINDOWS))["file"].as_str().unwrap().to_string();
-        assert!(v(&import_apply("", &file, "{"))["error"]
+        assert!(v(&import_apply("", &file, "{", false))["error"]
             .as_str()
             .unwrap()
             .starts_with("bad choices"));

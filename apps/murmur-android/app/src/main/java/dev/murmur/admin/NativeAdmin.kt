@@ -27,6 +27,9 @@ object NativeAdmin {
     /** D214: the server's organization setup, `{setup?, changed, error?}`; `cachePath` = a cache file of its own. */
     @JvmStatic external fun nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String
 
+    /** D224: the server's plugins, `{file, error?}` ([ServerPlugins]); without [fetch] the cached copy only (file I/O). */
+    @JvmStatic external fun nativeServerPlugins(serverConfigJson: String, cachePath: String, fetch: Boolean): String
+
     /** D220: swap the person's AI key for this device's Murmur key, `{key, secret}`; [deviceId] = random, made once, kept private. */
     @JvmStatic external fun nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String
 

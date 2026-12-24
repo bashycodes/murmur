@@ -75,6 +75,39 @@ Known limits:
 - Whoever knows a device's random id and has a working AI key can replace that
   device's key.
 
+## Plugins from the server (D224)
+
+A plugin can run a program or send what you say to an address, so a list from
+another machine is treated as a suggestion.
+
+* **Nothing runs until the person switches it on.** A plugin from the server
+  arrives off whatever the file says. The preview shows what it does and
+  where. Windows shows a script's path, the address without its query string
+  (which may hold a token) and, for one that starts after meetings, what it
+  sends of them. Android shows the address's host; scripts and plugins for
+  after meetings never run there, and it says so.
+* **A change can't redirect a plugin that is on.** An update that changes
+  anything but the icon, shortcut or layout switches it off. The name, "Use
+  when" and the AI prompt count too: Auto picks a plugin by them, a script is
+  told the name, and the prompt decides what the fields hold. So does an entry
+  this app doesn't know. One that starts after meetings goes off on every
+  update. A plugins file somebody imports by hand follows the same rules.
+* **An update is never silent.** The person takes it, and the preview says
+  when it replaces their own changes.
+* **Names are text.** The apps never read them as markup. Control characters,
+  direction marks and zero-width characters are refused anywhere in the file,
+  by the server and again by the app. The two joiners that some scripts and
+  emoji need are allowed.
+* **What the file may hold.** The server refuses an entry a plugin doesn't
+  have, so no cloud consent, and anything that looks like an AI key (`sk-…`,
+  `gsk_…`, `hf_…`, `xai-…`, `AIza…`). No log line or error has a value from
+  the file.
+
+What it doesn't cover: everyone with a key can read the file, its web
+addresses and any token in them. A key of another shape in an address or a
+body isn't recognised. Over plain `ws://` or `http://`, someone on the network
+can change the list on its way; the rules above still apply.
+
 ## Leak scan
 
 Two layers keep secrets and owner details out of the repo:

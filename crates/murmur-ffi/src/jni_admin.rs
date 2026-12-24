@@ -216,6 +216,25 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh(
     })
 }
 
+/// The server's plugins (D224), or with `fetch` false the app's cached copy
+/// at `cache`.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeServerPlugins(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    cache: JString,
+    fetch: jboolean,
+) -> jstring {
+    reply(&mut env, |env| {
+        match (arg(env, &server), arg(env, &cache)) {
+            (Some(cfg), Some(cache)) => admin_api::server_plugins(&cfg, &cache, fetch != 0),
+            (None, _) => bad_arg("server config"),
+            (_, None) => bad_arg("cache path"),
+        }
+    })
+}
+
 /// Sign in with the person's AI key (D220): this device's new Murmur key.
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeSignIn(

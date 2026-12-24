@@ -763,6 +763,8 @@ pub fn run() {
             plugin_secret_set,
             plugins_import_preview,
             plugins_import,
+            server_plugins,
+            server_plugin_add,
             hotkey_capture_start,
             hotkey_capture_stop,
             dev_get,

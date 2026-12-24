@@ -154,38 +154,15 @@ fn read_plugins_file(path: &str) -> Result<murmur_core::actions::VoiceActions, S
 }
 
 /// "Import…" step 1: the preview rows of the file at `path` against the
-/// saved plugins, each with `note` (`Prefs::import_notes`); a plugin that
-/// can't be imported offers only Skip. Nothing changes.
+/// saved plugins (`Prefs::import_rows`). Nothing changes.
 #[tauri::command]
 pub(super) fn plugins_import_preview(
     state: tauri::State<'_, AppState>,
     path: String,
 ) -> Result<Vec<serde_json::Value>, String> {
-    use murmur_core::plugins_file::{preview, Choice};
     let incoming = read_plugins_file(&path)?;
     let prefs = state.prefs.read().unwrap();
-    let notes = prefs.import_notes(&incoming);
-    Ok(preview(&prefs.voice_actions, &incoming)
-        .into_iter()
-        .zip(notes)
-        .map(|(mut r, note)| {
-            // D197: the folders / files an imported script step points at.
-            let targets: Vec<String> = incoming
-                .items
-                .iter()
-                .filter(|a| a.id == r.id)
-                .flat_map(|a| a.steps.iter().flat_map(crate::action_run::step_env))
-                .map(|(_, v)| v)
-                .collect();
-            if note.starts_with("Can't import") {
-                (r.choice, r.choices) = (Choice::Skip, vec![Choice::Skip]);
-            }
-            let mut v = serde_json::to_value(r).unwrap_or_default();
-            v["note"] = note.into();
-            v["targets"] = targets.into();
-            v
-        })
-        .collect())
+    Ok(prefs.import_rows(&incoming))
 }
 
 /// "Import…" step 2: merge the file by `choices` (file id → choice; missing
@@ -201,6 +178,41 @@ pub(super) fn plugins_import(
     let state = app.state::<AppState>();
     let mut prefs = state.prefs.read().unwrap().clone();
     prefs.import_plugins(&incoming, &choices)?;
+    save_prefs(&app, &state, prefs)?;
+    let saved = state.prefs.read().unwrap().clone();
+    Ok(saved)
+}
+
+/// The server's plugins (D224) as preview rows (`Prefs::server_rows`): the
+/// last good copy, asking the server first with `fetch`. None = no server,
+/// or one without plugins.
+#[tauri::command]
+pub(super) async fn server_plugins(
+    app: AppHandle,
+    fetch: bool,
+) -> Result<Vec<serde_json::Value>, String> {
+    let state = app.state::<AppState>();
+    let dev = state.prefs.read().unwrap().developer.clone();
+    let cache = crate::server_plugins::cache_path(&state.path);
+    let load = move || crate::server_plugins::load(&dev, &cache, fetch);
+    let catalogue = tauri::async_runtime::spawn_blocking(load)
+        .await
+        .map_err(|e| e.to_string())?;
+    let rows = state.prefs.read().unwrap().server_rows(&catalogue);
+    Ok(rows)
+}
+
+/// Add or update the `plugin` of a `server_plugins` row, as the page showed
+/// it. Returns the saved prefs for the page to adopt.
+#[tauri::command]
+pub(super) fn server_plugin_add(
+    app: AppHandle,
+    plugin: murmur_core::actions::Action,
+    choice: murmur_core::plugins_file::Choice,
+) -> Result<Prefs, String> {
+    let state = app.state::<AppState>();
+    let mut prefs = state.prefs.read().unwrap().clone();
+    prefs.add_from_server(plugin, choice)?;
     save_prefs(&app, &state, prefs)?;
     let saved = state.prefs.read().unwrap().clone();
     Ok(saved)

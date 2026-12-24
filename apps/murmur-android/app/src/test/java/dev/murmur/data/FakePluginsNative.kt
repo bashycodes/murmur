@@ -19,12 +19,15 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     var interpretReply: String = """{"ok":true,"fields":{"title":"Water the plants","due":"2026-12-08"}}"""
     val interprets = mutableListOf<String>()
 
-    override fun summary(actionsJson: String): String = JSONObject().put("ok", true).put("items", JSONArray(rows.map {
+    override fun summary(actionsJson: String): String = JSONObject().put("ok", true).put("items", JSONArray(rows.map(::item))).toString()
+
+    /** A summary item; a preview row (`importPreview`) has these entries too. */
+    fun item(r: PluginRow): JSONObject = r.let {
         JSONObject().put("id", it.id).put("name", it.name).put("enabled", it.enabled).put("sink_kind", it.sink).put("url", it.url)
             .put("host", it.host).put("has_ai", it.hasAi).put("ai", it.ai).put("runnable_here", it.runnable).put("editable_here", it.editable)
             .put("problem", it.problem).put("json", it.json).put("template", it.template).put("system", it.system).put("use_when", it.useWhen).put("skip_ui", it.skipUi).put("icon", it.icon)
             .put("body", it.body).put("confirm", it.confirm)
-    })).toString()
+    }
 
     override fun save(actionsJson: String, editJson: String): String {
         val e = JSONObject(editJson).also { edits += it }
@@ -52,9 +55,9 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     }
 
     override fun export(actionsJson: String): String = file
-    override fun importPreview(actionsJson: String, fileText: String): String = preview
-    override fun importApply(actionsJson: String, fileText: String, choicesJson: String): String {
-        applied += listOf(actionsJson, fileText, choicesJson)
+    override fun importPreview(actionsJson: String, fileText: String, server: Boolean): String = preview
+    override fun importApply(actionsJson: String, fileText: String, choicesJson: String, server: Boolean): String {
+        applied += listOf(actionsJson, fileText, choicesJson, server.toString())
         return JSONObject().put("ok", true).put("json", "imported").put("imported", 2).toString()
     }
 

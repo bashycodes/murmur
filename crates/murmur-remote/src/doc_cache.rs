@@ -1,7 +1,8 @@
 //! A server's document kept on disk: fetched with `If-None-Match`, and the
 //! last copy used while the server can't be reached. The team dictionary
-//! ([`crate::team_dict`]) and the organization setup ([`crate::org_setup`])
-//! refresh, cache and fall back through here, the same way on both apps.
+//! ([`crate::team_dict`]), the organization setup ([`crate::org_setup`]) and
+//! the plugins ([`crate::plugins`]) refresh, cache and fall back through here,
+//! the same way on both apps.
 //!
 //! The cache file is one JSON object: `server` (`host:port`, never the key),
 //! `etag` and the document's own fields. Another server's file is ignored.
@@ -20,6 +21,13 @@ struct CacheFile<T> {
     etag: Option<String>,
     #[serde(flatten)]
     doc: T,
+}
+
+/// A document as the server sent it, so an updated app also reads entries its
+/// older build didn't know.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct AsSent {
+    pub doc: serde_json::Value,
 }
 
 /// Replace the file at `path`, creating its folder.

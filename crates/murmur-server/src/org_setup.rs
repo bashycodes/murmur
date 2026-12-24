@@ -2,36 +2,29 @@
 //! file with the settings new apps start with. `GET /v1/org-setup` hands it
 //! to any active key, with an ETag.
 //!
-//! The file is TOML (`org_setup` in the config, else `MURMUR_ORG_SETUP`) and
-//! is read again on every request, so an edit needs no restart. It is read
-//! strictly: an entry [`OrgSetup`] doesn't have, a bad value, or a file that
-//! sets nothing is logged, and the last good version stays served. The
-//! server never writes it.
-//!
-//! An admin may paste a key into the wrong entry, so no error, log line or
-//! `check-config` output holds a value from the file.
-//! shortcut: the last good version is in memory only, so a restart with a
-//! broken file serves none (500); keep a copy in the state dir if that bites.
+//! The file is TOML (`org_setup` in the config, else `MURMUR_ORG_SETUP`),
+//! served by [`crate::served_file`]. It is read strictly: an entry
+//! [`OrgSetup`] doesn't have, a bad value, or a file that sets nothing is an
+//! error, which never holds a value from the file.
 
 use std::fmt;
-use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Router};
-use murmur_protocol::admin::code;
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource, PATH_ORG_SETUP};
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use toml::Spanned;
 
-use crate::etag::{conditional, etag_of};
+use crate::served_file::{self, ServedFile};
 use crate::AppState;
 
+const WHAT: &str = "organization setup";
 /// Largest setup file read.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
@@ -133,81 +126,13 @@ pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
 
 /// The file's setup; `None` = there is no file.
 pub fn read(path: &Path) -> Result<Option<OrgSetup>, String> {
-    let mut b = Vec::new();
-    match std::fs::File::open(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        f => f.and_then(|f| f.take(MAX_FILE_BYTES + 1).read_to_end(&mut b)),
-    }
-    .map_err(|e| e.to_string())?;
-    if b.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("larger than {} KiB", MAX_FILE_BYTES / 1024));
-    }
-    let text = std::str::from_utf8(&b).map_err(|_| "not UTF-8 text")?;
-    parse(text).map(Some)
+    let text = served_file::text(path, MAX_FILE_BYTES)?;
+    text.map(|t| parse(&t)).transpose()
 }
 
-#[derive(Default)]
-struct Current {
-    /// The last good version.
-    good: Option<OrgSetup>,
-    /// The problem last logged.
-    logged: Option<String>,
-}
-
-/// The setup file and its last good version.
-pub struct OrgSetupStore {
-    path: PathBuf,
-    /// The model library's folder ([`warning`]).
-    library: Option<PathBuf>,
-    inner: Mutex<Current>,
-}
-
-impl OrgSetupStore {
-    /// Reads the file once, so a problem is in the log from the start.
-    pub fn open(path: PathBuf, library: Option<PathBuf>) -> Self {
-        let s = Self {
-            path,
-            library,
-            inner: Mutex::default(),
-        };
-        if let Ok(None) = s.get() {
-            tracing::warn!("organization setup: no file at {}", s.path.display());
-        }
-        s
-    }
-
-    /// What to serve now: the file, else its last good version. `None` =
-    /// there is no file; the error = it is broken and never was good.
-    pub fn get(&self) -> Result<Option<OrgSetup>, String> {
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let path = self.path.display();
-        match read(&self.path) {
-            Ok(new) => {
-                if let Some(s) = new.as_ref().filter(|_| new != g.good) {
-                    tracing::info!("organization setup: serving {path}");
-                    if let Some(w) = warning(s, self.library.as_deref()) {
-                        tracing::warn!("organization setup {path}: {w}");
-                    }
-                }
-                *g = Current {
-                    good: new,
-                    logged: None,
-                };
-                Ok(g.good.clone())
-            }
-            Err(e) => {
-                if g.logged.as_ref() != Some(&e) {
-                    let now = match g.good {
-                        Some(_) => "still serving the last good version",
-                        None => "serving none",
-                    };
-                    tracing::error!("organization setup {path}: {e}; {now}");
-                    g.logged = Some(e.clone());
-                }
-                g.good.clone().map(Some).ok_or(e)
-            }
-        }
-    }
+/// The setup file; `library` = the model library's folder ([`warning`]).
+pub fn open(path: PathBuf, library: Option<PathBuf>) -> ServedFile<OrgSetup> {
+    ServedFile::open(path, WHAT, read, move |s| warning(s, library.as_deref()))
 }
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
@@ -219,28 +144,8 @@ async fn handler(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(r) = crate::admin::caller(&state, peer, &headers, false) {
-        return *r;
-    }
-    let setup = match state.org_setup.clone() {
-        Some(s) => tokio::task::spawn_blocking(move || s.get())
-            .await
-            .unwrap_or_else(|e| Err(e.to_string())),
-        None => Ok(None),
-    };
-    match setup {
-        Ok(Some(s)) => conditional(&headers, &s, &etag_of(&s)),
-        Ok(None) => crate::admin::error(
-            StatusCode::NOT_FOUND,
-            code::NOT_FOUND,
-            "this server has no organization setup",
-        ),
-        Err(_) => crate::admin::error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            code::SERVER_ERROR,
-            "the server's organization setup file has an error; its log says where",
-        ),
-    }
+    let file = state.org_setup.clone();
+    served_file::answer(&state, peer, &headers, file, WHAT).await
 }
 
 #[cfg(test)]
@@ -431,15 +336,15 @@ mod tests {
         // Only a warning: it is served.
         let p = d.path().join("org-setup.toml");
         std::fs::write(&p, "[speech_model_source]\nlibrary = 'other'\n").unwrap();
-        assert!(OrgSetupStore::open(p, Some(lib)).get().unwrap().is_some());
+        assert!(open(p, Some(lib)).get().unwrap().is_some());
     }
 
     #[test]
     fn a_broken_edit_keeps_the_last_good_version() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("org-setup.toml");
-        let s = OrgSetupStore::open(p.clone(), None);
-        let name = |s: &OrgSetupStore| s.get().map(|x| x.and_then(|x| x.name));
+        let s = open(p.clone(), None);
+        let name = |s: &ServedFile<OrgSetup>| s.get().map(|x| x.and_then(|x| x.name));
         assert_eq!(name(&s), Ok(None));
         // Broken before it was ever good: an error, not "no file".
         std::fs::write(&p, "nmae = \"One\"").unwrap();

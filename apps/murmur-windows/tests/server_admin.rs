@@ -16,6 +16,11 @@ struct Server {
 }
 
 fn start() -> Server {
+    start_with(None)
+}
+
+/// With the plugins file `plugins` (D224).
+fn start_with(plugins: Option<std::path::PathBuf>) -> Server {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -29,6 +34,7 @@ fn start() -> Server {
                 asr_backend: murmur_core::config::AsrBackend::Mock { text: "x".into() },
                 ..Default::default()
             },
+            plugins,
             ..Default::default()
         };
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -172,4 +178,47 @@ fn team_dictionary_reaches_dictation_and_survives_offline() {
     assert!(off.error.is_some(), "{off:?}");
     assert_eq!(team::cached(&phone, &phone_cache).entries, v.entries);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// D224 as the Plugins page asks: no server or no file = nothing to show;
+/// a plugin added keeps working, and stays offered, with the server away or
+/// its file broken.
+#[test]
+fn plugins_come_from_the_server_and_outlive_it() {
+    use murmur_core::plugins_file::Choice;
+    use murmur_windows::prefs::Prefs;
+    use murmur_windows::server_plugins::{cache_path, load};
+    let d = std::env::temp_dir().join(format!("murmur-win-plugins-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let file = d.join("plugins.json");
+    let cache = cache_path(&d.join("prefs.json"));
+    let s = start_with(Some(file.clone()));
+    let dev = dev(&s, TOKEN);
+    assert!(load(&DevSettings::default(), &cache, true).items.is_empty());
+    assert!(load(&dev, &cache, true).items.is_empty(), "no file");
+
+    let plugins = r#"{"format":"murmur-plugins","version":1,"voice_actions":{"v":1,"items":[
+        {"id":"va_1","name":"Show it","enabled":true,"trigger":{"kind":"hold","chord":""},
+         "entry":["s"],"steps":[{"id":"s","kind":"popup","next":[]}]}]}}"#;
+    std::fs::write(&file, plugins).unwrap();
+    assert!(load(&dev, &cache, false).items.is_empty(), "not asked yet");
+    let offered = load(&dev, &cache, true);
+    assert_eq!(offered.items.len(), 1);
+    let mut p = Prefs::default();
+    p.add_from_server(offered.items[0].clone(), Choice::Add)
+        .unwrap();
+    p.voice_actions.items[0].enabled = true;
+
+    std::fs::write(&file, "{").unwrap();
+    assert_eq!(load(&dev, &cache, true), offered, "a broken edit");
+    drop(s);
+    for fetch in [true, false] {
+        assert_eq!(load(&dev, &cache, fetch), offered, "the server away");
+    }
+    assert_eq!(p.server_rows(&offered)[0]["note"], "Added");
+    assert!(murmur_windows::voice_actions::runs_here(
+        &p.voice_actions.items[0]
+    ));
+    let _ = std::fs::remove_dir_all(&d);
 }

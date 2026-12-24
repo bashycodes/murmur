@@ -16,16 +16,11 @@ use murmur_protocol::org_setup::OrgSetup;
 use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
-use crate::doc_cache::DocCache;
+use crate::doc_cache::{AsSent, DocCache};
 use crate::org_connect::{line, Failure, NO_SETUP};
 
 /// The server has none: no file, no keys, or older than the feature.
 const NONE: &[&str] = &[code::NOT_FOUND, code::AUTH_OFF, code::UNSUPPORTED];
-
-#[derive(Serialize, Deserialize)]
-struct AsSent {
-    doc: serde_json::Value,
-}
 
 /// What [`OrgSetupCache::refresh`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

@@ -5,34 +5,11 @@
 mod common;
 
 use common::*;
-use murmur_protocol::admin::{code, AdminError};
+use murmur_protocol::admin::code;
 use murmur_server::Config;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// (status, etag, body)
-async fn get(
-    s: &murmur_server::ServerHandle,
-    token: Option<&str>,
-    if_none_match: Option<&str>,
-) -> (u16, Option<String>, String) {
-    let mut c = tokio::net::TcpStream::connect(s.addr()).await.unwrap();
-    let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
-    let inm = if_none_match.map_or(String::new(), |t| format!("If-None-Match: {t}\r\n"));
-    let req =
-        format!("GET /v1/org-setup HTTP/1.1\r\nHost: x\r\n{auth}{inm}Connection: close\r\n\r\n");
-    c.write_all(req.as_bytes()).await.unwrap();
-    let mut out = String::new();
-    c.read_to_string(&mut out).await.unwrap();
-    let (head, body) = out.split_once("\r\n\r\n").unwrap();
-    let etag = head.lines().find_map(|l| {
-        let (k, v) = l.split_once(':')?;
-        k.eq_ignore_ascii_case("etag").then(|| v.trim().to_string())
-    });
-    (out[9..12].parse().unwrap(), etag, body.to_string())
-}
-
-fn err(body: &str) -> String {
-    serde_json::from_str::<AdminError>(body).unwrap().code
+async fn get(s: &murmur_server::ServerHandle, token: Option<&str>, tag: Option<&str>) -> Tagged {
+    get_tagged(s.addr(), "/v1/org-setup", token, tag).await
 }
 
 #[tokio::test(flavor = "multi_thread")]

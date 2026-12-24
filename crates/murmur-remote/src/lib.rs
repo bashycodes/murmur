@@ -17,6 +17,7 @@ mod doc_cache;
 pub mod library;
 pub mod org_connect;
 pub mod org_setup;
+pub mod plugins;
 pub mod team_dict;
 #[cfg(feature = "tls")]
 mod tls;

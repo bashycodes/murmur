@@ -191,6 +191,47 @@ fn org_setup_refresh() {
     );
 }
 
+fn plugins_text(name: &str) -> String {
+    serde_json::json!({"format": "murmur-plugins", "version": 1, "voice_actions": {"v": 1, "items": [
+        {"id": "va_1", "name": name, "enabled": true, "trigger": {"kind": "hold", "chord": ""},
+         "entry": ["s"], "steps": [{"id": "s", "kind": "popup", "next": []}]}]}})
+    .to_string()
+}
+
+/// D224 through the JSON layer: none, a file, and the cached copy, asked for
+/// or because the server is gone.
+#[test]
+fn server_plugins() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("plugins.json");
+    let cache = d.path().join("cache.json");
+    let cache = cache.to_str().unwrap();
+    let s = InProcessServer::start_with(|c| c.plugins = Some(file.clone()));
+    let cfg = s.cfg(TOKEN);
+    let ask = |fetch: bool| json(&admin_api::server_plugins(&cfg, cache, fetch));
+    let names = |r: &serde_json::Value| {
+        let va = murmur_core::plugins_file::read(r["value"]["file"].as_str().unwrap()).unwrap();
+        va.items.into_iter().map(|a| a.name).collect::<Vec<_>>()
+    };
+    let r = ask(true);
+    assert_eq!(r["value"]["error"]["code"], "not_found", "{r}");
+    assert!(names(&r).is_empty(), "{r}");
+    std::fs::write(&file, plugins_text("Add a task")).unwrap();
+    assert!(names(&ask(false)).is_empty(), "not fetched yet");
+    let r = ask(true);
+    assert_eq!(
+        (names(&r), r["value"].get("error")),
+        (vec!["Add a task".into()], None)
+    );
+    drop(s);
+    assert_eq!(names(&ask(false)), ["Add a task"]);
+    let r = ask(true);
+    assert_eq!(names(&r), ["Add a task"]);
+    assert_eq!(r["value"]["error"]["code"], "connect_failed", "{r}");
+    let r = json(&admin_api::server_plugins(&cfg, " ", true));
+    assert_eq!(r["code"], "bad_request");
+}
+
 /// D220 through the JSON layer: the AI key becomes a Murmur key, without a
 /// token in the config, and a refusal never shows the AI key.
 #[test]
@@ -267,7 +308,7 @@ fn contract_lists_every_admin_symbol() {
         .split('`')
         .filter(|w| w.starts_with("Java_dev_murmur_admin_NativeAdmin_native"))
         .collect();
-    assert_eq!(want.len(), 11, "{want:?}");
+    assert_eq!(want.len(), 12, "{want:?}");
     let src = include_str!("../src/jni_admin.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -300,7 +341,12 @@ fn jvm_admin_round_trip() {
     let caches = tempfile::tempdir().unwrap();
     let setup = caches.path().join("org-setup.toml");
     std::fs::write(&setup, "name = \"Example Org\"\n").unwrap();
-    let s = InProcessServer::start_with(|c| c.org_setup = Some(setup));
+    let plugins = caches.path().join("plugins.json");
+    std::fs::write(&plugins, plugins_text("Add a task")).unwrap();
+    let s = InProcessServer::start_with(|c| {
+        c.org_setup = Some(setup);
+        c.plugins = Some(plugins);
+    });
     let out = Command::new("java")
         .arg(format!("-Djava.library.path={}", lib_dir.display()))
         .arg("--enable-native-access=ALL-UNNAMED")
@@ -317,7 +363,7 @@ fn jvm_admin_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     let l: Vec<&str> = stdout.lines().collect();
-    assert_eq!(l.len(), 17, "{stdout}");
+    assert_eq!(l.len(), 19, "{stdout}");
     assert_eq!(json(l[0])["value"]["admin"], true, "{}", l[0]);
     assert_eq!(json(l[1])["value"]["keys"].as_array().unwrap().len(), 1);
     let (created, len) = l[2].rsplit_once(" LEN ").unwrap();
@@ -344,6 +390,9 @@ fn jvm_admin_round_trip() {
     assert_eq!(json(l[13])["code"], "bad_request");
     let r = json(l[14]);
     assert_eq!(r["value"]["setup"]["name"], "Example Org", "{r}");
-    assert_eq!(json(l[15])["code"], "not_found", "{}", l[15]);
-    assert_eq!(json(l[16])["code"], "bad_request", "{}", l[16]);
+    let file = json(l[15])["value"]["file"].as_str().unwrap().to_owned();
+    assert!(file.contains("Add a task"), "{}", l[15]);
+    assert_eq!(json(l[16])["value"]["file"], file.as_str(), "cached");
+    assert_eq!(json(l[17])["code"], "not_found", "{}", l[17]);
+    assert_eq!(json(l[18])["code"], "bad_request", "{}", l[18]);
 }
