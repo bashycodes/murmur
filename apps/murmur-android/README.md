@@ -22,6 +22,7 @@ tools/check_native_so_test.sh [runs]    # that gate on a stub toolchain: no SIGP
 tools/dist.sh [--debug-only]                   # clean debug (+ release) APK into dist/ + SHA256SUMS, native gates
 tools/host_native/run.sh [model.bin]    # real host murmur-ffi under the real NativeMurmurCore: whisper on jfk.wav, + LLM cleanup if a GGUF is in models/
 tools/host_cloud/run.sh                 # D18: real host murmur-ffi (jni,cloud) under the shipped Kotlin cloud path vs a JVM mock provider
+tools/org_setup_e2e/run.sh              # D225: "Set up with my organization" from a fresh install to a dictation, against a real local murmur-server
 ```
 
 Install on a phone (sideload, permissions, model import, device checklist): [`INSTALL.md`](INSTALL.md).

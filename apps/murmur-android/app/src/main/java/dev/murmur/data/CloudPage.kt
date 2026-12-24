@@ -15,21 +15,18 @@ object CloudPage {
     fun sttNeedsConsent(s: DevSettings) = !s.cloud.stt.consentOk
     /**
      * Only OpenRouter asks before text is sent. D121: the user's own server asks nothing (its
-     * address is the consent, recorded by [enableCleanup] / [ownServerTested]) unless
-     * [cleanupBlockedByKey].
+     * address is the consent, recorded by [implyOwnServerConsent] / [ownServerTested]) unless
+     * [keyElsewhere].
      */
     fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.customProvider && !s.cloud.cleanup.consentOk
 
     /**
      * D121: the own server has no consent for its address while a key is saved: the key is bound
-     * to the host it was typed (and tested) with, so the address is never consent then. Cleanup
-     * stays off and the page asks for this server's key ([KEY_FOR_ANOTHER_ADDRESS]).
+     * to the host it was typed (and tested) with, so the address is never consent then. Nothing
+     * runs there until the page got this server's key: [KEY_FOR_ANOTHER_ADDRESS], else null.
      */
-    fun cleanupBlockedByKey(s: DevSettings, keySaved: Boolean) =
-        s.cloud.customProvider && keySaved && !s.cloud.customCleanup.consentOk
-
-    /** [KEY_FOR_ANOTHER_ADDRESS] when [cleanupBlockedByKey] (the caller keeps cleanup off and shows it), else null. */
-    fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? = KEY_FOR_ANOTHER_ADDRESS.takeIf { cleanupBlockedByKey(s, keySaved) }
+    fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? =
+        KEY_FOR_ANOTHER_ADDRESS.takeIf { keySaved && s.cloud.customCleanup.run { host.isNotEmpty() && !consentOk } }
 
     /** STT on (after its consent): the cloud goes first in the route order (§3.1 step 4). */
     fun enableStt(s: DevSettings, nowMs: Long): DevSettings = s.copy(
@@ -40,21 +37,6 @@ object CloudPage {
 
     /** STT off: the route stays in the stored order (hidden while off), the consent is kept. */
     fun disableStt(s: DevSettings) = s.copy(allowCloud = false)
-
-    /**
-     * Cleanup on (after its own consent): the cloud entry of the cleanup order switched on where
-     * it stands (D36; the engine is chosen on Functions › AI cleanup). D52: the consent recorded
-     * is the selected provider's (a custom server's for its current host).
-     */
-    fun enableCleanup(s: DevSettings, nowMs: Long): DevSettings = s.copy(
-        allowCloudCleanup = true,
-        cleanupOrder = DevSettings.fullCleanupOrder(s.cleanupOrder),
-        cloud = when {
-            s.cloud.cleanupConsentOk -> s.cloud
-            s.cloud.customProvider -> s.cloud.copy(customCleanup = s.cloud.customCleanup.withConsent(nowMs))
-            else -> s.cloud.copy(cleanup = s.cloud.cleanup.withConsent(nowMs))
-        },
-    )
 
     fun withCustom(s: DevSettings, f: CustomCleanupSettings.() -> CustomCleanupSettings) =
         s.copy(cloud = s.cloud.copy(customCleanup = s.cloud.customCleanup.f()))
@@ -109,14 +91,16 @@ object CloudPage {
         typedKey.isNullOrBlank() && keySaved && !(c.consentOk && LiteLLM.host(baseUrl).equals(c.consentHost, ignoreCase = true))
 
     /**
-     * D121 on load (Windows' `imply_own_server_consent`): settings from before D121 may have the own
-     * server picked with no consent recorded; its address is the consent, so it is recorded for
-     * the address's host. Never with a saved key: that one is bound to the host it was typed with.
+     * D121 (Windows' `imply_own_server_consent`): the own AI server never asks (consent is for third
+     * parties), its address is the consent. So while a function uses it (or, in settings from before
+     * D178, cleanup's provider is it), that is recorded for the address's host, for the router's
+     * gate. Never with a saved key ([keySaved]): that one belongs to the host it was typed for, and
+     * the consent would lend it to this one.
      */
     fun implyOwnServerConsent(s: DevSettings, keySaved: Boolean, nowMs: Long): DevSettings {
+        val used = s.cloud.customProvider || s.functions.containsValue(Functions.Engine.OWN_AI)
         val c = s.cloud.customCleanup
-        if (!s.cloud.customProvider || keySaved || c.consentOk || c.host.isEmpty()) return s
-        return s.copy(cloud = s.cloud.copy(customCleanup = c.withConsent(nowMs)))
+        return if (!used || keySaved || c.consentOk || c.host.isEmpty()) s else withCustom(s) { withConsent(nowMs) }
     }
 
     /**

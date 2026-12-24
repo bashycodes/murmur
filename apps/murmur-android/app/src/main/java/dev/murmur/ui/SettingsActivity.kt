@@ -544,7 +544,8 @@ class SettingsActivity : Activity() {
             sectionLabel("GIVE UP AFTER")
             card {
                 choiceRows(
-                    Settings.GIVE_UP_AFTER_MS.map { DevUi.Choice(it, "${dev.murmur.data.LlmOutcome.seconds(it)} seconds") },
+                    // Plus a stored one that is none of these (an organization's, D225).
+                    (Settings.GIVE_UP_AFTER_MS + s.llmTimeoutMs).distinct().sorted().map { DevUi.Choice(it, "${dev.murmur.data.LlmOutcome.seconds(it)} seconds") },
                     s.llmTimeoutMs,
                 ) { ms ->
                     applyNow { copy(llmTimeoutMs = ms) }

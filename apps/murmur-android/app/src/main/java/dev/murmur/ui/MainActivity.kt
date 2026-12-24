@@ -181,6 +181,11 @@ class MainActivity : Activity() {
         (app.engine.state.value as? EngineHolder.State.Failed)?.let { f ->
             out += HomeTab.Notice("Speech engine failed.", f.message) { openEngines() }
         }
+        // D225: a phone with nothing set up yet, or one whose organization setup still misses its speech model.
+        if (!app.engine.phoneSpeechReady()) app.org.view()?.let { v ->
+            if (v.modelPending) out += HomeTab.Notice(FINISH_ORG, FINISH_ORG_TEXT) { startActivity(OrgSetupActivity.intent(this)) }
+            else if (!app.dev.load().serverConfigured) out += HomeTab.Notice("${OrgSetupActivity.TITLE}.", OrgSetupActivity.SUBTITLE) { startActivity(OrgSetupActivity.intent(this)) }
+        }
         // D121: optional, until some cleanup engine works or it is dismissed (no step for anyone).
         val ready = app.engine.state.value as? EngineHolder.State.Ready
         if (dev.murmur.data.CloudPage.showSetupCleanupCard(
@@ -350,6 +355,9 @@ class MainActivity : Activity() {
         /** D121 Home card (lead, text). */
         const val SETUP_CLEANUP = "Set up AI cleanup."
         const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with the AI server."
+        /** D225 Home card (lead, text). */
+        const val FINISH_ORG = "Your speech model is missing."
+        const val FINISH_ORG_TEXT = "Finish your organization's setup."
         private val EXTRA_ICONS = mapOf(
             Extra.NOTES to R.drawable.ic_scr_snippet, Extra.INSIGHTS to R.drawable.ic_scr_chart,
             Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file,

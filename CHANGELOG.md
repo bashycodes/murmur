@@ -19,9 +19,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Added
 
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
+- Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
-- murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows uses it (see Set up with my organization), Android doesn't yet.
-- murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. Windows uses it, Android doesn't yet.
+- murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
+- murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. The Windows and Android apps use it.
 - murmur-server: `keys revoke --sign-in-keys` revokes every key made by AI key sign-in at once, after saying how many and asking (`--yes` skips the question). Admin keys and keys added by name stay.
 - Windows: the other people on a call are told apart as Speaker 1, Speaker 2 and so on in a meeting's transcript, copied text and summary, once you get the speaker model (Settings › Speech to text › Advanced › Speaker labels, 107 MB). It runs on this PC after the meeting; a voice it isn't sure of stays Others, and meetings already transcribed stay as they are.
 - Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
@@ -46,6 +47,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
+- Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
 
 ## [2.6.3] - 2026-12-20

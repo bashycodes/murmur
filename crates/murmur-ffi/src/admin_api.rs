@@ -13,11 +13,9 @@
 //! Privacy: nothing here logs. A created key's secret exists only in the
 //! returned string; the decoded copy is wiped before returning.
 
-use murmur_protocol::admin::{code, AdminError, CreatedKey};
+use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::dictionary::TeamDictionary;
-use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
-use murmur_remote::org_setup::OrgSetupCache;
 use murmur_remote::plugins::PluginsCache;
 use murmur_remote::team_dict::TeamDictCache;
 use murmur_router::ServerConfig;
@@ -28,12 +26,19 @@ fn config(server_json: &str) -> Result<ServerConfig, AdminError> {
         .map_err(|e| AdminError::new(code::BAD_REQUEST, format!("bad server config: {e}")))
 }
 
+pub(crate) fn client_name() -> String {
+    format!("murmur-android {}", murmur_build_info::FULL)
+}
+
 fn admin_client(cfg: ServerConfig) -> AdminClient {
-    AdminClient::new(cfg, &format!("murmur-android {}", murmur_build_info::FULL))
+    AdminClient::new(cfg, &client_name())
 }
 
 fn client(server_json: &str) -> Result<AdminClient, AdminError> {
-    let cfg = config(server_json)?;
+    saved_client(config(server_json)?)
+}
+
+pub(crate) fn saved_client(cfg: ServerConfig) -> Result<AdminClient, AdminError> {
     if cfg.host.is_empty() || cfg.token.is_empty() {
         return Err(AdminError::new(
             code::BAD_REQUEST,
@@ -65,7 +70,7 @@ fn err(e: &AdminError) -> String {
     j.to_string()
 }
 
-fn answer<T: Serialize>(r: Result<T, AdminError>) -> String {
+pub(crate) fn answer<T: Serialize>(r: Result<T, AdminError>) -> String {
     match r {
         Ok(v) => ok(&v),
         Err(e) => err(&e),
@@ -92,11 +97,7 @@ pub fn create_key(server_json: &str, name: &str, admin: bool) -> String {
             "give the key a name, e.g. phone or laptop",
         ));
     }
-    created(client(server_json).and_then(|c| c.create_key(name, admin)))
-}
-
-fn created(r: Result<CreatedKey, AdminError>) -> String {
-    match r {
+    match client(server_json).and_then(|c| c.create_key(name, admin)) {
         Ok(mut created) => {
             let s = ok(&created);
             wipe(&mut created.secret);
@@ -104,33 +105,6 @@ fn created(r: Result<CreatedKey, AdminError>) -> String {
         }
         Err(e) => err(&e),
     }
-}
-
-/// `POST /v1/sign-in` (D220): the person's AI key for a Murmur key of this
-/// device, `{key, secret}` like [`create_key`]. `server_json` needs no token
-/// (one is not sent). `device_id`: 22-128 random characters the app made once
-/// and keeps private.
-pub fn sign_in(
-    server_json: &str,
-    ai_key: String,
-    device_id: String,
-    device_name: String,
-) -> String {
-    let mut req = SignIn {
-        ai_key,
-        device_id,
-        device_name,
-    };
-    let r = created(match config(server_json) {
-        Ok(cfg) if cfg.host.is_empty() => Err(AdminError::new(
-            code::BAD_REQUEST,
-            "type the server's address first",
-        )),
-        Ok(cfg) => admin_client(cfg).sign_in(&req),
-        Err(e) => Err(e),
-    });
-    wipe(&mut req.ai_key);
-    r
 }
 
 /// `DELETE /v1/admin/keys/{id}`: `{key}` (refuses the last admin key).
@@ -219,18 +193,6 @@ pub fn team_dictionary_remove(server_json: &str, cache_path: &str, word: &str) -
             entries: cache.edited(&c, &a),
         })
     }))
-}
-
-/// `GET /v1/org-setup` (D214) with the cached ETag; caches a new document at
-/// `cache_path`. Always `ok`: `{setup?, changed, error?:{code,message}}`
-/// (`murmur_remote::org_setup::Refresh`), `setup` being the entries this
-/// build knows; none, with the reason, when the server has no setup. A bad config is an error
-/// answer.
-pub fn org_setup_refresh(server_json: &str, cache_path: &str) -> String {
-    if cache_path.trim().is_empty() {
-        return err(&AdminError::new(code::BAD_REQUEST, "no cache path"));
-    }
-    answer(client(server_json).map(|c| OrgSetupCache::new(cache_path).refresh(&c)))
 }
 
 /// The server's plugins (D224) with the last good copy at `cache_path`

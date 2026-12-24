@@ -70,7 +70,7 @@ class DevPagesTest {
     @Test fun rebaseKeepsThisPagesEditsAndTakesTheRestFromTheStore() {
         // Functions / the cloud settings saved meanwhile; Server keeps its own edit.
         val d = DevDraft.of(saved, Page.SERVER).edit { copy(port = "7400") }
-        val stored = CloudPage.enableCleanup(CloudPage.enableStt(saved, 1), 1).copy(allowClient = false, routeOrder = listOf(Route.CLOUD, Route.CLIENT, Route.SERVER))
+        val stored = withCloudCleanup(CloudPage.enableStt(saved, 1), 1).copy(allowClient = false, routeOrder = listOf(Route.CLOUD, Route.CLIENT, Route.SERVER))
         val r = d.rebase(stored)
         assertEquals("7400", r.draft.port)
         assertTrue(r.draft.allowCloud); assertTrue(r.draft.allowCloudCleanup); assertFalse(r.draft.allowClient)
@@ -82,6 +82,16 @@ class DevPagesTest {
         val out = r.result().settings!!
         assertEquals(stored.cloud, out.cloud); assertEquals(stored.cleanupOrder, out.cleanupOrder); assertTrue(out.allowCloudCleanup)
         assertEquals(stored.routeOrder, out.routeOrder); assertFalse(out.allowClient)
+    }
+
+    /** The organization's setup ended behind the page: its server stays whole, and the page's other edits too. */
+    @Test fun rebaseNeverPutsAnOldServerOverANewOne() {
+        val stored = saved.copy(host = "https://murmur.example.com", port = 443, token = "new-token-0123456789")
+        val d = DevDraft.of(saved, Page.SERVER)
+        val timeout = d.edit { copy(commitTimeoutBaseMs = "7000") }.rebase(stored).result().settings!!
+        assertEquals(stored.copy(commitTimeoutBaseMs = 7_000), timeout)
+        for (old in listOf(d.edit { copy(port = "7400") }, d.edit { copy(token = "typed-token-0123456789") }))
+            assertFalse("no old address with the new key, or the other way round", old.rebase(stored).dirty)
     }
 
     @Test fun errorsOnOtherPagesAreReportedSeparately() {

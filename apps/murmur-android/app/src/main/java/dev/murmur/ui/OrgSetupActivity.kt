@@ -1,0 +1,255 @@
+package dev.murmur.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import dev.murmur.MurmurApp
+import dev.murmur.R
+import dev.murmur.admin.AdminCode
+import dev.murmur.admin.OrgSetup
+import dev.murmur.admin.OrgSetup.Step
+import dev.murmur.data.DevSettingsForm
+import dev.murmur.data.Functions
+import dev.murmur.data.HostRules
+import dev.murmur.server.ServerDownloads
+import dev.murmur.server.ServerModelPages
+
+/**
+ * "Set up with my organization" (D225): two fields, and the steps with how far each is. The run
+ * itself is the app's ([OrgSetup]), so turning the phone or leaving the page stops nothing. The
+ * typed key stays in its field until step 1 is done: never in saved state, only handed to the page
+ * that replaces this one when the phone turns.
+ */
+class OrgSetupActivity : Activity() {
+    private val app get() = MurmurApp.of(this)
+    private val org get() = app.org
+    private lateinit var ui: DevUi
+    private lateinit var address: DevUi.FieldRow
+    private lateinit var key: DevUi.FieldRow
+    private lateinit var fingerprint: DevUi.FieldRow
+    private lateinit var go: Button
+    private lateinit var anyway: Button
+    private lateinit var stop: Button
+    private lateinit var status: DevUi.Result
+    /** The model to download: its size, and that it can use mobile data (D41). */
+    private lateinit var size: DevUi.Result
+    private lateinit var progress: DevUi.Progress
+    private lateinit var steps: LinearLayout
+    private lateinit var todo: LinearLayout
+    /** The person agreed that what is saved is replaced, by the address and key that stood in the fields then. */
+    private var agreed = false
+    /** The fields as they were last read or filled; null while the page fills them. */
+    private var typed: List<String>? = null
+    private val reset get() = intent.getBooleanExtra(EXTRA_RESET, false)
+    private val onChange: () -> Unit = { if (!isDestroyed) refresh() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = TITLE
+        ui = DevUi(this)
+        val b = savedInstanceState
+        if (b == null) org.open(reset)
+        else org.restore(Step.entries.getOrElse(b.getInt(STEP)) { Step.CONNECT }, b.getBoolean(AGAIN), b.getString(SERVER).orEmpty())
+        agreed = b?.getBoolean(AGREED) ?: false
+        render()
+        fill {
+            address.text = b?.getString(ADDRESS) ?: org.view()?.address.orEmpty()
+            fingerprint.text = b?.getString(FINGERPRINT).orEmpty()
+            (lastNonConfigurationInstance as? String)?.let { key.text = it }
+        }
+        org.listener = onChange
+        ServerDownloads.listen(onChange)
+        refresh()
+        if (b == null && reset && !org.busy) connect()
+    }
+
+    override fun onDestroy() {
+        if (org.listener === onChange) org.listener = null
+        ServerDownloads.unlisten(onChange)
+        super.onDestroy()
+    }
+
+    /** In memory only, for a page that is made again right away (the phone was turned). */
+    override fun onRetainNonConfigurationInstance(): Any = key.text
+
+    /** Never the key. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(ADDRESS, address.text)
+        outState.putString(FINGERPRINT, fingerprint.text)
+        outState.putBoolean(AGREED, agreed)
+        outState.putInt(STEP, org.step.ordinal)
+        outState.putBoolean(AGAIN, org.again)
+        outState.putString(SERVER, org.at)
+    }
+
+    private fun fields() = listOf(address, key, fingerprint)
+    private fun fill(f: () -> Unit) { typed = null; f(); typed = fields().map { it.text } }
+
+    /** Another address or key: what was done with the old one no longer counts. Masking the key reports an edit too, with the same text. */
+    private fun edited() {
+        val was = typed ?: return
+        val now = fields().map { it.text }
+        typed = now
+        if (now.take(2) != was.take(2)) agreed = false
+        if (now != was && (org.step != Step.CONNECT || org.error != null)) org.startOver()
+        showPlain()
+    }
+
+    /** D111's note for an address without https://, not while that is being typed or when the question about it is open. */
+    private fun showPlain() {
+        val a = address.text.trim()
+        show(address.help, a.isNotEmpty() && !HostRules.tls(a) && !"https://".startsWith(a, ignoreCase = true) && org.error?.code != OrgSetup.PLAINTEXT)
+    }
+
+    private fun render() = with(ui) {
+        screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::finish) }) {
+            card {
+                address = fieldRow("Server address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, DevSettingsForm.PLAINTEXT, "https://murmur.example.com", onEdit = ::edited)
+                    .apply { help.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+                key = secretRow("Your key", "", "Your AI key, or a Murmur key.", "key", onEdit = ::edited)
+                fingerprint = fieldRow("Certificate fingerprint", "", InputType.TYPE_CLASS_TEXT, help = "SHA-256, from your admin", onEdit = ::edited)
+            }
+            imeChain(address, key)
+            // Saved by this page itself, not by view ids, which differ after the app was ended.
+            for (f in fields()) f.edit.isSaveEnabled = false
+            go = action("Connect", DevUi.Style.PRIMARY, ::next)
+            anyway = action("Connect anyway") { connect(plainOk = address.text) }
+            status = result()
+            size = result()
+            progress = progress(0f)
+            stop = action("Stop") { ServerDownloads.job?.cancel?.set(true) }
+            steps = card {}
+            todo = LinearLayout(this@OrgSetupActivity).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+        }
+    }
+
+    private fun show(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
+
+    private fun refresh() {
+        val e = org.error
+        val at = org.step
+        if (at != Step.CONNECT && key.text.isNotEmpty()) fill { key.text = "" }
+        val o = org.offer
+        val job = ServerDownloads.job?.takeIf { org.busy && it.modelId == o?.model?.id }
+        go.text = when {
+            org.busy -> when (at) { Step.CONNECT -> "Connecting…"; Step.SETTINGS -> "Setting up…"; else -> "Getting the model…" }
+            at == Step.DONE -> "Finish"
+            e?.code == OrgSetup.NO_SETUP -> "Close"
+            o != null -> if (o.left < o.plan.bytes) "Resume" else "Download"
+            e != null && e.code != OrgSetup.PLAINTEXT -> "Try again"
+            at == Step.CONNECT -> "Connect"
+            else -> "Continue"
+        }
+        go.isEnabled = !org.busy
+        go.alpha = if (org.busy) 0.5f else 1f
+        for (f in fields()) f.edit.isEnabled = !org.busy
+        show(fingerprint.edit.parent as View, fingerprint.text.isNotEmpty() || e?.code == AdminCode.CERT_UNTRUSTED || e?.code == AdminCode.CERT_MISMATCH)
+        showPlain()
+        show(anyway, e?.code == OrgSetup.PLAINTEXT)
+        show(progress.view, job != null)
+        show(stop, job != null)
+        if (job != null) progress.set(if (job.total > 0) job.done.toFloat() / job.total else 0f, ServerModelPages.progress(job.title, job.done, job.total))
+        when {
+            org.busy -> status.show("")
+            e != null -> status.show(e.message, if (e.code == OrgSetup.PLAINTEXT) Tone.WARN else Tone.BAD)
+            at == Step.DONE -> status.show("Setup is done.", Tone.OK)
+            else -> status.show("")
+        }
+        size.show(if (o != null && !org.busy) ServerModelPages.offer(o.left, o.plan.bytes) else "")
+        // Rebuilt only when it changed: a download's progress must not take TalkBack's place on the page.
+        val now = listOf(at, org.busy, org.aiLine, org.name, o?.model?.title, org.notes, org.asking)
+        if (now != drawn) { drawn = now; drawSteps(); drawLeft() }
+    }
+
+    private var drawn: List<Any?>? = null
+
+    private fun drawSteps() = with(ui) {
+        steps.removeAllViews()
+        fun step(s: Step, title: String, line: String) {
+            val done = org.step > s
+            steps.stateRow(null, title, line, if (done) "Done" else if (org.busy && org.step == s) "Working…" else "Not done", if (done) Tone.OK else Tone.NEUTRAL)
+        }
+        step(Step.CONNECT, "Sign in", org.aiLine)
+        step(Step.SETTINGS, "Settings", org.name)
+        step(Step.MODEL, "Speech model", org.offer?.model?.title.orEmpty())
+    }
+
+    /** What is left for the person: functions that wait for a yes to OpenRouter, and a line per missing piece. */
+    private fun drawLeft() = with(ui) {
+        todo.removeAllViews()
+        if (org.asking.isNotEmpty()) {
+            todo.note("Your organization uses OpenRouter. Allow it, or finish without it.")
+            todo.card {
+                for (f in org.asking) stateRow(null, f.title, "On OpenRouter", "", Tone.NEUTRAL, "Allow") { allow(f) }
+            }
+        }
+        for (n in org.notes) todo.note(n)
+    }
+
+    /** The same consent dialog as a pick on Functions. */
+    private fun allow(f: Functions.Fn) {
+        val (title, body, button) = Functions.confirmText(Functions.openRouterPlan(f), app.dev.load().cloud.stt)
+        ui.confirm(title, body, button, onYes = { org.allow(f) })
+    }
+
+    private fun next() {
+        when {
+            org.step == Step.DONE || org.error?.code == OrgSetup.NO_SETUP -> finish()
+            org.step == Step.CONNECT -> connect()
+            else -> org.run()
+        }
+    }
+
+    private fun connect(plainOk: String = "") {
+        if ((org.replaces || reset) && !agreed) {
+            val keys = if (key.text.isBlank()) "" else "\n\nYour saved AI key and Murmur key too; an admin key for this server stays."
+            ui.confirm(
+                "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
+                onYes = { agreed = true; connect(plainOk) }, onNo = { if (reset && key.text.isBlank()) finish() },
+            )
+            return
+        }
+        org.run(OrgSetup.Form(address.text.trim(), key.text, fingerprint.text, plainOk.trim()))
+    }
+
+    companion object {
+        const val TITLE = "Set up with my organization"
+        const val RESET = "Reset to organization defaults"
+        const val SUBTITLE = "Sets the server, engines and speech model for you."
+        private const val EXTRA_RESET = "reset"
+        private const val ADDRESS = "address"
+        private const val FINGERPRINT = "fingerprint"
+        private const val AGREED = "agreed"
+        private const val STEP = "step"
+        private const val AGAIN = "again"
+        private const val SERVER = "server"
+
+        fun intent(c: Context, reset: Boolean = false) = Intent(c, OrgSetupActivity::class.java).putExtra(EXTRA_RESET, reset)
+
+        /** The Murmur server page's Organization section: one row, setup until it was applied, then the reset. The returned function updates it. */
+        internal fun entry(a: Activity, ui: DevUi, parent: LinearLayout): () -> Unit {
+            lateinit var set: DevUi.NavRow
+            lateinit var again: DevUi.NavRow
+            with(ui) {
+                parent.sectionLabel("ORGANIZATION")
+                parent.card {
+                    set = navRow(R.drawable.ic_dev_server, TITLE, SUBTITLE) { a.startActivity(intent(a)) }
+                    again = navRow(R.drawable.ic_dev_reset, RESET, "") { a.startActivity(intent(a, reset = true)) }
+                }
+            }
+            return {
+                val v = MurmurApp.of(a).org.view()
+                val applied = v?.applied == true
+                set.view.visibility = if (applied) View.GONE else View.VISIBLE
+                again.view.visibility = if (applied) View.VISIBLE else View.GONE
+                again.setSubtitle(v?.name.orEmpty())
+            }
+        }
+    }
+}

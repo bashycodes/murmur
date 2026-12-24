@@ -84,7 +84,7 @@ class CleanupOrderTest {
     }
 
     @Test fun routerJsonAlwaysCarriesTheWholeOrderWithTheOffEntries() {
-        val s = CloudPage.enableCleanup(DevSettings.defaults(), now)
+        val s = withCloudCleanup(DevSettings.defaults(), now)
             .copy(cleanupOrder = listOf(SERVER, CLOUD, LOCAL)).withCleanup(LOCAL, false)
         val j = JSONObject(s.routerConfig())
         assertEquals("[\"server\",\"cloud\",\"local\"]", j.getJSONArray("cleanup_order").toString())
@@ -108,7 +108,7 @@ class CleanupOrderTest {
         val server = d.copy(host = "100.64.0.10")
         assertTrue(server.effective().offPhoneCleanup)
         assertFalse(server.withCleanup(SERVER, false).effective().offPhoneCleanup)
-        assertTrue(CloudPage.enableCleanup(d, now).effective().offPhoneCleanup)
+        assertTrue(withCloudCleanup(d, now).effective().offPhoneCleanup)
         val st = Settings(llmEnabled = false)
         assertEquals(CleanupLevel.MEDIUM, st.toSessionConfig(emptyList(), cloudCleanup = server.effective().offPhoneCleanup).cleanupLevel)
     }
