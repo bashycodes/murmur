@@ -80,6 +80,9 @@ murmur-core = { path = "../../crates/murmur-core", features = ["llm", "whisper-p
 # Meeting recordings (Notetaker, D45): the two streams are written as WAVs
 # while recording and read back block by block (murmur-core `wav`). Pure Rust.
 hound = "3"
+# The speaker-label runtime's C ABI (src/speaker_model.rs, D223); murmur-core
+# loads its plugins with the same crate.
+libloading = "0.8"
 # Local history (audio is never stored). `bundled` = no system sqlite needed.
 # D17: every dictation goes through the router (no network code in it;
 # the remote backend is injected by `remote`).
@@ -132,6 +135,7 @@ windows = { version = "0.58", features = [
   "Win32_System_Ole",
   "Win32_System_Threading",
   "Win32_System_JobObjects",
+  "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Time",
   "Win32_System_SystemInformation",
