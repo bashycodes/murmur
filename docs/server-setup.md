@@ -232,6 +232,8 @@ editor replaces it.
 * The file never carries keys, the server's or AI server's address, a
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing
+* The name and the folder can't hold Unicode's invisible direction marks:
+  they could make one folder look like another.
   secret in it.
 
 **What a person does (Windows):** in setup, *Set up with my organization*, the

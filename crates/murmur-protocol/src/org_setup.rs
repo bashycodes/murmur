@@ -135,9 +135,16 @@ pub fn valid_ai_model_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// `s` is one line of 1 to `max` characters.
+/// Unicode's invisible direction marks: they can make a folder or a name read
+/// as another one, and a person decides by what they read (D222).
+fn turns_text(c: char) -> bool {
+    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `s` is one line of 1 to `max` characters that shows as it is.
 fn one_line(s: &str, max: usize) -> bool {
-    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
+    let odd = |c: char| c.is_control() || turns_text(c);
+    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(odd)
 }
 
 /// A language code (`en`), not a language's name.
@@ -206,7 +213,9 @@ impl OrgSetup {
         let (ok, why) = match (table, entry) {
             ("", "name") => (
                 take(&mut self.name, v, |n: &String| one_line(n, MAX_NAME_CHARS)),
-                format!("must be one line of 1-{MAX_NAME_CHARS} characters"),
+                format!(
+                    "must be one line of 1-{MAX_NAME_CHARS} characters, without direction marks"
+                ),
             ),
             ("", "languages") => {
                 let all = v.as_array();
@@ -273,7 +282,7 @@ impl OrgSetup {
                     (
                         s.filter(|f| windows_folder(f))
                             .map(|f| SpeechModelSource::Folder(f.into())),
-                        r"must be a full Windows path like 'C:\Models\parakeet' (in single quotes)",
+                        r"must be a full Windows path like 'C:\Models\parakeet' (in single quotes), without direction marks",
                     )
                 } else {
                     (
@@ -405,6 +414,25 @@ mod tests {
         assert_eq!(strict(&doc), doc);
         let shown = format!("{:?}", OrgSetup::read(&doc));
         assert!(!shown.contains("LEAKCHECK"), "{shown}");
+    }
+
+    /// `C:\Models\<RLO>…` can show as another folder than the one it opens.
+    #[test]
+    fn a_name_or_folder_with_hidden_direction_marks_is_refused() {
+        let marks = "\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        for c in marks.chars() {
+            for doc in [
+                json!({"name": format!("Example{c}Org")}),
+                json!({"speech_model_source": {"folder": format!(r"C:\Models\{c}parakeet")}}),
+            ] {
+                let (s, refused) = OrgSetup::read(&doc);
+                assert!(s == OrgSetup::default(), "{doc}");
+                assert!(refused[0].to_string().contains("direction marks"), "{doc}");
+            }
+        }
+        // Hebrew itself is fine.
+        let name = json!({"name": "\u{05d0}\u{05e8}\u{05d2}\u{05d5}\u{05df} 1"});
+        assert_eq!(strict(&name), name);
     }
 
     #[test]
