@@ -412,6 +412,18 @@ body.lw-ob-open .lw-settings {
   color: var(--destructive);
 }
 
+/* ---- set up with my organization (D222) ---- */
+
+.lw-ob-org {
+  align-self: flex-start;
+}
+.lw-ob-org-step {
+  flex-wrap: wrap;
+}
+.lw-ob-org-step .lw-ob-dl {
+  padding-left: 0;
+}
+
 /* ---- model ---- */
 
 .lw-ob-note {

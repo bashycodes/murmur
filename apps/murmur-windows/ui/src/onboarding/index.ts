@@ -25,10 +25,11 @@ import { type Engine, errText, firstCleanup, has, hasCleanup, type LlmStatus, ty
 import { applyEngine, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
 import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
+import { orgStep } from "./org.js";
 import { checkReady, pressLine, recheckReady, recordPtt, renderTry, showResult, tryOpen, typePtt } from "./try.js";
 import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rerun.js";
 
-let onDone: () => void = () => {};
+let onDone: () => Promise<void> = async () => {};
 
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender(): void {
@@ -56,6 +57,7 @@ function show(s: Step): void {
   for (const p of document.querySelectorAll<HTMLElement>("#onboarding [data-ob-step]")) p.hidden = p.dataset.obStep !== s;
   const scroller = panel(s).querySelector<HTMLElement>("[data-ob-scroll]");
   if (scroller) scroller.scrollTop = 0;
+  if (s === "org") return;
   if (s === "engine") renderEngine();
   else showCounter();
   if (s === "model") {
@@ -85,6 +87,7 @@ function show(s: Step): void {
 }
 
 async function next(): Promise<void> {
+  if (st.step === "org") return orgStep.next();
   if (st.busy) return;
   st.busy = true;
   const btn = nextBtn(st.step);
@@ -120,6 +123,7 @@ function pickSource(src: ModelSource): void {
 }
 
 function back(): void {
+  if (st.step === "org") return orgStep.back();
   const list = steps();
   const i = list.indexOf(st.step);
   if (i > 0) show(list[i - 1]);
@@ -133,7 +137,12 @@ async function finish(): Promise<void> {
   }
   $<HTMLElement>("onboarding").hidden = true;
   document.body.classList.remove("lw-ob-open");
-  onDone();
+  void onDone();
+}
+
+function openOrg(go: boolean): void {
+  show("org");
+  void orgStep.open(go);
 }
 
 /** Change: back to the step of the first choice that changed. */
@@ -173,17 +182,27 @@ function initialChoices(): void {
 
 export const onboarding = {
   /** Mount the overlay (hidden) once at boot. `done` runs after Finish / Set up later. */
-  init(done: () => void): void {
+  init(done: () => Promise<void>): void {
     onDone = done;
     document.body.append(html(TEMPLATE));
     const root = $<HTMLElement>("onboarding");
     initModelStep();
+    orgStep.init({
+      reload: () => onDone(),
+      finish: () => void finish(),
+      general: () => {
+        initialChoices();
+        show("engine");
+      },
+      welcome: () => show("welcome"),
+    });
     root.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
       const act = t.closest<HTMLElement>("[data-ob]")?.dataset.ob;
       if (act === "next") void next();
       else if (act === "back") back();
       else if (act === "skip") void finish();
+      else if (act === "org") openOrg(false);
       const eng = t.closest<HTMLElement>("[data-ob-engine]")?.dataset.obEngine;
       if (eng) pickEngine(eng as Engine);
       const cl = t.closest<HTMLElement>("[data-ob-cleanup]")?.dataset.obCleanup;
@@ -301,8 +320,9 @@ export const onboarding = {
     return !$<HTMLElement>("onboarding").hidden;
   },
 
-  /** Show setup from the first step, choices filled from the saved settings. */
-  async open(): Promise<void> {
+  /** Show setup from the first step, choices filled from the saved settings.
+   *  `org`: at "Set up with my organization"; "reset" also starts it. */
+  async open(org?: "org" | "reset"): Promise<void> {
     try {
       const [info, mics] = await Promise.all([
         invoke<ModelInfo>("get_model_status"),
@@ -323,6 +343,8 @@ export const onboarding = {
     st.pick = null;
     $<HTMLElement>("onboarding").hidden = false;
     document.body.classList.add("lw-ob-open");
-    show("welcome");
+    document.querySelector<HTMLElement>('#onboarding [data-ob="org"]')!.hidden = !has("server");
+    if (org) openOrg(org === "reset");
+    else show("welcome");
   },
 };

@@ -14,7 +14,8 @@ import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
 
 export type Engine = "pc" | "server" | "cloud";
-export type Step = SetupStep;
+/** "org" is a way around the numbered steps (org.ts). */
+export type Step = SetupStep | "org";
 
 export interface LlmStatus {
   state: string;
