@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -388,11 +388,17 @@ impl KeyStore {
 
     /// Does this key still work? For a connection that is already open
     /// (D227): not a use of the key. Costs a `stat` and a look through the
-    /// ids; the file is read only when it changed.
-    pub fn is_active(&self, id: &str) -> bool {
-        let mut g = self.lock();
+    /// ids; the file is read only when it changed. Never waits: `None` while
+    /// the store is busy (saving, or waiting for another process's lock),
+    /// because every open connection asks on the async threads.
+    pub fn is_active(&self, id: &str) -> Option<bool> {
+        let mut g = match self.inner.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
         self.refresh(&mut g);
-        g.keys.keys.iter().any(|k| k.id == id && k.active())
+        Some(g.keys.keys.iter().any(|k| k.id == id && k.active()))
     }
 
     /// The client string a key's connection sent in `hello`.
@@ -514,8 +520,8 @@ impl KeyStore {
     }
 
     /// Revoke the active key with this name or id. New connections with it
-    /// get 401, open ones close within [`RECHECK`], after the dictation they
-    /// are in (D227). Refuses to revoke the last active admin key
+    /// get 401, open ones close when they next ask ([`RECHECK`]), after the
+    /// dictation they are in (D227). Refuses to revoke the last active admin key
     /// ([`KeyError::LastAdmin`]) unless `force`.
     pub fn revoke(&self, name_or_id: &str, force: bool) -> Result<KeyRef, KeyError> {
         // A name match wins over an id match (names of active keys are
@@ -1058,6 +1064,18 @@ mod tests {
             .unwrap();
         assert!(server.authenticate(&secret).is_none());
         assert!(server.authenticate(TOKEN).is_some());
+    }
+
+    /// D227: a save on a slow disk must not hold up the connections that ask.
+    #[test]
+    fn a_busy_store_answers_at_once_that_it_does_not_know() {
+        let s = KeyStore::in_memory(TOKEN);
+        let id = s.list()[0].key.id.clone();
+        let busy = s.lock();
+        assert_eq!(s.is_active(&id), None);
+        drop(busy);
+        assert_eq!(s.is_active(&id), Some(true));
+        assert_eq!(s.is_active("k-gone"), Some(false));
     }
 
     #[test]

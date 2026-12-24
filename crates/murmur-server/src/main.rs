@@ -186,8 +186,8 @@ fn main() -> ExitCode {
 }
 
 /// `murmur-server keys …` (D38). Works on the same files as the running
-/// server, which picks the change up on the next connection, and within
-/// [`murmur_server::keys::RECHECK`] for the open ones.
+/// server, which picks the change up on the next connection, and when the
+/// open ones next ask ([`murmur_server::keys::RECHECK`]).
 fn keys(a: &Args) -> ExitCode {
     let run = || -> Result<(), String> {
         let c = load_unchecked(a)?;

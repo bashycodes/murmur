@@ -619,7 +619,8 @@ impl Counted {
             return false;
         }
         self.checked = Instant::now();
-        self.key.as_ref().is_some_and(|(k, id)| !k.is_active(id))
+        let active = self.key.as_ref().and_then(|(k, id)| k.is_active(id));
+        active == Some(false)
     }
 }
 

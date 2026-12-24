@@ -9,10 +9,12 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use common::*;
+use futures_util::{SinkExt, StreamExt};
 use murmur_core::config::SessionConfig;
 use murmur_protocol::{ClientMsg, ServerMsg};
-use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, OWNER, USAGE_FILE};
+use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, LOCK_FILE, OWNER, USAGE_FILE};
 use murmur_server::Config;
+use tokio_tungstenite::tungstenite::Message;
 
 /// A config as an upgraded install has it: `token_file` + a state dir.
 fn file_cfg(dir: &Path) -> Config {
@@ -175,6 +177,49 @@ async fn a_broken_keys_file_disconnects_nobody() {
     std::fs::write(&file, &good).unwrap();
     cli(d.path()).revoke("phone", false).unwrap();
     closed_as_revoked(&mut open).await;
+    s.kill();
+}
+
+/// While the key store waits (a slow disk, another process writing), open
+/// connections go on being served and stay. As many threads as the server
+/// has, and as many connections.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_key_store_holds_up_and_disconnects_nobody() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(file_cfg(d.path())).await;
+    let mut open = [session(s.addr()).await, session(s.addr()).await];
+    let lock = std::fs::File::create(d.path().join("state").join(LOCK_FILE)).unwrap();
+    lock.lock().unwrap();
+    // Lets go by itself: checks that wait would stop this test's timers too.
+    let (answered, all) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = all.recv_timeout(murmur_server::keys::RECHECK * 5);
+        drop(lock);
+    });
+    let store = s.keys().unwrap().clone();
+    let add = std::thread::spawn(move || store.add("laptop", false).unwrap());
+    after_the_check().await;
+    for ws in &mut open {
+        ws.send(Message::Ping(Default::default())).await.unwrap();
+        let answer = async {
+            loop {
+                match ws.next().await {
+                    Some(Ok(Message::Pong(_))) => break,
+                    Some(Ok(Message::Ping(_))) => {}
+                    other => panic!("expected a pong, got {other:?}"),
+                }
+            }
+        };
+        let limit = Duration::from_secs(5);
+        tokio::time::timeout(limit, answer).await.expect("a pong");
+    }
+    assert!(!add.is_finished(), "the store is still waiting");
+    answered.send(()).expect("answers before the lock let go");
+    add.join().unwrap();
+    after_the_check().await;
+    for ws in &mut open {
+        dictate(ws, 1, 300).await;
+    }
     s.kill();
 }
 
