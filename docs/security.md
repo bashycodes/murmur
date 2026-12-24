@@ -16,6 +16,7 @@ set it up: `docs/server-setup.md`.
 | An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later. Several copies behind one address can still get past this, see below |
 | A hostile or broken AI server | Redirects are not followed, so a key goes to the configured address only. The answer's body is never read and nothing from it is logged or passed on. An AI server that is down is not a failed sign-in, so it locks nobody out |
 | Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
+| Leaking a Murmur key to the AI server | People type either key in one field (D222), so this route gets Murmur keys too. One of this server's own, active or revoked, is refused before the AI server is asked. An active one is no guess and doesn't count towards the lockout |
 | Leaking the AI key | It is in the request body and in the `Authorization` header to the AI server, never in an address. It is not stored, logged or repeated in an answer, also not when the request can't be read |
 | A hostile app | The new key is never an admin key. The device name is cut to letters, digits, dots and dashes behind `signin-`, so it can't pass for a key an admin made. At most 1000 of these keys are kept, revoked ones included, so the admins' key page always loads |
 | A web page in someone's browser | The request must be `application/json`, which a page may not send to another server without its permission, and murmur-server never gives it |
@@ -49,6 +50,9 @@ Known limits:
 - Someone with one working AI key can invent devices until the 1000 are used
   up, in about half an hour, and anybody can use up the 30 a minute. Both stop
   only new sign-ins. In that half hour the made-up devices also push out the
+- A Murmur key this server has no record of still reaches the AI server when it
+  is typed for signing in: another server's, or an old one of a device that
+  signed in again.
   record of every revoked sign-in key. Those keys stay dead; the server's log
   has a line with the id of each one.
 - Addresses are all the lockout sees: behind a reverse proxy everyone shares

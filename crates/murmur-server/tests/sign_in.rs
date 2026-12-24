@@ -511,6 +511,32 @@ async fn a_bad_or_slow_request_is_refused_without_asking_anyone() {
     s.kill();
 }
 
+/// The apps have one field for both kinds of key (D222).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_murmur_key_is_refused_and_never_reaches_the_ai_server() {
+    // Down: an active key gets its answer all the same.
+    let ai = MockServer::fixed(Reply::raw(500, ""));
+    let s = start(throttled(ai.url(""), 2)).await;
+    let keys = s.keys().unwrap();
+    let (_, mine) = keys.add("phone", false).unwrap();
+    let (old, revoked) = keys.add("old-phone", false).unwrap();
+    keys.revoke(&old.id, false).unwrap();
+    for key in [TOKEN, &mine, TOKEN, &mine] {
+        let r = sign_in(&s, key, 1).await;
+        assert_eq!(r.err(), refused(401, code::UNAUTHORIZED));
+    }
+    // Four refusals, but no guess: the address isn't locked out.
+    assert_eq!(get(&s, "/v1/whoami", &mine).await, 200);
+    // A revoked one counts, as on every other route.
+    for _ in 0..2 {
+        let r = sign_in(&s, &revoked, 1).await;
+        assert_eq!(r.err(), refused(401, code::UNAUTHORIZED));
+    }
+    assert_eq!(get(&s, "/v1/whoami", &mine).await, 429);
+    assert_eq!(ai.count(), 0);
+    s.kill();
+}
+
 fn run(conf: &Path, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_murmur-server"));
     c.args(args).arg("--config").arg(conf);

@@ -355,6 +355,17 @@ impl KeyStore {
         hit
     }
 
+    /// Is this one of this server's own keys, and if so is it active? Unlike
+    /// [`Self::authenticate`] it isn't a use of the key.
+    pub fn is_ours(&self, secret: &str) -> Option<bool> {
+        let h = sha256_hex(secret);
+        let mut g = self.lock();
+        self.refresh(&mut g);
+        let ours = g.keys.keys.iter();
+        let ours = ours.filter(|k| ct_eq(h.as_bytes(), k.hash.as_bytes()));
+        ours.map(Key::active).max()
+    }
+
     /// The client string a key's connection sent in `hello`.
     pub fn record_client(&self, id: &str, client: &str) {
         let mut g = self.lock();
