@@ -246,7 +246,7 @@ fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
         .map(|f| Field {
             name: f.name.trim().into(),
             hint: f.hint.trim().into(),
-            contact: f.contact,
+            ..f
         })
         .collect();
     murmur_core::actions::check_interpret(prompt, &fields)?;
@@ -256,12 +256,22 @@ fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
     }))
 }
 
-/// `[ai →] sink`: the AI step keeps `old`'s id and unknown keys when there was one.
+/// `[ai →] sink`: the AI step keeps `old`'s id and unknown keys when there was
+/// one, and each field those of `old`'s field with its name.
 fn linear(ai: Option<StepKind>, old: Option<Step>, mut sink: Step) -> Vec<Step> {
     sink.next.clear();
-    let Some(kind) = ai else {
+    let Some(mut kind) = ai else {
         return vec![sink];
     };
+    if let (StepKind::Interpret { fields, .. }, Some(StepKind::Interpret { fields: was, .. })) =
+        (&mut kind, old.as_ref().map(|s| &s.kind))
+    {
+        for f in fields {
+            if let Some(w) = was.iter().find(|w| w.name.trim() == f.name) {
+                f.extra = w.extra.clone();
+            }
+        }
+    }
     let mut s = old.unwrap_or_else(|| Step {
         id: AI_ID.into(),
         kind: StepKind::Unknown,
@@ -1004,6 +1014,31 @@ mod tests {
         assert_eq!(
             a["steps"][1]["url"],
             "http://192.168.1.20:5678/webhook/tasks"
+        );
+    }
+
+    #[test]
+    fn an_edit_keeps_a_fields_unknown_entries_by_its_name() {
+        let t = task(&items(WINDOWS));
+        let mut block = v(WINDOWS);
+        let newer = json!([{"name":"title","from_a_newer_app":{"a":1}},{"name":"due","hint":"a date","b":2}]);
+        block["items"][2]["steps"][0]["fields"] = newer.clone();
+        let put = |fields: Value| {
+            let edit = json!({"op":"put","id":t["id"],"name":"Add a task","enabled":true,"sink":"webhook",
+                "url":"http://192.168.1.20:5678/webhook/tasks","ai":{"prompt":"A task.","fields":fields}});
+            let r = v(&save(&block.to_string(), &edit.to_string()));
+            assert_eq!(r["ok"], true, "{r}");
+            v(r["json"].as_str().unwrap())["items"][2]["steps"][0]["fields"].clone()
+        };
+        // The phone's editor sends only what it shows.
+        assert_eq!(
+            put(json!([{"name":"title"},{"name":"due","hint":"a date"}])),
+            newer
+        );
+        assert_eq!(
+            put(json!([{"name":"when"},{"name":" title ","hint":"short"}])),
+            json!([{"name":"when"},{"name":"title","hint":"short","from_a_newer_app":{"a":1}}]),
+            "another name is another field"
         );
     }
 

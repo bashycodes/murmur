@@ -232,6 +232,7 @@ sudo murmur-server keys add laptop --admin   # admin keys can manage keys from t
 sudo murmur-server keys list                 # name, id, admin, created, last used, last connected, client, dictations, audio minutes, downloads
 sudo murmur-server keys revoke phone         # by name or id
 sudo murmur-server keys revoke owner --force # --force: even the last admin key
+sudo murmur-server keys revoke --sign-in-keys # every key made by AI key sign-in, see below
 ```
 
 With an admin key saved in the Windows app, Settings → **Users & keys** does
@@ -263,7 +264,8 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
   even though root has no `$STATE_DIRECTORY`; it hands the files to the
   service user so the service can read them.
 * Revoke: the next connection or health check with that key gets 401. A
-  session that is already open finishes.
+  connection that is already open stays until it closes (after 120 s without
+  use, `idle_timeout_s`); restart the server to cut it off at once.
 * The key id (`k-` + 16 hex digits) is stable and never reused; the log's
   `connected` and `result` lines carry it, never the secret.
 
@@ -291,6 +293,12 @@ and costs nothing.
   longest ago makes room, and with none revoked nobody new can sign in. One
   person with a working AI key can make up 1000 devices in about half an hour;
   revoke them to make room.
+* `murmur-server keys revoke --sign-in-keys` revokes all of these keys at once,
+  for when you can't tell whose is whose. It says how many there are and asks
+  first; `--yes` skips the question and is needed without a terminal, as in a
+  script or `docker exec` without `-it`. Admin keys and keys added by name
+  stay, also one called `signin-…`. People whose AI key still works sign in
+  again.
 * `keys.json` holds a hash of the app's random device id with the key. The AI
   key is not stored or logged anywhere.
 * A person whose AI key is limited to certain routes needs `/v1/models` among

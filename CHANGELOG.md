@@ -23,6 +23,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
 - murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. The Windows and Android apps use it.
+- murmur-server: `keys revoke --sign-in-keys` revokes every key made by AI key sign-in at once, after saying how many and asking (`--yes` skips the question). Admin keys and keys added by name stay.
 - Windows: the other people on a call are told apart as Speaker 1, Speaker 2 and so on in a meeting's transcript, copied text and summary, once you get the speaker model (Settings › Speech to text › Advanced › Speaker labels, 107 MB). It runs on this PC after the meeting; a voice it isn't sure of stays Others, and meetings already transcribed stay as they are.
 - Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
 - Windows, Meetings: edit the prompt your meeting summaries are written with (Settings › Functions › Summaries › Summary prompt). The next summary or Regenerate uses it on every engine, and Reset brings Murmur's prompt back. A Murmur server from before this version keeps its own prompt and the summary says so.
@@ -36,6 +37,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows, Meetings: with a larger AI model on a Murmur server, a long meeting's notes are shortened as often as needed, instead of failing as "the meeting is too long" after three rounds.
 - Plugins: importing a file over a plugin that is on now switches it off, unless only its icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
+- Windows Plugins: saving a plugin in the editor keeps an AI field's contact mark from the phone, unless you rename the field.
 - Windows: a meeting held mostly in one language no longer comes out with some lines in another; those parts are transcribed again in the meeting's main language.
 - Windows: a meeting no longer opens again by itself just after you go back to the list.
 - AI on OpenRouter or your own AI server: a call Murmur stops itself, such as a meeting summary that makes way for a dictation, no longer turns AI cleanup off for the next 5 to 60 seconds.

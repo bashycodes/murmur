@@ -23,7 +23,7 @@ import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
 import { arrowKeys, initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, held, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, newerStep, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, held, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, newerStep, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sameJson, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -684,6 +684,9 @@ let nameChecked = false;
 const kindStash = new Map();
 /** Steps that had a Body while the editor is open: clearing it keeps the box. */
 const hadBody = new Set();
+/** Each step's fields as opened or last saved: a line cut and put back, or a
+ *  name typed again, keeps what the box doesn't show. */
+let keptFields = new Map();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger = null;
 function selStep() {
@@ -1030,6 +1033,9 @@ function showUseWhen() {
     $("va_use_when").placeholder = useWhenHint(draft.template, draft.name);
     $("va_use_warn").hidden = !!draft.use_when?.trim();
 }
+function keepFields() {
+    keptFields = new Map(draft.steps.map((s) => [s.id, s.fields ?? []]));
+}
 /** Edit action `id`, or a new one (`start`: a picked template's graph). */
 function open(id, start = blankAction) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
@@ -1063,6 +1069,7 @@ function open(id, start = blankAction) {
     showInspector();
     kindStash.clear();
     hadBody.clear();
+    keepFields();
     showEditor(true);
     $("va_name").focus();
 }
@@ -1078,7 +1085,7 @@ function showEditor(on) {
 }
 /** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor() {
-    if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
+    if (!sameJson(pristine, draft) && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
         return;
     showEditor(false);
 }
@@ -1166,6 +1173,7 @@ async function saveEditor() {
     openedAs = JSON.stringify(a);
     draft = structuredClone(a);
     pristine = JSON.stringify(draft);
+    keepFields();
     $("va_title").textContent = "Edit plugin";
     $("va_delete").hidden = false;
     $("va_enabled").checked = a.enabled;
@@ -1443,7 +1451,7 @@ export const pluginsPage = {
                 return;
             router.go("plugins");
             // An open draft with changes stays: opening another plugin would lose them.
-            if ($("va_editor").hidden || JSON.stringify(draft) === pristine)
+            if ($("va_editor").hidden || sameJson(pristine, draft))
                 open(id);
             else if (id !== draft.id)
                 flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
@@ -1523,7 +1531,7 @@ export const pluginsPage = {
             drawGraph();
         });
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
+        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, keptFields.get(sel)) }));
         listen("va_url", "input", (t) => edit({ url: t.value }));
         listen("va_body", "input", (t) => {
             // Not saved when empty, as the backend writes it.
@@ -1536,6 +1544,7 @@ export const pluginsPage = {
         listen("va_trigger", "change", (t) => switchTrigger(t.value));
         listen("va_step_del", "click", () => {
             kindStash.delete(sel);
+            keptFields.delete(sel);
             draft = removeStep(draft, sel);
             select(TRIGGER_NODE);
             $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();

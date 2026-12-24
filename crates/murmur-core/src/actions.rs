@@ -253,6 +253,9 @@ pub struct Field {
     /// only when set; the PC reads it as a plain field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contact: bool,
+    /// Entries a newer build added: kept so a save here doesn't drop them.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// A step as stored: `kind` and its fields sit next to `id` and `next`.
@@ -1117,6 +1120,7 @@ pub fn route_step(offered: &[&Action]) -> (String, Vec<Field>) {
                     name,
                     hint: cut(&f.hint, MAX_FIELD_NAME_CHARS),
                     contact: f.contact,
+                    ..Default::default()
                 }));
             }
         }
@@ -1366,6 +1370,13 @@ mod tests {
         assert_eq!(a.extra["colour"], "teal");
         assert!(!a.runnable());
         same_json(&serde_json::to_string(&v).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_newer_builds_entry_in_an_ai_field_is_saved_back() {
+        let saved = r#"[{"name":"to","contact":true,"from_a_newer_app":{"a":1}},{"name":"x"}]"#;
+        let f: Vec<Field> = serde_json::from_str(saved).unwrap();
+        same_json(&serde_json::to_string(&f).unwrap(), saved);
     }
 
     #[test]
