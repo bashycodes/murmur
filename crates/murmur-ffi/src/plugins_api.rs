@@ -246,7 +246,7 @@ fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
         .map(|f| Field {
             name: f.name.trim().into(),
             hint: f.hint.trim().into(),
-            contact: f.contact,
+            ..f
         })
         .collect();
     murmur_core::actions::check_interpret(prompt, &fields)?;
