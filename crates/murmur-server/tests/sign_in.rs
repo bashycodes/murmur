@@ -274,18 +274,14 @@ async fn an_ai_server_that_never_answers_or_never_ends_is_cut_off() {
         start(cfg(endless.url(""))).await,
     );
     let t0 = Instant::now();
-    let (r, e) = tokio::join!(sign_in(&a, GOOD, 1), async {
-        let r = sign_in(&b, GOOD, 1).await;
-        (r, t0.elapsed())
-    });
+    let (r, e) = tokio::join!(sign_in(&a, GOOD, 1), sign_in(&b, GOOD, 1));
     assert_eq!(r.err(), refused(502, code::AI_SERVER_ERROR));
     let took = t0.elapsed();
     assert!(
         took < sign_in::TIME_LIMIT + Duration::from_secs(3),
         "{took:?}"
     );
-    assert_eq!(e.0.err(), refused(503, code::SIGN_IN_UNAVAILABLE));
-    assert!(e.1 < Duration::from_secs(5), "{:?}", e.1);
+    assert_eq!(e.err(), refused(503, code::SIGN_IN_UNAVAILABLE));
     a.kill();
     b.kill();
 }

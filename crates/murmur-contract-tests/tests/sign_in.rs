@@ -92,8 +92,9 @@ fn the_most_devices_there_can_be_still_fit_the_admins_page() {
         for n in 0..MAX_SIGNED_IN {
             let name = format!("{n:04}{}", "x".repeat(60));
             let (k, _) = keys.sign_in(&device(round, n), &name).unwrap();
-            // What a hostile app can make the longest in JSON.
-            keys.record_client(&k.id, &"\u{1}\u{1f600}".repeat(64));
+            // What a hostile app can make the longest in JSON: 128 emoji are
+            // kept, the control characters between them are not.
+            keys.record_client(&k.id, &"\u{1}\u{1f600}".repeat(128));
             keys.record_dictation(&k.id, u64::MAX);
             keys.record_download(&k.id, u64::MAX);
         }

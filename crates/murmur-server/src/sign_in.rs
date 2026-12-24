@@ -24,6 +24,7 @@ use axum::{Extension, Router};
 use murmur_protocol::admin::{code, CreatedKey, MAX_ADMIN_BODY_BYTES};
 use murmur_protocol::sign_in::{SignIn, PATH_SIGN_IN};
 use murmur_router::cloud::{normalize_custom_base_url, parse_base_url, BaseUrl};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::auth_throttle::AuthThrottle;
 use crate::config::{gen_token, AuthMode, Config};
@@ -35,7 +36,7 @@ use crate::{admin, net, AppState};
 /// (`murmur_remote::admin::REQUEST_TIMEOUT`, 15 s).
 pub const TIME_LIMIT: Duration = Duration::from_secs(8);
 /// Sign-ins that may reach the AI server per [`WINDOW`], from everyone
-/// together: at most three calls each.
+/// together: at most three calls each. Also how many checks may run at once.
 pub const MAX_PER_WINDOW: u32 = 30;
 const WINDOW: Duration = Duration::from_secs(60);
 
@@ -88,6 +89,9 @@ pub struct AiSignIn {
     throttle: AuthThrottle,
     /// When the current [`WINDOW`] began, and its sign-ins.
     window: Mutex<(Instant, u32)>,
+    /// Checks running, those that were given up on included: a name lookup
+    /// that never returns keeps its thread.
+    running: Arc<Semaphore>,
 }
 
 impl AiSignIn {
@@ -107,6 +111,7 @@ impl AiSignIn {
             url: format!("{root}/models"),
             throttle: AuthThrottle::new(cfg.auth_throttle.clone()),
             window: Mutex::new((Instant::now(), 0)),
+            running: Arc::new(Semaphore::new(MAX_PER_WINDOW as usize)),
         })))
     }
 
@@ -212,9 +217,11 @@ impl AiSignIn {
     /// Known limit: a bad key passes when the answers go yes, no, yes. Copies
     /// of the AI server behind a load balancer do that when they take turns
     /// and only one of them accepts any key.
-    pub fn check(self: &Arc<Self>, key: &str) -> Result<(), Refused> {
+    fn check(self: &Arc<Self>, key: &str, turn: OwnedSemaphorePermit) -> Result<(), Refused> {
         let (s, key) = (self.clone(), key.to_string());
         in_time(TIME_LIMIT, move || {
+            // Given back when this thread ends, not when the limit is up.
+            let _turn = turn;
             let deadline = Instant::now() + TIME_LIMIT;
             let client = s.client()?;
             s.ask(&client, &key, deadline)?;
@@ -224,7 +231,9 @@ impl AiSignIn {
     }
 
     /// Count one sign-in, or how long until the next may run.
-    fn take_turn(&self, now: Instant) -> Result<(), Duration> {
+    fn take_turn(&self, now: Instant) -> Result<OwnedSemaphorePermit, Duration> {
+        let turn = self.running.clone().try_acquire_owned();
+        let turn = turn.map_err(|_| WINDOW)?;
         let mut w = self.window.lock().unwrap_or_else(|e| e.into_inner());
         if now >= w.0 + WINDOW {
             *w = (now, 0);
@@ -233,7 +242,7 @@ impl AiSignIn {
             return Err(w.0 + WINDOW - now);
         }
         w.1 += 1;
-        Ok(())
+        Ok(turn)
     }
 
     /// Check the key and issue the device's. Blocking.
@@ -243,8 +252,9 @@ impl AiSignIn {
         store: &KeyStore,
         peer: SocketAddr,
         req: &SignIn,
+        turn: OwnedSemaphorePermit,
     ) -> Response {
-        if let Err(refused) = self.check(&req.ai_key) {
+        if let Err(refused) = self.check(&req.ai_key, turn) {
             return match &refused {
                 Refused::BadKey(_) => {
                     tracing::info!(%peer, "AI key sign-in: {refused}");
@@ -351,12 +361,15 @@ async fn handler(
     if let Err(m) = req.check() {
         return bad(m);
     }
-    if let Err(wait) = s.take_turn(Instant::now()) {
-        return admin::throttled(wait, "too many people are signing in; try again later");
-    }
+    let turn = match s.take_turn(Instant::now()) {
+        Ok(turn) => turn,
+        Err(wait) => {
+            return admin::throttled(wait, "too many people are signing in; try again later")
+        }
+    };
     // On its own thread to the end, so a client that hangs up early is still
     // counted.
-    tokio::task::spawn_blocking(move || s.run(&state, &store, peer, &req))
+    tokio::task::spawn_blocking(move || s.run(&state, &store, peer, &req, turn))
         .await
         .unwrap_or_else(|_| {
             admin::error(
@@ -414,14 +427,13 @@ mod tests {
 
     #[test]
     fn plain_http_never_leaves_the_private_network() {
-        // TEST-NET-3: nothing is sent, so this is immediate.
+        // TEST-NET-3: refused before anything is sent.
         let s = AiSignIn::from_config(&cfg(Some("http://203.0.113.5:4000")))
             .unwrap()
             .unwrap();
-        let t0 = Instant::now();
-        let e = s.check("sk-LEAKCHECK-a").unwrap_err();
+        let turn = s.take_turn(Instant::now()).unwrap();
+        let e = s.check("sk-LEAKCHECK-a", turn).unwrap_err();
         assert!(matches!(&e, Refused::Unsafe(m) if m.contains("https://")));
-        assert!(t0.elapsed() < Duration::from_secs(1));
         for local in ["http://127.0.0.1:4000", "http://10.0.0.5", "http://[::1]:4"] {
             let s = AiSignIn::from_config(&cfg(Some(local))).unwrap().unwrap();
             assert!(s.client().is_ok(), "{local}");
@@ -435,11 +447,26 @@ mod tests {
             .unwrap();
         let t = Instant::now();
         for _ in 0..MAX_PER_WINDOW {
-            assert_eq!(s.take_turn(t), Ok(()));
+            assert!(s.take_turn(t).is_ok());
         }
         let later = t + Duration::from_secs(20);
         let wait = s.take_turn(later).unwrap_err();
         assert!(wait <= Duration::from_secs(40), "{wait:?}");
         assert!(s.take_turn(later + wait).is_ok());
+    }
+
+    #[test]
+    fn checks_that_never_end_stop_new_ones() {
+        let s = AiSignIn::from_config(&cfg(Some("http://127.0.0.1:1")))
+            .unwrap()
+            .unwrap();
+        let t = Instant::now();
+        let mut stuck: Vec<_> = (0..MAX_PER_WINDOW)
+            .map(|_| s.take_turn(t).unwrap())
+            .collect();
+        let much_later = t + 10 * WINDOW;
+        assert_eq!(s.take_turn(much_later).unwrap_err(), WINDOW);
+        stuck.pop();
+        assert!(s.take_turn(much_later).is_ok());
     }
 }

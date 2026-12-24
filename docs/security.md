@@ -12,7 +12,7 @@ set it up: `docs/server-setup.md`.
 | Abuse | What stops it |
 |---|---|
 | Guessing AI keys | A refused key counts towards the lockout for wrong keys (D112: 10 in a minute lock the address out of every route, longer each time), and in a second count that locks only sign-in. A good key of your own resets neither while you guess. Hanging up early still counts. At most 30 sign-ins a minute from everybody together |
-| Flooding the AI server | The same 30 a minute, at most 3 calls each, all within 8 s, looking up its name included. A bad key costs one call; a locked out address and a malformed request cost none |
+| Flooding the AI server | The same 30 a minute, at most 3 calls each, all within 8 s, looking up its name included. At most 30 checks run at once, so name lookups that hang can't pile up. A bad key costs one call; a locked out address and a malformed request cost none |
 | An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later. Several copies behind one address can still get past this, see below |
 | A hostile or broken AI server | Redirects are not followed, so a key goes to the configured address only. The answer's body is never read and nothing from it is logged or passed on. An AI server that is down is not a failed sign-in, so it locks nobody out |
 | Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
@@ -42,7 +42,9 @@ Known limits:
 - A LiteLLM key that is over its budget still signs in.
 - Someone with one working AI key can invent devices until the 1000 are used
   up, in about half an hour, and anybody can use up the 30 a minute. Both stop
-  only new sign-ins.
+  only new sign-ins. In that half hour the made-up devices also push out the
+  record of every revoked sign-in key. Those keys stay dead; the server's log
+  has a line with the id of each one.
 - Addresses are all the lockout sees: behind a reverse proxy everyone shares
   the proxy's, and one on the same machine is never locked out (D112). Then,
   or with `max_failures = 0`, only the 30 a minute limits guessing. Tries sent

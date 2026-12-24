@@ -241,9 +241,13 @@ impl KeyStore {
         if let Some(t) = token {
             changed = import_token(&mut keys, t);
         }
-        let usage = read_json::<UsageFile>(&dir.join(USAGE_FILE))?
+        let mut usage = read_json::<UsageFile>(&dir.join(USAGE_FILE))?
             .map(|u| u.usage)
             .unwrap_or_default();
+        // An older server saved them as they came.
+        for client in usage.values_mut().filter_map(|u| u.client.as_mut()) {
+            *client = clean_client(client);
+        }
         let s = Self {
             dir: Some(dir.to_path_buf()),
             inner: Mutex::new(Inner {
@@ -355,13 +359,7 @@ impl KeyStore {
     pub fn record_client(&self, id: &str, client: &str) {
         let mut g = self.lock();
         let u = g.usage.entry(id.to_string()).or_default();
-        // The client chose it: control characters could steer the terminal
-        // `keys list` prints to.
-        let client: String = client
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(128)
-            .collect();
+        let client = clean_client(client);
         if u.client.as_deref() != Some(client.as_str()) {
             u.client = Some(client);
             g.dirty = true;
@@ -425,7 +423,7 @@ impl KeyStore {
     /// A key for a device whose AI key was just accepted (D220), never an
     /// admin key. A device that already has an active one keeps its record
     /// (id, name, usage) and gets a new secret; the old one stops working.
-    /// At [`MAX_SIGNED_IN`] the oldest revoked one makes room.
+    /// At [`MAX_SIGNED_IN`] the one revoked longest ago makes room.
     /// `device_name` is untrusted: only [`signed_in_name`] shows it.
     pub fn sign_in(
         &self,
@@ -444,12 +442,13 @@ impl KeyStore {
             }
             let signed_in = |k: &Key| k.device.is_some();
             if keys.keys.iter().filter(|k| signed_in(k)).count() >= MAX_SIGNED_IN {
-                let revoked = |k: &Key| signed_in(k) && !k.active();
-                let i = keys.keys.iter().position(revoked).ok_or_else(|| {
-                    KeyError::TooMany(format!(
+                let revoked = keys.keys.iter().enumerate();
+                let revoked = revoked.filter(|(_, k)| signed_in(k) && !k.active());
+                let Some((i, _)) = revoked.min_by_key(|(_, k)| k.revoked) else {
+                    return Err(KeyError::TooMany(format!(
                         "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
-                    ))
-                })?;
+                    )));
+                };
                 dropped = Some(keys.keys.remove(i).id);
             }
             let key = Key {
@@ -467,6 +466,7 @@ impl KeyStore {
             Ok(r)
         })?;
         if let Some(id) = dropped {
+            tracing::info!(key = %id, "AI key sign-in: record of a revoked key dropped to make room");
             let mut g = self.lock();
             g.dirty |= g.usage.remove(&id).is_some();
         }
@@ -692,6 +692,13 @@ fn signed_in_name(keys: &KeysFile, device_name: &str) -> String {
         .expect("an endless list")
 }
 
+/// A client string as kept: at most 128 characters. The client chose it, and
+/// control characters could steer the terminal `keys list` prints to.
+fn clean_client(client: &str) -> String {
+    let shown = client.chars().filter(|c| !c.is_control());
+    shown.take(128).collect()
+}
+
 fn check_name(name: &str) -> Result<(), KeyError> {
     let ok = !name.is_empty()
         && name.len() <= 64
@@ -857,6 +864,41 @@ mod tests {
             let _ = p;
             0o600
         }
+    }
+
+    #[test]
+    fn the_key_revoked_longest_ago_makes_room() {
+        let s = KeyStore::in_memory(TOKEN);
+        let add = |n: usize| s.sign_in(&format!("synthetic-device-{n:08}"), &format!("d{n}"));
+        let ids: Vec<String> = (0..MAX_SIGNED_IN).map(|n| add(n).unwrap().0.id).collect();
+        assert!(matches!(add(MAX_SIGNED_IN), Err(KeyError::TooMany(_))));
+        // The one created first was revoked last.
+        for (n, when) in [(0, 300), (5, 100), (9, 200)] {
+            s.revoke_id(&ids[n], false).unwrap();
+            let mut g = s.lock();
+            let k = g.keys.keys.iter_mut().find(|k| k.id == ids[n]).unwrap();
+            k.revoked = Some(when);
+        }
+        for (new, gone) in [(1, 5), (2, 9), (3, 0)] {
+            add(MAX_SIGNED_IN + new).unwrap();
+            let list = s.list();
+            assert_eq!(list.len(), MAX_SIGNED_IN + 1);
+            assert!(!list.iter().any(|k| k.key.id == ids[gone]), "{gone}");
+        }
+        assert!(matches!(add(MAX_SIGNED_IN + 4), Err(KeyError::TooMany(_))));
+    }
+
+    #[test]
+    fn a_client_name_saved_by_an_older_server_loses_its_control_characters() {
+        let d = tempfile::tempdir().unwrap();
+        let usage = r#"{"version": 1, "usage": {"ID": {"client": "phone\u001b[2J\u0007 1.0"}}}"#;
+        let id = KeyStore::open(d.path(), Some(TOKEN)).unwrap().list()[0]
+            .key
+            .id
+            .clone();
+        std::fs::write(d.path().join(USAGE_FILE), usage.replace("ID", &id)).unwrap();
+        let s = KeyStore::open(d.path(), None).unwrap();
+        assert_eq!(s.list()[0].usage.client.as_deref(), Some("phone[2J 1.0"));
     }
 
     #[test]

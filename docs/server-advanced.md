@@ -279,17 +279,18 @@ and costs nothing.
 * Every sign-in also tries a made-up key, which the AI server must refuse,
   and then the person's key again. A bad key stops at the first call.
 * At most 30 sign-ins a minute from everybody together, and 8 s for each one's
-  check, looking up the AI server's name included. Redirects are not followed, and no proxy is used. An `https://` AI server with a
-  private certificate authority: add it to the system's store, or point
-  `SSL_CERT_FILE` at a file with your authorities.
+  check, looking up the AI server's name included. Redirects are not followed,
+  and no proxy is used. An `https://` AI server with a private certificate
+  authority: add it to the system's store, or point `SSL_CERT_FILE` at a file
+  with your authorities.
 * The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
   admin key. Signing in again on the same device keeps the key's name, id and
   usage and replaces its secret; the old secret stops working. A reinstalled
   app is a new device, so its old key stays until you revoke it. The server
-  keeps at most 1000 of these keys, revoked ones included: the oldest revoked
-  one makes room, and with none revoked nobody new can sign in. One person with
-  a working AI key can make up 1000 devices in about half an hour; revoke them
-  to make room.
+  keeps at most 1000 of these keys, revoked ones included: the one revoked
+  longest ago makes room, and with none revoked nobody new can sign in. One
+  person with a working AI key can make up 1000 devices in about half an hour;
+  revoke them to make room.
 * `keys.json` holds a hash of the app's random device id with the key. The AI
   key is not stored or logged anywhere.
 * A person whose AI key is limited to certain routes needs `/v1/models` among
