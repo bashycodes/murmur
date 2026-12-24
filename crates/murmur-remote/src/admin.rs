@@ -121,6 +121,16 @@ impl AdminClient {
             })
     }
 
+    /// The server's plugins file (D224, any active key), as sent:
+    /// [`murmur_protocol::plugins::read`] reads it. `etag` and `Ok(None)` as
+    /// [`Self::team_dictionary`].
+    pub fn plugins(
+        &self,
+        etag: Option<&str>,
+    ) -> Result<Option<(serde_json::Value, Option<String>)>, AdminError> {
+        self.get_tagged(murmur_protocol::plugins::PATH_PLUGINS, etag)
+    }
+
     /// Swap the person's AI key for a Murmur key of this device (D220).
     /// This client's own key isn't needed and isn't sent. The answer's
     /// `secret` is the new key; an earlier one of the same `device_id` has
