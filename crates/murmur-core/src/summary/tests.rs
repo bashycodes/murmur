@@ -452,13 +452,13 @@ fn cancel_stops_the_call() {
     assert!(t0.elapsed() < Duration::from_secs(2));
 }
 
-/// Every request Murmur's own prompt makes, as the engines get it: the
-/// chat messages, the output budget and the wire form for the server.
-fn default_requests() -> String {
+/// Every request a prompt makes, as the engines get it: the chat messages,
+/// the output budget and the wire form for the server.
+fn requests(custom: Option<&str>) -> String {
     let mut all = Vec::new();
     for task in [CleanTask::MeetingSummary, CleanTask::MeetingNotes] {
         for lang in [Some("en"), Some("he"), None] {
-            let p = build_prompt(task, "Me: hello", lang, None);
+            let p = build_prompt(task, "Me: hello", lang, custom);
             all.push(serde_json::json!({
                 "messages": p.messages(),
                 "budget": p.transcript,
@@ -469,20 +469,23 @@ fn default_requests() -> String {
     serde_json::to_string_pretty(&all).unwrap() + "\n"
 }
 
-/// D216: without an edited prompt nothing changes. The fixture was written
-/// by the code before the setting existed; after a deliberate change to
-/// Murmur's prompt, rewrite it with `MURMUR_REGEN_FIXTURES=1`.
+/// A setting nobody used changes no request. Each fixture was written by the
+/// code before the next setting existed: Murmur's own prompt before D216, an
+/// edited one before D221. After a deliberate change to the prompt, rewrite
+/// them with `MURMUR_REGEN_FIXTURES=1`.
 #[test]
-fn the_default_prompt_makes_the_same_requests_as_before_the_setting() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/fixtures/summary/default-requests.json"
-    );
-    if std::env::var_os("MURMUR_REGEN_FIXTURES").is_some() {
-        std::fs::write(path, default_requests()).unwrap();
+fn unused_settings_leave_the_requests_as_they_were() {
+    for (name, custom) in [("default", None), ("edited", Some(RISKS))] {
+        let path = format!(
+            "{}/fixtures/summary/{name}-requests.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        if std::env::var_os("MURMUR_REGEN_FIXTURES").is_some() {
+            std::fs::write(&path, requests(custom)).unwrap();
+        }
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(requests(custom), before.replace("\r\n", "\n"), "{name}");
     }
-    let before = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-    assert_eq!(default_requests(), before);
 }
 
 const RISKS: &str = "List only the risks, and who watches each one.";
