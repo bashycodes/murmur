@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use murmur_core::asr::MockAsr;
+use murmur_core::cleanup::{CleanRequest, CleanTask};
 use murmur_core::config::{AppCategory, Platform};
 use murmur_core::dictionary::{DictEntry, Dictionary};
 use murmur_core::{CommitResult, MurmurCore};
@@ -183,6 +184,20 @@ fn client_cases() -> Vec<(&'static str, ClientMsg)> {
             ClientMsg::Clean {
                 id: 5,
                 req: Box::new(translate_request()),
+            },
+        ),
+        (
+            "client_clean_summary_prompt",
+            ClientMsg::Clean {
+                id: 6,
+                req: Box::new(CleanRequest {
+                    text: "Me: the review moves to Monday\nOthers: I will send the agenda".into(),
+                    language: Some("en".into()),
+                    timeout_ms: 120_000,
+                    task: CleanTask::MeetingSummary,
+                    summary_prompt: Some("List only the risks.".into()),
+                    ..Default::default()
+                }),
             },
         ),
         ("client_commit", ClientMsg::Commit { sid: 7 }),

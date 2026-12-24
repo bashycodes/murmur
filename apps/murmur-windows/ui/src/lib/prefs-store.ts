@@ -74,6 +74,8 @@ export interface Prefs {
   learn_from_edits: boolean;
   /** Notetaker meeting detection (D48): off (default) / ask / auto. */
   meeting_detection?: "off" | "ask" | "auto";
+  /** The user's summary prompt; "" = Murmur's own (D216). */
+  summary_prompt?: string;
   /** First-run setup finished or skipped (false only on a fresh install). */
   onboarded?: boolean;
   /** "What's new in Murmur 2.0" not seen yet (true only after an upgrade from 1.x, D181). */

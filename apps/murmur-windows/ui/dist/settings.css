@@ -320,6 +320,19 @@ dialog::backdrop {
   flex-wrap: wrap;
   max-width: 60%;
 }
+/* A long text field under its title instead of beside it. */
+.fl-row[data-stacked] {
+  flex-direction: column;
+  align-items: stretch;
+}
+.fl-row[data-stacked] .fl-row-control {
+  max-width: none;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.fl-row[data-stacked] textarea {
+  width: 100%;
+}
 .fl-row-title:empty,
 .fl-row-desc:empty {
   display: none;

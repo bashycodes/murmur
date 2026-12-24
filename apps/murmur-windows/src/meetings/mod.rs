@@ -84,12 +84,16 @@ pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// moment (D53); `None` = no AI engine is on.
 pub type SummaryEngine = Arc<dyn Fn() -> Option<Arc<dyn Cleaner>> + Send + Sync>;
 
+/// The user's summary prompt at that moment (D216); `None` = Murmur's.
+pub type SummaryPrompt = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// Meeting summaries (D53): where they run and how.
 #[derive(Clone)]
 pub struct Summaries {
     pub engine: SummaryEngine,
-    /// Call timeout and the dictation flag to yield to; `cancel` is
-    /// replaced per job.
+    pub prompt: SummaryPrompt,
+    /// Call timeout and the dictation flag to yield to; `cancel` and
+    /// `prompt` are replaced per job.
     pub options: murmur_core::summary::Options,
 }
 
@@ -449,6 +453,7 @@ impl Inner {
         let input = summary_input(&m.turns);
         let opts = murmur_core::summary::Options {
             cancel,
+            prompt: (summaries.prompt)(),
             ..summaries.options.clone()
         };
         let result = murmur_core::summary::summarise((summaries.engine)(), &input, &opts);
@@ -468,6 +473,7 @@ impl Inner {
                             language: r.language.clone(),
                             engine: Some(r.engine.clone()),
                             model: r.model.clone(),
+                            prompt_ignored: r.prompt_ignored,
                             error: None,
                             made_ms: (self.wall)(),
                         };

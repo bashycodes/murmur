@@ -516,6 +516,20 @@
     { id: "note-3", title: "Ideas", preview: "Per-app engine choice? Push-to-talk on the mouse side button.", words: 11, created_ms: now - 864e5 * 8, updated_ms: now - 864e5 * 8, pinned: false, quick: false },
   ];
   let noteSeq = 4;
+  // D216: murmur_core::summary::default_prompt() and MAX_PROMPT_CHARS.
+  const SUMMARY_PROMPT = `<one or two sentences: what the meeting was about and its outcome>
+
+Key points:
+- <the main facts, numbers and arguments>
+
+Decisions:
+- <what was agreed or decided>
+
+Open questions:
+- <what was raised but not settled>
+
+Leave out a section (its heading too) that would be empty. Scale the length with the meeting: a short call gets a sentence and a few lines, a long one at most about 6 lines per section. Say each thing once, in the section it fits best. A task is only what someone agreed to do or was asked to do; one left without an owner is an open question. Its owner is the name said in the meeting, else Me or Others from the labels; without labels or a name, write the task with no owner. Plain text only: no bold, no # headings.`;
+  const SUMMARY_PROMPT_MAX = 1500;
   let meetingView = { recording: null, transcribing: null, queued: 0, warning: "" };
   let meetings = [
     { id: "m2", started_ms: now - 3600e3, duration_ms: 1520e3, app: "teams.exe", status: "done", has_audio: true, routes: { remote: 7, local: 1 }, turns: [
@@ -690,7 +704,11 @@
     },
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
+    summary_prompt_default: () => SUMMARY_PROMPT,
     set_prefs: ({ prefs: p }) => {
+      const own = (p.summary_prompt ?? "").trim();
+      if (own.length > SUMMARY_PROMPT_MAX) throw `The summary prompt is too long: ${own.length} characters, the limit is ${SUMMARY_PROMPT_MAX}`;
+      p = { ...p, summary_prompt: own === SUMMARY_PROMPT ? "" : own };
       const reload = modelKey(p) !== modelKey(prefs);
       const heChanged = p.hebrew_model !== prefs.hebrew_model;
       prefs = structuredClone(p);

@@ -30,6 +30,7 @@ const IDS = {
   // D177, D194: a function's own options sit on its page under Functions.
   "settings-fn-translate": ["translate_to"],
   "settings-fn-read-aloud": ["read_aloud_voice", "read_aloud_server_model", "read_aloud_server_voice"],
+  "settings-fn-summaries": ["summary_prompt", "summary_prompt_reset"],
   "settings-app": ["theme", "launch_at_login", "run_setup"],
 };
 

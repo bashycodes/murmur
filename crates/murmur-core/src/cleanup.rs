@@ -151,6 +151,11 @@ pub struct CleanRequest {
     /// `None` for every other task, and then never written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_language: Option<String>,
+    /// D216: the user's own summary prompt for a meeting task; `None` =
+    /// Murmur's, and then never written. A server that does not advertise
+    /// `"summary_prompt"` ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary_prompt: Option<String>,
     /// What the context was narrowed to (not sent: a receiver builds with
     /// its own scope over the context it got).
     #[serde(skip)]
@@ -173,8 +178,12 @@ impl CleanRequest {
         }
         if !self.task.is_cleanup() {
             // D53: a meeting summary step carries no field context.
-            let mut p =
-                crate::summary::build_prompt(self.task, &self.text, self.language.as_deref());
+            let mut p = crate::summary::build_prompt(
+                self.task,
+                &self.text,
+                self.language.as_deref(),
+                self.summary_prompt.as_deref(),
+            );
             if let Some(src) = p.source.as_mut() {
                 Arc::make_mut(src).timeout_ms = self.timeout_ms;
             }
@@ -380,6 +389,10 @@ pub struct CleanUsage {
     /// called. Never on the wire.
     #[serde(skip)]
     pub failed_by: Option<FailedBy>,
+    /// D216: an older server ignored [`CleanRequest::summary_prompt`] and
+    /// used its own prompt. Never on the wire.
+    #[serde(skip)]
+    pub prompt_ignored: bool,
 }
 
 /// D173: which engine failed: a cleaner's `engine()` and `destination()`.

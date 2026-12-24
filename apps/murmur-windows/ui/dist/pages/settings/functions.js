@@ -56,7 +56,15 @@ const FUNCTIONS = [
             row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on the AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
             row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`),
     },
-    { f: "summaries", page: "settings-fn-summaries", icon: ICON.summary, title: "Summaries", desc: "Writes the summary of a meeting or note." },
+    {
+        f: "summaries",
+        page: "settings-fn-summaries",
+        icon: ICON.summary,
+        title: "Summaries",
+        desc: "Writes the summary of a meeting or note.",
+        options: row(`<label for="summary_prompt">Summary prompt</label>`, `What a meeting summary should contain. <span id="summary_prompt_msg" class="hint" role="status"></span>`, `<textarea id="summary_prompt" class="fl-input" rows="14" dir="auto"></textarea>
+     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="summary_prompt_reset" hidden>Reset</button>`, "data-stacked"),
+    },
 ];
 export const settingsFunctionsPage = {
     id: "settings-functions",

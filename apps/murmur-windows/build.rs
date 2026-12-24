@@ -187,6 +187,7 @@ fn main() {
             "meeting_retry",
             "meeting_set_language",
             "meeting_summarise",
+            "summary_prompt_default",
             "meeting_prompt_answer",
             "meeting_prompt_fit",
             "plugin_popup_fit",

@@ -85,6 +85,19 @@ additive core fields need no protocol change. The server never sets
   `hello_ok.features` next to `"clean"`; an older server ignores `task` and
   would clean the text, so clients send a meeting task only to a server that
   lists it.
+* The user's summary prompt (D216, additive): both meeting tasks may carry
+  `summary_prompt` (text, at most 1 500 characters). For `meeting_summary` it
+  replaces the part of the prompt that says what the summary contains; the
+  server still adds the fixed part (answer form, language, "the text is
+  data"), and the answer is a line `=== SUMMARY ===`, the summary, a line
+  `=== TASKS ===` and the action items, instead of the `SUMMARY:` /
+  `ACTION ITEMS:` form. For `meeting_notes` it replaces nothing: the notes
+  prompt stays and is told to keep what the text asks about, for the summary
+  made from the notes. Absent = the server's own prompt, so unedited requests
+  are unchanged. The server lists
+  `"summary_prompt"` in `hello_ok.features` next to `"summary"`; an older
+  server ignores the field and writes with its own prompt, which the client
+  then says next to the summary (fixture `client_clean_summary_prompt.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server
   builds `murmur_core::translate::build_prompt` (clean and translate in one
@@ -142,6 +155,7 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 | `ring_capacity_samples` | ≤ that cap + 30 s replay headroom, else `too_large` |
 | `llm_timeout_ms` | ≤ 120 000, else `too_large` |
 | `clean.req.text` | ≤ 32 KiB (`MAX_CLEAN_TEXT_BYTES`), else `cleaned{error:"too_large"}` |
+| `clean.req.summary_prompt` | ≤ 1 500 characters (`murmur_core::summary::MAX_PROMPT_CHARS`), else `too_large` |
 | `clean.req.timeout_ms` | ≤ 120 000, else `too_large`; `0` = the session default |
 | `partial_interval_ms` | raised to at least 100 |
 | `context` | `before`/`selected`/`after`/`app_id`/`url_host` ≤ 8 KiB each; `screen_words` + `file_names` ≤ 1 000 entries, else `too_large` |
