@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use murmur_protocol::admin::{code, AdminError};
-use murmur_protocol::org_setup::OrgSetup;
+use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
@@ -84,6 +84,46 @@ pub fn fetch(client: &AdminClient) -> Result<OrgSetup, Failure> {
         .unwrap_or_default())
 }
 
+/// Step 2 (D222): the setup whose settings go into the app, and whether they
+/// go in now ([`OrgState::applies`]); if not, it only says what is still to do.
+pub fn next(
+    client: &AdminClient,
+    state: &OrgState,
+    again: bool,
+) -> Result<(OrgSetup, bool), Failure> {
+    let now = state.applies(&client.server(), again);
+    let setup = match fetch(client) {
+        // Applied, and gone from the server since.
+        Err(e) if !now && e.code == NO_SETUP => OrgSetup::default(),
+        r => r?,
+    };
+    Ok((setup, now))
+}
+
+/// Step 3 (D222): where the speech model that is still to be installed comes
+/// from; `None` = nothing is left to install. The server says it on every try:
+/// an admin may have corrected it. After the install: [`model_installed`].
+pub fn pending_model(
+    client: &AdminClient,
+    path: &Path,
+) -> Result<Option<SpeechModelSource>, Failure> {
+    if !OrgState::load(path).model_pending {
+        return Ok(None);
+    }
+    let source = fetch(client)?.speech_model_source;
+    if source.is_none() {
+        model_installed(path)?;
+    }
+    Ok(source)
+}
+
+/// The setup's speech model is in use, or it no longer names one.
+pub fn model_installed(path: &Path) -> Result<(), String> {
+    let mut state = OrgState::load(path);
+    state.model_pending = false;
+    state.save(path)
+}
+
 /// "Set up with my organization" on this device (D222), one small file next
 /// to the app's settings. Its own file, so nothing that resets or replaces the
 /// settings makes this look like a new device to the server.
@@ -112,8 +152,21 @@ impl OrgState {
             .unwrap_or_default()
     }
 
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+    pub fn save(&self, path: &Path) -> Result<(), String> {
         crate::doc_cache::write_json(path, self)
+            .map_err(|e| format!("Murmur can't save its settings: {e}"))
+    }
+
+    /// This device's id for the server: the one in `path`, or else the random
+    /// `new`, saved before it is first sent. So every later sign-in, also
+    /// after one that failed, is the same device to the server (D220).
+    pub fn device_id(path: &Path, new: String) -> Result<String, String> {
+        let mut state = Self::load(path);
+        if state.device_id.is_empty() {
+            state.device_id = new;
+            state.save(path)?;
+        }
+        Ok(state.device_id)
     }
 
     /// Whether `server`'s settings go into the app now: once, and after that

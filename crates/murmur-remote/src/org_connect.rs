@@ -14,6 +14,7 @@
 //! one the person is asked first ([`PLAINTEXT`]): the key may be their AI key.
 
 use std::net::ToSocketAddrs;
+use std::path::Path;
 
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::dictionary::CODE_TOO_MANY;
@@ -22,9 +23,10 @@ use murmur_protocol::DEFAULT_PORT;
 use murmur_router::cloud::{custom_server_address, parse_base_url};
 use murmur_router::net::{classify, classify_ip, AddrClass};
 use murmur_router::ServerConfig;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
+use crate::org_setup::OrgState;
 
 /// [`AdminError::code`]: the key would cross a public network unencrypted.
 /// Nothing was sent. Ask, then call [`connect`] with `plain_ok`.
@@ -72,6 +74,68 @@ pub fn join_address(host: &str, port: u16) -> String {
     }
 }
 
+/// What the person typed. No `Debug`: it holds the key.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConnectForm {
+    /// `https://murmur.example.com`, with `:port` when it isn't the default.
+    pub address: String,
+    /// An AI key or a Murmur key; empty = the saved one, on the same server.
+    pub key: String,
+    /// The certificate's SHA-256, asked for only when it isn't trusted.
+    pub fingerprint: String,
+    /// The public address the person said yes to without encryption; for any
+    /// other `address` it is no yes.
+    pub plain_ok: String,
+}
+
+/// The device that signs in.
+pub struct Device<'a> {
+    /// [`OrgState`]'s file.
+    pub state: &'a Path,
+    /// A random id, used only if the device has none yet ([`OrgState::device_id`]).
+    pub new_id: String,
+    /// Its name for the server's admin; may be empty.
+    pub name: String,
+    /// The app, as in [`AdminClient::new`].
+    pub client: &'a str,
+}
+
+/// Is `to` the `saved` server, so that its saved key may go there? Also when
+/// only `https://` was added, but not when it was taken away.
+fn same_server(to: &ServerConfig, saved: &ServerConfig) -> bool {
+    to.host.eq_ignore_ascii_case(&saved.host) && to.port == saved.port && (to.tls || !saved.tls)
+}
+
+/// Step 1 (D222): sign in at `to`, the typed address as the app read it. The
+/// key and the certificate pin of the `saved` server count only when `to` is
+/// that server; `to` leaves with the pin to save.
+pub fn sign_in(
+    f: &ConnectForm,
+    to: &mut ServerConfig,
+    saved: &ServerConfig,
+    me: Device,
+) -> Result<Connected, Failure> {
+    to.token.clear();
+    if same_server(to, saved) {
+        to.token = saved.token.clone();
+        if to.tls_pin_sha256.is_none() {
+            to.tls_pin_sha256 = saved.tls_pin_sha256.clone();
+        }
+    }
+    let typed = match f.key.trim() {
+        "" if to.token.is_empty() => return Err(Failure::new("", "Type your key.")),
+        "" => None,
+        key => Some(SignIn {
+            ai_key: key.into(),
+            device_id: OrgState::device_id(me.state, me.new_id)?,
+            device_name: me.name,
+        }),
+    };
+    let plain_ok = !f.plain_ok.is_empty() && f.plain_ok == f.address;
+    Ok(connect(to, me.client, typed.as_ref(), plain_ok)?)
+}
+
 /// A signed-in device. No `Debug`: it holds the key.
 pub struct Connected {
     /// The Murmur key to save.
@@ -81,6 +145,23 @@ pub struct Connected {
     /// The organization's AI server, when the server names one; the error is
     /// a line that says why this device doesn't use it.
     pub ai_server: Option<Result<String, &'static str>>,
+}
+
+impl Connected {
+    /// The line about the organization's AI server; empty = the server names
+    /// none.
+    pub fn ai_line(&self) -> String {
+        let url = match &self.ai_server {
+            None => return String::new(),
+            Some(Err(why)) => return (*why).into(),
+            Some(Ok(url)) => url,
+        };
+        let a = parse_base_url(url);
+        a.map_or(String::new(), |a| {
+            let plain = if a.https { "" } else { ", unencrypted" };
+            format!("AI server: {}{plain}", a.host)
+        })
+    }
 }
 
 /// Sign this device in on `cfg`'s server with the `typed` key, or without one
