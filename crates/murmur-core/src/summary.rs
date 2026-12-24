@@ -10,8 +10,9 @@
 //!   ([`chunk_chars`]) is summarised in one call. A longer one is cut at
 //!   turn boundaries into chunks, each chunk becomes notes
 //!   ([`CleanTask::MeetingNotes`]), notes that are still too long are
-//!   condensed the same way (at most [`MAX_ROUNDS`] rounds), and the final
-//!   call ([`CleanTask::MeetingSummary`]) turns them into the answer.
+//!   condensed the same way (while that shrinks them, [`MAX_ROUNDS`]), and
+//!   the final call ([`CleanTask::MeetingSummary`]) turns them into the
+//!   answer.
 //! * **The meeting's language.** Hebrew-script transcripts are summarised
 //!   in Hebrew, Latin-script ones in English ([`meeting_language`]); a
 //!   Hebrew summary that comes back in another script is asked again once.
@@ -57,7 +58,10 @@ pub const SMALL_CONTEXT_CHARS: usize = 2_500;
 /// least 32k tokens of context; 24k characters stay well inside it with
 /// room for the answer.
 pub const CLOUD_CHUNK_CHARS: usize = 24_000;
-/// Rounds of condensing notes before giving up on a very long meeting.
+/// Rounds of condensing notes a meeting gets while they don't grow. After
+/// them a round that takes off less than a quarter gives up. Real notes are about 900
+/// characters whatever the part's length (Llama 3.3 70B, English; D221), so
+/// an hour of talk needs more rounds than this.
 pub const MAX_ROUNDS: usize = 3;
 /// Cost cap: OpenRouter calls one summary may make (about 480k characters
 /// of transcript). A meeting whose plan needs more fails before the first
@@ -81,8 +85,9 @@ pub const MAX_PROMPT_CHARS: usize = 1_500;
 
 /// D221: longest context of a meeting (characters). It shares the room of
 /// [`MAX_PROMPT_CHARS`] with an edited prompt; what the two need beyond that
-/// comes off the text of each call ([`text_chars`]), so the longest of both
-/// still fit the 4096 tokens. The same test pins it.
+/// comes off the text of the summary call ([`text_chars`]), so the longest of
+/// both still fit the 4096 tokens. Notes are shorter than a summary, so their
+/// parts keep their size. The same test pins both.
 pub const MAX_CONTEXT_CHARS: usize = 1_000;
 
 /// Chunk size for a hop's engine (`"local"`, `"server"`, `"cloud"`).
@@ -93,7 +98,8 @@ pub fn chunk_chars(engine: &str) -> usize {
     }
 }
 
-/// [`chunk_chars`] with an edited prompt and a context in the request too.
+/// Characters of text the summary call may carry: [`chunk_chars`], less what
+/// an edited prompt and a context need beyond [`MAX_PROMPT_CHARS`].
 fn text_chars(engine: &str, custom: Option<&str>, context: Option<&str>) -> usize {
     let own: usize = [custom, context]
         .into_iter()
@@ -749,13 +755,15 @@ fn summarise_on_engine(
     let max = text_chars(hop.engine(), custom, context);
     let mut calls = 0u32;
     let mut text = transcript.trim().to_string();
-    let mut round = 0;
+    let (mut round, mut before) = (0, usize::MAX);
     while text.chars().count() > max {
-        if round == MAX_ROUNDS {
+        let now = text.chars().count();
+        if now > before || (round >= MAX_ROUNDS && now > before / 4 * 3) {
             return Err(SummaryError::Failed("the meeting is too long".into()));
         }
         round += 1;
-        let parts = chunks(&text, max);
+        before = now;
+        let parts = chunks(&text, chunk_chars(hop.engine()));
         // This round's notes plus the summary call.
         let planned = calls as usize + parts.len() + 1;
         if hop.engine() == "cloud" && planned > MAX_CLOUD_CALLS {

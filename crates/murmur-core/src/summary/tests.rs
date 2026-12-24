@@ -9,8 +9,8 @@ struct Fake {
     engine: &'static str,
     fail: Option<CleanError>,
     summary: String,
-    /// Notes that repeat the part instead of condensing it.
-    echo_notes: bool,
+    /// The notes on a part.
+    notes: fn(&str) -> String,
     delay: Duration,
     prompts: Mutex<Vec<CleanPrompt>>,
     aborted: Mutex<u32>,
@@ -22,7 +22,7 @@ impl Fake {
             engine,
             fail: None,
             summary: summary.into(),
-            echo_notes: false,
+            notes: |part| format!("- note on {} chars", part.chars().count()),
             delay: Duration::ZERO,
             prompts: Mutex::default(),
             aborted: Mutex::default(),
@@ -32,6 +32,12 @@ impl Fake {
         Arc::new(Fake {
             fail: Some(e),
             ..Arc::into_inner(Fake::new(engine, "")).unwrap()
+        })
+    }
+    fn noting(notes: fn(&str) -> String) -> Arc<Fake> {
+        Arc::new(Fake {
+            notes,
+            ..Arc::into_inner(Fake::new("local", ANSWER)).unwrap()
         })
     }
     fn tasks(&self) -> Vec<CleanTask> {
@@ -71,8 +77,7 @@ impl Cleaner for Fake {
         }
         let src = p.source.as_ref().unwrap();
         Ok(match src.task {
-            CleanTask::MeetingNotes if self.echo_notes => src.text.clone(),
-            CleanTask::MeetingNotes => format!("- note on {} chars", src.text.chars().count()),
+            CleanTask::MeetingNotes => (self.notes)(&src.text),
             _ => self.summary.clone(),
         })
     }
@@ -134,16 +139,54 @@ fn a_long_meeting_is_mapped_per_chunk_then_reduced() {
 
 #[test]
 fn notes_that_never_shrink_give_up_after_max_rounds() {
-    let f = Arc::new(Fake {
-        echo_notes: true,
-        ..Arc::into_inner(Fake::new("local", ANSWER)).unwrap()
-    });
+    let f = Fake::noting(str::to_string);
     let t = transcript(100); // ~5.5k chars: 3 chunks of <= 2500
     let parts = chunks(&t, SMALL_CONTEXT_CHARS).len();
     let e = summarise(Some(f.clone()), &t, &Options::default()).unwrap_err();
     assert_eq!(e, SummaryError::Failed("the meeting is too long".into()));
     // Every round condensed the parts; no summary call was made.
     assert_eq!(f.tasks(), vec![CleanTask::MeetingNotes; parts * MAX_ROUNDS]);
+}
+
+/// D221: after those rounds, notes that shrink too little stop it, or a long
+/// meeting would cost many rounds; notes that grow stop it at once.
+#[test]
+fn notes_that_shrink_slowly_or_grow_give_up() {
+    let t = transcript(200);
+    let parts = chunks(&t, SMALL_CONTEXT_CHARS).len();
+    let slow = Fake::noting(|part| part.chars().take(2_100).collect());
+    let grow = Fake::noting(|part| format!("{part}\n{part}"));
+    for (f, rounds) in [(slow, MAX_ROUNDS), (grow, 1)] {
+        let e = summarise(Some(f.clone()), &t, &Options::default()).unwrap_err();
+        assert_eq!(e, SummaryError::Failed("the meeting is too long".into()));
+        let calls = f.tasks().len();
+        assert!(calls <= parts * rounds, "{calls} calls, {rounds} rounds");
+    }
+}
+
+/// D221: notes of the length Llama 3.3 70B writes in English, on a meeting of
+/// about three hours, also with the longest prompt and context.
+#[test]
+fn notes_of_a_real_length_do_not_make_a_long_meeting_fail() {
+    let t = transcript(3_300);
+    assert!(t.chars().count() > 160_000);
+    let longest = Options {
+        prompt: Some("a".repeat(MAX_PROMPT_CHARS)),
+        ..with_context(&"a".repeat(MAX_CONTEXT_CHARS))
+    };
+    for (o, text) in [(Options::default(), 2_500), (longest, 1_500)] {
+        let f = Fake::noting(|part| part.chars().take(900).collect());
+        let s = summarise(Some(f.clone()), &t, &o).unwrap();
+        assert!(s.calls < 130, "{} calls", s.calls);
+        for p in f.prompts.lock().unwrap().iter() {
+            let src = p.source.as_ref().unwrap();
+            let max = match src.task {
+                CleanTask::MeetingNotes => SMALL_CONTEXT_CHARS,
+                _ => text,
+            };
+            assert!(src.text.chars().count() <= max);
+        }
+    }
 }
 
 #[test]
@@ -346,15 +389,16 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
 /// The 4096-token context of the on-device LLM and the server holds the
 /// prompt, a full Hebrew chunk and the longest answer the prompt asks for
 /// (4 sections of about 6 lines), so a cut answer never loses its action
-/// items. Pessimistic: 1.5 Hebrew and 3 other characters per token, where
-/// Qwen2.5 measures 2.75 and about 4 (D192). D216, D221: also with the
-/// longest prompt and the longest context a user can save, in Hebrew, and
-/// with a prompt that just leaves the context its room.
+/// items; for notes, 12 lines of 75 characters (D221: Llama 3.3 70B's longest
+/// were 666 in Hebrew and 1285 in English). Pessimistic: 1.5 Hebrew and 3
+/// other characters per token, where Qwen2.5 measures 2.75 and about 4
+/// (D192). D216, D221: also with the longest prompt and the longest context a
+/// user can save, in Hebrew, and with a prompt that just leaves the context
+/// its room.
 #[test]
 fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
     const N_CTX: usize = 4096;
     const TEMPLATE: usize = 64; // chat markup, and murmur-llm's own margin
-    const ANSWER: usize = 1_000;
     let he = "Others: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
     let long = |text: &str, n| text.chars().cycle().take(n).collect::<String>();
     let own = |n| Some(long("רק הסיכונים, ומי מטפל בכל אחד. ", n));
@@ -372,7 +416,11 @@ fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
         .flat_map(|c| [CleanTask::MeetingSummary, CleanTask::MeetingNotes].map(|task| (c, task)))
     {
         let (custom, context) = (custom.as_deref(), context.as_deref());
-        let chunk = long(he, text_chars("local", custom, context));
+        let (max, answer) = match task {
+            CleanTask::MeetingNotes => (SMALL_CONTEXT_CHARS, 600),
+            _ => (text_chars("local", custom, context), 1_000),
+        };
+        let chunk = long(he, max);
         for lang in [Some("he"), Some("en"), None] {
             let p = build_prompt(task, &chunk, lang, custom, context);
             let mut text = p.system.clone();
@@ -380,10 +428,12 @@ fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
                 text += u;
                 text += a;
             }
-            // The Hebrew retry's extra sentence too.
             text += &p.user;
-            text += "Important: the meeting is in Hebrew, so write the summary and the action \
-items in Hebrew only. Do not translate them to English.";
+            // The Hebrew retry's extra sentence too: only a summary is retried.
+            if task == CleanTask::MeetingSummary {
+                text += "Important: the meeting is in Hebrew, so write the summary and the \
+action items in Hebrew only. Do not translate them to English.";
+            }
             let hebrew = text
                 .chars()
                 .filter(|c| ('\u{0590}'..='\u{05ff}').contains(c))
@@ -391,7 +441,7 @@ items in Hebrew only. Do not translate them to English.";
             let other = text.chars().count() - hebrew;
             let tokens = (hebrew * 2).div_ceil(3) + other.div_ceil(3);
             assert!(
-                tokens + TEMPLATE + ANSWER <= N_CTX,
+                tokens + TEMPLATE + answer <= N_CTX,
                 "{task:?} {lang:?} {} {}: ~{tokens} prompt tokens leave too little for the answer",
                 custom.is_some(),
                 context.is_some()
@@ -1080,24 +1130,15 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
 }
 
 /// D221: an edited prompt and a context share the prompt's room; only what
-/// goes over it makes the parts smaller.
+/// goes over it leaves the summary call less text.
 #[test]
-fn only_a_long_prompt_with_a_context_makes_the_parts_smaller() {
+fn only_a_long_prompt_with_a_context_takes_room_from_the_text() {
     let of = |n: usize| "a".repeat(n);
     let chars = |p, c| text_chars("local", Some(&of(p)), Some(&of(c)));
     assert_eq!(text_chars("local", None, None), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(0, MAX_CONTEXT_CHARS), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 0), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 200), SMALL_CONTEXT_CHARS - 200);
-    let f = Fake::new("local", ANSWER);
-    let o = Options {
-        prompt: Some(of(MAX_PROMPT_CHARS)),
-        ..with_context(&of(MAX_CONTEXT_CHARS))
-    };
-    summarise(Some(f.clone()), &transcript(200), &o).unwrap();
-    for p in f.prompts.lock().unwrap().iter() {
-        assert!(p.source.as_ref().unwrap().text.chars().count() <= 1_500);
-    }
 }
 
 #[test]
