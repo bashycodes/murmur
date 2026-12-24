@@ -216,6 +216,33 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh(
     })
 }
 
+/// Sign in with the person's AI key (D220): this device's new Murmur key.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeSignIn(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    ai_key: JString,
+    device_id: JString,
+    device_name: JString,
+) -> jstring {
+    reply(&mut env, |env| {
+        match (
+            arg(env, &server),
+            arg(env, &ai_key),
+            arg(env, &device_id),
+            arg(env, &device_name),
+        ) {
+            (Some(cfg), Some(key), Some(id), name) => {
+                admin_api::sign_in(&cfg, key, id, name.unwrap_or_default())
+            }
+            (None, ..) => bad_arg("server config"),
+            (_, None, ..) => bad_arg("AI key"),
+            _ => bad_arg("device id"),
+        }
+    })
+}
+
 /// Read aloud with murmur-server's voice (D137), blocking: the WAV, or null
 /// (no address or token saved, or any failure: the shell tries its next
 /// voice). Never logs the text.

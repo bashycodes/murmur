@@ -13,27 +13,33 @@
 //! Privacy: nothing here logs. A created key's secret exists only in the
 //! returned string; the decoded copy is wiped before returning.
 
-use murmur_protocol::admin::{code, AdminError};
+use murmur_protocol::admin::{code, AdminError, CreatedKey};
 use murmur_protocol::dictionary::TeamDictionary;
+use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
 use murmur_remote::org_setup::OrgSetupCache;
 use murmur_remote::team_dict::TeamDictCache;
 use murmur_router::ServerConfig;
 use serde::Serialize;
 
+fn config(server_json: &str) -> Result<ServerConfig, AdminError> {
+    serde_json::from_str(server_json)
+        .map_err(|e| AdminError::new(code::BAD_REQUEST, format!("bad server config: {e}")))
+}
+
+fn admin_client(cfg: ServerConfig) -> AdminClient {
+    AdminClient::new(cfg, &format!("murmur-android {}", murmur_build_info::FULL))
+}
+
 fn client(server_json: &str) -> Result<AdminClient, AdminError> {
-    let cfg: ServerConfig = serde_json::from_str(server_json)
-        .map_err(|e| AdminError::new(code::BAD_REQUEST, format!("bad server config: {e}")))?;
+    let cfg = config(server_json)?;
     if cfg.host.is_empty() || cfg.token.is_empty() {
         return Err(AdminError::new(
             code::BAD_REQUEST,
             "save a server address and token first",
         ));
     }
-    Ok(AdminClient::new(
-        cfg,
-        &format!("murmur-android {}", murmur_build_info::FULL),
-    ))
+    Ok(admin_client(cfg))
 }
 
 fn ok<T: Serialize>(v: &T) -> String {
@@ -85,7 +91,11 @@ pub fn create_key(server_json: &str, name: &str, admin: bool) -> String {
             "give the key a name, e.g. phone or laptop",
         ));
     }
-    match client(server_json).and_then(|c| c.create_key(name, admin)) {
+    created(client(server_json).and_then(|c| c.create_key(name, admin)))
+}
+
+fn created(r: Result<CreatedKey, AdminError>) -> String {
+    match r {
         Ok(mut created) => {
             let s = ok(&created);
             wipe(&mut created.secret);
@@ -93,6 +103,33 @@ pub fn create_key(server_json: &str, name: &str, admin: bool) -> String {
         }
         Err(e) => err(&e),
     }
+}
+
+/// `POST /v1/sign-in` (D220): the person's AI key for a Murmur key of this
+/// device, `{key, secret}` like [`create_key`]. `server_json` needs no token
+/// (one is not sent). `device_id`: 22-128 random characters the app made once
+/// and keeps private.
+pub fn sign_in(
+    server_json: &str,
+    ai_key: String,
+    device_id: String,
+    device_name: String,
+) -> String {
+    let mut req = SignIn {
+        ai_key,
+        device_id,
+        device_name,
+    };
+    let r = created(match config(server_json) {
+        Ok(cfg) if cfg.host.is_empty() => Err(AdminError::new(
+            code::BAD_REQUEST,
+            "type the server's address first",
+        )),
+        Ok(cfg) => admin_client(cfg).sign_in(&req),
+        Err(e) => Err(e),
+    });
+    wipe(&mut req.ai_key);
+    r
 }
 
 /// `DELETE /v1/admin/keys/{id}`: `{key}` (refuses the last admin key).

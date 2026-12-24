@@ -18,6 +18,7 @@ use murmur_protocol::dictionary::{
     check_entry, entry_from, valid_etag, RemoveTeamEntry, TeamDictionary, TeamEntry,
     PATH_ADMIN_DICTIONARY, PATH_DICTIONARY,
 };
+use murmur_protocol::sign_in::{SignIn, PATH_SIGN_IN};
 use murmur_router::ServerConfig;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -101,6 +102,34 @@ impl AdminClient {
                 code::UNSUPPORTED => AdminError::new(
                     code::UNSUPPORTED,
                     "this server doesn't offer an organization setup: update murmur-server",
+                ),
+                _ => e,
+            })
+    }
+
+    /// Swap the person's AI key for a Murmur key of this device (D220).
+    /// This client's own key isn't needed and isn't sent. The answer's
+    /// `secret` is the new key; an earlier one of the same `device_id` has
+    /// stopped working. `not_found` or `unsupported`: the server offers no
+    /// sign-in, so the person needs a key from an admin. A lost answer is
+    /// safe to ask again, with the same `device_id`.
+    pub fn sign_in(&self, req: &SignIn) -> Result<CreatedKey, AdminError> {
+        req.check()
+            .map_err(|m| AdminError::new(code::BAD_REQUEST, m))?;
+        let anonymous = Self {
+            cfg: ServerConfig {
+                token: String::new(),
+                ..self.cfg.clone()
+            },
+            client: self.client.clone(),
+        };
+        let body = serde_json::to_vec(req).expect("SignIn serialises");
+        anonymous
+            .call("POST", PATH_SIGN_IN, Some(body), 201)
+            .map_err(|e| match e.code.as_str() {
+                code::UNSUPPORTED => AdminError::new(
+                    code::UNSUPPORTED,
+                    "this server is too old to sign in with an AI key: update murmur-server",
                 ),
                 _ => e,
             })

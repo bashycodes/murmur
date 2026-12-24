@@ -30,6 +30,10 @@ public class JniAdmin {
         System.out.println(NativeAdmin.nativeTeamDictionaryRemove(cfg, edits, "quillon"));
         System.out.println(NativeAdmin.nativeTeamDictionaryAdd(cfg, edits, null, ""));
         System.out.println(NativeAdmin.nativeOrgSetupRefresh(cfg, args[2] + "/setup.json"));
+        // Sign-in is off on this server.
+        String device = "synthetic-device-id-0001";
+        System.out.println(NativeAdmin.nativeSignIn(cfg, "sk-LEAKCHECK-a", device, null));
+        System.out.println(NativeAdmin.nativeSignIn(cfg, null, device, "phone"));
     }
 
     /** First `"name":"value"` in a JSON string (enough for this test). */
@@ -52,4 +56,5 @@ class NativeAdmin {
     static native String nativeTeamDictionaryAdd(String serverConfigJson, String cachePath, String word, String replacement);
     static native String nativeTeamDictionaryRemove(String serverConfigJson, String cachePath, String word);
     static native String nativeOrgSetupRefresh(String serverConfigJson, String cachePath);
+    static native String nativeSignIn(String serverConfigJson, String aiKey, String deviceId, String deviceName);
 }
