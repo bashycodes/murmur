@@ -52,12 +52,6 @@ pub(super) fn configured_server(state: &AppState) -> Option<murmur_router::Serve
         .filter(|s| s.is_configured())
 }
 
-/// `User-Agent` of the model library client.
-#[cfg(feature = "remote")]
-pub(super) fn library_client_name() -> String {
-    format!("murmur-windows {}", murmur_build_info::FULL)
-}
-
 /// Settings: the configured server's model library (D41), each model with
 /// its slot (or why it can't be used), size and whether it is installed /
 /// in use. `configured: false` without a server.
@@ -75,8 +69,11 @@ pub(super) async fn server_models(app: AppHandle) -> Result<serde_json::Value, S
         let prefs = state.prefs.read().unwrap().clone();
         let view = tauri::async_runtime::spawn_blocking(move || {
             let dir = core_adapter::models_dir(appdata.as_deref());
-            let listed = murmur_remote::library::LibraryClient::new(cfg, &library_client_name())
-                .and_then(|c| c.list());
+            let listed = murmur_remote::library::LibraryClient::new(
+                cfg,
+                &crate::server_admin::client_name(),
+            )
+            .and_then(|c| c.list());
             match listed {
                 Ok(l) => sl::ServerLibraryView {
                     configured: true,
@@ -121,8 +118,11 @@ pub(super) async fn server_model_download(app: AppHandle, id: String) -> Result<
         let state = app.state::<AppState>();
         let cfg = configured_server(&state).ok_or("no server is set")?;
         let (client, model, plan) = tauri::async_runtime::spawn_blocking(move || {
-            let c = murmur_remote::library::LibraryClient::new(cfg, &library_client_name())
-                .map_err(|e| e.message)?;
+            let c = murmur_remote::library::LibraryClient::new(
+                cfg,
+                &crate::server_admin::client_name(),
+            )
+            .map_err(|e| e.message)?;
             let l = c.list().map_err(|e| e.message)?;
             let m = l
                 .models
@@ -261,7 +261,7 @@ pub(super) fn model_download_start(
                 entry,
                 dir,
                 &origin,
-                &library_client_name(),
+                &crate::server_admin::client_name(),
                 &hugging_face_fetch,
                 cancel,
                 emit,

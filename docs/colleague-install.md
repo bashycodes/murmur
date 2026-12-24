@@ -35,6 +35,14 @@ the apps.
    script or software deployment): `{{WIN_EXE}} /S`.
 2. Windows SmartScreen may warn that the publisher is unknown (the
    installer is not code-signed): *More info* → *Run anyway*.
+
+   **Were you given a server address?** In setup, click **Set up with my
+   organization**, type the address and your AI key (or the Murmur key you
+   were given), and press **Connect**. It sets everything up and gets the
+   speech model; the next step is not needed. If the model comes from a
+   folder, Murmur shows its name before opening it. Already set up? The same
+   is under Settings → Engines → Murmur server → *Organization*, and later
+   **Reset to organization defaults**; both ask first.
 3. The app starts in the tray and opens setup. At *Add a speech model*,
    press **Use model files on this PC…** and choose the unzipped
    `library/` folder (see [Models](#models)). Setup lists the English

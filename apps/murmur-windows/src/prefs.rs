@@ -47,8 +47,8 @@ const OLD_LLM_TIMEOUT_MS: u64 = 1500;
 /// D27: Android's budget; prompt v2 + Qwen2.5-1.5B p50 ≈ 1.3 s.
 pub const DEFAULT_LLM_TIMEOUT_MS: u64 = 3000;
 
-/// The summary prompt this install starts from (D216): Murmur's. The one place
-/// for an organization's default, once a server sends one.
+/// The summary prompt this install starts from (D216): Murmur's. One from an
+/// organization setup is saved as the person's own (D222).
 pub fn default_summary_prompt() -> String {
     murmur_core::summary::default_prompt()
 }

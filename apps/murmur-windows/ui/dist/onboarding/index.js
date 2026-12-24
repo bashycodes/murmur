@@ -21,9 +21,10 @@ import { errText, firstCleanup, has, hasCleanup, nextBtn, own, panel, showCounte
 import { applyEngine, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
 import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
+import { orgStep } from "./org.js";
 import { checkReady, pressLine, recheckReady, recordPtt, renderTry, showResult, tryOpen, typePtt } from "./try.js";
 import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rerun.js";
-let onDone = () => { };
+let onDone = async () => { };
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender() {
     if (st.step === "try")
@@ -55,6 +56,8 @@ function show(s) {
     const scroller = panel(s).querySelector("[data-ob-scroll]");
     if (scroller)
         scroller.scrollTop = 0;
+    if (s === "org")
+        return;
     if (s === "engine")
         renderEngine();
     else
@@ -89,6 +92,8 @@ function show(s) {
         $("ob_try_box").focus();
 }
 async function next() {
+    if (st.step === "org")
+        return orgStep.next();
     if (st.busy)
         return;
     st.busy = true;
@@ -129,6 +134,8 @@ function pickSource(src) {
     void setDownloadSource(src).catch((err) => console.error("model_source", err));
 }
 function back() {
+    if (st.step === "org")
+        return orgStep.back();
     const list = steps();
     const i = list.indexOf(st.step);
     if (i > 0)
@@ -143,7 +150,11 @@ async function finish() {
     }
     $("onboarding").hidden = true;
     document.body.classList.remove("lw-ob-open");
-    onDone();
+    void onDone();
+}
+function openOrg(go) {
+    show("org");
+    void orgStep.open(go);
 }
 /** Change: back to the step of the first choice that changed. */
 function changeFirst() {
@@ -184,6 +195,15 @@ export const onboarding = {
         document.body.append(html(TEMPLATE));
         const root = $("onboarding");
         initModelStep();
+        orgStep.init({
+            reload: () => onDone(),
+            finish: () => void finish(),
+            general: () => {
+                initialChoices();
+                show("engine");
+            },
+            welcome: () => show("welcome"),
+        });
         root.addEventListener("click", (e) => {
             const t = e.target;
             const act = t.closest("[data-ob]")?.dataset.ob;
@@ -193,6 +213,8 @@ export const onboarding = {
                 back();
             else if (act === "skip")
                 void finish();
+            else if (act === "org")
+                openOrg(false);
             const eng = t.closest("[data-ob-engine]")?.dataset.obEngine;
             if (eng)
                 pickEngine(eng);
@@ -331,8 +353,9 @@ export const onboarding = {
     isOpen() {
         return !$("onboarding").hidden;
     },
-    /** Show setup from the first step, choices filled from the saved settings. */
-    async open() {
+    /** Show setup from the first step, choices filled from the saved settings.
+     *  `org`: at "Set up with my organization"; "reset" also starts it. */
+    async open(org) {
         try {
             const [info, mics] = await Promise.all([
                 invoke("get_model_status"),
@@ -354,6 +377,10 @@ export const onboarding = {
         st.pick = null;
         $("onboarding").hidden = false;
         document.body.classList.add("lw-ob-open");
-        show("welcome");
+        document.querySelector('#onboarding [data-ob="org"]').hidden = !has("server");
+        if (org)
+            openOrg(org === "reset");
+        else
+            show("welcome");
     },
 };

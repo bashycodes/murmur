@@ -102,6 +102,9 @@ class UsersKeysTest {
     @Test fun texts() {
         assertEquals("This is the last admin key: create another admin key first.", UsersKeys.errorText(AdminCode.LAST_ADMIN, "x"))
         assertEquals("Key name \"a b\": bad", UsersKeys.errorText(AdminCode.BAD_REQUEST, "key name \"a b\": bad"))
+        // As the native client sends them: its own words are for the log.
+        assertEquals("This phone doesn't trust the server's certificate.", UsersKeys.errorText("cert_untrusted", "tls_pin_sha256"))
+        assertEquals("The server's certificate has another fingerprint than the saved one.", UsersKeys.errorText("cert_mismatch", "tls_pin_sha256"))
         assertEquals("Weird", UsersKeys.errorText("weird", ""))
         assertNotNull(UsersKeys.nameError("  "))
         assertNotNull(UsersKeys.nameError("x".repeat(65)))

@@ -69,7 +69,7 @@ pub(super) fn dev_function_set(
 }
 
 /// Saves `p` (from `old`) and applies it now: the router, This PC's AI model.
-fn save_functions(
+pub(super) fn save_functions(
     app: &AppHandle,
     state: &AppState,
     old: Prefs,

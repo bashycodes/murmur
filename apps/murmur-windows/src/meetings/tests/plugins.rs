@@ -590,6 +590,8 @@ fn a_restart_runs_only_what_had_not_started() {
     until("both runs", || {
         !h.r.m.get("m5").unwrap().plugins.iter().any(PluginRun::due)
     });
+    // A run is saved as started before it is sent.
+    until("both posts", || h.posts().len() >= 2);
     a_while();
     let got = h.r.m.get("m5").unwrap();
     assert_eq!(got.plugins[0], m.plugins[0], "started before: never again");

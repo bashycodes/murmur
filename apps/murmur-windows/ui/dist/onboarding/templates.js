@@ -14,11 +14,11 @@ export const URL_LLM = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF";
 export function ico(path, cls = "lw-ico") {
     return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path></svg>`;
 }
-/** The step head; the welcome step's brand carries the "by bashycodes" byline (OnboardWelcome). */
+/** The step head; the welcome step's brand carries the "by bashycodes" byline (OnboardWelcome). Step 0 has no number. */
 const head = (step, byline = false) => `
 <div class="lw-ob-head">
   ${byline ? `<span class="lw-ob-brandline"><span class="lw-ob-brand">Murmur</span><span class="lw-ob-byline">by bashycodes</span></span>` : `<span class="lw-ob-brand">Murmur</span>`}
-  <span class="fl-overline">Step ${step} of ${STEPS}</span>
+  ${step ? `<span class="fl-overline">Step ${step} of ${STEPS}</span>` : ""}
 </div>`;
 /** The footer bar (own background, never scrolls): Back, a hint, Continue, lined up with the content. */
 const foot = (back, next, hintId = "", extra = "") => `
@@ -62,6 +62,7 @@ const welcome = `
         <button type="button" class="fl-btn fl-btn-primary lw-ob-lg" data-ob="next">Get started</button>
         <button type="button" class="fl-btn fl-btn-ghost" data-ob="skip">Set up later</button>
       </div>
+      <button type="button" class="lw-link lw-ob-copy lw-ob-org" data-ob="org" hidden>Set up with my organization</button>
     </div>
   </section>
   <section class="lw-ob-art" aria-hidden="true">
@@ -73,6 +74,57 @@ const welcome = `
     <div class="lw-ob-pill">${[8, 14, 20, 12, 18, 9, 15, 6].map((h) => `<span style="height:${h}px"></span>`).join("")}</div>
   </section>
 </div>`;
+const orgStep = (title, desc = "", extra = "") => `
+<div class="fl-row lw-ob-org-step" data-ob-org-step role="status" hidden>
+  <div class="fl-row-text"><div class="fl-row-title">${title}</div>${desc}</div>
+  <div class="fl-row-control"><span data-ob-org-mark></span></div>
+  ${extra}
+</div>`;
+/** "Set up with my organization" (D222): one screen instead of steps 2-5. */
+const org = stepPanel("org", 0, `
+  <div class="lw-ob-body is-center">
+    <div class="lw-ob-title is-center">
+      <h1 class="fl-serif lw-ob-h1">Set up with my organization</h1>
+    </div>
+    <div class="lw-ob-try">
+      <div class="fl-group">
+        <div class="fl-row">
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_org_address">Server address</label><div class="fl-row-desc" id="ob_org_plain" role="status"></div></div>
+          <div class="fl-row-control"><input id="ob_org_address" class="fl-input is-wide" spellcheck="false" autocomplete="off" placeholder="https://murmur.example.com" /></div>
+        </div>
+        <div class="fl-row">
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_org_key">Your key</label><div class="fl-row-desc">Your AI key, or a Murmur key.</div></div>
+          <div class="fl-row-control"><input id="ob_org_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" /></div>
+        </div>
+        <div class="fl-row" id="ob_org_pin_row" hidden>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_org_pin">Certificate fingerprint</label></div>
+          <div class="fl-row-control"><input id="ob_org_pin" class="fl-input is-wide" spellcheck="false" autocomplete="off" placeholder="SHA-256" /></div>
+        </div>
+      </div>
+      <div class="fl-group" id="ob_org_steps" hidden>
+        ${orgStep("Sign in", `<div class="fl-row-desc" id="ob_org_ai"></div>`)}
+        ${orgStep("Settings")}
+        ${orgStep("Speech model", "", `<div class="lw-ob-dl" id="ob_org_dl" aria-live="off" hidden>
+            <div class="lw-ob-bar" role="progressbar" aria-label="Getting the speech model" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ob_org_bar"><span></span></div>
+            <span class="lw-ob-dl-line" id="ob_org_dl_line"></span>
+          </div>`)}
+      </div>
+      <div class="lw-ob-status" id="ob_org_status" role="status"></div>
+      <button type="button" class="fl-btn fl-btn-secondary lw-ob-org" id="ob_org_anyway" hidden>Connect anyway</button>
+      <div class="fl-group" id="ob_org_ask" hidden></div>
+    </div>
+  </div>`, foot(true, "Connect"));
+/** Asked before an organization's settings replace a working setup (it sits in the overlay: the shell behind is hidden). */
+const orgConfirm = `
+<dialog id="ob_org_dlg" class="fl-dialog" aria-labelledby="ob_org_dlg_title">
+  <h3 id="ob_org_dlg_title">Use your organization's settings?</h3>
+  <p>This replaces the server, engines, languages, AI settings, summary prompt and speech model.</p>
+  <p id="ob_org_dlg_keys">Your saved AI key and Murmur key too; an admin key for this server stays.</p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="ob_org_dlg_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-primary" id="ob_org_dlg_ok">Replace</button>
+  </div>
+</dialog>`;
 const engineCard = (id, icon, title, desc, facts) => `
 <button type="button" role="radio" class="lw-ob-card" data-ob-engine="${id}" aria-checked="false">
   <span class="lw-ob-card-top">
@@ -314,5 +366,5 @@ const tryIt = stepPanel("try", 5, `
     </span>`));
 export const TEMPLATE = `
 <div class="lw-ob" id="onboarding" role="dialog" aria-modal="true" aria-label="Set up Murmur" hidden>
-  ${welcome}${engine}${model}${cleanup}${tryIt}
+  ${welcome}${org}${engine}${model}${cleanup}${tryIt}${orgConfirm}
 </div>`;
