@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::record::Source;
-use super::transcript::Turn;
+use super::transcript::{Names, Turn};
 
 /// Folder of the meetings under `%APPDATA%\Murmur`.
 pub const MEETINGS_DIR: &str = "meetings";
@@ -126,6 +126,10 @@ pub struct Meeting {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub system_silent: bool,
     pub turns: Vec<Turn>,
+    /// D226: the names the user gave the voices of `turns`; new turns have
+    /// new voices, so they start without.
+    #[serde(skip_serializing_if = "Names::is_empty")]
+    pub speaker_names: Names,
     /// D215: the language it is transcribed in: `auto`, `mixed` or a
     /// language code. Absent = not picked (`super::default_language`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -256,12 +260,14 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// `folded` is in the meeting's title, transcript or summary, as the page
-/// shows them.
+/// `folded` is in the meeting's title, transcript, summary or a speaker's
+/// name, as the page shows them. Not in "Speaker 1", "Me" or "Others": every
+/// meeting has those.
 fn matches(m: &Meeting, folded: &str) -> bool {
     let has = |s: &str| fold(s).contains(folded);
     has(&title_of(m))
         || m.turns.iter().any(|t| has(&t.text))
+        || m.speaker_names.values().any(|n| has(n))
         || m.summary
             .as_ref()
             .is_some_and(|s| has(&s.text) || s.action_items.iter().any(|a| has(a)))
@@ -353,8 +359,8 @@ impl MeetingStore {
         v
     }
 
-    /// The Meetings list, newest first: the meetings whose title,
-    /// transcript or summary contains `query` (blank = all).
+    /// The Meetings list, newest first: the meetings whose title, transcript,
+    /// summary or speakers' names contain `query` (blank = all).
     pub fn list(&self, query: &str) -> Vec<MeetingMeta> {
         let q = fold(query.trim());
         self.all()
@@ -523,6 +529,8 @@ mod tests {
         // D221: the context is not searched: its box can't mark a match.
         m.context = Some("Planning with zebra".into());
         m.turns = vec![said("Hello"), said("Is 50% <b>off</b> & (a+b)* [x] ok?")];
+        m.turns[0].voice = Some(1);
+        m.speaker_names = Names::from([(1, "Dana Levi".into())]);
         s.save(&m).unwrap();
         let mut m = meeting(&s, 2_000, Status::Done);
         // "Shalom, meeting tomorrow", with vowel marks.
@@ -541,6 +549,7 @@ mod tests {
 
         assert_eq!(found("garden PARTY"), [1_000], "title, any case");
         assert_eq!(found("hello"), [1_000], "transcript");
+        assert_eq!(found("dana"), [1_000], "a speaker's name");
         assert_eq!(found("people MET"), [3_000], "summary");
         assert_eq!(found("lanterns"), [3_000], "action items");
         assert_eq!(found("מחר"), [3_000, 2_000], "Hebrew without vowel marks");
@@ -550,7 +559,7 @@ mod tests {
             assert_eq!(found(q), [1_000], "{q}");
         }
         // Plain text: no pattern, no field name, no speaker label.
-        for q in ["zebra", ".*", "a.b", "h_llo", "others", "speaker"] {
+        for q in ["zebra", ".*", "a.b", "h_llo", "others", "speaker 1"] {
             assert!(found(q).is_empty(), "{q}");
         }
         assert_eq!(found("  hello "), [1_000], "blanks around it");

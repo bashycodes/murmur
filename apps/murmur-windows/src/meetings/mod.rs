@@ -99,20 +99,21 @@ pub type SummaryPrompt = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct Summaries {
     pub engine: SummaryEngine,
     pub prompt: SummaryPrompt,
-    /// Call timeout and the dictation flag to yield to; `cancel`, `prompt`
-    /// and `context` are replaced per job.
+    /// Call timeout and the dictation flag to yield to; the rest is replaced
+    /// per job.
     pub options: murmur_core::summary::Options,
 }
 
 /// The transcript as the summary reads it: one `Me: …` / `Others: …` /
-/// `Speaker 1: …` line per turn, without times or untranscribed pieces.
-pub fn summary_input(turns: &[transcript::Turn]) -> String {
-    turns
-        .iter()
-        .filter(|t| t.error.is_none() && !t.text.trim().is_empty())
-        .map(|t| format!("{}: {}", t.who(), t.text.trim()))
-        .collect::<Vec<_>>()
-        .join("\n")
+/// `Speaker 1: …` / `Dana: …` line per turn, without times or untranscribed
+/// pieces. And whether a line's speaker is one told apart (D223): a name in
+/// place of the number (D226) doesn't show it.
+pub fn summary_input(m: &Meeting) -> (String, bool) {
+    let said = |t: &&transcript::Turn| t.error.is_none() && !t.text.trim().is_empty();
+    let turns: Vec<_> = m.turns.iter().filter(said).collect();
+    let line = |t: &&transcript::Turn| format!("{}: {}", t.who(&m.speaker_names), t.text.trim());
+    let lines: Vec<String> = turns.iter().map(line).collect();
+    (lines.join("\n"), turns.iter().any(|t| t.voice.is_some()))
 }
 
 /// The session settings of a meeting's chunks: the user's dictation
@@ -608,11 +609,12 @@ impl Inner {
         *self.summary_job.lock().unwrap() = Some((id.to_string(), cancel.clone()));
         self.notify();
         let t0 = Instant::now();
-        let input = summary_input(&m.turns);
+        let (input, numbered_speakers) = summary_input(&m);
         let opts = murmur_core::summary::Options {
             cancel,
             prompt: (summaries.prompt)(),
             context: m.context.clone(),
+            numbered_speakers,
             ..summaries.options.clone()
         };
         let result = murmur_core::summary::summarise((summaries.engine)(), &input, &opts);
@@ -730,6 +732,8 @@ impl Inner {
                 (Err(e), Some(_)) if e == CANCELLED => {}
                 (Ok((turns, routes)), Some(mut cur)) => {
                     cur.turns = turns.clone();
+                    // D226: their numbers are given anew.
+                    cur.speaker_names.clear();
                     cur.language = Some(language);
                     cur.routes = routes.clone();
                     cur.status = Status::Done;
@@ -1034,6 +1038,31 @@ impl Meetings {
         Ok(())
     }
 
+    /// D226: call voice `n` of the meeting `name` from now on, or its number
+    /// again when that is blank ([`transcript::name_for`]). The summary there
+    /// is stays. Not while it is transcribed again: that gives new numbers.
+    pub fn name_speaker(&self, id: &str, n: u8, name: &str) -> Result<(), String> {
+        let name = transcript::name_for(n, name)?;
+        let i = &self.inner;
+        {
+            let _io = i.io.lock().unwrap();
+            let mut m = i.store.get(id).ok_or("no such meeting")?;
+            if m.status != Status::Done {
+                return Err("the meeting is being transcribed".into());
+            }
+            if !m.turns.iter().any(|t| t.voice == Some(n)) {
+                return Err("no such speaker".into());
+            }
+            match name {
+                Some(name) => m.speaker_names.insert(n, name),
+                None => m.speaker_names.remove(&n),
+            };
+            i.store.save(&m)?;
+        }
+        i.notify();
+        Ok(())
+    }
+
     /// D221: what the user wrote about the meeting, for its next summary;
     /// blank = nothing. Any time, also while it records or is summarised;
     /// the summary there is stays.
@@ -1053,7 +1082,7 @@ impl Meetings {
     /// The transcript as text (`[0:42] Me: …` per line).
     pub fn text(&self, id: &str) -> Result<String, String> {
         let m = self.get(id).ok_or("no such meeting")?;
-        Ok(transcript::to_text(&m.turns))
+        Ok(transcript::to_text(&m.turns, &m.speaker_names))
     }
 
     /// Delete a meeting (transcript and audio). Not while it records; a

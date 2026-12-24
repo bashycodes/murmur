@@ -110,8 +110,9 @@ additive core fields need no protocol change. The server never sets
   says next to the summary (fixture `client_clean_summary_context.json`).
 * Numbered speakers (D223, additive): both meeting tasks carry
   `numbered_speakers: true` when the transcript calls the people on the call
-  Speaker 1, Speaker 2 and so on, also with a part or notes that name none of
-  them. The server then tells the model what the numbers are. Absent = false;
+  Speaker 1, Speaker 2 and so on, or some or all of them by the names the user
+  gave (D226), also with a part or notes that show no number. The server then
+  tells the model that each is one person. Absent = false;
   an older server ignores it (fixture `client_clean_summary_speakers.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server

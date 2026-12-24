@@ -162,7 +162,8 @@ pub struct CleanRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary_context: Option<String>,
     /// D223: a meeting task on a meeting whose Others are told apart as
-    /// Speaker 1, 2, 3; `false` is never written. An older server ignores it.
+    /// Speaker 1, 2, 3, or by the user's names for them (D226); `false` is
+    /// never written. An older server ignores it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub numbered_speakers: bool,
     /// What the context was narrowed to (not sent: a receiver builds with

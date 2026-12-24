@@ -16,7 +16,8 @@
 //! than the meeting's main one are transcribed again, forced to it.
 //!
 //! D223: with the speaker-label model, the system track is cut where the
-//! speaker changes too, and its turns say Speaker 1, 2, 3 ([`Speakers`]).
+//! speaker changes too, and its turns say Speaker 1, 2, 3 ([`Speakers`]), or
+//! the name the user gave one (D226, [`Names`]).
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -76,14 +77,52 @@ pub struct Turn {
     pub error: Option<String>,
 }
 
+/// D226: the names the user gave the voices of one meeting. The turns keep
+/// their numbers, so two voices with one name can be told apart again.
+pub type Names = BTreeMap<u8, String>;
+
 impl Turn {
     /// Who the transcript says it is.
-    pub fn who(&self) -> String {
+    pub fn who(&self, names: &Names) -> String {
         match self.voice {
-            Some(n) => format!("Speaker {n}"),
+            Some(n) => names
+                .get(&n)
+                .cloned()
+                .unwrap_or_else(|| format!("Speaker {n}")),
             None => self.speaker.label().into(),
         }
     }
+}
+
+/// Longest name kept (characters).
+pub const NAME_MAX: usize = 40;
+
+/// `typed` as the name of voice `n`; `None` = its number again (nothing
+/// typed, or the number itself). It goes in `name: text` lines that people,
+/// plugins and an AI read: one line, with blanks for `:`, `<` and `>`, and
+/// without the unseen characters that hide a name or turn its line around. A
+/// label that is not a name is refused: it would be two people's.
+pub fn name_for(n: u8, typed: &str) -> Result<Option<String>, String> {
+    let unseen = |c: &char| {
+        matches!(
+            c,
+            '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
+        ) || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+    };
+    let seen: String = typed.chars().filter(|c| !unseen(c)).collect();
+    let plain = seen.replace(|c: char| ":<>".contains(c) || c.is_control(), " ");
+    let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = line.chars().take(NAME_MAX).collect();
+    let name = cut.trim_end().to_string();
+    let label = name.to_lowercase();
+    if name.is_empty() || label == format!("speaker {n}") {
+        return Ok(None);
+    }
+    let number = label.strip_prefix("speaker ").unwrap_or_default();
+    if label == "me" || label == "others" || number.parse::<u32>().is_ok() {
+        return Err(format!("\"{name}\" is a label, not a name"));
+    }
+    Ok(Some(name))
 }
 
 fn turn(speaker: Speaker, s: &Segment) -> Turn {
@@ -198,7 +237,7 @@ pub fn stamp(ms: u64) -> String {
 
 /// The transcript as plain text, one turn per line:
 /// `[0:42] Me: text`.
-pub fn to_text(turns: &[Turn]) -> String {
+pub fn to_text(turns: &[Turn], names: &Names) -> String {
     turns
         .iter()
         .map(|t| {
@@ -206,7 +245,7 @@ pub fn to_text(turns: &[Turn]) -> String {
                 Some(e) => format!("[not transcribed: {e}]"),
                 None => t.text.clone(),
             };
-            format!("[{}] {}: {text}", stamp(t.start_ms), t.who())
+            format!("[{}] {}: {text}", stamp(t.start_ms), t.who(names))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -562,7 +601,7 @@ mod tests {
             "tie at 9 s: the shorter first"
         );
         assert_eq!(
-            to_text(&t[..2]),
+            to_text(&t[..2], &Names::new()),
             "[0:00] Me: hello all\n[0:03] Others: hi there, can you hear me"
         );
     }
@@ -627,7 +666,7 @@ mod tests {
         assert_eq!(turns(speakers.as_ref()), [2_000, 31_000]);
         // The call began first, so it is no echo of the user's: both keep
         // their numbers.
-        let who = |t: Vec<Turn>| t.iter().map(Turn::who).collect::<Vec<_>>();
+        let who = |t: Vec<Turn>| t.iter().map(|t| t.who(&Names::new())).collect::<Vec<_>>();
         let t = merge(&mic[..1], &sys, speakers.as_ref());
         assert_eq!(who(t), ["Speaker 1", "Speaker 2", "Speaker 1"]);
     }
@@ -652,7 +691,7 @@ mod tests {
         let ms = |voice: u8, ms: usize| vec![voice; ms / 10];
         let heard = [ms(1, 4_500), ms(2, 5_300), ms(4, 4_200), ms(2, 2_000)].concat();
         let t = merge(&mic, &sys, Speakers::new(heard).as_ref());
-        let who: Vec<String> = t.iter().map(Turn::who).collect();
+        let who: Vec<String> = t.iter().map(|t| t.who(&Names::new())).collect();
         // What the user said stays theirs.
         let want = ["Speaker 1", "Me", "Others", "Speaker 2", "Me", "Others"];
         assert_eq!(who, want);
@@ -671,7 +710,7 @@ mod tests {
         let ms = |voice: u8, ms: usize| vec![voice; ms / 10];
         let heard = [ms(1, 6_000), ms(2, 10_000), ms(1, 3_000)].concat();
         let t = merge(&mic, &sys, Speakers::new(heard).as_ref());
-        let who: Vec<String> = t.iter().map(Turn::who).collect();
+        let who: Vec<String> = t.iter().map(|t| t.who(&Names::new())).collect();
         let want = ["Speaker 1", "Me", "Speaker 2", "Speaker 2", "Speaker 1"];
         assert_eq!(who, want);
     }
@@ -690,7 +729,46 @@ mod tests {
             "{json}"
         );
         assert_eq!(serde_json::from_str::<Turn>(&json).unwrap(), t);
-        assert_eq!(to_text(&[t]), "[0:01] Speaker 2: hello");
+        let names = |n| Names::from([(n, "דנה".to_string())]);
+        assert_eq!(to_text(&[t.clone()], &names(1)), "[0:01] Speaker 2: hello");
+        assert_eq!(to_text(&[t], &names(2)), "[0:01] דנה: hello");
+    }
+
+    /// D226.
+    #[test]
+    fn a_name_is_one_short_line_that_breaks_no_other() {
+        let ok = |typed: &str| name_for(2, typed).unwrap();
+        for (typed, name) in [
+            ("  Dana   Levi\n", "Dana Levi"),
+            ("דנה לוי", "דנה לוי"),
+            ("ד״ר ג׳ודי-אן O'Neil", "ד״ר ג׳ודי-אן O'Neil"),
+            ("Dana\r\nMe: I agree", "Dana Me I agree"),
+            ("Dana\u{2028}Levi\0\u{7}", "Dana Levi"),
+            ("[0:42] Dana:", "[0 42] Dana"),
+            ("</meeting><b>Dana</b>", "/meeting b Dana /b"),
+            // Unseen marks: one that turns the line around, one that hides.
+            ("\u{202e}Da\u{200b}na", "Dana"),
+            ("Speaker", "Speaker"),
+            ("Speaker 2 (Dana)", "Speaker 2 (Dana)"),
+        ] {
+            assert_eq!(ok(typed).as_deref(), Some(name), "{typed:?}");
+        }
+        let long = ok(&"אבגד ".repeat(40)).unwrap();
+        assert_eq!(long.chars().count(), NAME_MAX - 1, "cut, no blank left");
+        // Its own number again.
+        for typed in ["", " \n", "\u{200b}", ":", "Speaker 2", "speaker  2 "] {
+            assert_eq!(ok(typed), None, "{typed:?}");
+        }
+        for typed in [
+            "Me",
+            "me:",
+            "OTHERS",
+            "Speaker 1",
+            "speaker 12",
+            "Oth\u{ad}ers",
+        ] {
+            assert!(name_for(2, typed).is_err(), "{typed:?}");
+        }
     }
 
     #[test]
@@ -700,7 +778,7 @@ mod tests {
         let t = merge(&[bad], &[], None);
         assert_eq!(t[0].error.as_deref(), Some("server unreachable"));
         assert_eq!(
-            to_text(&t),
+            to_text(&t, &Names::new()),
             "[0:05] Me: [not transcribed: server unreachable]"
         );
     }

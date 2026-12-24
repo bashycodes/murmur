@@ -186,7 +186,7 @@ pub fn dictated(m: &Meeting, now_ms: u64) -> Dictated {
         ("meeting.title", title),
         ("meeting.summary", s.text.clone()),
         ("meeting.action_items", items),
-        (TRANSCRIPT, to_text(&m.turns)),
+        (TRANSCRIPT, to_text(&m.turns, &m.speaker_names)),
         ("meeting.start", start),
     ];
     Dictated {

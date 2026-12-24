@@ -37,9 +37,16 @@
 .lw-mt-sub { margin: 0; color: var(--foreground-tertiary); }
 .lw-mt-note { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--background-tertiary); color: var(--neutral-600); }
 .lw-mt-turns { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
-.lw-mt-turn { display: grid; grid-template-columns: 56px 76px 1fr; gap: 8px; align-items: baseline; }
+.lw-mt-turn { display: grid; grid-template-columns: 56px 104px 1fr; gap: 8px; align-items: baseline; }
 .lw-mt-stamp { color: var(--foreground-tertiary); font-variant-numeric: tabular-nums; }
-.lw-mt-who { font-weight: 600; }
+.lw-mt-who { font-weight: 600; overflow-wrap: anywhere; }
+button.lw-mt-who { justify-self: start; padding: 0; border: 0; background: transparent; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+button.lw-mt-who:hover { text-decoration: underline; }
+button.lw-mt-who:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; border-radius: 4px; }
+/* Grows over the text beside it while a long name is typed. */
+.lw-mt-name { position: relative; z-index: 1; justify-self: start; field-sizing: content; min-width: calc(100% + 7px); max-width: 320px; margin: -1px 0 -1px -7px; padding: 0 6px; border: 1px solid var(--foreground-tertiary); border-radius: 6px; background: var(--background); color: var(--foreground); font: inherit; font-weight: 600; }
+.lw-mt-name:focus { outline: none; }
+.lw-mt-name::placeholder { color: var(--foreground-tertiary); font-weight: 400; }
 .lw-mt-turn.is-me .lw-mt-who { color: var(--dawn-700); }
 :root.lw-dark .lw-mt-turn.is-me .lw-mt-who { color: var(--dawn-600); }
 .lw-mt-turn.is-others .lw-mt-who { color: var(--fathom-800); }

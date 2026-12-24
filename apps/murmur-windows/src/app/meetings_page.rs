@@ -329,6 +329,17 @@ pub(super) fn meeting_rename(
     meetings_of(&state)?.rename(&id, &title)
 }
 
+/// D226: the name typed on speaker `voice`'s label ("" = its number again).
+#[tauri::command]
+pub(super) fn meeting_name_speaker(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    voice: u8,
+    name: String,
+) -> Result<(), String> {
+    meetings_of(&state)?.name_speaker(&id, voice, &name)
+}
+
 /// D221: the text of the meeting's Context box ("" = none).
 #[tauri::command]
 pub(super) fn meeting_set_context(

@@ -40,6 +40,23 @@ test("a turn says who spoke (Turn::who, D223)", () => {
   assert.deepEqual([{ speaker: "me" }, { speaker: "others" }, { speaker: "others", voice: 2 }].map(who), ["Me", "Others", "Speaker 2"]);
 });
 
+test("a named speaker reads as the name, everyone else as before (D226)", () => {
+  const names = { 2: "דנה לוי" };
+  const turns = [{ speaker: "me" }, { speaker: "others" }, { speaker: "others", voice: 1 }, { speaker: "others", voice: 2 }];
+  assert.deepEqual(turns.map((t) => who(t, names)), ["Me", "Others", "Speaker 1", "דנה לוי"]);
+});
+
+test("transcribing again says first that the names go (D226)", () => {
+  const dlg = meetingsPage.template.match(/<dialog id="mt_again_dlg"[\s\S]*?<\/dialog>/)[0];
+  assert.match(dlg, /names you gave are removed/);
+});
+
+test("the name box holds what the app keeps", () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const kept = read("../../src/meetings/transcript.rs").match(/NAME_MAX: usize = (\d+)/)[1];
+  assert.match(read("../src/pages/meetings.ts"), new RegExp(`box\\.maxLength = ${kept};`));
+});
+
 // The cases MeetingStore::list runs too (src/meetings/store.rs).
 const CASES = JSON.parse(readFileSync(new URL("../../tests/fixtures/meeting-search.json", import.meta.url), "utf8"));
 
