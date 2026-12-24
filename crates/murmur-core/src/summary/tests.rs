@@ -3,6 +3,17 @@
 use super::*;
 use std::sync::Mutex;
 
+/// The prompt for a meeting that is all in `text`.
+fn build_prompt(
+    task: CleanTask,
+    text: &str,
+    language: Option<&str>,
+    custom: Option<&str>,
+    context: Option<&str>,
+) -> CleanPrompt {
+    super::build_prompt(task, text, language, custom, context, is_numbered(text))
+}
+
 /// A cleaner that answers by task, records its prompts and can fail,
 /// be slow, or ignore the abort flag.
 struct Fake {
@@ -452,8 +463,8 @@ action items in Hebrew only. Do not translate them to English.";
     }
 }
 
-/// D223: numbered speakers are explained, in the notes on one too, and never
-/// mentioned in a meeting without them.
+/// D223: numbered speakers are explained, and never mentioned in a meeting
+/// without them.
 #[test]
 fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
     for task in [CleanTask::MeetingNotes, CleanTask::MeetingSummary] {
@@ -462,8 +473,7 @@ fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
         assert!(!plain.contains("Speaker"), "{plain}");
         for text in [
             "Me: hello\nSpeaker 2: I will send it",
-            "- Speaker 12 sends the plan",
-            "- דובר 1 ישלח את התוכנית",
+            "[0:42] Speaker 12: the plan is ready",
         ] {
             let numbered = system(text);
             assert_eq!(
@@ -476,6 +486,28 @@ fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
         let plain = user("Me: hello\nOthers: hi");
         assert!(plain.ends_with(ONE_OTHER) && !plain.contains("Speaker"));
         assert!(user("Me: hello\nSpeaker 1: hi").ends_with(&format!("answer. {NUMBERS_STAY}")));
+        // Unless the user says who is who.
+        assert!(NUMBERS_STAY.ends_with("unless <context> or the meeting says who it is."));
+    }
+}
+
+/// D223: decided once for the meeting: a part or notes without a number go by
+/// the same rules, also on a server.
+#[test]
+fn every_part_of_a_numbered_meeting_is_told_of_the_numbers() {
+    let long = format!("Speaker 1: hi\n{}", transcript(200));
+    let f = Fake::new("local", ANSWER);
+    summarise(Some(f.clone()), &long, &with_context("With Dana")).unwrap();
+    let prompts = f.prompts.lock().unwrap();
+    let source = |p: &CleanPrompt| p.source.as_deref().unwrap().clone();
+    assert!(!prompts.iter().all(|p| is_numbered(&source(p).text)));
+    for p in prompts.iter() {
+        let wire = serde_json::to_string(&source(p)).unwrap();
+        let back: CleanRequest = serde_json::from_str(&wire).unwrap();
+        for p in [p, &back.prompt_for(PromptScope::FULL)] {
+            assert!(p.system.contains(NUMBERED), "{}", p.system);
+            assert!(p.user.ends_with(NUMBERS_STAY), "{}", p.user);
+        }
     }
 }
 
