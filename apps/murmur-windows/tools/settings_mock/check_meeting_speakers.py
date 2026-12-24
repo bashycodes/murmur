@@ -6,8 +6,9 @@ Probe (Playwright + its bundled Chromium):
 Meetings › a call of four (?meetings=speakers): a click on a label, or Enter on
 it, opens a box; Enter and leaving the box or the window save, Esc brings the old
 name back; every turn of that speaker changes; the same name twice, an emptied
-one, a long and a Hebrew one; a refused one stays and says why; another meeting's progress leaves the box and the focus
-alone; a label clicked while another's box is open opens too; copy and the
+one, a long and a Hebrew one; a refused or failed one stays and says why, also
+when the click hid the box; another meeting's progress leaves the box and the
+focus alone; a label clicked while another's box is open opens too; copy and the
 search use the name; the language menu and Transcribe again ask first.
 Writes meeting-speakers-{names,typing,refused,again}-{light,dark}.png to the
 shots dir (default shots/, gitignored). Exits non-zero on a failed check.
@@ -134,7 +135,36 @@ with sync_playwright() as p:
         pg.keyboard.press("Escape")
         settle()
         check("Esc leaves a refused one", box.count() == 0 and who()[3] == "Speaker 3" and pg.evaluate("document.activeElement.textContent") == "Speaker 3")
+
+        # The click that leaves the box hides it: the reason is on the page too.
+        status = pg.locator("#mt_status")
+        check("and takes the reason off the page", status.inner_text() == "", status.inner_text())
         pg.keyboard.press("Enter")
+        box.fill("me")
+        pg.click("#mt_back")
+        settle()
+        check("the list says why a name was refused", not box.is_visible() and status.is_visible() and status.inner_text() == REASON, status.inner_text())
+        pg.click('#mt_list [data-id="m6"] .lw-mt-open')
+        settle()
+        check("the name is still in the box", box.count() == 1 and box.input_value() == "me")
+        pg.evaluate("""() => {
+          const core = window.__TAURI__.core;
+          window.__invoke = core.invoke;
+          core.invoke = async (cmd, args) => {
+            if (cmd === "meeting_name_speaker") throw "disk full";
+            return window.__invoke(cmd, args);
+          };
+        }""")
+        box.fill("Noa")
+        pg.click("#mt_tab_summary")
+        settle()
+        check("the Summary tab says why a name was not saved", not box.is_visible() and status.is_visible() and status.inner_text() == "disk full", status.inner_text())
+        pg.evaluate("() => { window.__TAURI__.core.invoke = window.__invoke; }")
+        pg.click("#mt_tab_transcript")
+        box.press("Enter")
+        settle()
+        check("saved after all, and nothing left to say", who()[3] == "Noa" and status.inner_text() == "", status.inner_text())
+        speaker("Noa").click()
 
         # Leaving the box saves; the label clicked meanwhile opens too.
         box.fill("דנה לוי")

@@ -602,6 +602,8 @@ function nameButton(id, voice, first) {
     b.addEventListener("click", () => typeName(id, voice, b));
     return b;
 }
+/** Why the last name was not saved, as `mt_status` says it. */
+let nameError = "";
 /** `label` becomes a box: Enter or leaving it saves the name, Esc brings the
  *  old one back, and an empty one the number. The box closes once the name is
  *  saved; a refused one stays in it, with the reason under it. */
@@ -618,29 +620,33 @@ function typeName(id, voice, label) {
     box.dir = "auto";
     box.setAttribute("aria-label", `Name of Speaker ${voice}`);
     const why = el("span", "lw-mt-why");
-    why.setAttribute("role", "alert");
     cell.append(box, why);
     const refused = (reason) => {
+        // On the page too: the click that left the box may have hidden it.
+        if (reason)
+            say(reason, false);
+        else if (nameError && $("mt_status").textContent === nameError)
+            say("");
+        nameError = reason;
         why.textContent = reason;
         box.setAttribute("aria-invalid", String(reason !== ""));
         box.setAttribute("aria-description", reason);
     };
     const save = async () => {
         const name = box.value.trim();
-        if (name === kept)
-            return true;
         try {
-            await invoke("meeting_name_speaker", { id, voice, name });
+            if (name !== kept)
+                await invoke("meeting_name_speaker", { id, voice, name });
         }
         catch (e) {
-            if (cell.isConnected)
-                refused(String(e));
-            else
-                say(String(e), false);
+            refused(String(e));
             return false;
         }
-        kept = name;
-        await refresh();
+        refused("");
+        if (name !== kept) {
+            kept = name;
+            await refresh();
+        }
         return true;
     };
     const close = () => {
