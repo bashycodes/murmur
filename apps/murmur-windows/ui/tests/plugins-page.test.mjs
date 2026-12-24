@@ -169,3 +169,12 @@ test("Save keeps the editor open and says Saved; Test runs the draft (D139)", ()
   assert.match(src, /invoke\("voice_action_test", \{ action,/);
   assert.doesNotMatch(src, /Save (the plugin )?to test/);
 });
+
+test("the fields box keeps what it doesn't show of the plugin as opened or last saved, never of a deleted step", () => {
+  const src = readFileSync(join(SRC, "pages/plugins.ts"), "utf8");
+  const body = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
+  assert.match(src, /listen<HTMLTextAreaElement>\("va_ai_fields", "input", .*parseFields\(t\.value, keptFields\.get\(sel\)\)/);
+  assert.match(body("function open(", "function showEditor("), /draft = [\s\S]*\bkeepFields\(\);/);
+  assert.match(body("async function saveEditor", "async function deleteEditing"), /draft = [\s\S]*\bkeepFields\(\);/);
+  assert.match(src, /keptFields\.delete\(sel\);\s*draft = removeStep\(draft, sel\);/);
+});

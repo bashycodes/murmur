@@ -807,9 +807,9 @@ let nameChecked = false;
 const kindStash = new Map<string, { url?: string; body?: string; path?: string }>();
 /** Steps that had a Body while the editor is open: clearing it keeps the box. */
 const hadBody = new Set<string>();
-/** Each AI step's fields as the box first showed them: a line cut and put
- *  back, or a name typed again, keeps what the box doesn't show. */
-const shownFields = new Map<string, Field[]>();
+/** Each step's fields as opened or last saved: a line cut and put back, or a
+ *  name typed again, keeps what the box doesn't show. */
+let keptFields = new Map<string, Field[]>();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger: VoiceAction["trigger"] | null = null;
 
@@ -933,7 +933,6 @@ function showInspector(openOutput = false): void {
   if (kind === "interpret") {
     $<HTMLTextAreaElement>("va_ai_prompt").value = s?.prompt ?? "";
     $<HTMLTextAreaElement>("va_ai_fields").value = fieldsText(s?.fields ?? []);
-    if (!shownFields.has(sel)) shownFields.set(sel, s?.fields ?? []);
     $<HTMLElement>("va_ai_out").hidden = true;
   }
   $<HTMLInputElement>("va_url").value = s?.url ?? "";
@@ -1176,6 +1175,10 @@ function showUseWhen(): void {
   $<HTMLElement>("va_use_warn").hidden = !!draft.use_when?.trim();
 }
 
+function keepFields(): void {
+  keptFields = new Map(draft.steps.map((s) => [s.id, s.fields ?? []]));
+}
+
 /** Edit action `id`, or a new one (`start`: a picked template's graph). */
 function open(id: string | null, start: (id: string) => VoiceAction = blankAction): void {
   const a = id ? current().items.find((x) => x.id === id) : undefined;
@@ -1209,7 +1212,7 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   showInspector();
   kindStash.clear();
   hadBody.clear();
-  shownFields.clear();
+  keepFields();
   showEditor(true);
   $<HTMLInputElement>("va_name").focus();
 }
@@ -1317,6 +1320,7 @@ async function saveEditor(): Promise<void> {
   openedAs = JSON.stringify(a);
   draft = structuredClone(a);
   pristine = JSON.stringify(draft);
+  keepFields();
   $<HTMLElement>("va_title").textContent = "Edit plugin";
   $<HTMLElement>("va_delete").hidden = false;
   $<HTMLInputElement>("va_enabled").checked = a.enabled;
@@ -1660,7 +1664,7 @@ export const pluginsPage: Page = {
       drawGraph();
     });
     listen<HTMLTextAreaElement>("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-    listen<HTMLTextAreaElement>("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, shownFields.get(sel)) }));
+    listen<HTMLTextAreaElement>("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, keptFields.get(sel)) }));
     listen<HTMLInputElement>("va_url", "input", (t) => edit({ url: t.value }));
     listen<HTMLTextAreaElement>("va_body", "input", (t) => {
       // Not saved when empty, as the backend writes it.
@@ -1673,7 +1677,7 @@ export const pluginsPage: Page = {
     listen<HTMLSelectElement>("va_trigger", "change", (t) => switchTrigger(t.value));
     listen("va_step_del", "click", () => {
       kindStash.delete(sel);
-      shownFields.delete(sel);
+      keptFields.delete(sel);
       draft = removeStep(draft, sel);
       select(TRIGGER_NODE);
       $<HTMLElement>("va_graph").querySelector<HTMLElement>(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();

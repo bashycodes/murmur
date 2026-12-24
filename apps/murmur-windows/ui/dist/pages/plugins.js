@@ -684,9 +684,9 @@ let nameChecked = false;
 const kindStash = new Map();
 /** Steps that had a Body while the editor is open: clearing it keeps the box. */
 const hadBody = new Set();
-/** Each AI step's fields as the box first showed them: a line cut and put
- *  back, or a name typed again, keeps what the box doesn't show. */
-const shownFields = new Map();
+/** Each step's fields as opened or last saved: a line cut and put back, or a
+ *  name typed again, keeps what the box doesn't show. */
+let keptFields = new Map();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger = null;
 function selStep() {
@@ -803,8 +803,6 @@ function showInspector(openOutput = false) {
     if (kind === "interpret") {
         $("va_ai_prompt").value = s?.prompt ?? "";
         $("va_ai_fields").value = fieldsText(s?.fields ?? []);
-        if (!shownFields.has(sel))
-            shownFields.set(sel, s?.fields ?? []);
         $("va_ai_out").hidden = true;
     }
     $("va_url").value = s?.url ?? "";
@@ -1035,6 +1033,9 @@ function showUseWhen() {
     $("va_use_when").placeholder = useWhenHint(draft.template, draft.name);
     $("va_use_warn").hidden = !!draft.use_when?.trim();
 }
+function keepFields() {
+    keptFields = new Map(draft.steps.map((s) => [s.id, s.fields ?? []]));
+}
 /** Edit action `id`, or a new one (`start`: a picked template's graph). */
 function open(id, start = blankAction) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
@@ -1068,7 +1069,7 @@ function open(id, start = blankAction) {
     showInspector();
     kindStash.clear();
     hadBody.clear();
-    shownFields.clear();
+    keepFields();
     showEditor(true);
     $("va_name").focus();
 }
@@ -1172,6 +1173,7 @@ async function saveEditor() {
     openedAs = JSON.stringify(a);
     draft = structuredClone(a);
     pristine = JSON.stringify(draft);
+    keepFields();
     $("va_title").textContent = "Edit plugin";
     $("va_delete").hidden = false;
     $("va_enabled").checked = a.enabled;
@@ -1529,7 +1531,7 @@ export const pluginsPage = {
             drawGraph();
         });
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, shownFields.get(sel)) }));
+        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, keptFields.get(sel)) }));
         listen("va_url", "input", (t) => edit({ url: t.value }));
         listen("va_body", "input", (t) => {
             // Not saved when empty, as the backend writes it.
@@ -1542,7 +1544,7 @@ export const pluginsPage = {
         listen("va_trigger", "change", (t) => switchTrigger(t.value));
         listen("va_step_del", "click", () => {
             kindStash.delete(sel);
-            shownFields.delete(sel);
+            keptFields.delete(sel);
             draft = removeStep(draft, sel);
             select(TRIGGER_NODE);
             $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();
