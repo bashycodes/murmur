@@ -114,7 +114,9 @@ fn new_id() -> Result<String, String> {
 pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
     let dev = app.prefs().developer;
     let mut server = server_of(&dev, f)?;
-    let saved = crate::router_adapter::server_config(&dev, &dev.token())?;
+    let mut saved = crate::router_adapter::server_config(&dev, &dev.token())?;
+    // Also the pin of a plain address, which has no use for it there.
+    saved.tls_pin_sha256 = Some(dev.server.tls_pin_sha256.clone()).filter(|p| !p.is_empty());
     let to = DevSettings {
         server: server.clone(),
         ..dev

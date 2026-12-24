@@ -912,6 +912,24 @@ fn a_scheme_in_the_address_drops_no_saved_key() {
     assert_eq!(why(typed("http://", "")), "Type your key.");
 }
 
+/// A certificate pin saved with a plain address waits for its https://: it
+/// survives signing in there again, and it is the pin once https:// is typed.
+#[test]
+fn a_plain_address_keeps_the_saved_pin() {
+    let (_d, server, pc) = dirs();
+    let s = Server::start(&server, "");
+    let pc = Pc::new(pc);
+    let pin = "ab".repeat(32);
+    pc.connect(&s.form(ADMIN)).unwrap();
+    pc.edit(|p| p.developer.server.tls_pin_sha256 = pin.clone());
+    pc.connect(&s.form(ADMIN)).unwrap();
+    assert_eq!(pc.prefs().developer.server.tls_pin_sha256, pin);
+    // Another server's certificate is another one.
+    pc.edit(|p| p.developer.server.host = "192.0.2.9".into());
+    pc.connect(&s.form(ADMIN)).unwrap();
+    assert_eq!(pc.prefs().developer.server.tls_pin_sha256, "");
+}
+
 /// The saved AI key goes out with the audio, so an AI server it isn't for gets
 /// no audio either, whatever the setup puts there.
 #[test]
