@@ -448,19 +448,12 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
 /// word, then the last [`TASKS_LINE`] and the action items. Without that
 /// line, or with nothing before it, the answer is read as one to Murmur's own
 /// prompt, so a model that skips the summary doesn't leave the page without
-/// one. Takes the raw answer: `sanitize` would cut a "Note:" or "Changes:"
-/// section and all after it.
+/// one. [`SUMMARY_LINE`] is dropped wherever it stands: a model may write a
+/// line of its own before it.
 fn parse_edited(raw: &str) -> (String, Vec<String>) {
-    let answer = crate::cleanup::strip_think(raw);
-    let lines: Vec<&str> = answer.trim().lines().collect();
-    let lines = match &lines[..] {
-        [first, inner @ .., "```"] if first.starts_with("```") => inner,
-        all => all,
-    };
-    let lines = match lines {
-        [first, rest @ ..] if is_form_line(first, "summary") => rest,
-        all => all,
-    };
+    let answer = unwrapped(raw);
+    let mut lines: Vec<&str> = answer.lines().collect();
+    lines.retain(|l| !is_form_line(l, "summary"));
     let tasks = lines.iter().rposition(|l| is_form_line(l, "tasks"));
     let (text, list) = lines.split_at(tasks.unwrap_or(0));
     let list = list[usize::from(tasks.is_some())..].join("\n");
@@ -472,13 +465,26 @@ fn parse_edited(raw: &str) -> (String, Vec<String>) {
     (text.trim().to_string(), items)
 }
 
-/// `=== NAME ===` in any case and with markdown around it.
+/// An answer to an edited prompt, or its notes (D216), without the reasoning
+/// and the code fence around it. Not `sanitize`, which would also cut a
+/// "Note:" or "Changes:" section and all after it.
+fn unwrapped(raw: &str) -> String {
+    let answer = crate::cleanup::strip_think(raw);
+    let lines: Vec<&str> = answer.trim().lines().collect();
+    match &lines[..] {
+        [first, inner @ .., "```"] if first.starts_with("```") => inner,
+        all => all,
+    }
+    .join("\n")
+}
+
+/// `=== NAME ===` in any case, with markdown around it or a colon.
 fn is_form_line(line: &str, name: &str) -> bool {
-    let line = line.trim_matches(|c: char| c.is_whitespace() || "#*_`>".contains(c));
+    let line = line.trim_matches(|c: char| c.is_whitespace() || "#*_`>:".contains(c));
     line.starts_with("==")
         && line.ends_with("==")
         && line
-            .trim_matches(['=', ' ', '*'])
+            .trim_matches(['=', ' ', '*', ':'])
             .eq_ignore_ascii_case(name)
 }
 
@@ -677,9 +683,12 @@ fn summarise_on_engine(
         let mut notes = Vec::new();
         for part in parts {
             let p = build_prompt(CleanTask::MeetingNotes, &part, language, custom);
-            let (answer, _) = call(hop, &p, opts)?;
+            let (answer, usage) = call(hop, &p, opts)?;
             calls += 1;
-            let n = crate::command::sanitize(&answer, None);
+            let n = match custom {
+                Some(_) if !usage.prompt_ignored => unwrapped(&answer),
+                _ => crate::command::sanitize(&answer, None),
+            };
             if !n.trim().is_empty() {
                 notes.push(n.trim().to_string());
             }

@@ -645,11 +645,13 @@ fn the_tasks_line_parts_an_edited_prompts_answer() {
             "## === tasks ===",
             "=== **TASKS** ===",
             "`==TASKS==`",
+            "=== TASKS ===:",
+            "**=== TASKS: ===**",
         ] {
             let answer = format!("{summary}\n\n{line}\n{list}");
             for answer in [
                 format!("=== SUMMARY ===\n{answer}"),
-                format!("**=== Summary ===**\n\n{answer}"),
+                format!("**=== Summary: ===**\n\n{answer}"),
                 format!("```\n{answer}\n```"),
                 answer,
             ] {
@@ -659,6 +661,17 @@ fn the_tasks_line_parts_an_edited_prompts_answer() {
             }
         }
     }
+    // The summary's line goes, and the text around it stays.
+    assert_eq!(
+        page(
+            Some(RISKS),
+            "Here is the summary:\n=== SUMMARY ===:\nA sync.\n=== TASKS ===\n- Me: book"
+        ),
+        (
+            "Here is the summary:\nA sync.".into(),
+            vec!["Me: book".into()]
+        )
+    );
     // A heading the user may ask for is not that line.
     for heading in ["Tasks:", "TASKS", "**Tasks**", "## Tasks", "=== Risks ==="] {
         assert!(!is_form_line(heading, "tasks"), "{heading}");
@@ -670,7 +683,7 @@ fn the_tasks_line_parts_an_edited_prompts_answer() {
 
 /// D216: an answer that starts with the tasks line has no summary to show, so
 /// that line is ignored. The fixture holds what Qwen2.5 1.5B wrote about
-/// made-up meetings; in the third answer it loops until it is cut off.
+/// made-up meetings; in the second and third it loops until it is cut off.
 #[test]
 fn an_answer_that_starts_with_the_tasks_line_keeps_its_text() {
     let real: Vec<String> = serde_json::from_str(include_str!(
@@ -726,6 +739,32 @@ fn the_notes_of_a_long_meeting_keep_what_the_users_prompt_asks_about() {
     for line in [SUMMARY_LINE, TASKS_LINE] {
         assert!(!prompts[0].system.contains(line));
         assert!(prompts.last().unwrap().system.contains(line));
+    }
+}
+
+/// D216: `sanitize` would cut the "Changes:" section of an edited prompt's
+/// notes and all after it. Notes made with Murmur's own prompt stay as before.
+#[test]
+fn an_edited_prompts_notes_keep_what_follows_a_changes_section() {
+    let answers = |p: &CleanPrompt, _: u32| match p.source.as_ref().unwrap().task {
+        CleanTask::MeetingNotes => {
+            "- A sync\n\nChanges:\n- moved to Monday\n\nTasks:\n- Dana: call"
+        }
+        _ if p.user.contains("- moved to Monday\n\nTasks:\n- Dana: call") => "All notes.",
+        _ if p.user.contains("- A sync") => "Cut notes.",
+        _ => "No notes.",
+    };
+    let new = Arc::new(Answers(answers, Mutex::default()));
+    let older = Arc::new(Older(new.clone()));
+    let cases: [(Arc<dyn Cleaner>, Options, &str); 3] = [
+        (new.clone(), with_prompt(RISKS), "All notes."),
+        (new, Options::default(), "Cut notes."),
+        (older, with_prompt(RISKS), "Cut notes."),
+    ];
+    for (m, o, want) in cases {
+        let s = summarise(Some(m), &transcript(200), &o).unwrap();
+        assert!(s.calls > 2);
+        assert_eq!(s.text, want, "{:?}", o.prompt);
     }
 }
 
@@ -829,28 +868,30 @@ fn the_retry_mends_a_slip_into_english() {
     }
 }
 
+/// A server from before D216, around the model that answers for it.
+struct Older(Arc<dyn Cleaner>);
+impl Cleaner for Older {
+    fn clean(&self, p: &CleanPrompt, d: Instant) -> Result<String, CleanError> {
+        self.0.clean(p, d)
+    }
+    fn clean_metered(
+        &self,
+        p: &CleanPrompt,
+        d: Instant,
+        _: &AbortFlag,
+    ) -> (Result<String, CleanError>, CleanUsage) {
+        let usage = CleanUsage {
+            prompt_ignored: true,
+            ..Default::default()
+        };
+        (self.clean(p, d), usage)
+    }
+}
+
 /// D216: an older server answers Murmur's own prompt, whatever the user's
 /// says: the default's parser and its Hebrew retry apply.
 #[test]
 fn an_older_servers_answer_is_read_as_the_defaults() {
-    struct Older(Arc<Fake>);
-    impl Cleaner for Older {
-        fn clean(&self, p: &CleanPrompt, d: Instant) -> Result<String, CleanError> {
-            self.0.clean(p, d)
-        }
-        fn clean_metered(
-            &self,
-            p: &CleanPrompt,
-            d: Instant,
-            _: &AbortFlag,
-        ) -> (Result<String, CleanError>, CleanUsage) {
-            let usage = CleanUsage {
-                prompt_ignored: true,
-                ..Default::default()
-            };
-            (self.clean(p, d), usage)
-        }
-    }
     let f = Fake::new(
         "server",
         "SUMMARY:\nA sync.\nACTION ITEMS:\n- Me: book\n=== TASKS ===",
