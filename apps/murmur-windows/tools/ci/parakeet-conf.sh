@@ -5,7 +5,8 @@
 # script) next to murmur-windows.exe, plus the AI cleanup engine when it was
 # built (murmur_llm.dll = CPU, murmur_llm_vulkan.dll = GPU) and the GPU whisper
 # engine (murmur_whisper_vulkan.dll); the workflow's "AI cleanup engine" step
-# copies them there. Run after a release cargo build
+# copies them there, and the speaker-label runtime (nemo-speech.sh, D223) in
+# its own nemo-speech folder. Run after a release cargo build
 # with the `parakeet` feature. Usage: tools/ci/parakeet-conf.sh [target-dir]
 set -euo pipefail
 target=${1:-target/release}
@@ -15,7 +16,7 @@ if [ -z "$dlls" ]; then
   exit 1
 fi
 llm=$(cd "$target" && ls murmur_llm.dll murmur_llm_vulkan.dll murmur_whisper_vulkan.dll 2>/dev/null || true)
-dlls="$dlls $llm"
+dlls="$dlls $llm $(cd "$target" && ls nemo-speech/*.dll)"
 {
   echo '{'
   echo '  "$schema": "https://schema.tauri.app/config/2",'

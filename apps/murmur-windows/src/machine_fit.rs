@@ -194,7 +194,8 @@ mod tests {
         assert_eq!(v.cleanup, Some(crate::model_download::LLAMA32_3B_ID));
         assert_eq!(v.hebrew, crate::model_download::IVRIT_TURBO_ID);
         assert!(v.fit.values().all(|f| f.fits));
-        assert_eq!(v.fit.len(), CATALOG.len());
+        // All but the speaker-label model.
+        assert_eq!(v.fit.len(), CATALOG.len() - 1);
         assert_eq!(v.gpu_device, "Test iGPU");
     }
 

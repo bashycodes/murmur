@@ -3,13 +3,13 @@
 // this PC with its status chip (features/general.ts), cloud speech to
 // text on OpenRouter or (D85) the LiteLLM proxy (features/openrouter.ts),
 // and an Advanced fold with the model plumbing
-// (Hebrew model, keep loaded, download source, other models, a folder of
-// model files (features/model-folder.ts), model file).
+// (Hebrew model, keep loaded, download source, other models, the
+// speaker-label model, a folder of model files (features/model-folder.ts), model file).
 // The server's model library is on Settings → Engines → Murmur server. Markup only.
 import { advanced, group, row, toggle } from "../../lib/markup.js";
 import { engineGroup, functionPage } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";
-import { browseButton, DOWNLOAD_ROW, HEBREW_ROW, SOURCE_ROW } from "../../features/models.js";
+import { browseButton, DOWNLOAD_ROW, HEBREW_ROW, SOURCE_ROW, SPEAKERS_ROW } from "../../features/models.js";
 export const settingsSpeechPage = functionPage("settings-speech", "Speech to text", `
 ${engineGroup("speech", `<ul id="dev_warnings" class="lw-warnings"></ul>`)}
 
@@ -40,6 +40,7 @@ ${advanced(HEBREW_ROW +
     row("Keep model loaded", "Ready at once when you switch to this PC, uses more memory.", toggle("dev_keep_local_warm", "Keep model loaded", `data-save="dev"`), `data-needs="remote"`) +
     SOURCE_ROW +
     DOWNLOAD_ROW +
+    SPEAKERS_ROW +
     FOLDER_ROW +
     row("Model file", `Empty = the default. Your models folder: <code class="lw-mono" data-models-dir></code>`, `<input id="model_path" class="fl-input is-wide lw-mono-input" data-save="prefs" spellcheck="false" aria-label="Whisper model file" />${browseButton("model_path")}`, `data-engine="whisper"`) +
     row("Model folder", `Empty = the default. Your models folder: <code class="lw-mono" data-models-dir></code>`, `<input id="parakeet_model_dir" class="fl-input is-wide lw-mono-input" data-save="prefs" spellcheck="false" aria-label="Parakeet model folder" />${browseButton("parakeet_model_dir")}`, `data-engine="parakeet"`), `id="stt_advanced" data-needs="local"`)}`);

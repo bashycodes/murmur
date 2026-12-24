@@ -214,6 +214,21 @@ fn client_cases() -> Vec<(&'static str, ClientMsg)> {
                 }),
             },
         ),
+        (
+            "client_clean_summary_speakers",
+            ClientMsg::Clean {
+                id: 9,
+                req: Box::new(CleanRequest {
+                    text: "Me: the review moves to Monday\nSpeaker 1: I will send the agenda"
+                        .into(),
+                    language: Some("en".into()),
+                    timeout_ms: 120_000,
+                    task: CleanTask::MeetingSummary,
+                    numbered_speakers: true,
+                    ..Default::default()
+                }),
+            },
+        ),
         ("client_commit", ClientMsg::Commit { sid: 7 }),
         ("client_cancel", ClientMsg::Cancel { sid: 7 }),
         ("client_ping", ClientMsg::Ping { n: 3 }),

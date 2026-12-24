@@ -18,7 +18,7 @@ This bundle: version {{VERSION}}, build `{{COMMIT}}`, variant `{{VARIANT}}`.
 <!-- /image -->
 | `docker/{{SOURCE_TGZ}}` | The server's source code, to build the Docker image yourself. |
 | `server/` | `murmur-server` for Linux x86_64 without Docker: the program, its libraries, a config and a systemd service. With Docker you do not need it. |
-| `{{MODELS_ZIP}}` | The speech models (English, many languages, Hebrew, language detection{{DIARIZER_LIST}}). |
+| `{{MODELS_ZIP}}` | The speech models (English, many languages, Hebrew, language detection, speaker labels in meetings). |
 | `{{CLEANUP_ZIP}}` | The AI cleanup model (fixes punctuation, fillers, "scratch that"). Optional. |
 <!-- gemma -->
 | `{{GEMMA_ZIP}}` | Gemma 3 12B, the larger AI cleanup model for a server with an NVIDIA GPU of more than 10 GB, under Google's Gemma Terms of Use (see [With a GPU](#with-a-gpu-a-larger-cleanup-model)). Optional. |
@@ -67,18 +67,17 @@ models. To start fresh, uninstall and tick *Delete the application data*:
 that removes `%APPDATA%\Murmur` (settings, history, notes, downloaded
 models). Left unticked, everything stays for the next install.
 
-<!-- notetaker -->
 ### Meetings (Notetaker)
 
 This build records and transcribes meetings in any call app (it records
 your microphone and what the PC plays): Meetings page → *Start meeting
-recording*. To tell the
-other people on a call apart, import the **Speaker separation** model:
-Settings → Speech to text → *Speaker separation* → **Import from file…** →
-the `speaker-diarization` folder from the models zip. Without it the
-transcript only says "Me" and "Others". Recording a call may need the
-other participants' consent where you are; ask them.
-<!-- /notetaker -->
+recording*. To tell the other people on a call apart (*Speaker 1*,
+*Speaker 2*, …), import the speaker model: Settings → Speech to text →
+Advanced → *Speaker labels* → **Import from file…** → the
+`nemotron-3-diarization-q8_0` folder in `library/`. It runs on this PC after
+the call; up to 8 voices. Without it, and in meetings transcribed before
+you got it, the transcript only says "Me" and "Others". Recording a call may
+need the other participants' consent where you are; ask them.
 
 ## Android
 
@@ -121,9 +120,7 @@ server.
 | Any language, PC or server with a graphics card | `whisper-large-v3-turbo-q5_0` (stock Whisper turbo, most accurate multilingual): **not in this bundle**, see [With an NVIDIA graphics card](#with-an-nvidia-graphics-card) | 574 MB |
 <!-- /nogpumodels -->
 | AI cleanup | `qwen2.5-1.5b-instruct-q4_k_m` (from the cleanup zip) | 1117 MB |
-<!-- notetaker -->
-| Meeting speakers (Windows) | `speaker-diarization` (at the top of the models zip, not in `library/`) | 34 MB |
-<!-- /notetaker -->
+| Speaker labels in meetings (Windows) | `nemotron-3-diarization-q8_0` | 107 MB |
 
 The other folders are alternatives (smaller, faster or English-only
 whisper models, a second Hebrew model). Each zip's `SHA256SUMS.txt` lists
@@ -403,7 +400,5 @@ your server* (Windows) and under *From your server* on the model pages
   For a shared LAN, see the TLS section of the project's server docs.
 * Speech models are English, Hebrew and whisper's languages; accuracy
   for other languages is whisper's.
-<!-- notetaker -->
 * Meetings (Notetaker) is a preview: Windows only, and it records only
   while the app runs.
-<!-- /notetaker -->

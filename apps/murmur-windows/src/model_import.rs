@@ -950,9 +950,9 @@ impl Slot {
     }
 }
 
-/// The row a catalogue model fills; none for AI cleanup models.
+/// The row a catalogue model fills; none for one that isn't a speech model.
 fn row_of(e: &CatalogEntry) -> Option<RowKey> {
-    if e.is_llm() {
+    if !e.is_speech() {
         None
     } else if e.language.is_some() {
         Some(RowKey::Hebrew)
@@ -1364,7 +1364,7 @@ mod tests {
             engine,
             dest: match engine {
                 ModelEngine::Parakeet | ModelEngine::SherpaOnline => "pk-dir",
-                ModelEngine::Llm => "m.gguf",
+                ModelEngine::Llm | ModelEngine::Speakers => "m.gguf",
                 ModelEngine::Whisper => "m.bin",
             },
             page: "https://huggingface.co/r",

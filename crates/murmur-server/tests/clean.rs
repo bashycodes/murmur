@@ -325,6 +325,7 @@ async fn meeting_tasks_build_the_summary_prompt() {
             Some("en"),
             None,
             None,
+            false,
         );
         let mut r = (*p.source.unwrap()).clone();
         r.timeout_ms = 2000;
@@ -341,13 +342,27 @@ async fn meeting_tasks_build_the_summary_prompt() {
     }
     // D216: with the user's prompt, both steps are built from it.
     for task in [CleanTask::MeetingNotes, CleanTask::MeetingSummary] {
-        let p = build_prompt(task, "Me: hello", Some("en"), Some("Only the risks."), None);
+        let p = build_prompt(
+            task,
+            "Me: hello",
+            Some("en"),
+            Some("Only the risks."),
+            None,
+            false,
+        );
         let req = Box::new((*p.source.unwrap()).clone());
         send(&mut ws, &ClientMsg::Clean { id: 4, req }).await;
         let c = cleaned(&mut ws).await;
         assert_eq!(c.text.as_deref(), Some("Only the risks."), "{c:?}");
         // D221: and with what they wrote about the meeting.
-        let p = build_prompt(task, "Me: hello", Some("en"), None, Some("Dana was there"));
+        let p = build_prompt(
+            task,
+            "Me: hello",
+            Some("en"),
+            None,
+            Some("Dana was there"),
+            false,
+        );
         let req = Box::new((*p.source.unwrap()).clone());
         send(&mut ws, &ClientMsg::Clean { id: 5, req }).await;
         let c = cleaned(&mut ws).await;

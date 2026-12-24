@@ -46,6 +46,15 @@ take nlohmann-json/LICENSE.MIT "$deps/json-src/LICENSE.MIT"
 get onnxruntime/LICENSE https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE
 get onnxruntime/ThirdPartyNotices.txt https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt
 
+# NeMo-Speech.cpp 0.3.1 (speaker labels, D223): the texts of the Windows zip
+# whose DLLs we ship, llama.cpp's and vcpkg's among them.
+nemo="$(mktemp -d)"
+curl -fsSL --retry 3 -o "$nemo/a.zip" https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.1/nemo-speech-0.3.1-windows-x86_64-cpu.zip
+echo "18b422adc6866fcc0778c6505a5ea0bd5d4e10e4916cde6b8687b63ac25ae3c8  $nemo/a.zip" | sha256sum -c -
+unzip -q "$nemo/a.zip" '*/share/licenses/nemo-speech/*' -d "$nemo"
+cp -R "$nemo"/nemo-speech-*/share/licenses/nemo-speech "$L/nemo-speech"
+rm -rf "$nemo"
+
 # LLVM libc++ (libc++_shared.so from NDK r27, LLVM 18).
 get llvm-libcxx/LICENSE.TXT https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/libcxx/LICENSE.TXT
 
@@ -77,6 +86,7 @@ get models/Llama-3.2-Acceptable-Use-Policy.md https://raw.githubusercontent.com/
 curl -fsSL --retry 3 https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/ |
   python3 -I "$ROOT/tools/notice/html_text.py" 'NVIDIA Open Model License Agreement' 'Version Release Date:' \
   > "$L/models/NVIDIA-Open-Model-License.txt"
+get models/OpenMDW-1.1.txt https://raw.githubusercontent.com/OpenMDW/OpenMDW/9067ba54b2f84bc9e15a05734f570ec88e9f445d/1.1/LICENSE.OpenMDW-1.1
 # Gemma 3 (the GPU server's cleanup model, D31/D80): the Terms of Use and the
 # Prohibited Use Policy they include; the texts are here for NOTICE and the
 # colleague bundle's Gemma zip (D99), which must carry them. Google edits

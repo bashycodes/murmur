@@ -39,6 +39,9 @@ pub enum ModelEngine {
     SherpaOnline,
     /// A GGUF instruct model for local AI cleanup (llama.cpp, `murmur_llm`).
     Llm,
+    /// Speaker labels in meetings (NeMo-Speech.cpp, D223): not a speech
+    /// model; used whenever it is there.
+    Speakers,
 }
 
 #[derive(Debug)]
@@ -129,6 +132,11 @@ macro_rules! qwen15_base {
 macro_rules! llama32_3b_base {
     () => {
         "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/"
+    };
+}
+macro_rules! speakers_base {
+    () => {
+        "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/"
     };
 }
 macro_rules! whisper_base {
@@ -357,12 +365,28 @@ pub const CATALOG: &[CatalogEntry] = &[
         extras: &[],
         files: &[model_file!(llama32_3b_base!(), "Llama-3.2-3B-Instruct-Q4_K_M.gguf", 2_019_377_696, "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff")],
     },
+    // Who speaks when in a meeting's Others track (D223).
+    CatalogEntry {
+        id: SPEAKERS_ID,
+        title: "Nemotron speaker labels",
+        desc: "Speaker 1, 2, 3 in meetings",
+        engine: ModelEngine::Speakers,
+        dest: crate::speaker_model::MODEL_FILE,
+        page: "https://huggingface.co/nvidia/Nemotron-3-Diarization",
+        language: None,
+        license: Some("OpenMDW-1.1 · NVIDIA (nvidia/Nemotron-3-Diarization)"),
+        extras: &[],
+        files: &[model_file!(speakers_base!(), "Nemotron-3-Diarization.q8_0.gguf", 107_012_128, "08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1")],
+    },
 ];
+
+/// Catalogue id of the speaker-label model.
+pub const SPEAKERS_ID: &str = "nemotron-3-diarization-q8_0";
 
 /// Catalogue id of Llama 3.2 3B (the GPU pick).
 pub const LLAMA32_3B_ID: &str = "llama-3.2-3b-instruct-q4_k_m";
 
-/// Every catalogue model's row in the machine-class table (D117), in one
+/// Every speech and cleanup model's row in the machine-class table (D117), in one
 /// list: the first id listed for a model is the one its pick downloads
 /// (setup's English row is Parakeet TDT, the Whisper row's default is
 /// whisper base).
@@ -477,6 +501,11 @@ impl CatalogEntry {
         self.engine == ModelEngine::Llm
     }
 
+    /// A speech-to-text model (Settings → Speech to text).
+    pub fn is_speech(&self) -> bool {
+        !matches!(self.engine, ModelEngine::Llm | ModelEngine::Speakers)
+    }
+
     /// Where the model ends up: the file, or the sherpa folder.
     pub fn dest_path(&self, models_dir: &Path) -> PathBuf {
         models_dir.join(self.dest)
@@ -520,8 +549,9 @@ impl CatalogEntry {
                 prefs.llm_enabled = true;
                 prefs.llm_model_path = p;
             }
-            // No default-model entry runs on the online engine.
-            ModelEngine::SherpaOnline => {}
+            // No default-model entry runs on the online engine; speaker
+            // labels have no setting.
+            ModelEngine::SherpaOnline | ModelEngine::Speakers => {}
             ModelEngine::Whisper => {
                 prefs.asr_engine = AsrEngineChoice::Whisper;
                 prefs.model_path = p;
@@ -546,11 +576,11 @@ impl CatalogEntry {
         was != (prefs.llm_enabled, prefs.llm_model_path.clone())
     }
 
-    /// Delete the downloaded files (and `.part` leftovers). Only cleanup
-    /// models can be deleted from the app; missing files are fine.
+    /// Delete the downloaded files (and `.part` leftovers). Speech models
+    /// can't be deleted from the app; missing files are fine.
     pub fn delete(&self, models_dir: &Path) -> Result<(), String> {
-        if !self.is_llm() {
-            return Err("only AI cleanup models can be deleted here".into());
+        if self.is_speech() {
+            return Err("speech models can't be deleted here".into());
         }
         for f in self.files {
             let p = self.file_path(models_dir, f, false);
@@ -1046,7 +1076,8 @@ pub fn engine_built(e: ModelEngine) -> bool {
         ModelEngine::Whisper => cfg!(feature = "whisper"),
         ModelEngine::Parakeet | ModelEngine::SherpaOnline => cfg!(feature = "parakeet"),
         // llama.cpp is a plugin (murmur_llm.dll) loaded by the local engine.
-        ModelEngine::Llm => cfg!(feature = "local-engine"),
+        // The speaker-label runtime is DLLs next to the app too.
+        ModelEngine::Llm | ModelEngine::Speakers => cfg!(feature = "local-engine"),
     }
 }
 
@@ -1057,7 +1088,7 @@ mod tests {
 
     #[test]
     fn catalogue_is_pinned_to_hugging_face_commits() {
-        assert_eq!(CATALOG.len(), 15);
+        assert_eq!(CATALOG.len(), 16);
         let mut ids = std::collections::HashSet::new();
         for e in CATALOG {
             assert!(ids.insert(e.id), "duplicate id {}", e.id);
@@ -1170,9 +1201,11 @@ mod tests {
                 ModelEngine::Parakeet => "parakeet",
                 ModelEngine::SherpaOnline => "sherpa_online",
                 ModelEngine::Llm => "gguf",
+                ModelEngine::Speakers => "nemo_speech",
             };
             let kind = match (e.engine, e.language) {
                 (ModelEngine::Llm, _) => ModelKind::Llm,
+                (ModelEngine::Speakers, _) => ModelKind::Vad,
                 (_, Some(_)) => ModelKind::Hebrew,
                 (_, None) => ModelKind::Stt,
             };
@@ -1241,7 +1274,7 @@ mod tests {
             engine,
             dest: match engine {
                 ModelEngine::Parakeet | ModelEngine::SherpaOnline => "pk-dir",
-                ModelEngine::Llm => "m.gguf",
+                ModelEngine::Llm | ModelEngine::Speakers => "m.gguf",
                 ModelEngine::Whisper => "m.bin",
             },
             page: "https://huggingface.co/r",
@@ -1574,10 +1607,11 @@ mod tests {
         assert!(llm[2].files[0]
             .url
             .contains("/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/"));
-        // Every catalogue model has a row in the machine-class table (D117),
-        // and every table model's catalogue id maps back to it.
+        // Every speech and cleanup model has a row in the machine-class table
+        // (D117), and every table model's catalogue id maps back to it.
         for e in CATALOG {
-            assert!(table_model(e.id).is_some(), "{} has no table row", e.id);
+            let row = table_model(e.id).is_some();
+            assert_eq!(row, e.engine != ModelEngine::Speakers, "{}", e.id);
         }
         for m in Model::ALL {
             assert_eq!(table_model(catalog_id(m)), Some(m));
@@ -1687,6 +1721,23 @@ mod tests {
         e.delete(&d).unwrap(); // already gone: fine
                                // Speech models are never deleted from here.
         assert!(entry("whisper-base").unwrap().delete(&d).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// D223: getting the speaker-label model changes no setting, and it can
+    /// be deleted again.
+    #[test]
+    fn the_speaker_model_changes_no_setting() {
+        let e = entry(SPEAKERS_ID).unwrap();
+        assert!(!e.is_speech() && !e.is_llm() && !e.is_dir());
+        let d = tmp("speakers");
+        let mut prefs = Prefs::default();
+        e.apply_to(&mut prefs, &d);
+        assert_eq!(prefs, Prefs::default());
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(e.dest_path(&d), b"model").unwrap();
+        e.delete(&d).unwrap();
+        assert!(files_in(&d).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

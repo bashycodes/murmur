@@ -9,12 +9,12 @@
 # zip carries MODEL-LICENSES.txt (tools/bundle/model_notice.py); with
 # --gemma also Gemma 3 12B in its own zip (D99).
 #
-#   tools/colleague-bundle.sh --source integration|notetaker|BRANCH|COMMIT [options]
+#   tools/colleague-bundle.sh --source integration|BRANCH|COMMIT [options]
 #
 # --source        what to bundle: a branch on origin (its newest commit) or
 #                 a commit. The CI runs are the newest green ones on that
 #                 branch at or before the commit; the models come from that
-#                 commit's catalogue, so `notetaker` brings the speaker models.
+#                 commit's catalogue.
 # --out DIR       output folder (default dist/colleague-bundle in the repo;
 #                 git-ignored). Downloaded models are kept in DIR/models and
 #                 reused by the next run.
@@ -102,7 +102,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "$SOURCE" ] || die "--source integration|notetaker|BRANCH|COMMIT is required"
+[ -n "$SOURCE" ] || die "--source integration|BRANCH|COMMIT is required"
 case "$LLM" in default|all|none) ;; *) die "--llm default|all|none" ;; esac
 OUT="$(realpath -m "$OUT")"
 for t in git gh python3 curl sha256sum zip; do command -v "$t" >/dev/null || die "$t not found"; done
@@ -133,10 +133,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 g show "$COMMIT:docs/air-gapped-models.txt" > "$WORK/list.txt"
 g show "$COMMIT:apps/murmur-windows/src/model_download.rs" > "$WORK/catalog.rs"
-g show "$COMMIT:apps/murmur-windows/src/core_adapter.rs" > "$WORK/core_adapter.rs"
-python3 -I "$HERE/models_manifest.py" "$WORK/list.txt" "$WORK/catalog.rs" "$WORK/core_adapter.rs" > "$WORK/all.tsv"
-NOTETAKER=0
-grep -q $'\tdiarizer\t' "$WORK/all.tsv" && NOTETAKER=1
+python3 -I "$HERE/models_manifest.py" "$WORK/list.txt" "$WORK/catalog.rs" > "$WORK/all.tsv"
 awk -F'\t' -v llm="$LLM" -v only=",$ONLY," -v gpu="$GPU_MODELS" -v gpuonly="$GPU_ONLY" '
   only != ",," { if (index(only, "," $1 ",")) print; next }
   gpu != 1 && index(gpuonly, "," $1 ",") { next }
@@ -153,8 +150,6 @@ if [ -n "$ONLY" ]; then
 fi
 MODELS="$OUT/models"
 
-# Where a model file lives in the bundle's model tree (diarizer: top level).
-mpath() { if [ "$2" = diarizer ]; then echo "$1/$3"; else echo "library/$1/$3"; fi; }
 verified() { [ -f "$1" ] && [ "$(stat -c %s "$1")" = "$2" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$3" ]; }
 # A cache file with this name and size (not hashed yet), if any.
 cached() {
@@ -232,7 +227,7 @@ if [ "$DRY" = 1 ]; then
   say "models (pinned, SHA-256 checked)"
   total=0 fetch=0
   while IFS=$'\t' read -r dir kind _ file size sha _ _; do
-    p=$(mpath "$dir" "$kind" "$file")
+    p="library/$dir/$file"
     if [ -f "$MODELS/$p" ] && [ "$(stat -c %s "$MODELS/$p")" = "$size" ]; then st="have"
     elif [ -n "$(cached "$file" "$size" | head -1)" ]; then st="cache"
     else st="download"; fetch=$((fetch + size)); fi
@@ -248,7 +243,6 @@ if [ "$DRY" = 1 ]; then
   echo "  docker/$SOURCE_TGZ: $SHA7:{${SRC_PATHS[*]}} ($(mb "$(g archive --format=tar "$COMMIT" -- "${SRC_PATHS[@]}" | wc -c)") uncompressed)"
   if [ "$NO_IMAGE" = 1 ]; then echo "  docker/$IMAGE_TAR: left out (--no-image)"
   else echo "  docker/$IMAGE_TAR: docker build of that archive (CARGO_BUILD_JOBS=2, MURMUR_GIT_SHA=$SHA7), docker save murmur-server:$VERSION + :latest"; fi
-  echo "  notetaker speaker models: $([ "$NOTETAKER" = 1 ] && echo yes || echo "no (not in this commit's catalogue)")"
   say "would write $BUNDLE/ and $OUT/{$NAME.zip,$MODELS_ZIP$([ "$LLM" != none ] && echo ",$CLEANUP_ZIP")$([ "$GEMMA" = 1 ] && echo ",$GEMMA_ZIP")}"
   exit 0
 fi
@@ -283,7 +277,7 @@ fi
 # ---- models -----------------------------------------------------------------
 say "models"
 while IFS=$'\t' read -r dir kind engine file size sha url title; do
-  p=$(mpath "$dir" "$kind" "$file")
+  p="library/$dir/$file"
   dst="$MODELS/$p"
   mkdir -p "$(dirname "$dst")"
   if verified "$dst" "$size" "$sha"; then
@@ -303,10 +297,8 @@ while IFS=$'\t' read -r dir kind engine file size sha url title; do
       echo "download  $p"
     fi
   fi
-  if [ "$kind" != diarizer ]; then
-    id=""; [ "$kind" = lid ] || id="catalogue_id = \"$dir\""
-    printf 'kind = "%s"\ntitle = "%s"\nengine = "%s"\n%s\n' "$kind" "$title" "$engine" "$id" > "$MODELS/library/$dir/model.toml"
-  fi
+  id=""; [ "$kind" = lid ] || id="catalogue_id = \"$dir\""
+  printf 'kind = "%s"\ntitle = "%s"\nengine = "%s"\n%s\n' "$kind" "$title" "$engine" "$id" > "$MODELS/library/$dir/model.toml"
 done < "$WORK/models.tsv"
 
 # ---- murmur-server smoke test -------------------------------------------------
@@ -457,11 +449,10 @@ fi
 # ---- install note, checksums, zips -----------------------------------------
 say "INSTALL.md"
 GLIBC=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')
-DIAR=""; [ "$NOTETAKER" = 1 ] && DIAR=", meeting speakers"
 VERSION="$VERSION" COMMIT="$SHA7" VARIANT="$VARIANT" WIN_EXE="$WIN_EXE" APK="$APK" \
   MODELS_ZIP="$MODELS_ZIP" CLEANUP_ZIP="$CLEANUP_ZIP" GEMMA_ZIP="$GEMMA_ZIP" GEMMA="$GEMMA" NOGEMMA=$((1 - GEMMA)) \
-  GPUMODELS="$GPU_MODELS" NOGPUMODELS=$((1 - GPU_MODELS)) GLIBC="glibc $GLIBC" DIARIZER_LIST="$DIAR" \
-  SERVER_NOTE="$SERVER_NOTE" NOTETAKER="$NOTETAKER" SOURCE_TGZ="$SOURCE_TGZ" IMAGE_TAR="$IMAGE_TAR" \
+  GPUMODELS="$GPU_MODELS" NOGPUMODELS=$((1 - GPU_MODELS)) GLIBC="glibc $GLIBC" \
+  SERVER_NOTE="$SERVER_NOTE" SOURCE_TGZ="$SOURCE_TGZ" IMAGE_TAR="$IMAGE_TAR" \
   IMAGE=$((1 - NO_IMAGE)) NOIMAGE="$NO_IMAGE" \
   python3 -I "$HERE/render_install.py" "$ROOT/docs/colleague-install.md" > "$BUNDLE/INSTALL.md"
 grep -q '{{' "$BUNDLE/INSTALL.md" && die "INSTALL.md has an unfilled placeholder"
@@ -485,10 +476,10 @@ zip_models() { # ZIP llm|speech|gemma
     python3 -I "$HERE/model_notice.py" --gemma-notice > "$MODELS/GEMMA-NOTICE.txt"
     echo GEMMA-NOTICE.txt >> "$list"
   fi
-  while IFS=$'\t' read -r dir kind _ file _ sha _ _; do
-    p=$(mpath "$dir" "$kind" "$file")
+  while IFS=$'\t' read -r dir _ _ file _ sha _ _; do
+    p="library/$dir/$file"
     echo "$p" >> "$list"
-    [ "$kind" = diarizer ] || echo "library/$dir/model.toml" >> "$list"
+    echo "library/$dir/model.toml" >> "$list"
     printf '%s  %s\n' "$sha" "$p"
   done < "$WORK/$1.tsv" > "$MODELS/SHA256SUMS.txt"
   rm -f "$z"

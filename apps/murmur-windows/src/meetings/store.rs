@@ -463,6 +463,7 @@ mod tests {
             status,
             turns: vec![Turn {
                 speaker: Speaker::Me,
+                voice: None,
                 start_ms: 0,
                 end_ms: 1_000,
                 text: format!("meeting at {started}"),
@@ -505,6 +506,7 @@ mod tests {
     fn said(text: &str) -> Turn {
         Turn {
             speaker: Speaker::Others,
+            voice: None,
             start_ms: 0,
             end_ms: 1_000,
             text: text.into(),

@@ -1,65 +1,48 @@
 #!/usr/bin/env bash
 # Checks for tools/colleague-bundle.sh's helpers (repo-checks CI; no network):
-# the model list matches the apps' catalogue, a catalogue-only speaker model
-# is added, a wrong pin fails, the install note renders both variants, the
+# the model list matches the apps' catalogue, a missing model or a wrong pin
+# fails, the install note renders both variants, the
 # notices travel with the bundle and each model zip's licence file is right.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 H="$ROOT/tools/bundle"
 LIST="$ROOT/docs/air-gapped-models.txt"
 RS="$ROOT/apps/murmur-windows/src/model_download.rs"
-CA="$ROOT/apps/murmur-windows/src/core_adapter.rs"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # 1. This tree's list and catalogue agree, line for line.
-python3 -I "$H/models_manifest.py" "$LIST" "$RS" "$CA" > "$T/m.tsv" || fail "manifest of this tree"
+python3 -I "$H/models_manifest.py" "$LIST" "$RS" > "$T/m.tsv" || fail "manifest of this tree"
 want=$(grep -cvE '^\s*(#|$)' "$LIST")
-[ "$(grep -cv $'\tdiarizer\t' "$T/m.tsv")" = "$want" ] || fail "manifest rows != list lines ($want)"
+[ "$(wc -l < "$T/m.tsv")" = "$want" ] || fail "manifest rows != list lines ($want)"
 
-# 2. A Diarization entry only in the catalogue is added (kind diarizer).
-python3 -I - "$RS" "$T/diar.rs" <<'PY'
-import sys
-s = open(sys.argv[1], encoding="utf-8").read()
-entry = '''    CatalogEntry {
-        id: "test-diarizer",
-        title: "Speaker test",
-        engine: ModelEngine::Diarization,
-        dest: "speaker-test",
-        files: &[model_file!(whisper_base!(), "spk.onnx", 1_234, "%s")],
-    },
-''' % ("ab" * 32)
-i = s.index("\n];", s.index("pub const CATALOG"))
-open(sys.argv[2], "w", encoding="utf-8").write(s[:i + 1] + entry + s[i + 1:])
-PY
-python3 -I "$H/models_manifest.py" "$LIST" "$T/diar.rs" "$CA" > "$T/d.tsv" || fail "manifest with a diarizer"
-grep -q $'^speaker-test\tdiarizer\tsherpa_diarization\tspk.onnx\t1234\t' "$T/d.tsv" || fail "diarizer row missing"
+# 2. A catalogue model the list lacks fails.
+grep -v '^nemotron-3-diarization-q8_0 ' "$LIST" > "$T/short.txt"
+if python3 -I "$H/models_manifest.py" "$T/short.txt" "$RS" > /dev/null 2>&1; then fail "a model missing from the list accepted"; fi
 
 # 3. A list pin the catalogue does not have fails.
 sed '0,/^parakeet-tdt-0.6b-v2-int8 /s/ 652184296 / 652184297 /' "$LIST" > "$T/bad.txt"
-if python3 -I "$H/models_manifest.py" "$T/bad.txt" "$RS" "$CA" > /dev/null 2>&1; then fail "wrong size accepted"; fi
+if python3 -I "$H/models_manifest.py" "$T/bad.txt" "$RS" > /dev/null 2>&1; then fail "wrong size accepted"; fi
 
-# 4. The install note renders: no placeholder left, notetaker blocks only
-# with NOTETAKER=1, the Docker image's lines only when it is bundled.
-render() { # NOTETAKER IMAGE [GEMMA [GPUMODELS]]
-  NOTETAKER=$1 IMAGE=$2 NOIMAGE=$((1 - $2)) GEMMA=${3:-0} NOGEMMA=$((1 - ${3:-0})) \
-    GPUMODELS=${4:-0} NOGPUMODELS=$((1 - ${4:-0})) VERSION=9.9.9 COMMIT=abc1234 \
-    VARIANT=v WIN_EXE=w.exe APK=a.apk MODELS_ZIP=m.zip CLEANUP_ZIP=c.zip GEMMA_ZIP=g.zip GLIBC="glibc 2.39" DIARIZER_LIST="" SERVER_NOTE="note" \
+# 4. The install note renders: no placeholder left, the Docker image's lines
+# only when it is bundled.
+render() { # IMAGE [GEMMA [GPUMODELS]]
+  IMAGE=$1 NOIMAGE=$((1 - $1)) GEMMA=${2:-0} NOGEMMA=$((1 - ${2:-0})) \
+    GPUMODELS=${3:-0} NOGPUMODELS=$((1 - ${3:-0})) VERSION=9.9.9 COMMIT=abc1234 \
+    VARIANT=v WIN_EXE=w.exe APK=a.apk MODELS_ZIP=m.zip CLEANUP_ZIP=c.zip GEMMA_ZIP=g.zip GLIBC="glibc 2.39" SERVER_NOTE="note" \
     SOURCE_TGZ=murmur-server-source-9.9.9.tar.gz IMAGE_TAR=murmur-server-image-9.9.9.tar \
     python3 -I "$H/render_install.py" "$ROOT/docs/colleague-install.md"
 }
-render 0 1 > "$T/i0.md"; render 1 1 > "$T/i1.md"; render 0 0 > "$T/n0.md"
-for f in "$T/i0.md" "$T/i1.md" "$T/n0.md"; do
+render 1 > "$T/i0.md"; render 0 > "$T/n0.md"
+for f in "$T/i0.md" "$T/n0.md"; do
   ! grep -q '{{\|<!--' "$f" || fail "placeholder or marker left in $(basename "$f")"
   grep -q 'tar -xzf docker/murmur-server-source-9.9.9.tar.gz' "$f" || fail "source build missing in $(basename "$f")"
 done
-! grep -qi 'notetaker' "$T/i0.md" || fail "notetaker text in the integration note"
-grep -q 'Speaker separation' "$T/i1.md" || fail "notetaker block missing"
 grep -q 'docker load -i docker/murmur-server-image-9.9.9.tar' "$T/i0.md" || fail "docker load missing"
 ! grep -q 'murmur-server-image\|docker load' "$T/n0.md" || fail "image text without an image"
 grep -q 'no prebuilt image' "$T/n0.md" || fail "no-image note missing"
-render 0 1 1 > "$T/g1.md"
+render 1 1 > "$T/g1.md"
 ! grep -q '{{\|<!--' "$T/g1.md" || fail "placeholder or marker left in g1.md"
 grep -q 'unzip -q /path/to/g.zip' "$T/g1.md" || fail "Gemma zip install missing"
 grep -q '`g.zip`' "$T/g1.md" || fail "Gemma zip not in the file table"
@@ -68,7 +51,7 @@ grep -q 'curl -L -o $d/google_gemma-3-12b-it-Q4_K_M.gguf' "$T/i0.md" || fail "Ge
 ! grep -q 'curl -L -o $d/google_gemma' "$T/g1.md" || fail "Gemma download shown with the zip"
 # Stock Whisper turbo (D84) is said to be in the models zip only with
 # --gpu-models; without it the note gives the list's pinned download.
-render 0 1 0 1 > "$T/t1.md"
+render 1 0 1 > "$T/t1.md"
 ! grep -q '{{\|<!--' "$T/t1.md" || fail "placeholder or marker left in t1.md"
 grep -q 'both are in the models zip' "$T/t1.md" || fail "turbo zip claim missing with --gpu-models"
 ! grep -q 'not in this bundle\|ggml-large-v3-turbo-q5_0.bin' "$T/t1.md" || fail "turbo download shown with --gpu-models"
@@ -77,7 +60,7 @@ pin=$(awk '$1 == "whisper-large-v3-turbo-q5_0" { print $6 " " $7 }' "$LIST")
 for s in ${pin}; do
   grep -qF "$s" "$T/i0.md" || fail "stock turbo download lacks the list's pin $s"
 done
-if NOTETAKER=0 python3 -I "$H/render_install.py" "$ROOT/docs/colleague-install.md" > /dev/null 2>&1; then
+if python3 -I "$H/render_install.py" "$ROOT/docs/colleague-install.md" > /dev/null 2>&1; then
   fail "missing values accepted"
 fi
 
@@ -171,12 +154,12 @@ grep -q 'Converted to int8 ONNX (krut42) from thewh1teagle/parakeet-tdt-0.6b-v3-
   fail "speech zip: v3-he derivation"
 [ "$(grep -c '^- ' "$T/speech.txt")" = "$(grep -c '^    Converted\|^    Int8' "$T/speech.txt")" ] || fail "speech zip: a model without its derivation"
 grep -q 'NVIDIA (nvidia/parakeet-tdt-0.6b-v3), fine-tuned by' "$ROOT/NOTICE" || fail "NOTICE: v3-he attribution lacks NVIDIA"
-python3 -I "$MN" qwen2.5-1.5b-instruct-q4_k_m llama-3.2-3b-instruct-q4_k_m test-diarizer > "$T/llm.txt"
+python3 -I "$MN" qwen2.5-1.5b-instruct-q4_k_m llama-3.2-3b-instruct-q4_k_m test-unknown > "$T/llm.txt"
 grep -q 'Built with Llama' "$T/llm.txt" || fail "cleanup zip: Built with Llama"
 grep -q 'LLAMA 3.2 COMMUNITY LICENSE AGREEMENT' "$T/llm.txt" || fail "cleanup zip: Llama licence text"
 grep -q 'Acceptable Use Policy' "$T/llm.txt" || fail "cleanup zip: Llama AUP"
 grep -q 'Apache License' "$T/llm.txt" || fail "cleanup zip: Apache-2.0 text"
-grep -q 'test-diarizer: licence unconfirmed' "$T/llm.txt" || fail "unknown model given a licence"
+grep -q 'test-unknown: licence unconfirmed' "$T/llm.txt" || fail "unknown model given a licence"
 python3 -I "$MN" qwen2.5-1.5b-instruct-q4_k_m > "$T/qwen.txt"
 ! grep -q 'Llama' "$T/qwen.txt" || fail "Llama text without Llama"
 # A catalogue licence that drifts from the table fails.

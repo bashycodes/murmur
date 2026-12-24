@@ -28,6 +28,17 @@ MODEL-LICENSES.txt.
 - ONNX Runtime 1.28.2 (bundled with sherpa-onnx as libonnxruntime / onnxruntime.dll)
   MIT, with its own third-party notices (in THIRD-PARTY-LICENSES).
   https://github.com/microsoft/onnxruntime
+- NeMo-Speech.cpp 0.3.1 (speaker labels in meetings, Windows; NVIDIA's own
+  CPU build, unmodified: eight of its DLLs, in the app's nemo-speech folder)
+  Apache-2.0. https://github.com/NVIDIA/NeMo-Speech.cpp
+  Linked into them: llama.cpp and ggml (MIT, with NVIDIA's changes),
+  parakeet.cpp (MIT), cpp-httplib and nlohmann/json (MIT, both in
+  llama-common.dll), miniaudio (MIT-0), SentencePiece and Abseil
+  (Apache-2.0), protobuf-lite (BSD-3-Clause), utf8-range (MIT) and tables
+  from the Unicode Character Database (Unicode-3.0). Upstream's list also
+  names KenLM (LGPL) and other parts of its text-to-speech, translation and
+  Linux builds; they are not in these DLLs. Its notice and all the texts are
+  in THIRD-PARTY-LICENSES.
 - llama.cpp and ggml (AI cleanup plugin murmur-llm, via the llama-cpp-sys-2
   0.1.160 crate, which vendors them)
   MIT. https://github.com/ggml-org/llama.cpp
@@ -120,7 +131,8 @@ models.tsv and each model zip's MODEL-LICENSES.txt state per model:
 Whisper converted to ggml (q5_1/q5_0 quantised) by whisper.cpp or Tagidu;
 Parakeet converted to int8 ONNX by the sherpa-onnx authors or krut42; Qwen,
 Llama and Gemma quantised to GGUF q4_k_m by Qwen and by bartowski; Zipformer
-as its authors publish it (int8 ONNX).
+as its authors publish it (int8 ONNX), and so the speaker-label model (GGUF
+q8_0, NVIDIA).
 
 - Whisper GGML models (tiny/base/small/large-v3-turbo, .en and multilingual;
   language detection), from ggerganov/whisper.cpp
@@ -155,6 +167,12 @@ as its authors publish it (int8 ONNX).
   products with over 700 million monthly users need a licence from Meta.]
   https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF,
   https://www.llama.com/llama3_2/license/
+- Nemotron 3 Diarization, GGUF q8_0 (speaker labels in meetings, Windows;
+  nvidia/Nemotron-3-Diarization)
+  OpenMDW-1.1: free use and redistribution; every copy carries the agreement
+  and the notices of origin (attribution: NVIDIA).
+  https://huggingface.co/nvidia/Nemotron-3-Diarization,
+  https://openmdw.ai/license/1-1/
 - Gemma 3 12B Instruct, GGUF q4_k_m (AI cleanup, GPU server option;
   bartowski's quantisation of google/gemma-3-12b-it). Not in an app or image:
   the server catalogue names it, and the server downloads it from Hugging

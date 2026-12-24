@@ -12,6 +12,7 @@ import { $, askDialog, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { onServer, type ModelSource } from "../lib/model-source.js";
 import { confirmFacts } from "../lib/download-confirm.js";
+import { isSpeech } from "../lib/folder-checklist.js";
 import { isHebrewCode } from "../lib/lid-warning.js";
 import { fitText, type MachineFit } from "../lib/machine-fit.js";
 import { llmModelChip } from "../lib/model-pages.js";
@@ -31,8 +32,8 @@ export interface CatalogEntry {
   id: string;
   title: string;
   desc: string;
-  /** "llm": an AI cleanup model (Settings → AI cleanup), not a speech model. */
-  engine: "whisper" | "parakeet" | "sherpa_online" | "llm";
+  /** "llm": an AI cleanup model (Settings → AI cleanup), "speakers": speaker labels in meetings (D223); neither is a speech model. */
+  engine: "whisper" | "parakeet" | "sherpa_online" | "llm" | "speakers";
   /** Speech: the pick. AI cleanup: the pick for a PC without a GPU. */
   recommended: boolean;
   /** AI cleanup / Hebrew: the pick when it runs on a GPU (`llm_backend` / `whisper_backend`). */
@@ -69,7 +70,7 @@ export interface ServerModel {
   size: number;
   files: number;
   /** Where it fills in; absent when it can't be used here (see `reason`). */
-  slot?: "stt_whisper" | "stt_parakeet" | "hebrew_zipformer" | "hebrew_parakeet" | "hebrew_whisper" | "llm" | "lid";
+  slot?: "stt_whisper" | "stt_parakeet" | "hebrew_zipformer" | "hebrew_parakeet" | "hebrew_whisper" | "llm" | "lid" | "speakers";
   reason?: string;
   dest: string;
   installed: boolean;
@@ -218,6 +219,8 @@ export const models = {
       invoke<CatalogEntry[]>("model_catalog"),
       invoke<boolean>("lid_model_present").catch(() => undefined),
     ]);
+    // A note about a delete is old news once a model came or went another way.
+    if (c.some((e) => models.entry(e.id)?.installed === !e.installed)) llmNote = spkNote = "";
     catalog = c;
     lidPresent = lid;
     notify();
@@ -303,7 +306,7 @@ export const serverProgressId = (id: string): string => `server:${id}`;
 
 /** File names of the model's single file (whisper ggml, GGUF): "*.bin" / "*.gguf". */
 function singleFilePattern(e: CatalogEntry): string | null {
-  if (e.engine !== "whisper" && e.engine !== "llm") return null;
+  if (e.engine === "parakeet" || e.engine === "sherpa_online") return null;
   const ext = e.files[0]?.name.split(".").pop();
   return ext ? `*.${ext}` : null;
 }
@@ -352,9 +355,6 @@ function askImport(e: CatalogEntry): Promise<string | null> {
     $<HTMLButtonElement>("imp_cancel").focus();
   });
 }
-
-/** Speech models (Settings → Speech to text, onboarding). */
-const isSpeech = (c: CatalogEntry): boolean => c.engine !== "llm";
 
 function confirm(e: CatalogEntry): Promise<boolean> {
   const f = confirmFacts(e, serverName());
@@ -515,7 +515,7 @@ const DEFAULT_LLM_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
 /** The previous default, still loaded when it is the only one there (core_adapter LEGACY_LLM_FILE). */
 const LEGACY_LLM_FILE = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
 const isFile = (c: CatalogEntry, f: string): boolean => c.dest.endsWith(`\\${f}`) || c.dest.endsWith(`/${f}`);
-/** "Deleted." after a delete, until the selection or the catalogue changes. */
+/** The outcome of a delete, until the selection changes or a model comes or goes. */
 let llmNote = "";
 
 const llmModels = (): CatalogEntry[] => catalog.filter((c) => c.engine === "llm");
@@ -676,23 +676,31 @@ async function useLlm(id: string): Promise<void> {
   renderLlmRow();
 }
 
-async function deleteLlm(id: string): Promise<void> {
-  const e = models.entry(id);
+/** Ask, then delete a downloaded model; `note` gets the outcome for its row. */
+async function deleteModel(e: CatalogEntry | undefined, effect: string, note: (s: string) => void): Promise<void> {
   if (!e?.installed || models.busy(e.id)) return;
   $<HTMLElement>("llm_del_title").textContent = `Delete ${e.title}?`;
-  $<HTMLElement>("llm_del_body").textContent = llmInUse(e)
-    ? `Frees ${mb(e.size)}. AI cleanup on this PC turns off.`
-    : `Frees ${mb(e.size)}. You can download it again any time.`;
+  $<HTMLElement>("llm_del_body").textContent = `Frees ${mb(e.size)}. ${effect}`;
   if (!(await askDialog("llm_del_confirm", "llm_del_ok", "llm_del_cancel"))) return;
+  let outcome = "Deleted.";
   try {
-    await invoke("model_delete", { id });
-    llmNote = "Deleted.";
+    await invoke("model_delete", { id: e.id });
   } catch (err) {
-    llmNote = `Could not delete: ${String(err)}`;
+    outcome = `Could not delete: ${String(err)}`;
   }
-  progress.delete(id);
+  progress.delete(e.id);
   await prefsStore.load().catch(() => {});
   await models.refresh().catch(() => {});
+  note(outcome);
+  notify();
+}
+
+async function deleteLlm(id: string): Promise<void> {
+  const e = models.entry(id);
+  const effect = e && llmInUse(e) ? "AI cleanup on this PC turns off." : "You can download it again any time.";
+  await deleteModel(e, effect, (s) => {
+    llmNote = s;
+  });
 }
 
 /** Settings → AI cleanup → This PC model: pick, download, use or delete a cleanup model. */
@@ -933,6 +941,59 @@ export const HEBREW_ROW = `
   </div>
 </div>`;
 
+// ------------------------------------------------------------ Speaker labels in meetings (D223)
+
+/** The outcome of a delete, until a model comes or goes. */
+let spkNote = "";
+
+const speakersModel = (): CatalogEntry | undefined => catalog.find((c) => c.engine === "speakers");
+
+function renderSpeakersRow(): void {
+  const row = document.getElementById("spk_row");
+  if (!row) return;
+  const e = speakersModel();
+  row.hidden = !e;
+  if (!e) return;
+  const p = models.progress(e.id);
+  const busy = models.busy(e.id);
+  const missing = models.notOnServer(e);
+  const show = (id: string, on: boolean): HTMLButtonElement => {
+    const b = $<HTMLButtonElement>(id);
+    b.hidden = !on;
+    return b;
+  };
+  show("spk_missing", !e.installed && !busy && missing);
+  const start = show("spk_download", !e.installed && !busy && models.canStart(e));
+  start.disabled = models.busy();
+  start.textContent = `Download ${mb(e.size)}…`;
+  show("spk_import", !e.installed && !busy && !!e.importable).disabled = models.busy();
+  show("spk_stop", busy);
+  show("spk_delete", e.installed && !busy);
+  $<HTMLElement>("spk_bar").hidden = !busy;
+  if (p && busy) ($<HTMLElement>("spk_bar").firstElementChild as HTMLElement).style.width = `${p.total ? Math.round((p.received / p.total) * 100) : 0}%`;
+  const line = $<HTMLElement>("spk_status");
+  const tell = p && (busy || p.state === "error" || (p.state === "cancelled" && !e.installed));
+  line.textContent = tell ? progressLine(p, e) : spkNote || (e.installed ? "Downloaded." : missing ? NOT_ON_SERVER : "");
+  line.className = `hint${p?.state === "error" ? " err" : ""}`;
+  showCredit($<HTMLElement>("spk_credit"), e);
+}
+
+/** Settings → Speech to text → Advanced: the speaker-label model. */
+export const SPEAKERS_ROW = `
+<div class="fl-row lw-dl-row" id="spk_row" hidden>
+  <div class="fl-row-text">
+    <div class="fl-row-title">Speaker labels</div>
+    <div class="fl-row-desc">Speaker 1, 2, 3 in meetings instead of Others.<span class="lw-status-sub"><span class="lw-dl-bar" id="spk_bar" hidden><span></span></span><span id="spk_status"></span></span><span class="lw-status-sub lw-he-credit" id="spk_credit" hidden></span></div>
+  </div>
+  <div class="fl-row-control">
+    ${NOT_ON_SERVER_BADGE("spk_missing")}
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_download" hidden>Download…</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_import" hidden>Import from file…</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_stop" hidden>Cancel</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_delete" hidden>Delete…</button>
+  </div>
+</div>`;
+
 // ------------------------------------------------------------ Settings → Engines → Murmur server: Models on the Murmur server (D41)
 
 const KIND_LABEL: Record<ServerModel["kind"], string> = {
@@ -950,6 +1011,7 @@ const SLOT_LABEL: Record<NonNullable<ServerModel["slot"]>, string> = {
   hebrew_whisper: "the Hebrew model (Whisper)",
   llm: "AI cleanup on this PC",
   lid: "language detection (auto-detect → Hebrew)",
+  speakers: "speaker labels in meetings",
 };
 
 function serverRow(m: ServerModel): HTMLElement {
@@ -966,7 +1028,7 @@ function serverRow(m: ServerModel): HTMLElement {
   title.textContent = m.title;
   const meta = document.createElement("div");
   meta.className = "fl-row-desc";
-  meta.textContent = `${KIND_LABEL[m.kind]}${m.language ? ` · ${m.language}` : ""} · ${mb(m.size)}${m.engine ? ` · ${m.engine}` : ""}${m.catalogue_id ? " · same as the built-in model" : ""}`;
+  meta.textContent = `${m.slot === "speakers" ? "Speaker labels" : KIND_LABEL[m.kind]}${m.language ? ` · ${m.language}` : ""} · ${mb(m.size)}${m.engine ? ` · ${m.engine}` : ""}${m.catalogue_id ? " · same as the built-in model" : ""}`;
   const status = document.createElement("div");
   status.className = "hint lw-srv-status";
   text.append(title, meta, status);
@@ -1138,6 +1200,21 @@ export const modelsFeature: Feature = {
     });
     document.getElementById("llm_dl_use")?.addEventListener("click", () => void useLlm(llmSel()));
     document.getElementById("llm_dl_delete")?.addEventListener("click", () => void deleteLlm(llmSel()));
+    models.onChange(renderSpeakersRow);
+    document.getElementById("spk_download")?.addEventListener("click", () => {
+      spkNote = "";
+      void models.confirmAndStart(speakersModel()?.id ?? "");
+    });
+    document.getElementById("spk_import")?.addEventListener("click", () => {
+      spkNote = "";
+      void models.importFlow(speakersModel()?.id ?? "");
+    });
+    document.getElementById("spk_stop")?.addEventListener("click", () => void models.cancel(speakersModel()?.id ?? ""));
+    document.getElementById("spk_delete")?.addEventListener("click", () => {
+      void deleteModel(speakersModel(), "Meetings say Others again.", (s) => {
+        spkNote = s;
+      });
+    });
     models.onChange(renderHebrewRow);
     models.onChange(renderServerModels);
     document.getElementById("srv_refresh")?.addEventListener("click", () => void models.refreshServer());

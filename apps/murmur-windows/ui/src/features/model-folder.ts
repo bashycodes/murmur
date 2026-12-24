@@ -13,6 +13,7 @@ import {
   checkingLine,
   downloadTarget,
   importLine,
+  isSpeech,
   mbText,
   notes,
   pickOf,
@@ -208,7 +209,7 @@ export class FolderChecklist {
 
   /** The model behind a row is usable on this PC already. */
   private have(k: RowKey): boolean {
-    const cat = models.catalog().filter((c) => c.engine !== "llm");
+    const cat = models.catalog().filter(isSpeech);
     if (k === "lid") return models.lidPresent() === true;
     if (k === "hebrew") return cat.some((c) => !!c.language && c.installed);
     const d = downloadTarget("english", cat);

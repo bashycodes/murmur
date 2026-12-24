@@ -50,6 +50,12 @@ pub(super) fn setup_meetings(
     let appdata = st.appdata.clone();
     let creds = st.creds.clone();
     let summary_busy = dictating.clone();
+    let models = crate::core_adapter::models_dir(st.appdata.as_deref());
+    let busy = dictating.clone();
+    let find_speakers: meetings::transcript::FindSpeakers =
+        Arc::new(move |wav, stop, on_progress| {
+            meetings::speakers::find(&models, wav, &busy, stop, on_progress)
+        });
     let h = app.clone();
     let llm_loading: meetings::plugins::Loading = Arc::new(move || {
         let st = h.state::<AppState>();
@@ -111,6 +117,7 @@ pub(super) fn setup_meetings(
         mono: Arc::new(move || mono_start.elapsed().as_millis() as u64),
         params: Default::default(),
         keep_audio: meetings::store::KEEP_AUDIO,
+        find_speakers: Some(find_speakers),
         summaries: Some(meetings::Summaries {
             engine: summary_engine(app),
             prompt: Arc::new(move || prefs.read().unwrap().summary_prompt()),

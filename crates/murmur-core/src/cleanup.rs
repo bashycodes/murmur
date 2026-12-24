@@ -161,6 +161,10 @@ pub struct CleanRequest {
     /// advertise `"summary_context"` ignores it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary_context: Option<String>,
+    /// D223: a meeting task on a meeting whose Others are told apart as
+    /// Speaker 1, 2, 3; `false` is never written. An older server ignores it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub numbered_speakers: bool,
     /// What the context was narrowed to (not sent: a receiver builds with
     /// its own scope over the context it got).
     #[serde(skip)]
@@ -189,6 +193,7 @@ impl CleanRequest {
                 self.language.as_deref(),
                 self.summary_prompt.as_deref(),
                 self.summary_context.as_deref(),
+                self.numbered_speakers,
             );
             if let Some(src) = p.source.as_mut() {
                 Arc::make_mut(src).timeout_ms = self.timeout_ms;

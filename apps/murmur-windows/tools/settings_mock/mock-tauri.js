@@ -383,6 +383,7 @@
   const Q05 = ["Qwen/Qwen2.5-0.5B-Instruct-GGUF", "9217f5db79a29953eb74d5343926648285ec7e67"];
   const Q15 = ["Qwen/Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9"];
   const L3B = ["bartowski/Llama-3.2-3B-Instruct-GGUF", "5ab33fa94d1d04e903623ae72c95d1696f09f9e8"];
+  const SPK = ["nvidia/Nemotron-3-Diarization", "52a432672732425e4c19765b9fec9b5810e6f4ba"];
   // H6: the language-ID model comes with each Hebrew model (models folder).
   const LID = { ...hf("ggerganov/whisper.cpp", "5359861c739e955e79d9a303bcbc70fb988958b1", "ggml-tiny-q5_1.bin", 32152673, "8187…"), extra: true };
   const zh = (name, size, sha) => ({ ...hf(...ZH, name, size, sha), url: `https://huggingface.co/${ZH[0]}/resolve/${ZH[1]}/sherpa-onnx/${name}` });
@@ -420,6 +421,11 @@
       license: "Llama 3.2 Community License · Built with Llama",
       page: "https://huggingface.co/" + L3B[0], dest: MODELS + "Llama-3.2-3B-Instruct-Q4_K_M.gguf", available: true,
       files: [hf(...L3B, "Llama-3.2-3B-Instruct-Q4_K_M.gguf", 2019377696, "6c1a…")] },
+    // Speaker labels in meetings (D223).
+    { id: "nemotron-3-diarization-q8_0", title: "Nemotron speaker labels", desc: "Speaker 1, 2, 3 in meetings", engine: "speakers", recommended: false, size: 107012128,
+      license: "OpenMDW-1.1 · NVIDIA (nvidia/Nemotron-3-Diarization)",
+      page: "https://huggingface.co/" + SPK[0], dest: MODELS + "Nemotron-3-Diarization.q8_0.gguf", available: true,
+      files: [hf(...SPK, "Nemotron-3-Diarization.q8_0.gguf", 107012128, "0845…")] },
   ];
   // The Hebrew model's load state (`model:hebrew`): null = none chosen.
   const heDir = { zipformer: "zipformer-he-int8", parakeet_he: "parakeet-tdt-0.6b-v3-he-int8", ivrit_turbo: "ivrit-whisper-large-v3-turbo-q5_0" };
@@ -515,6 +521,7 @@
       setTimeout(() => window.__emit("llm:status", { state: "ready", path, load_ms: 700, plugin: b.gpu ? "murmur_llm_vulkan.dll" : "murmur_llm.dll", backend: { backend: b.backend, device: b.device } }), 150);
       return;
     }
+    if (c.engine === "speakers") { ev("done", { path }); return; }
     prefs = c.engine === "parakeet" ? { ...prefs, asr_engine: "parakeet", parakeet_model_dir: path } : { ...prefs, asr_engine: "whisper", model_path: path };
     modelStatus = { state: "loading", path };
     ev("done", { path });
@@ -573,6 +580,13 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meetings.unshift({ id: "m5", started_ms: now - 600e3, duration_ms: 540e3, app: "zoom.exe", status: "done", has_audio: true, title: "Spring fair", language: "auto", routes: { local: 60 },
       turns: Array.from({ length: 60 }, (_, i) => ({ speaker: i % 2 ? "others" : "me", start_ms: i * 9000, end_ms: i * 9000 + 8000, text: i === 41 ? "The lantern order came in, so the lantern walk is on." : lines[i % 5] })),
       summary: { v: 1, status: "done", text: "The team planned the spring fair and a lantern walk.", action_items: ["Others: ask the orchestra for a quote"], language: "en", engine: "local", made_ms: now - 500e3 } });
+  }
+  // ?meetings=speakers: a call of four, the others told apart (D223).
+  if (new URLSearchParams(location.search).get("meetings") === "speakers") {
+    const said = [[0, "Morning, everyone. Shall we start with the open day?"], [1, "Yes. The hall is booked for the ninth."], [2, "I can bring the chairs, about forty of them."], [3, "Do we need a permit for the food stall?"], [0, "Good question. Who can ask the town office?"], [3, "I will, on Monday."], [9, "Great."], [1, "Then I'll print the posters once we know."]];
+    meetings.unshift({ id: "m6", started_ms: now - 900e3, duration_ms: 1520e3, app: "zoom.exe", status: "done", has_audio: true, title: "Open day planning", language: "auto", routes: { local: 8 },
+      turns: said.map(([v, text], i) => ({ speaker: v ? "others" : "me", ...(v && v < 9 ? { voice: v } : {}), start_ms: 2000 + i * 7000, end_ms: 8000 + i * 7000, text })),
+      summary: { v: 1, status: "done", text: "The open day is on the ninth; the food stall may need a permit.", action_items: ["Speaker 2: bring forty chairs", "Speaker 3: ask the town office about a permit on Monday", "Speaker 1: print the posters"], language: "en", engine: "local", made_ms: now - 800e3 } });
   }
   window.__opened = [];
   // meetings::store::title_of, roughly: the user's, else the summary's first words.
@@ -635,7 +649,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meeting_copy: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "this meeting no longer exists";
-      window.__copied = m.turns.map((t) => `${t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
+      window.__copied = m.turns.map((t) => `${t.voice ? `Speaker ${t.voice}` : t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
     },
     meeting_delete: ({ id }) => {
       const n = meetings.length;
@@ -1065,7 +1079,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     model_delete: ({ id }) => {
       const c = dlCatalog.find((x) => x.id === id);
       if (!c) throw new Error(`unknown model ${id}`);
-      if (c.engine !== "llm") throw new Error("only AI cleanup models can be deleted here");
+      if (c.engine !== "llm" && c.engine !== "speakers") throw new Error("speech models can't be deleted here");
       if (dlRunning && dlRunning.id === id) throw new Error("this model is downloading; cancel it first");
       // Empty path = the 1.5B default, or the old 0.5B default when only that one is there.
       const dflt = !dlInstalled.has("qwen2.5-1.5b-instruct-q4_k_m") && dlInstalled.has("qwen2.5-0.5b-instruct-q4_k_m")
