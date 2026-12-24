@@ -372,10 +372,7 @@ pub fn server_config(dev: &DevSettings, token: &str) -> Result<ServerConfig, Str
 pub fn remote_factory() -> Option<RemoteFactory> {
     #[cfg(feature = "remote")]
     {
-        Some(murmur_remote::factory(&format!(
-            "murmur-windows {}",
-            murmur_build_info::FULL
-        )))
+        Some(murmur_remote::factory(&crate::server_admin::client_name()))
     }
     #[cfg(not(feature = "remote"))]
     {
@@ -1017,10 +1014,8 @@ impl CoreApi for RouterAdapter {
         if !server.is_configured() {
             return None;
         }
-        let client = murmur_remote::admin::AdminClient::new(
-            server,
-            &format!("murmur-windows {}", murmur_build_info::FULL),
-        );
+        let client =
+            murmur_remote::admin::AdminClient::new(server, &crate::server_admin::client_name());
         Some(
             client
                 .speech(text, voice, lang, speed)

@@ -93,8 +93,8 @@ export function steps() {
 }
 // ------------------------------------------------------------ helpers
 /** D177: a step changes one function, through Settings → Functions' own
- *  write. `consented` = the step's own OpenRouter tick, which answers that
- *  consent. */
+ *  write. `consented` = the step's own OpenRouter tick or click, which
+ *  answers that consent. */
 export async function chooseFunction(fn, engine, consented = false) {
     const set = (answered) => invoke("dev_function_set", { function: fn, engine, answered });
     try {

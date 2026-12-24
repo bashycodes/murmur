@@ -348,12 +348,13 @@ router.onNavigate((id, prev) => {
 
 // First-run setup: over the shell until finished; Settings → Appearance and app can
 // run it again. Finishing reloads every page's state from the backend.
-onboarding.init(() => void load());
+onboarding.init(load);
 whatsNew.init();
 document.addEventListener("click", (e) => {
-  if (!(e.target as HTMLElement).closest("[data-run-setup]")) return;
+  const run = (e.target as HTMLElement).closest<HTMLElement>("[data-run-setup]");
+  if (!run) return;
   closeSettings();
-  void onboarding.open();
+  void onboarding.open((run.dataset.runSetup || undefined) as "org" | "reset" | undefined);
 });
 
 // The server's team dictionary: fetched again (usually a 304) when Settings

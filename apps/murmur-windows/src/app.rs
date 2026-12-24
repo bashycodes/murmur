@@ -62,6 +62,31 @@ mod hotkey_capture;
 mod meetings_page;
 mod models_page;
 mod notes_page;
+#[cfg(feature = "remote")]
+mod org_page;
+/// A build without the Murmur server has the commands too, as every build
+/// has every command; the page doesn't offer them there (`caps.remote`).
+#[cfg(not(feature = "remote"))]
+mod org_page {
+    const NO: &str = "This build can't use a Murmur server.";
+
+    #[tauri::command]
+    pub(super) fn org_view() -> Result<(), &'static str> {
+        Err(NO)
+    }
+    #[tauri::command]
+    pub(super) fn org_connect() -> Result<(), &'static str> {
+        Err(NO)
+    }
+    #[tauri::command]
+    pub(super) fn org_apply() -> Result<(), &'static str> {
+        Err(NO)
+    }
+    #[tauri::command]
+    pub(super) fn org_install_model() -> Result<(), &'static str> {
+        Err(NO)
+    }
+}
 mod platform;
 mod plugins_page;
 mod popups;
@@ -79,6 +104,7 @@ use hotkey_capture::*;
 use meetings_page::*;
 use models_page::*;
 use notes_page::*;
+use org_page::*;
 use platform::*;
 use plugins_page::*;
 use popups::*;
@@ -723,6 +749,10 @@ pub fn run() {
             model_import_start,
             model_folder_scan,
             model_folder_import,
+            org_view,
+            org_connect,
+            org_apply,
+            org_install_model,
             model_download_cancel,
             model_delete,
             voice_action_try,

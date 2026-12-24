@@ -14,6 +14,21 @@ export const settingsServerPage: Page = enginePage(
   "Murmur server",
   `${SERVER_SETUP}
 ${group(
+  "Organization",
+  row(
+    "Set up with my organization",
+    "Sets the server, engines and speech model for you.",
+    `<button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-run-setup="org">Set up</button>`,
+    `id="org_setup"`,
+  ) +
+    row(
+      "Reset to organization defaults",
+      `<span id="org_name"></span>`,
+      `<button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-run-setup="reset">Reset</button>`,
+      `id="org_reset" hidden`,
+    ),
+)}
+${group(
   "Users & keys",
   row(
     "Keys for people and devices",

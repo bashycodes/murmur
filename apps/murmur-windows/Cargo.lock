@@ -2676,6 +2676,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tokio",
+ "tracing-subscriber",
  "tungstenite 0.29.0",
  "windows 0.58.0",
  "zip",

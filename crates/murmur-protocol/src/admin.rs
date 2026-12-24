@@ -60,6 +60,12 @@ pub mod code {
     pub const SIGN_IN_UNAVAILABLE: &str = "sign_in_unavailable";
     /// Client side only: the server could not be reached.
     pub const CONNECT_FAILED: &str = "connect_failed";
+    /// Client side only: this device doesn't trust the server's certificate
+    /// (D162). Nothing was sent.
+    pub const CERT_UNTRUSTED: &str = "cert_untrusted";
+    /// Client side only: the certificate isn't the pinned one. Nothing was
+    /// sent.
+    pub const CERT_MISMATCH: &str = "cert_mismatch";
     /// Client side only: the answer was not the expected JSON.
     pub const BAD_RESPONSE: &str = "bad_response";
     /// Client side only: the server predates the admin API (404 without

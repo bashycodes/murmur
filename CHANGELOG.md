@@ -18,9 +18,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
+- Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
-- murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; the apps don't use it yet.
-- murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. The apps don't use it yet.
+- murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows uses it (see Set up with my organization), Android doesn't yet.
+- murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. Windows uses it, Android doesn't yet.
 - Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
 - Windows, Meetings: edit the prompt your meeting summaries are written with (Settings › Functions › Summaries › Summary prompt). The next summary or Regenerate uses it on every engine, and Reset brings Murmur's prompt back. A Murmur server from before this version keeps its own prompt and the summary says so.
 - Windows, Meetings: a Context box on a meeting's Summary tab for what it was about and who was there. The next summary or Regenerate gets it, to help it spell names and give tasks to the right people; a bigger AI model makes better use of it. A Murmur server from before this version ignores it and the summary says so.

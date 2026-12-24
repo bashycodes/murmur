@@ -1,0 +1,330 @@
+//! "Set up with my organization" (D222), the part both apps share: from a
+//! server address and one key to a device that is signed in, and the line for
+//! each way a step can fail ([`Failure`]).
+//!
+//! The person types one key and is never asked which kind it is; the server's
+//! answers say. A server with AI key sign-in (D220) swaps an AI key for this
+//! device's own Murmur key. A key it refuses there, and any key on a server
+//! without sign-in, is tried as a Murmur key an admin handed out.
+//!
+//! The key goes out last. First the address must answer like a Murmur server,
+//! asked without the key ([`AdminClient::offers_sign_in`]), so a typo in the
+//! address gives it to nobody. TLS errors stop the request before that. An
+//! unencrypted connection is allowed to any address (D111), but to a public
+//! one the person is asked first ([`PLAINTEXT`]): the key may be their AI key.
+
+use std::net::ToSocketAddrs;
+
+use murmur_protocol::admin::{code, AdminError};
+use murmur_protocol::dictionary::CODE_TOO_MANY;
+use murmur_protocol::sign_in::SignIn;
+use murmur_protocol::DEFAULT_PORT;
+use murmur_router::cloud::{custom_server_address, parse_base_url};
+use murmur_router::net::{classify, classify_ip, AddrClass};
+use murmur_router::ServerConfig;
+use serde::Serialize;
+
+use crate::admin::AdminClient;
+
+/// [`AdminError::code`]: the key would cross a public network unencrypted.
+/// Nothing was sent. Ask, then call [`connect`] with `plain_ok`.
+pub const PLAINTEXT: &str = "plaintext";
+/// [`Failure::code`]: the server has no organization setup.
+pub const NO_SETUP: &str = "no_setup";
+/// [`Failure::code`]: show the folder in `text`; open it only after a yes.
+pub const FOLDER: &str = "folder";
+/// [`Failure::code`]: the person stopped the download.
+pub const CANCELLED: &str = "cancelled";
+/// The library has no model of the setup's id. Also while a server that has
+/// just started still reads its library.
+pub const MODEL_GONE: &str =
+    "The server doesn't list the speech model. Try again, or ask its admin.";
+
+/// At least this long to connect: a first contact, often over a VPN.
+const CONNECT_TIMEOUT_MS: u64 = 5_000;
+
+/// The one address field, as a host (with the scheme, if typed) and a port;
+/// 0 = not a port.
+pub fn split_address(typed: &str) -> (&str, u16) {
+    let typed = typed.trim().trim_end_matches('/');
+    // `host:port`, but not the end of a bare IPv6 address or `https:`.
+    match typed.rsplit_once(':') {
+        Some((h, p))
+            if !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && (h.ends_with(']') || !h.split("://").last().unwrap_or(h).contains(':')) =>
+        {
+            (h, p.parse().unwrap_or(0))
+        }
+        _ => (typed, DEFAULT_PORT),
+    }
+}
+
+/// [`split_address`] back into what the field shows.
+pub fn join_address(host: &str, port: u16) -> String {
+    if port == DEFAULT_PORT || host.is_empty() {
+        host.into()
+    } else if host.matches(':').count() > 1 && !host.contains("://") {
+        // An IPv6 address needs brackets before a port.
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// A signed-in device. No `Debug`: it holds the key.
+pub struct Connected {
+    /// The Murmur key to save.
+    pub token: String,
+    /// The typed key is the person's AI key, for [`Self::ai_server`].
+    pub ai_key: bool,
+    /// The organization's AI server, when the server names one; the error is
+    /// a line that says why this device doesn't use it.
+    pub ai_server: Option<Result<String, &'static str>>,
+}
+
+/// Sign this device in on `cfg`'s server with the `typed` key, or without one
+/// check the key saved in `cfg.token`. A saved admin key stays the device's
+/// key, unless the typed one is an admin key too: nothing else on the device
+/// can manage the server's keys. `typed.device_id` must stay the same on each
+/// try. `plain_ok`: the person said yes to this public address unencrypted.
+pub fn connect(
+    cfg: &ServerConfig,
+    client: &str,
+    typed: Option<&SignIn>,
+    plain_ok: bool,
+) -> Result<Connected, AdminError> {
+    let mut cfg = cfg.clone();
+    cfg.connect_timeout_ms = cfg.connect_timeout_ms.max(CONNECT_TIMEOUT_MS);
+    let with = |token: &str| {
+        let mut cfg = cfg.clone();
+        cfg.token = token.into();
+        let c = AdminClient::new(cfg, client);
+        if plain_ok {
+            c
+        } else {
+            c.encrypted_outside()
+        }
+    };
+    let (mut token, mut ai_key, mut admin_here) = (cfg.token.clone(), false, false);
+    if let Some(req) = typed {
+        req.check()
+            .map_err(|m| AdminError::new(code::BAD_REQUEST, m))?;
+        let c = with(&cfg.token);
+        let offers = c.offers_sign_in()?;
+        if !cfg.token.is_empty() {
+            admin_here = match c.whoami() {
+                Ok(w) => w.admin,
+                Err(e) if e.code == code::UNAUTHORIZED => false,
+                Err(e) => return Err(e),
+            };
+        }
+        token = req.ai_key.clone();
+        if offers {
+            match c.sign_in(req) {
+                Ok(k) => (token, ai_key) = (k.secret, true),
+                // Not an AI key, then. Any other error says nothing about it.
+                Err(e) if e.code == code::UNAUTHORIZED => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    let c = with(&token);
+    if !c.whoami()?.admin && admin_here {
+        token = cfg.token.clone();
+    }
+    let ai_server = c.health()?.ai_server;
+    Ok(Connected {
+        ai_server: (!ai_server.is_empty()).then(|| check_ai(ai_server, &cfg)),
+        token,
+        ai_key,
+    })
+}
+
+/// May this device use the AI server the Murmur server names, with the
+/// person's AI key? As the server's own sign-in (D220), not over the internet
+/// unencrypted. And an address like `http://localhost:4000` is the server's
+/// own machine: here it would hand the key to whatever listens on this device.
+fn check_ai(ai_server: String, cfg: &ServerConfig) -> Result<String, &'static str> {
+    let bad = "The AI server's address doesn't work. Tell your admin.";
+    let a = custom_server_address(&ai_server).and_then(|a| parse_base_url(&a.url));
+    let a = a.map_err(|_| bad)?;
+    if classify(&a.host) == AddrClass::Loopback && classify(&cfg.host) != AddrClass::Loopback {
+        return Err("The AI server's address only works on the server. Tell your admin.");
+    }
+    if !a.https {
+        let at = (a.host.as_str(), a.port.unwrap_or(80)).to_socket_addrs();
+        if at
+            .map_err(|_| bad)?
+            .any(|a| !classify_ip(a.ip()).plaintext_ok())
+        {
+            return Err("The AI server isn't used: its address has no https://. Tell your admin.");
+        }
+    }
+    Ok(ai_server)
+}
+
+/// Why a step stopped: one line for the person, and for the page a code
+/// ([`murmur_protocol::admin::code`], or one of this module's; empty = none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    pub code: String,
+    pub text: String,
+}
+
+impl Failure {
+    pub fn new(code: &str, text: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            text: text.into(),
+        }
+    }
+}
+
+impl From<AdminError> for Failure {
+    fn from(e: AdminError) -> Self {
+        Self::new(&e.code, line(&e))
+    }
+}
+
+/// The device's own errors (a full disk, a refused setting).
+impl From<String> for Failure {
+    fn from(e: String) -> Self {
+        Self::new("", e)
+    }
+}
+
+#[cfg(feature = "library")]
+impl From<crate::library::LibraryError> for Failure {
+    fn from(e: crate::library::LibraryError) -> Self {
+        use crate::library::ErrorKind;
+        let code = match e.kind {
+            ErrorKind::Network => code::CONNECT_FAILED,
+            ErrorKind::Auth => code::UNAUTHORIZED,
+            ErrorKind::Throttled => code::THROTTLED,
+            _ => {
+                let why = format!("The speech model isn't available: {}", e.message);
+                return Self::new("", why);
+            }
+        };
+        let e = AdminError {
+            retry_after_s: e.retry_after_s,
+            ..AdminError::new(code, "")
+        };
+        e.into()
+    }
+}
+
+/// One plain line for an error of this flow, saying what to do.
+pub fn line(e: &AdminError) -> String {
+    match e.code.as_str() {
+        code::CONNECT_FAILED => "Can't reach this server. Check the address and your connection.",
+        code::CERT_UNTRUSTED => {
+            "This device doesn't trust the server's certificate. Ask your admin for its fingerprint."
+        }
+        code::CERT_MISMATCH => {
+            "The server's certificate has another fingerprint. Don't go on; ask your admin."
+        }
+        PLAINTEXT => {
+            "Not encrypted: others on the way could read your key. Use an https:// address if you can."
+        }
+        code::UNSUPPORTED => {
+            "No Murmur server answers here, or it's too old. Check the address."
+        }
+        code::BAD_REQUEST => "That doesn't look like a key. Paste it again, without spaces.",
+        code::UNAUTHORIZED => "The server refused this key. Check it and try again.",
+        code::THROTTLED => {
+            return match e.retry_after_s {
+                Some(n) => format!("Too many tries. Try again in {} s.", n.max(1)),
+                None => "Too many tries. Try again in a minute.".into(),
+            }
+        }
+        code::AI_SERVER_ERROR => {
+            "The AI server isn't answering, so your key can't be checked. Try again later."
+        }
+        code::SIGN_IN_UNAVAILABLE => "Sign-in isn't working on this server. Tell its admin.",
+        CODE_TOO_MANY => "This server has too many devices. Ask its admin to remove some.",
+        code::NOT_FOUND | code::AUTH_OFF => "This server has no organization setup yet.",
+        _ => "The server had a problem. Try again, or tell its admin.",
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_field_holds_the_scheme_the_host_and_the_port() {
+        for (typed, host, port) in [
+            ("murmur.example.lan", "murmur.example.lan", DEFAULT_PORT),
+            (
+                " https://murmur.example.lan/ ",
+                "https://murmur.example.lan",
+                DEFAULT_PORT,
+            ),
+            ("192.0.2.7:8080", "192.0.2.7", 8080),
+            (
+                "wss://murmur.example.lan:443",
+                "wss://murmur.example.lan",
+                443,
+            ),
+            ("2001:db8::7", "2001:db8::7", DEFAULT_PORT),
+            ("[2001:db8::7]:8080", "[2001:db8::7]", 8080),
+            ("host:70000", "host", 0),
+            ("https://", "https:", DEFAULT_PORT),
+        ] {
+            assert_eq!(split_address(typed), (host, port), "{typed}");
+        }
+        for (host, port, shown) in [
+            ("", 8080, ""),
+            (
+                "https://murmur.example.lan",
+                DEFAULT_PORT,
+                "https://murmur.example.lan",
+            ),
+            (
+                "https://murmur.example.lan",
+                8080,
+                "https://murmur.example.lan:8080",
+            ),
+            ("2001:db8::7", 8080, "[2001:db8::7]:8080"),
+        ] {
+            assert_eq!(join_address(host, port), shown);
+        }
+    }
+
+    #[test]
+    fn an_ai_server_the_key_must_not_go_to_says_why() {
+        for (url, murmur, why) in [
+            ("https://203.0.113.5", "10.0.0.2", ""),
+            ("http://10.0.0.5:4000", "10.0.0.2", ""),
+            ("http://localhost:4000", "127.0.0.1", ""),
+            ("http://203.0.113.5:4000", "10.0.0.2", "no https://"),
+            (
+                "http://localhost:4000",
+                "10.0.0.2",
+                "only works on the server",
+            ),
+            (
+                "https://127.0.0.1:4000",
+                "10.0.0.2",
+                "only works on the server",
+            ),
+            ("http://ai.invalid:4000", "10.0.0.2", "doesn't work"),
+            ("not an address", "10.0.0.2", "doesn't work"),
+        ] {
+            let cfg = ServerConfig {
+                host: murmur.into(),
+                ..Default::default()
+            };
+            match check_ai(url.into(), &cfg) {
+                Ok(u) => assert!(why.is_empty() && u == url, "{url} from {murmur}"),
+                Err(e) => assert!(
+                    !why.is_empty() && e.contains(why) && e.len() <= 90,
+                    "{url} from {murmur}: {e}"
+                ),
+            }
+        }
+    }
+}

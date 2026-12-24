@@ -15,6 +15,7 @@ mod conn;
 mod doc_cache;
 #[cfg(feature = "library")]
 pub mod library;
+pub mod org_connect;
 pub mod org_setup;
 pub mod team_dict;
 #[cfg(feature = "tls")]
@@ -37,6 +38,10 @@ use conn::{Conn, Outgoing};
 
 /// Writer queue bound: 64 × 100 ms frames ≈ 6.4 s of backlog.
 pub const WRITER_QUEUE: usize = 64;
+
+/// The TLS error of a server that isn't the pinned one.
+pub(crate) const PIN_MISMATCH: &str =
+    "the certificate does not match the pinned SHA-256 (tls_pin_sha256)";
 
 /// The factory the router needs: one `RemoteBackend` per server config.
 /// `client` names this app in `hello` (e.g. `"murmur-windows 0.2.0"`).

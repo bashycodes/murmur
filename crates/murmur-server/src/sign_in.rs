@@ -8,6 +8,10 @@
 //! redirect, no proxy, [`TIME_LIMIT`] for a whole check, and only the
 //! status and headers are read, never the body.
 //!
+//! People also type a Murmur key here, as the apps have one field for both
+//! (D222). One of this server's own is refused without telling the AI server
+//! about it.
+//!
 //! The AI key lives in memory for the request only. No log line, error,
 //! file or answer holds it, and [`SignIn`]'s `Debug` doesn't either.
 
@@ -245,6 +249,26 @@ impl AiSignIn {
         Ok(turn)
     }
 
+    /// The answer to a key that is no good. `wrong` = it counts as a guess.
+    fn refuse(&self, state: &AppState, peer: SocketAddr, wrong: bool) -> Response {
+        if wrong {
+            let everywhere = state.throttle.failed(peer.ip());
+            let here = self.throttle.count_failure(peer.ip());
+            if let (None, Some(wait)) = (everywhere, here) {
+                tracing::warn!(
+                    peer = %peer.ip(),
+                    lockout_s = wait.as_secs(),
+                    "AI key sign-in: too many refused keys, peer locked out of sign-in only"
+                );
+            }
+        }
+        admin::error(
+            StatusCode::UNAUTHORIZED,
+            code::UNAUTHORIZED,
+            "the AI server refused this AI key",
+        )
+    }
+
     /// Check the key and issue the device's. Blocking.
     fn run(
         self: &Arc<Self>,
@@ -258,20 +282,7 @@ impl AiSignIn {
             return match &refused {
                 Refused::BadKey(_) => {
                     tracing::info!(%peer, "AI key sign-in: {refused}");
-                    let everywhere = state.throttle.failed(peer.ip());
-                    let here = self.throttle.count_failure(peer.ip());
-                    if let (None, Some(wait)) = (everywhere, here) {
-                        tracing::warn!(
-                            peer = %peer.ip(),
-                            lockout_s = wait.as_secs(),
-                            "AI key sign-in: too many refused keys, peer locked out of sign-in only"
-                        );
-                    }
-                    admin::error(
-                        StatusCode::UNAUTHORIZED,
-                        code::UNAUTHORIZED,
-                        "the AI server refused this AI key",
-                    )
+                    self.refuse(state, peer, true)
                 }
                 Refused::AiServer(_) => {
                     tracing::warn!(host = self.host(), "AI key sign-in: {refused}");
@@ -361,12 +372,20 @@ async fn handler(
     if let Err(m) = req.check() {
         return bad(m);
     }
+    // Before anything is said about the key: with no turn left, every key gets
+    // this answer, so nobody can tell a good Murmur key from a guess.
     let turn = match s.take_turn(Instant::now()) {
         Ok(turn) => turn,
         Err(wait) => {
             return admin::throttled(wait, "too many people are signing in; try again later")
         }
     };
+    // A Murmur key is no business of the AI server's. The answer is the one
+    // to any refused key; the app then tries it as a Murmur key.
+    if let Some(active) = store.is_ours(&req.ai_key) {
+        tracing::info!(%peer, "AI key sign-in: refused, that is a Murmur key");
+        return s.refuse(&state, peer, !active);
+    }
     // On its own thread to the end, so a client that hangs up early is still
     // counted.
     tokio::task::spawn_blocking(move || s.run(&state, &store, peer, &req, turn))

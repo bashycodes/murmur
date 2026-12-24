@@ -5,8 +5,11 @@
 //!
 //! The cache file is `{server, etag, doc}`: the document as the server sent
 //! it, so an updated app also reads entries its older build didn't know.
+//!
+//! [`fetch`] is for setting a device up with it (D222), and [`OrgState`] what
+//! the device remembers about that.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::org_setup::OrgSetup;
@@ -14,6 +17,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
 use crate::doc_cache::DocCache;
+use crate::org_connect::{line, Failure, NO_SETUP};
+
+/// The server has none: no file, no keys, or older than the feature.
+const NONE: &[&str] = &[code::NOT_FOUND, code::AUTH_OFF, code::UNSUPPORTED];
 
 #[derive(Serialize, Deserialize)]
 struct AsSent {
@@ -44,8 +51,7 @@ impl OrgSetupCache {
         Self(DocCache {
             path: path.into(),
             what: "organization setup",
-            // No file, auth off, or older than the feature.
-            none: &[code::NOT_FOUND, code::AUTH_OFF, code::UNSUPPORTED],
+            none: NONE,
         })
     }
 
@@ -65,5 +71,68 @@ impl OrgSetupCache {
             changed: r.changed,
             error: r.error,
         }
+    }
+}
+
+/// The server's setup as it is now, or why there is none to apply
+/// ([`NO_SETUP`] when the server has none).
+pub fn fetch(client: &AdminClient) -> Result<OrgSetup, Failure> {
+    let doc = client.org_setup(None).map_err(|e| {
+        if NONE.contains(&e.code.as_str()) {
+            Failure::new(NO_SETUP, line(&AdminError::new(code::NOT_FOUND, "")))
+        } else {
+            e.into()
+        }
+    })?;
+    Ok(doc
+        .map(|(doc, _)| OrgSetup::read(&doc).0)
+        .unwrap_or_default())
+}
+
+/// "Set up with my organization" on this device (D222), one small file next
+/// to the app's settings. Its own file, so nothing that resets or replaces the
+/// settings makes this look like a new device to the server.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OrgState {
+    /// This device's id for `murmur_protocol::sign_in`: random, made once by
+    /// the app. Private: whoever knows it can end the device's access.
+    pub device_id: String,
+    /// The server (`host:port`) whose setup was applied; empty = none was.
+    /// The setup is applied once: only the person applies it again.
+    pub applied: String,
+    /// The organization's name.
+    pub name: String,
+    /// The setup's speech model isn't installed yet. Which one it is, the
+    /// server says on every try: an admin may have corrected it.
+    pub model_pending: bool,
+}
+
+impl OrgState {
+    /// The state in `path`; a missing or broken file is a device that was
+    /// never set up.
+    pub fn load(path: &Path) -> Self {
+        let read = std::fs::read(path).ok();
+        read.and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        crate::doc_cache::write_json(path, self)
+    }
+
+    /// Whether `server`'s settings go into the app now: once, and after that
+    /// only when the person asks (`again`).
+    pub fn applies(&self, server: &str, again: bool) -> bool {
+        again || self.applied.is_empty() || self.applied != server
+    }
+
+    /// `setup` came from `server` and its settings are saved in the app.
+    /// Never call it without a setup: a server that has none, or doesn't
+    /// answer, is "no setup yet".
+    pub fn set_applied(&mut self, server: &str, setup: &OrgSetup) {
+        self.applied = server.into();
+        self.name = setup.name.clone().unwrap_or_default();
+        self.model_pending = setup.speech_model_source.is_some();
     }
 }

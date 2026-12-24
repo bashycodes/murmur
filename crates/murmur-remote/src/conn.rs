@@ -2,6 +2,7 @@
 //! shared state the sync `Backend` methods wait on.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -83,8 +84,13 @@ pub(crate) type BoxIo = Box<dyn Io>;
 /// `ws://` goes to any address (D111). The caller bounds it with
 /// `connect_timeout_ms`.
 pub(crate) async fn dial(cfg: &ServerConfig) -> Result<BoxIo, BackendError> {
-    let host = net::bare_host(&cfg.host).to_string();
-    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), cfg.port))
+    dial_at(cfg, &lookup(cfg).await?).await
+}
+
+/// The server's addresses, at least one.
+pub(crate) async fn lookup(cfg: &ServerConfig) -> Result<Vec<SocketAddr>, BackendError> {
+    let host = net::bare_host(&cfg.host);
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, cfg.port))
         .await
         .map_err(|e| connect_failed(format!("{}: cannot resolve: {e}", cfg.addr())))?
         .collect();
@@ -94,13 +100,23 @@ pub(crate) async fn dial(cfg: &ServerConfig) -> Result<BoxIo, BackendError> {
             cfg.addr()
         )));
     }
-    let tcp = tokio::net::TcpStream::connect(&addrs[..])
+    Ok(addrs)
+}
+
+/// [`dial`] with the addresses [`lookup`] found, so a caller that checked
+/// them connects to no other.
+pub(crate) async fn dial_at(
+    cfg: &ServerConfig,
+    addrs: &[SocketAddr],
+) -> Result<BoxIo, BackendError> {
+    let tcp = tokio::net::TcpStream::connect(addrs)
         .await
         .map_err(|e| connect_failed(format!("{}: {e}", cfg.addr())))?;
     let _ = tcp.set_nodelay(true);
     #[cfg(feature = "tls")]
     if cfg.tls {
-        return Ok(Box::new(crate::tls::connect(cfg, &host, tcp).await?));
+        let host = net::bare_host(&cfg.host);
+        return Ok(Box::new(crate::tls::connect(cfg, host, tcp).await?));
     }
     Ok(Box::new(tcp))
 }
