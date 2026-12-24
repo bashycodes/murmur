@@ -267,7 +267,8 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
   open connections close within a few seconds (D227), from the CLI and from the
   app alike. A dictation that is running still gets its result; one that never
   ends stops at `max_session_s`. A running AI cleanup, summary or translation
-  is dropped, and a model download stops. The app says the key was refused.
+  is dropped, and a model download is cut off, which the app reports as a
+  network error. The app's next request says the key was refused.
 * A `keys.json` that can't be read (half-written, wrong permissions) changes
   nothing: the server keeps the keys it read before and logs one `keys file:`
   line. A `keys.json` that is gone means no keys, so everybody is refused.
