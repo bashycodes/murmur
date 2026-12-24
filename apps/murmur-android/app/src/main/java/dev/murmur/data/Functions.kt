@@ -53,6 +53,8 @@ object Functions {
         val phoneAi: Boolean = false,
         /** Murmur server transcribes Hebrew ([serverHebrew]); null = not known. */
         val serverHebrew: Boolean? = null,
+        /** A key for the AI server is saved. */
+        val ownAiKey: Boolean = false,
     )
 
     /**
@@ -206,6 +208,9 @@ object Functions {
         val ask get() = audio || text
     }
 
+    /** What [f] on OpenRouter asks. */
+    fun openRouterPlan(f: Fn) = Plan(audio = speechLike(f), text = !speechLike(f))
+
     sealed interface Outcome {
         data class Done(val change: Change) : Outcome
         data class Refused(val message: String) : Outcome
@@ -235,9 +240,9 @@ object Functions {
         }
         // An old stored consent never covers a new use: a function newly on OpenRouter asks.
         val toOr = e == Engine.OPENROUTER
-        val pl = Plan(audio = toOr && speechLike(f), text = toOr && !speechLike(f))
+        val pl = if (toOr) openRouterPlan(f) else Plan()
         if (pl.ask && !confirmed) return Outcome.Confirm(pl)
-        val c = apply(d, s, pl, p, f, e, nowMs)
+        val c = apply(d, s, setup, pl, p, f, e, nowMs)
         var n = c.dev
         var st = c.settings
         // The old lists, in step: the chosen engine first and on.
@@ -248,7 +253,8 @@ object Functions {
             Fn.CLEANUP -> {
                 val cr = cleanupRouteOf(e) ?: return Outcome.Done(c)
                 n = n.copy(cleanupOrder = listOf(cr) + DevSettings.fullCleanupOrder(n.cleanupOrder).filter { it != cr })
-                n = if (cr == CleanupRoute.CLOUD) CloudPage.enableCleanup(n, nowMs) else n.withCleanup(cr, true)
+                // The consent, if one is due, was recorded by [apply].
+                n = n.withCleanup(cr, true)
             }
             Fn.COMMANDS -> n = n.copy(commandRoute = when (e) {
                 Engine.DEVICE -> CommandRoute.LOCAL
@@ -262,10 +268,10 @@ object Functions {
     }
 
     /**
-     * [pl] said yes to: its consents recorded, the provider [p] set, [f] on [e] stored. The own AI server never asks (consent only for third parties, D121); its consent is
-     * recorded for the router's gate. The phone's AI model loads only while a text function uses it.
+     * [pl] said yes to: its consents recorded, the provider [p] set, [f] on [e] stored
+     * ([withOwnAiConsent] for the own AI server). The phone's AI model loads only while a text function uses it.
      */
-    private fun apply(d: DevSettings, s: Settings, pl: Plan, p: CleanupProvider?, f: Fn, e: Engine, nowMs: Long): Change {
+    private fun apply(d: DevSettings, s: Settings, setup: Setup, pl: Plan, p: CleanupProvider?, f: Fn, e: Engine, nowMs: Long): Change {
         var c = d.cloud
         if (pl.audio) c = c.copy(stt = c.stt.withConsent(nowMs))
         if (pl.text) c = c.copy(cleanup = c.cleanup.withConsent(nowMs))
@@ -275,10 +281,19 @@ object Functions {
         // A function newly on OpenRouter was asked: its own consent, kept only while it stays there.
         val asked = setOfNotNull(f.takeIf { e == Engine.OPENROUTER })
         n = n.copy(functions = fns, openRouterConsent = (n.openRouterConsent + asked).filter { fns[it] == Engine.OPENROUTER }.toSet())
-        if (n.functions.containsValue(Engine.OWN_AI) && n.cloud.customCleanup.ready && !n.cloud.customCleanup.consentOk) {
-            n = CloudPage.withCustom(n) { withConsent(nowMs) }
-        }
+        n = withOwnAiConsent(n, setup, nowMs)
         return Change(n, s.copy(llmEnabled = phoneAiUsed(n.functions)))
+    }
+
+    /**
+     * The own AI server never asks (consent only for third parties, D121): while a function uses it,
+     * its consent is recorded for the router's gate. Not over a saved key: that one belongs to the
+     * host it was typed for, and the consent would lend it to this one ([CloudPage.implyOwnServerConsent]).
+     */
+    fun withOwnAiConsent(d: DevSettings, setup: Setup, nowMs: Long): DevSettings {
+        val c = d.cloud.customCleanup
+        return if (setup.ownAiKey || !d.functions.containsValue(Engine.OWN_AI) || !c.ready || c.consentOk) d
+        else CloudPage.withCustom(d) { withConsent(nowMs) }
     }
 
     /** The one dialog before a pick whose [Plan.ask] is true: title, body, button. */

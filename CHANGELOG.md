@@ -44,6 +44,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
+- Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
 
 ## [2.6.3] - 2026-12-20

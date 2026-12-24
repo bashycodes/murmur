@@ -15,7 +15,7 @@ object CloudPage {
     fun sttNeedsConsent(s: DevSettings) = !s.cloud.stt.consentOk
     /**
      * Only OpenRouter asks before text is sent. D121: the user's own server asks nothing (its
-     * address is the consent, recorded by [enableCleanup] / [ownServerTested]) unless
+     * address is the consent, recorded by [Functions.withOwnAiConsent] / [ownServerTested]) unless
      * [cleanupBlockedByKey].
      */
     fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.customProvider && !s.cloud.cleanup.consentOk
