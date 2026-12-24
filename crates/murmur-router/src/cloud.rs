@@ -1355,28 +1355,17 @@ mod tests {
         assert!(!no_host.saved_key_allowed_for("http://10.0.0.5:4000"));
     }
 
+    /// Android's twin, `LiteLLM.keyMayGo`, answers the same table.
     #[test]
     fn a_key_goes_only_to_the_server_it_was_saved_for() {
-        let saved = "https://ai.example.lan/v1";
-        for same in [
-            "https://ai.example.lan",
-            " HTTPS://AI.Example.LAN:8443/v1/ ",
-            "https://ai.example.lan:443/api/v1",
-        ] {
-            assert!(key_may_go(saved, same), "{same}");
+        let t: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/rules/key_addresses.json")).unwrap();
+        for list in ["ai_server", "ai_server_canonical_host"] {
+            for row in t[list].as_array().unwrap() {
+                let [from, to] = [0, 1].map(|i| row[i].as_str().unwrap());
+                assert_eq!(key_may_go(from, to), row[2], "{row}");
+            }
         }
-        for other in [
-            "http://ai.example.lan",
-            "https://ai2.example.lan",
-            "https://10.0.0.5",
-            "not a url",
-            "",
-        ] {
-            assert!(!key_may_go(saved, other), "{other}");
-        }
-        assert!(key_may_go("http://10.0.0.5:4000", "http://10.0.0.5"));
-        assert!(key_may_go("http://10.0.0.5:4000", "https://10.0.0.5"));
-        assert!(!key_may_go("", ""), "saved for no server");
     }
 
     #[test]

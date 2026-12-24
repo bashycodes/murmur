@@ -49,6 +49,13 @@ class KeyAddressHostTest {
         app.dev.save(CloudPage.withCustom(app.dev.load().copy(allowServer = true, allowClient = false, host = "127.0.0.1", port = 9)) { copy(baseUrl = url, model = "example-chat").withConsent(5) })
     }
 
+    /** The table Rust's `key_may_go` answers, with the addresses read as on a phone. */
+    @Test fun theAddressRuleIsTheRouters() {
+        val t = org.json.JSONObject(javaClass.classLoader!!.getResource("rules/key_addresses.json")!!.readText())
+        for (list in listOf("ai_server", "ai_server_canonical_host")) t.getJSONArray(list).let { l -> List(l.length(), l::getJSONArray) }
+            .forEach { r -> assertEquals(r.toString(), r.getBoolean(2), LiteLLM.keyMayGo(r.getString(0), r.getString(1))) }
+    }
+
     /** The load read the settings, then took its time; the AI server and its key changed before it read the key. */
     @Test fun aServerAndKeyChangedDuringALoadStayTogether() {
         val (old, new) = listOf("http://localhost", "http://127.0.0.1").map { "$it:${ai.localPort}/v1" }

@@ -32,6 +32,18 @@ class KeyAddressTest {
     /** As a version before D228 stored it: no address. */
     private fun old(k: String) { kv.m[k] = (kv.m[k] as String).substringBefore('\n') }
 
+    private fun table(list: String) = org.json.JSONObject(javaClass.classLoader!!.getResource("rules/key_addresses.json")!!.readText()).getJSONArray(list).let { t -> List(t.length(), t::getJSONArray) }
+
+    /** The same table as Rust's `key_may_go` and `same_server`; its other AI rows need the real library ([dev.murmur.core.KeyAddressHostTest]). */
+    @Test fun bothRulesAnswerTheTableTheRustOnesDo() {
+        for (r in table("ai_server")) assertEquals(r.toString(), r.getBoolean(2), LiteLLM.keyMayGo(r.getString(0), r.getString(1)))
+        for (r in table("murmur_server")) {
+            val saved = HostRules.validate(r.getString(0)).getOrThrow()
+            val goes = HostRules.validate(r.getString(2)).getOrNull()?.let { HostRules.sameServer(it, r.getInt(3), saved, r.getInt(1)) } ?: false
+            assertEquals(r.toString(), r.getBoolean(4), goes)
+        }
+    }
+
     @Test fun anAiKeyGoesToItsOwnServerInAnySpelling() {
         val saved = "http://10.0.0.5:4000/v1"
         keys.set(LiteLLM.ID, "sk-LEAKCHECK", saved)
