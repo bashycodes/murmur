@@ -137,9 +137,9 @@ pub fn valid_ai_model_id(id: &str) -> bool {
 
 /// Unicode's invisible direction marks and zero-width characters: they can
 /// make a folder, a name or an address read as another one, and a person
-/// decides by what they read (D222, D224). Not the two joiners (U+200C,
+/// decides by what they read (D222, D224, D226). Not the two joiners (U+200C,
 /// U+200D): some scripts and emoji need them.
-pub(crate) fn hides_text(c: char) -> bool {
+pub fn hides_text(c: char) -> bool {
     matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
         | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }

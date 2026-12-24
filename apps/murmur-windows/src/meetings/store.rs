@@ -267,7 +267,9 @@ fn matches(m: &Meeting, folded: &str) -> bool {
     let has = |s: &str| fold(s).contains(folded);
     has(&title_of(m))
         || m.turns.iter().any(|t| has(&t.text))
-        || m.speaker_names.values().any(|n| has(n))
+        || m.turns
+            .iter()
+            .any(|t| t.name(&m.speaker_names).is_some_and(|n| has(n)))
         || m.summary
             .as_ref()
             .is_some_and(|s| has(&s.text) || s.action_items.iter().any(|a| has(a)))
@@ -530,7 +532,9 @@ mod tests {
         m.context = Some("Planning with zebra".into());
         m.turns = vec![said("Hello"), said("Is 50% <b>off</b> & (a+b)* [x] ok?")];
         m.turns[0].voice = Some(1);
-        m.speaker_names = Names::from([(1, "Dana Levi".into())]);
+        m.turns[1].voice = Some(2);
+        // No turn has the 3: the page can't mark that name.
+        m.speaker_names = Names::from([(1, "Dana Levi".into()), (3, "Omer".into())]);
         s.save(&m).unwrap();
         let mut m = meeting(&s, 2_000, Status::Done);
         // "Shalom, meeting tomorrow", with vowel marks.
@@ -559,7 +563,7 @@ mod tests {
             assert_eq!(found(q), [1_000], "{q}");
         }
         // Plain text: no pattern, no field name, no speaker label.
-        for q in ["zebra", ".*", "a.b", "h_llo", "others", "speaker 1"] {
+        for q in ["zebra", ".*", "a.b", "h_llo", "others", "speaker", "omer"] {
             assert!(found(q).is_empty(), "{q}");
         }
         assert_eq!(found("  hello "), [1_000], "blanks around it");

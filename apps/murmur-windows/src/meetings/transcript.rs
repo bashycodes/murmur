@@ -21,16 +21,18 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use murmur_core::config::{primary_language, SessionConfig};
 use murmur_core::script_lock::{dominant, Script};
 use murmur_core::translate::script_of;
 use murmur_core::CommitResult;
+use murmur_protocol::org_setup::hides_text;
 use murmur_router::meeting::{
     transcribe_stream, CancelHandle, ChunkTranscriber, MeetingError, MeetingParams,
     MeetingTranscriber, Segment,
 };
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::record::{Source, RATE};
@@ -82,14 +84,17 @@ pub struct Turn {
 pub type Names = BTreeMap<u8, String>;
 
 impl Turn {
+    /// The name its speaker was given.
+    pub fn name<'a>(&self, names: &'a Names) -> Option<&'a String> {
+        names.get(&self.voice?)
+    }
+
     /// Who the transcript says it is.
     pub fn who(&self, names: &Names) -> String {
-        match self.voice {
-            Some(n) => names
-                .get(&n)
-                .cloned()
-                .unwrap_or_else(|| format!("Speaker {n}")),
-            None => self.speaker.label().into(),
+        match (self.name(names), self.voice) {
+            (Some(name), _) => name.clone(),
+            (None, Some(n)) => format!("Speaker {n}"),
+            (None, None) => self.speaker.label().into(),
         }
     }
 }
@@ -100,26 +105,26 @@ pub const NAME_MAX: usize = 40;
 /// `typed` as the name of voice `n`; `None` = its number again (nothing
 /// typed, or the number itself). It goes in `name: text` lines that people,
 /// plugins and an AI read: one line, with blanks for `:`, `<` and `>`, and
-/// without the unseen characters that hide a name or turn its line around. A
-/// label that is not a name is refused: it would be two people's.
+/// without the characters that hide text or turn its line around. A label
+/// that is not a name is refused, also with others in it that show nothing
+/// (they may stay in a name: Persian and emoji need some): it would be two
+/// people's.
 pub fn name_for(n: u8, typed: &str) -> Result<Option<String>, String> {
-    let unseen = |c: &char| {
-        matches!(
-            c,
-            '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
-        ) || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
-    };
-    let seen: String = typed.chars().filter(|c| !unseen(c)).collect();
+    static UNSEEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\p{Default_Ignorable_Code_Point}").unwrap());
+    let seen = typed.replace(hides_text, "");
     let plain = seen.replace(|c: char| ":<>".contains(c) || c.is_control(), " ");
     let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = line.chars().take(NAME_MAX).collect();
     let name = cut.trim_end().to_string();
-    let label = name.to_lowercase();
-    if name.is_empty() || label == format!("speaker {n}") {
+    let label = UNSEEN.replace_all(&name, "").trim().to_lowercase();
+    if label.is_empty() || label == format!("speaker {n}") {
         return Ok(None);
     }
     let number = label.strip_prefix("speaker ").unwrap_or_default();
-    if label == "me" || label == "others" || number.parse::<u32>().is_ok() {
+    // The last two: Me and Others in a Hebrew summary (`summary_example`).
+    if ["me", "others", "אני", "אחרים"].contains(&label.as_str()) || number.parse::<u32>().is_ok()
+    {
         return Err(format!("\"{name}\" is a label, not a name"));
     }
     Ok(Some(name))
@@ -755,9 +760,33 @@ mod tests {
         }
         let long = ok(&"אבגד ".repeat(40)).unwrap();
         assert_eq!(long.chars().count(), NAME_MAX - 1, "cut, no blank left");
+        // The longest is a label to the summary too, not the meeting's language.
+        let line = format!("{}: כן, בסדר", "N".repeat(NAME_MAX));
+        assert_eq!(murmur_core::summary::meeting_language(&line), Some("he"));
+        // The joiners that Persian and emoji need stay.
+        for name in ["علی\u{200c}رضا", "👩\u{200d}🚀 Noa", "❤\u{fe0f}"] {
+            assert_eq!(ok(name).as_deref(), Some(name));
+        }
         // Its own number again.
         for typed in ["", " \n", "\u{200b}", ":", "Speaker 2", "speaker  2 "] {
             assert_eq!(ok(typed), None, "{typed:?}");
+        }
+        // Nothing to see: joiners, a Hangul filler, a tag, a variation mark.
+        for unseen in [
+            "\u{200d}",
+            "\u{200c}\u{200d}",
+            "\u{3164}",
+            "\u{e0041}",
+            "\u{fe0f}",
+        ] {
+            assert_eq!(ok(unseen), None, "{unseen:?}");
+            assert_eq!(ok(&format!("{unseen} {unseen}")), None, "{unseen:?}");
+            assert_eq!(ok(&format!("Speaker{unseen} 2")), None, "{unseen:?}");
+            for label in ["Me", "Others", "Speaker 1"] {
+                let (a, b) = label.split_at(1);
+                let typed = format!("{a}{unseen}{b}{unseen}");
+                assert!(name_for(2, &typed).is_err(), "{typed:?}");
+            }
         }
         for typed in [
             "Me",
@@ -768,6 +797,24 @@ mod tests {
             "Oth\u{ad}ers",
         ] {
             assert!(name_for(2, typed).is_err(), "{typed:?}");
+        }
+    }
+
+    /// D226: a Hebrew summary's words for Me and Others, from the example that
+    /// asks for them.
+    #[test]
+    fn the_hebrew_labels_are_no_names_either() {
+        use murmur_core::{cleanup::CleanTask, summary::build_prompt};
+        let task = CleanTask::MeetingSummary;
+        let p = build_prompt(task, "", Some("he"), None, None, false);
+        let (_, items) = p.examples[0].1.split_once("ACTION ITEMS:\n").unwrap();
+        let labels: Vec<_> = items
+            .lines()
+            .map(|i| i[2..].split_once(':').unwrap().0)
+            .collect();
+        assert_eq!(labels.len(), 2, "{items}");
+        for label in labels {
+            assert!(name_for(2, label).is_err(), "{label}");
         }
     }
 
