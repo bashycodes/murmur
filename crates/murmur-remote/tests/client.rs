@@ -9,14 +9,17 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use murmur_core::config::SessionConfig;
-use murmur_protocol::{ClientMsg, HelloOk, ServerModel, ServerModels, ServerMsg, SUBPROTOCOL};
+use murmur_protocol::{
+    code, ClientMsg, ErrorMsg, HelloOk, ServerModel, ServerModels, ServerMsg, SUBPROTOCOL,
+};
 use murmur_remote::RemoteBackend;
 use murmur_router::{Backend, Failure, ServerConfig};
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
-/// Says hello_ok, started and pong, never answers a commit, records what it got.
+/// Says hello_ok, started and pong, never answers a commit, records what it
+/// got. A `context` makes it refuse the key and close, like a revoke (D227).
 struct SilentServer {
     port: u16,
     got: Arc<Mutex<Vec<String>>>,
@@ -84,6 +87,15 @@ impl SilentServer {
                         if let Some(r) = reply {
                             let _ = ws.send(Message::Text(r.to_json().into())).await;
                         }
+                        if let ClientMsg::Context { .. } = msg {
+                            let e = ServerMsg::Error(ErrorMsg {
+                                code: code::UNAUTHORIZED.into(),
+                                fatal: true,
+                                ..Default::default()
+                            });
+                            let _ = ws.send(Message::Text(e.to_json().into())).await;
+                            let _ = ws.close(None).await;
+                        }
                     }
                 });
             }
@@ -119,6 +131,23 @@ fn server_cfg(host: &str, port: u16) -> ServerConfig {
         connect_timeout_ms: 10_000,
         ..Default::default()
     }
+}
+
+/// D227: the server refused the key and closed, and nothing was sent since:
+/// the commit is the first to notice, and says why.
+#[test]
+fn commit_on_a_connection_the_server_closed_gives_its_reason() {
+    let srv = SilentServer::start();
+    let b = RemoteBackend::new(server_cfg("127.0.0.1", srv.port), "test");
+    b.start_session(&SessionConfig::default()).unwrap();
+    b.set_context(&Default::default());
+    let t = Instant::now();
+    while b.push_audio(&[0i16; 160]) {
+        assert!(t.elapsed() < Duration::from_secs(10), "never closed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let e = b.commit(Instant::now() + Duration::from_secs(10));
+    assert_eq!(e.unwrap_err().kind, Failure::AuthFailed);
 }
 
 #[test]

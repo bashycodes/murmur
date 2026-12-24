@@ -290,7 +290,7 @@ server: **Access token** on Windows, **Token** on Android). From then on you can
 server on Android, but only for an admin key. There you create a key per
 device (the secret is shown once: copy it into that device's app), see each
 key's last use, dictations and model downloads, and revoke a key. A revoked
-key is refused at its next connection; the others keep working. The server
+key is refused within a few seconds; the others keep working. The server
 won't revoke its last admin key from the app.
 
 The same from the shell: `murmur-server keys add phone`, `keys list`,

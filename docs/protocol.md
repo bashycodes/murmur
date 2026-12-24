@@ -59,7 +59,7 @@ additive core fields need no protocol change. The server never sets
 | C→S | `{"t":"ping","n":3}` | Application-level health ping |
 | S→C | `{"t":"pong","n":3,"busy":0}` | `busy` = leased workers |
 | C→S | `{"t":"clean","id":4,"req":<CleanRequest>}` | D36 text-only AI cleanup, outside any session (needs `hello_ok.features` ∋ `"clean"`) |
-| S→C | `{"t":"cleaned","id":4,"text":"…","llm_ms":640,"queue_ms":0,"model":"…"}` | Answer to `clean` with the same `id`: `text` on success, else `error` (`llm_timeout`, `llm_error: <code>`, `no_llm`, `busy`, `too_large`, `server_error`) |
+| S→C | `{"t":"cleaned","id":4,"text":"…","llm_ms":640,"queue_ms":0,"model":"…"}` | Answer to `clean` with the same `id`: `text` on success, else `error` (`llm_timeout`, `llm_error: <code>`, `no_llm`, `busy`, `too_large`, `unauthorized`, `server_error`) |
 | S→C | `{"t":"error","sid":7,"code":"…","message":"…","fatal":false}` | `sid` omitted for connection-level errors. `fatal:true` = the server closes after sending |
 
 * `sid`: client-chosen u64, increasing per connection. A control message
@@ -180,7 +180,7 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 
 | Code | When | Fatal |
 |---|---|---|
-| `unauthorized` | (HTTP 401 on upgrade; also WS close 4001 if ever sent after upgrade) | yes |
+| `unauthorized` | HTTP 401 on upgrade. After it: the connection's key was revoked (§7); followed by close 4001 | yes |
 | `proto_mismatch` | `hello` range disjoint from the server's; followed by close 4002 | yes |
 | `busy` | queue full at `start`, or `queue_timeout_ms` passed while queued; the session ends | no |
 | `bad_request` | unparsable JSON, unknown `t`, odd-length audio, anything before `hello` (fatal then) | no / yes |
@@ -240,6 +240,12 @@ and `core` = the plain product version are informational only.
   included, for `ws_dead_ms` (45 s), with or without a session; its session
   ends and the worker is freed. A session that has not committed after
   `max_session_s` of wall-clock time ends with `error too_large`.
+* Revoked key (D227): every connection looks its key up when it opens and
+  every 2 s after that. Once the key is revoked no `start` or `clean` is
+  accepted, a session that is running gets its `result` (within the limits
+  above), and then the server sends `error unauthorized` and close 4001. A
+  running `clean` is dropped. A client treats it like the 401 it gets when it
+  connects again: no retry until its settings change.
 * `cancel` (or a replacing `start`, or a disconnect) while a commit is
   running is answered at once; the result is dropped and the server calls
   `MurmurCore::cancel()` on the in-flight core (only until the job ends, so it

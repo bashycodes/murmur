@@ -192,8 +192,9 @@ pub struct CreatedKey {
     pub secret: String,
 }
 
-/// `DELETE /v1/admin/keys/{id}` answer: the key, now revoked. Open
-/// connections with it finish; the next one gets 401.
+/// `DELETE /v1/admin/keys/{id}` answer: the key, now revoked. The next
+/// connection with it gets 401; open ones close within seconds, after the
+/// dictation they are in (D227).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RevokedKey {
