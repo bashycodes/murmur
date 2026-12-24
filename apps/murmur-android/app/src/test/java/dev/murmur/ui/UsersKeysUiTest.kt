@@ -86,7 +86,7 @@ class UsersKeysUiTest {
 
     private lateinit var savedTeam: (android.content.Context) -> TeamDictionaryApi?
 
-    @Before fun save() { saved = UsersKeys.factory; savedTeam = TeamDictionary.factory }
+    @Before fun save() { UiTestKit.awaitStartUp(); saved = UsersKeys.factory; savedTeam = TeamDictionary.factory }
     @After fun restore() {
         UsersKeys.factory = saved
         TeamDictionary.factory = { null }
