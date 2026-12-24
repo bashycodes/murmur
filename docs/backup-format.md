@@ -62,8 +62,10 @@ run on restored values as on any stored ones.
 - Models (`files/models`, `files/parakeet`, `files/llm`), the debug log and
   debug audio (`files/debug/`).
 
-After a restore the user enters API keys and the server token again and
-re-imports models.
+After a restore on another install the user enters API keys and the server
+token again and re-imports models. On the same phone the saved ones go on
+working with the servers they were saved for; a restored server that isn't one
+of them gets none, and the app asks for its key (D228).
 
 ## Reading rules
 
