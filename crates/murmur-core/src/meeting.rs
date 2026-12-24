@@ -22,6 +22,8 @@
 //! * a cut that would leave only scraps of speech (under 200 ms on end,
 //!   which the engines refuse as key taps) is not made: a scrap goes with
 //!   the speech after it, when that follows within [`SCRAP_JOIN`];
+//! * [`MeetingTranscriber::cut_at`] adds the caller's own cuts (the changes
+//!   of speaker, D223), wherever the pauses are;
 //! * audio with no speech is never transcribed: once `max_ms` is buffered,
 //!   all but the last second before the speech is dropped.
 //!
@@ -33,6 +35,7 @@
 //! recording (Notetaker, call capture): `push` blocks while a chunk is
 //! transcribed, so a live shell feeds it from a worker thread.
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -239,6 +242,8 @@ pub struct MeetingTranscriber<E: ChunkTranscriber> {
     buf_start: usize,
     /// Segmenter cuts already acted on.
     cuts_seen: usize,
+    /// The caller's cuts still ahead ([`Self::cut_at`]).
+    own_cuts: VecDeque<usize>,
     total: Option<usize>,
     segments: usize,
     errors_in_row: u32,
@@ -264,6 +269,7 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
             buf: Vec::with_capacity(max_samples + SAMPLE_RATE),
             buf_start: 0,
             cuts_seen: 0,
+            own_cuts: VecDeque::new(),
             total: None,
             segments: 0,
             errors_in_row: 0,
@@ -281,6 +287,12 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
 }
 
 impl<E: ChunkTranscriber> MeetingTranscriber<E> {
+    /// Cut at these samples too (from the start, ascending). Like any other
+    /// cut, one that would leave only scraps of speech is not made.
+    pub fn cut_at(&mut self, samples: Vec<usize>) {
+        self.own_cuts = samples.into();
+    }
+
     /// Length of the whole recording, when known, for [`Progress::percent`].
     pub fn set_total_samples(&mut self, n: usize) {
         self.total = Some(n);
@@ -339,10 +351,20 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
         self.seg.speech_end_sample() > self.buf_start
     }
 
+    /// The next cut in the audio received so far, of both kinds.
+    fn next_cut(&mut self) -> Option<usize> {
+        let end = self.buf_start + self.buf.len();
+        let pause = self.seg.cuts().get(self.cuts_seen).copied();
+        let own = self.own_cuts.front().copied().filter(|&at| at <= end);
+        if own.is_some_and(|at| pause.is_none_or(|p| at <= p)) {
+            return self.own_cuts.pop_front();
+        }
+        self.cuts_seen += pause.is_some() as usize;
+        pause
+    }
+
     fn drain(&mut self, out: &mut Vec<Segment>) -> Result<(), MeetingError> {
-        while self.cuts_seen < self.seg.cuts().len() {
-            let cut = self.seg.cuts()[self.cuts_seen];
-            self.cuts_seen += 1;
+        while let Some(cut) = self.next_cut() {
             // A cut at or before a forced cut is stale.
             if cut > self.buf_start {
                 self.close_at(cut, out)?;
@@ -749,6 +771,29 @@ mod tests {
         assert!(first.start_ms.abs_diff(spans[1].0) <= 60, "{first:?}");
         let sent = m.calls.lock().unwrap()[0].0;
         assert!(sent.abs_diff(17_135 * S / 1000) <= 2 * FRAME, "{sent}");
+    }
+
+    #[test]
+    fn the_callers_cuts_are_made_wherever_the_pauses_are() {
+        // 12 s, a pause, 12 s, cut in the middle of each.
+        let (spans, pcm) = recording(&[(1000, 12_000), (1500, 12_000)]);
+        let cut = |cuts: &[u64], block: usize| {
+            let m = Arc::new(Mock::default());
+            let cfg = SessionConfig::default();
+            let mut t = MeetingTranscriber::new(m, &cfg, MeetingParams::default());
+            t.cut_at(cuts.iter().map(|ms| *ms as usize * S / 1000).collect());
+            transcribe_stream(&mut t, pcm.chunks(block), None, |_| {}, |_| {}).unwrap()
+        };
+        let (a, b) = (spans[0].0 + 3_010, spans[1].0 + 5_000);
+        let tr = cut(&[a, b], 640);
+        let starts: Vec<u64> = tr.segments.iter().map(|s| s.from_ms).collect();
+        assert_eq!(starts.len(), 4, "{tr:?}");
+        assert_eq!((starts[1], starts[3]), (a, b));
+        assert!(tr.segments[0].end_ms.abs_diff(a) <= 60, "{tr:?}");
+        assert_eq!(tr, cut(&[a, b], 160_000), "push sizes move no cut");
+        // None in the silence before the speech or inside its first 60 ms.
+        let tr = cut(&[500, spans[0].0 + 60], 640);
+        assert_eq!(tr.segments, run(&pcm, 640).1.segments, "no scrap alone");
     }
 
     #[test]

@@ -14,6 +14,9 @@
 //! D215: each piece's language is detected alone, and short speech leans to
 //! English, so on Automatic the pieces that came out in another language
 //! than the meeting's main one are transcribed again, forced to it.
+//!
+//! D223: with the speaker-label model, the system track is cut where the
+//! speaker changes too, and its turns say Speaker 1, 2, 3 ([`Speakers`]).
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -30,6 +33,7 @@ use murmur_router::meeting::{
 use serde::{Deserialize, Serialize};
 
 use super::record::{Source, RATE};
+use super::speakers::Speakers;
 
 /// Who spoke: the mic is "Me", the PC's audio "Others".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +64,9 @@ impl Speaker {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turn {
     pub speaker: Speaker,
+    /// Speaker 1, 2, 3 of the Others; `None` = not told apart (D223).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<u8>,
     /// ms from the start of the recording.
     pub start_ms: u64,
     pub end_ms: u64,
@@ -69,9 +76,20 @@ pub struct Turn {
     pub error: Option<String>,
 }
 
+impl Turn {
+    /// Who the transcript says it is.
+    pub fn who(&self) -> String {
+        match self.voice {
+            Some(n) => format!("Speaker {n}"),
+            None => self.speaker.label().into(),
+        }
+    }
+}
+
 fn turn(speaker: Speaker, s: &Segment) -> Turn {
     Turn {
         speaker,
+        voice: None,
         start_ms: s.start_ms,
         end_ms: s.end_ms,
         text: s.text.clone(),
@@ -81,8 +99,13 @@ fn turn(speaker: Speaker, s: &Segment) -> Turn {
 
 /// Both streams' segments as turns in time order (start, then end; "Me"
 /// first on a tie), with the mic's echo of the call removed.
-pub fn merge(mic: &[Segment], system: &[Segment]) -> Vec<Turn> {
-    let others: Vec<Turn> = system.iter().map(|s| turn(Speaker::Others, s)).collect();
+pub fn merge(mic: &[Segment], system: &[Segment], speakers: Option<&Speakers>) -> Vec<Turn> {
+    let mut others: Vec<Turn> = system.iter().map(|s| turn(Speaker::Others, s)).collect();
+    if let Some(s) = speakers {
+        for (t, voice) in others.iter_mut().zip(s.label(system)) {
+            t.voice = voice;
+        }
+    }
     let mut all: Vec<Turn> = mic
         .iter()
         .map(|s| turn(Speaker::Me, s))
@@ -102,18 +125,22 @@ fn words(s: &str) -> Vec<String> {
 
 /// A "Me" turn that overlaps an "Others" turn in time and whose words are
 /// at least 60 % that turn's words (at least 3 of them): the call heard
-/// through the speakers, not the user.
+/// through the speakers, not the user. Of a track cut at its speakers, the
+/// overlapping turns count as one: the mic's pieces are not cut there.
 pub fn drop_echo(me: &Turn, others: &[Turn]) -> bool {
     let mine = words(&me.text);
     if mine.len() < 3 {
         return false;
     }
-    others.iter().any(|o| {
-        let overlap = me.start_ms < o.end_ms + 1_000 && o.start_ms < me.end_ms + 1_000;
-        if !overlap {
-            return false;
-        }
-        let theirs: HashSet<String> = words(&o.text).into_iter().collect();
+    let near = others
+        .iter()
+        .filter(|o| me.start_ms < o.end_ms + 1_000 && o.start_ms < me.end_ms + 1_000);
+    let mut theirs: Vec<HashSet<String>> =
+        near.map(|o| words(&o.text).into_iter().collect()).collect();
+    if others.iter().any(|o| o.voice.is_some()) {
+        theirs = vec![theirs.into_iter().flatten().collect()];
+    }
+    theirs.iter().any(|theirs| {
         let shared = mine.iter().filter(|w| theirs.contains(*w)).count();
         shared * 10 >= mine.len() * 6
     })
@@ -139,7 +166,7 @@ pub fn to_text(turns: &[Turn]) -> String {
                 Some(e) => format!("[not transcribed: {e}]"),
                 None => t.text.clone(),
             };
-            format!("[{}] {}: {text}", stamp(t.start_ms), t.speaker.label())
+            format!("[{}] {}: {text}", stamp(t.start_ms), t.who())
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -157,9 +184,27 @@ impl ChunkTranscriber for DynEngine {
     }
 }
 
+/// Tells the speakers of the system track apart ([`super::speakers::find`]):
+/// the recording, whether the job was cancelled, progress 0-100. `None` =
+/// they stay Others.
+pub type FindSpeakers = Arc<
+    dyn Fn(&Path, &dyn Fn() -> bool, &mut dyn FnMut(f32)) -> Result<Option<Speakers>, String>
+        + Send
+        + Sync,
+>;
+
 /// Where the running job's cancel handle is kept (so delete / quit can
 /// stop it from another thread).
 pub type CancelSlot = Arc<Mutex<Option<CancelHandle>>>;
+
+/// A recording, or a piece of one.
+struct Audio<I> {
+    blocks: I,
+    /// Its samples, when known.
+    total: Option<usize>,
+    /// Where to cut besides the pauses (samples).
+    cuts: Vec<usize>,
+}
 
 /// Run one recording, or a piece of one, through the engine.
 fn run(
@@ -167,11 +212,11 @@ fn run(
     cfg: &SessionConfig,
     params: MeetingParams,
     cancel: &CancelSlot,
-    source: impl Iterator<Item = Vec<i16>>,
-    total: Option<usize>,
+    audio: Audio<impl Iterator<Item = Vec<i16>>>,
     mut on_progress: impl FnMut(f32),
 ) -> Result<Vec<Segment>, String> {
     let mut job = MeetingTranscriber::new(engine.clone(), cfg, params);
+    job.cut_at(audio.cuts);
     // A cancel that landed between two runs of a job stops the next one.
     let last = cancel.lock().unwrap().replace(job.cancel_handle());
     if last.is_some_and(|c| c.is_cancelled()) {
@@ -179,8 +224,8 @@ fn run(
     }
     transcribe_stream(
         &mut job,
-        source,
-        total,
+        audio.blocks,
+        audio.total,
         |_| {},
         |p| on_progress(p.percent().unwrap_or(0.0)),
     )
@@ -191,13 +236,15 @@ fn run(
     })
 }
 
-/// Transcribe one file into segments. `on_progress` gets 0-100.
+/// Transcribe one file into segments, `cuts` = [`Audio::cuts`].
+/// `on_progress` gets 0-100.
 fn transcribe_file(
     engine: &Arc<DynEngine>,
     cfg: &SessionConfig,
     path: &Path,
     params: MeetingParams,
     cancel: &CancelSlot,
+    cuts: Vec<usize>,
     on_progress: impl FnMut(f32),
 ) -> Result<Vec<Segment>, String> {
     if !path.is_file() {
@@ -206,16 +253,12 @@ fn transcribe_file(
     let blocks = murmur_core::audio::WavBlocks::open(path, RATE_BLOCK)?;
     let total = blocks.total_samples();
     let mut read_err = None;
-    let source = blocks.map_while(|b| b.map_err(|e| read_err = Some(e)).ok());
-    let out = run(
-        engine,
-        cfg,
-        params,
-        cancel,
-        source,
-        Some(total),
-        on_progress,
-    );
+    let audio = Audio {
+        blocks: blocks.map_while(|b| b.map_err(|e| read_err = Some(e)).ok()),
+        total: Some(total),
+        cuts,
+    };
+    let out = run(engine, cfg, params, cancel, audio, on_progress);
     match read_err {
         Some(e) => Err(e),
         None => out,
@@ -334,15 +377,12 @@ fn redo_other_languages(
         // D219: from the piece's own start, as quiet words can come ahead of
         // its start time.
         let pcm = read_piece(paths[t], s.from_ms, to.max(s.end_ms))?;
-        let out = run(
-            engine,
-            &forced,
-            whole,
-            cancel,
-            std::iter::once(pcm),
-            None,
-            |_| {},
-        );
+        let piece = Audio {
+            blocks: std::iter::once(pcm),
+            total: None,
+            cuts: Vec::new(),
+        };
+        let out = run(engine, &forced, whole, cancel, piece, |_| {});
         let again = match out {
             Err(e) if e == CANCELLED => return Err(e),
             Ok(again) if again.iter().all(|x| x.error.is_none()) => again,
@@ -369,9 +409,11 @@ fn redo_other_languages(
 
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
 /// them. `redo_others` = redo the pieces that came out in another language
-/// than the meeting's main one (D215). `on_progress` gets 0-100 over the
-/// whole job. Returns the turns and how many pieces each route transcribed
-/// ([`super::store::Meeting::routes`]).
+/// than the meeting's main one (D215). `find_speakers` tells the Others
+/// apart (D223); when it can't, they stay Others. `on_progress` gets 0-100
+/// over the whole job. Returns the turns and how many pieces each route
+/// transcribed ([`super::store::Meeting::routes`]).
+#[allow(clippy::too_many_arguments)]
 pub fn transcribe_meeting(
     engine: Arc<dyn ChunkTranscriber + Send + Sync>,
     cfg: &SessionConfig,
@@ -379,15 +421,39 @@ pub fn transcribe_meeting(
     params: MeetingParams,
     cancel: &CancelSlot,
     redo_others: bool,
+    find_speakers: Option<&FindSpeakers>,
     mut on_progress: impl FnMut(f32),
 ) -> Result<(Vec<Turn>, BTreeMap<String, u32>), String> {
     let engine = Arc::new(DynEngine(engine));
     let mut out: [Vec<Segment>; 2] = Default::default();
     // The last tenth is the redo's.
     let share = if redo_others { 0.9 } else { 1.0 };
+    let mut speakers = None;
     for (i, slot) in out.iter_mut().enumerate() {
-        *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, |p| {
-            on_progress((i as f32 * 100.0 + p) / 2.0 * share)
+        let mut progress = |p: f32| on_progress((i as f32 * 100.0 + p) / 2.0 * share);
+        // Finding the speakers takes the first tenth of the call's track.
+        let mut found = 0.0;
+        if let (1, Some(find)) = (i, find_speakers) {
+            // Without a mic track, no run left a handle to stop this by.
+            let stop = cancel
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| {
+                    MeetingTranscriber::new(engine.clone(), cfg, params).cancel_handle()
+                })
+                .clone();
+            let result = find(paths[i], &|| stop.is_cancelled(), &mut |p| {
+                found = p / 10.0;
+                progress(found);
+            });
+            speakers = result.unwrap_or_else(|e| {
+                super::log_line(&format!("no speaker labels: {e}"));
+                None
+            });
+        }
+        let cuts = speakers.as_ref().map(Speakers::cuts).unwrap_or_default();
+        *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, cuts, |p| {
+            progress(found + p * (1.0 - found / 100.0))
         })?;
     }
     if redo_others {
@@ -403,7 +469,7 @@ pub fn transcribe_meeting(
             .entry(route.unwrap_or_else(|| "none".into()))
             .or_default() += 1;
     }
-    Ok((merge(&out[0], &out[1]), routes))
+    Ok((merge(&out[0], &out[1], speakers.as_ref()), routes))
 }
 
 /// `new`, when it may replace the transcript `old` (D215): it has text,
@@ -440,7 +506,7 @@ mod tests {
             seg(3_000, 8_000, "hi there, can you hear me"),
             seg(9_000, 9_500, "yes"),
         ];
-        let t = merge(&mic, &sys);
+        let t = merge(&mic, &sys, None);
         let got: Vec<(Speaker, u64, &str)> = t
             .iter()
             .map(|t| (t.speaker, t.start_ms, t.text.as_str()))
@@ -476,7 +542,7 @@ mod tests {
             // The user repeating a phrase, much later: kept.
             seg(40_000, 42_000, "the quarterly numbers are ready"),
         ];
-        let t = merge(&mic, &sys);
+        let t = merge(&mic, &sys, None);
         let me: Vec<&str> = t
             .iter()
             .filter(|t| t.speaker == Speaker::Me)
@@ -491,11 +557,58 @@ mod tests {
         );
     }
 
+    /// D223: the mic's piece lies over the turns of two speakers.
+    #[test]
+    fn echo_over_several_speakers_turns_is_dropped() {
+        let sys = [
+            seg(0, 4_000, "shall we start with the budget"),
+            seg(4_000, 8_000, "yes let me share my screen"),
+            seg(30_000, 34_000, "the second quarter looks fine"),
+        ];
+        let echo = "start with the budget yes let me share";
+        let mic = [
+            seg(500, 8_200, echo),
+            // The user, with a few words of both.
+            seg(
+                2_000,
+                7_000,
+                "one moment let me find the right budget sheet",
+            ),
+            // The same words where nobody says them.
+            seg(31_000, 33_000, echo),
+        ];
+        let turns = |speakers| {
+            let mut t = merge(&mic, &sys, speakers);
+            t.retain(|t| t.speaker == Speaker::Me);
+            t.iter().map(|t| t.start_ms).collect::<Vec<_>>()
+        };
+        assert_eq!(turns(None), [500, 2_000, 31_000], "not told apart");
+        let speakers = Speakers::new([vec![1; 400], vec![2; 400], vec![1; 2_600]].concat());
+        assert_eq!(turns(speakers.as_ref()), [2_000, 31_000]);
+    }
+
+    /// D223: a new field, not a new speaker, so older versions still open it.
+    #[test]
+    fn a_labelled_turn_is_still_one_of_the_others() {
+        let mut t = turn(Speaker::Others, &seg(1_000, 2_000, "hello"));
+        let plain = r#"{"speaker":"others","start_ms":1000,"end_ms":2000,"text":"hello"}"#;
+        assert_eq!(serde_json::to_string(&t).unwrap(), plain);
+        assert_eq!(serde_json::from_str::<Turn>(plain).unwrap(), t);
+        t.voice = Some(2);
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(
+            json.starts_with(r#"{"speaker":"others","voice":2,"#),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<Turn>(&json).unwrap(), t);
+        assert_eq!(to_text(&[t]), "[0:01] Speaker 2: hello");
+    }
+
     #[test]
     fn failed_pieces_stay_in_the_transcript() {
         let mut bad = seg(5_000, 9_000, "");
         bad.error = Some("server unreachable".into());
-        let t = merge(&[bad], &[]);
+        let t = merge(&[bad], &[], None);
         assert_eq!(t[0].error.as_deref(), Some("server unreachable"));
         assert_eq!(
             to_text(&t),

@@ -46,6 +46,8 @@ export interface MeetingMeta {
 /** `meetings::transcript::Turn`. */
 export interface Turn {
   speaker: "me" | "others";
+  /** Speaker 1, 2, 3 of the others (D223); absent = not told apart. */
+  voice?: number;
   start_ms: number;
   end_ms: number;
   text: string;
@@ -624,7 +626,7 @@ function showDetail(m: Meeting): void {
     if (t.error) said.textContent = `Not transcribed: ${t.error}`;
     else showMarked(said, t.text);
     said.dir = "auto";
-    r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", t.speaker === "me" ? "Me" : "Others"), said);
+    r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", who(t)), said);
     return r;
   });
   if (!turns.length && m.status === "done") {
@@ -634,6 +636,12 @@ function showDetail(m: Meeting): void {
   showContext(m);
   showSummary(m);
   showMatches();
+}
+
+/** `Turn::who`. */
+export function who(t: Pick<Turn, "speaker" | "voice">): string {
+  if (t.voice) return `Speaker ${t.voice}`;
+  return t.speaker === "me" ? "Me" : "Others";
 }
 
 function scroller(): HTMLElement | null {

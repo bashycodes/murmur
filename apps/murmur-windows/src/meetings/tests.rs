@@ -130,6 +130,8 @@ struct Rig {
     engines_built: Arc<AtomicUsize>,
     /// The language of a meeting nobody picked one for.
     language: Arc<Mutex<String>>,
+    /// Stands in for the speaker-label model (`None` = not on this PC).
+    find_speakers: Arc<Mutex<Option<FindSpeakers>>>,
     dir: PathBuf,
 }
 
@@ -158,6 +160,8 @@ fn rig_plugins(
     let built = engines_built.clone();
     let language = Arc::new(Mutex::new(AUTO.to_string()));
     let l = language.clone();
+    let find_speakers = Arc::new(Mutex::new(None::<FindSpeakers>));
+    let f = find_speakers.clone();
     let m = Meetings::new(Options {
         dir: dir.clone(),
         sources: Arc::new(FakeSources {
@@ -179,6 +183,10 @@ fn rig_plugins(
             ..MeetingParams::default()
         },
         keep_audio: store::KEEP_AUDIO,
+        find_speakers: Some(Arc::new(move |wav, stop, on_progress| {
+            let find = f.lock().unwrap().clone();
+            find.map_or(Ok(None), |find| find(wav, stop, on_progress))
+        })),
         summaries,
         plugins,
     });
@@ -189,6 +197,7 @@ fn rig_plugins(
         asr,
         engines_built,
         language,
+        find_speakers,
         dir,
     }
 }
@@ -493,6 +502,7 @@ fn an_engine_that_cannot_load_fails_the_meeting_and_retry_runs_it_again() {
         mono: Arc::new(|| 0),
         params: MeetingParams::default(),
         keep_audio: 3,
+        find_speakers: None,
         summaries: None,
         plugins: None,
     });
@@ -681,6 +691,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
             ..MeetingParams::default()
         },
         keep_audio: store::KEEP_AUDIO,
+        find_speakers: None,
         summaries: None,
         plugins: None,
     });
@@ -691,6 +702,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
         asr: Arc::new(ToneAsr::default()),
         engines_built: Arc::new(AtomicUsize::new(0)),
         language: Arc::default(),
+        find_speakers: Arc::default(),
         dir,
     };
     let id = r.m.start(None).unwrap();
@@ -975,6 +987,7 @@ fn a_summary_left_pending_is_made_at_the_next_start() {
         status: Status::Done,
         turns: vec![transcript::Turn {
             speaker: transcript::Speaker::Others,
+            voice: None,
             start_ms: 0,
             end_ms: 1_000,
             text: "a made-up update on the schedule".into(),
@@ -1532,6 +1545,163 @@ fn the_language_menu_needs_the_audio_and_a_known_pick() {
     assert_eq!(r.m.get(&m.id).unwrap(), m, "left as it was");
 }
 
+// ---- D223: Speaker 1, 2, 3 --------------------------------------------------
+
+/// A speaker model that hears `parts` (voices as bits, ms).
+fn hears(parts: &[(u8, usize)]) -> FindSpeakers {
+    let frames = parts.iter().flat_map(|&(v, ms)| vec![v; ms / 10]);
+    let speakers = speakers::Speakers::new(frames.collect());
+    Arc::new(move |wav, _, on_progress| {
+        assert!(wav.to_string_lossy().ends_with(".system.wav"), "{wav:?}");
+        on_progress(50.0);
+        Ok(speakers.clone())
+    })
+}
+
+impl Rig {
+    /// The user for 3 s, then three on the call without a pause between
+    /// them, the first of whom speaks again.
+    fn three_on_the_call(&self) -> Meeting {
+        let mut mic = voiced(150.0, 3_000);
+        mic.extend(quiet(17_000));
+        let sys = [
+            (0.0, 4_000),
+            (300.0, 4_000),
+            (450.0, 4_000),
+            (600.0, 3_000),
+            (300.0, 4_000),
+        ];
+        let mut sys = sys.map(|(hz, ms)| voiced(hz, ms)).concat();
+        sys.extend(quiet(1_000));
+        let id = self.m.start(None).unwrap();
+        self.play(&mic, &sys, |_| true);
+        self.m.stop().unwrap();
+        self.wait_done(&id)
+    }
+
+    fn hear(&self, find: FindSpeakers) {
+        *self.find_speakers.lock().unwrap() = Some(find);
+    }
+}
+
+/// `Asr` counts without the quiet samples, so it hears 1.22 times the pitch.
+fn is_only(heard: f32, hz: f32) -> bool {
+    (heard / hz - 1.225).abs() < 0.01
+}
+
+const THREE_VOICES: [(u8, usize); 5] = [(0, 4_000), (4, 4_000), (1, 4_000), (2, 3_000), (4, 4_000)];
+
+#[test]
+fn others_are_told_apart_and_a_returning_speaker_keeps_the_number() {
+    let r = rig("speakers", false);
+    r.hear(hears(&THREE_VOICES));
+    let m = r.three_on_the_call();
+    let who: Vec<String> = m.turns.iter().map(|t| t.who()).collect();
+    assert_eq!(
+        who,
+        ["Me", "Speaker 1", "Speaker 2", "Speaker 3", "Speaker 1"]
+    );
+    // Each piece has one of the voices, whole.
+    let heard = r.asr.heard.lock().unwrap().clone();
+    for (h, hz) in heard[1..].iter().zip([300.0, 450.0, 600.0, 300.0]) {
+        assert!(is_only(h.1, hz), "{heard:?}");
+    }
+    assert_eq!(heard.len(), 5);
+    // In the copied text and in what the summary reads.
+    let text = r.m.text(&m.id).unwrap();
+    assert!(
+        text.contains("\n[0:08] Speaker 2: caller sentence"),
+        "{text}"
+    );
+    assert!(summary_input(&m.turns).contains("\nSpeaker 3: caller"));
+}
+
+/// Without the model, when it fails, and with one voice on the call, the
+/// transcript and the requests are the ones there were before D223.
+#[test]
+fn no_model_a_failure_or_one_voice_leave_the_others_as_they_were() {
+    let seen = |name: &str, find: Option<FindSpeakers>| {
+        let r = rig(name, false);
+        *r.find_speakers.lock().unwrap() = find;
+        let m = r.three_on_the_call();
+        assert_eq!((m.status, m.error), (Status::Done, None));
+        let turns = serde_json::to_string(&m.turns).unwrap();
+        let heard = r.asr.heard.lock().unwrap().clone();
+        (turns, heard)
+    };
+    let before = seen("nomodel", None);
+    assert!(before.0.contains("others") && !before.0.contains("voice"));
+    assert_eq!(before.1.len(), 3, "{before:?}");
+    let fails: FindSpeakers = Arc::new(|_, _, _| Err("it stopped with exit code: 5".into()));
+    assert_eq!(seen("nolabels", Some(fails)), before);
+    let one = hears(&[(0, 4_000), (4, 11_000), (2, 500), (4, 3_500)]);
+    assert_eq!(seen("onevoice", Some(one)), before);
+}
+
+/// D215 with D223: a turn redone in the meeting's language keeps its speaker.
+#[test]
+fn a_redone_turn_keeps_its_speaker() {
+    let r = rig("speakerredo", false);
+    r.hear(hears(&THREE_VOICES));
+    let mut answers = ten_hebrew();
+    answers.truncate(5);
+    answers[2] = said(Some("en"), "wrong one");
+    answers.push(said(Some("he"), "תיקון"));
+    r.script(answers);
+    let m = r.three_on_the_call();
+    assert_eq!(
+        (m.turns[2].who(), m.turns[2].text.as_str()),
+        ("Speaker 2".into(), "תיקון")
+    );
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), 6);
+    assert!(is_only(heard[5].1, 450.0), "its own words only: {heard:?}");
+}
+
+#[test]
+fn deleting_the_meeting_or_quitting_stops_the_speaker_model() {
+    for quit in [false, true] {
+        let r = rig("speakerstop", false);
+        let (started, stopped) = <(Arc<AtomicBool>, Arc<AtomicBool>)>::default();
+        let (a, b) = (started.clone(), stopped.clone());
+        r.hear(Arc::new(move |_, stop, _| {
+            a.store(true, Ordering::SeqCst);
+            let t0 = Instant::now();
+            while !stop() && t0.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            b.store(stop(), Ordering::SeqCst);
+            Err("cancelled".into())
+        }));
+        let (mic, sys) = two_party();
+        let id = r.m.start(None).unwrap();
+        r.play(&mic, &sys, |_| true);
+        r.m.stop().unwrap();
+        let wait = |flag: &AtomicBool| {
+            let t0 = Instant::now();
+            while !flag.load(Ordering::SeqCst) {
+                assert!(t0.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(&started);
+        let calls = r.calls();
+        if quit {
+            r.m.shutdown();
+        } else {
+            r.m.delete(&id).unwrap();
+        }
+        wait(&stopped);
+        while r.m.view().transcribing.is_some() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.calls(), calls, "the call's track was not transcribed");
+        // Quitting leaves it for the next start.
+        let left = r.m.get(&id).map(|m| m.status);
+        assert_eq!(left, quit.then_some(Status::Transcribing));
+    }
+}
+
 /// Probe (D215) with a real engine: how many turns of a Hebrew meeting come
 /// out in Latin letters with each piece's own language (Mixed) and with the
 /// meeting's main one (Automatic). `MURMUR_MEETING_MODELS` = a `ModelConfig`
@@ -1563,6 +1733,7 @@ fn a_hebrew_meeting_on_a_real_engine() {
             MeetingParams::default(),
             &Default::default(),
             redo_others,
+            None,
             |_| {},
         )
         .unwrap();

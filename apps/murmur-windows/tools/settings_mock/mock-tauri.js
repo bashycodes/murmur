@@ -581,6 +581,13 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       turns: Array.from({ length: 60 }, (_, i) => ({ speaker: i % 2 ? "others" : "me", start_ms: i * 9000, end_ms: i * 9000 + 8000, text: i === 41 ? "The lantern order came in, so the lantern walk is on." : lines[i % 5] })),
       summary: { v: 1, status: "done", text: "The team planned the spring fair and a lantern walk.", action_items: ["Others: ask the orchestra for a quote"], language: "en", engine: "local", made_ms: now - 500e3 } });
   }
+  // ?meetings=speakers: a call of four, the others told apart (D223).
+  if (new URLSearchParams(location.search).get("meetings") === "speakers") {
+    const said = [[0, "Morning, everyone. Shall we start with the open day?"], [1, "Yes. The hall is booked for the ninth."], [2, "I can bring the chairs, about forty of them."], [3, "Do we need a permit for the food stall?"], [0, "Good question. Who can ask the town office?"], [3, "I will, on Monday."], [9, "Great."], [1, "Then I'll print the posters once we know."]];
+    meetings.unshift({ id: "m6", started_ms: now - 900e3, duration_ms: 1520e3, app: "zoom.exe", status: "done", has_audio: true, title: "Open day planning", language: "auto", routes: { local: 8 },
+      turns: said.map(([v, text], i) => ({ speaker: v ? "others" : "me", ...(v && v < 9 ? { voice: v } : {}), start_ms: 2000 + i * 7000, end_ms: 8000 + i * 7000, text })),
+      summary: { v: 1, status: "done", text: "The open day is on the ninth; the food stall may need a permit.", action_items: ["Speaker 2: bring forty chairs", "Speaker 3: ask the town office about a permit on Monday", "Speaker 1: print the posters"], language: "en", engine: "local", made_ms: now - 800e3 } });
+  }
   window.__opened = [];
   // meetings::store::title_of, roughly: the user's, else the summary's first words.
   const meetingTitle = (m) => m.title || (m.summary?.status === "done" ? m.summary.text.split(/[.!?;:\n]/)[0].split(/\s+/).slice(0, 6).join(" ") : "");
@@ -642,7 +649,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meeting_copy: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "this meeting no longer exists";
-      window.__copied = m.turns.map((t) => `${t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
+      window.__copied = m.turns.map((t) => `${t.voice ? `Speaker ${t.voice}` : t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
     },
     meeting_delete: ({ id }) => {
       const n = meetings.length;

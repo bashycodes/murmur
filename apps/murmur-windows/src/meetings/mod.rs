@@ -5,6 +5,7 @@
 //!   two aligned 16 kHz WAVs, written while recording.
 //! * [`transcript`]: after the meeting ends, both files go through the
 //!   long-recording engine (D44) and are merged by time.
+//! * [`speakers`]: tells the Others apart as Speaker 1, 2, 3 (D223).
 //! * [`store`]: the meetings folder next to the history; only the last
 //!   [`store::KEEP_AUDIO`] meetings keep their audio.
 //! * Summaries (D53): after a transcript is done, a summary job on the
@@ -44,6 +45,7 @@ pub const SUMMARIES_OFF_MSG: &str = "Meeting summaries are off";
 pub mod detect;
 pub mod plugins;
 pub mod record;
+pub mod speakers;
 pub mod store;
 pub mod transcript;
 
@@ -63,7 +65,7 @@ use crate::action_run::Sending;
 use plugins::PluginRun;
 use record::{Clock, Recorder, Sink, Source};
 use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
-use transcript::{CancelSlot, AUTO, CANCELLED, MIXED};
+use transcript::{CancelSlot, FindSpeakers, AUTO, CANCELLED, MIXED};
 
 /// Reports a capture that failed mid-recording (device unplugged).
 pub type OnError = Arc<dyn Fn(String) + Send + Sync>;
@@ -102,13 +104,13 @@ pub struct Summaries {
     pub options: murmur_core::summary::Options,
 }
 
-/// The transcript as the summary reads it: one `Me: …` / `Others: …`
-/// line per turn, without times or untranscribed pieces.
+/// The transcript as the summary reads it: one `Me: …` / `Others: …` /
+/// `Speaker 1: …` line per turn, without times or untranscribed pieces.
 pub fn summary_input(turns: &[transcript::Turn]) -> String {
     turns
         .iter()
         .filter(|t| t.error.is_none() && !t.text.trim().is_empty())
-        .map(|t| format!("{}: {}", t.speaker.label(), t.text.trim()))
+        .map(|t| format!("{}: {}", t.who(), t.text.trim()))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -346,6 +348,7 @@ struct Inner {
     mono: Clock,
     params: MeetingParams,
     keep_audio: usize,
+    find_speakers: Option<FindSpeakers>,
     summaries: Option<Summaries>,
     plugins: Option<Arc<dyn plugins::Plugins>>,
     listener: Mutex<Option<Listener>>,
@@ -703,6 +706,7 @@ impl Inner {
                 self.params,
                 &self.cancel,
                 redo_others,
+                self.find_speakers.as_ref(),
                 |p| {
                     if p as i64 != last {
                         last = p as i64;
@@ -829,6 +833,8 @@ pub struct Options {
     pub mono: Clock,
     pub params: MeetingParams,
     pub keep_audio: usize,
+    /// D223: tells the Others apart; `None` = they stay Others.
+    pub find_speakers: Option<FindSpeakers>,
     /// D53: summaries after transcription; `None` = none are made.
     pub summaries: Option<Summaries>,
     /// D217: the plugins to run after a meeting; `None` = none.
@@ -850,6 +856,7 @@ impl Meetings {
             mono: o.mono,
             params: o.params,
             keep_audio: o.keep_audio,
+            find_speakers: o.find_speakers,
             summaries: o.summaries,
             plugins: o.plugins,
             listener: Mutex::new(None),

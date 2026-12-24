@@ -207,6 +207,7 @@ pub fn dictated(m: &Meeting, now_ms: u64) -> Dictated {
 pub fn sample() -> Meeting {
     let turn = |speaker, start_ms, text: &str| Turn {
         speaker,
+        voice: None,
         start_ms,
         end_ms: start_ms + 4_000,
         text: text.into(),

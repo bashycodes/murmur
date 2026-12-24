@@ -399,7 +399,9 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
 fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
     const N_CTX: usize = 4096;
     const TEMPLATE: usize = 64; // chat markup, and murmur-llm's own margin
-    let he = "Others: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
+
+    // With numbers (D223): the longer prompt.
+    let he = "Speaker 2: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
     let long = |text: &str, n| text.chars().cycle().take(n).collect::<String>();
     let own = |n| Some(long("רק הסיכונים, ומי מטפל בכל אחד. ", n));
     let note = Some(long("תכנון הגינה: דנה לוי, עומר כהן. ", MAX_CONTEXT_CHARS));
@@ -445,6 +447,28 @@ action items in Hebrew only. Do not translate them to English.";
                 "{task:?} {lang:?} {} {}: ~{tokens} prompt tokens leave too little for the answer",
                 custom.is_some(),
                 context.is_some()
+            );
+        }
+    }
+}
+
+/// D223: numbered speakers are explained, in the notes on one too, and never
+/// mentioned in a meeting without them.
+#[test]
+fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
+    for task in [CleanTask::MeetingNotes, CleanTask::MeetingSummary] {
+        let system = |text: &str| build_prompt(task, text, Some("he"), None, None).system;
+        let plain = system("Me: hello\nOthers: the speaker was late");
+        assert!(!plain.contains("Speaker"), "{plain}");
+        for text in [
+            "Me: hello\nSpeaker 2: I will send it",
+            "- Speaker 12 sends the plan",
+            "- דובר 1 ישלח את התוכנית",
+        ] {
+            let numbered = system(text);
+            assert_eq!(
+                numbered.strip_prefix(&plain),
+                Some(&*format!("\n{NUMBERED}"))
             );
         }
     }

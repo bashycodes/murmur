@@ -538,7 +538,7 @@ function showDetail(m) {
         else
             showMarked(said, t.text);
         said.dir = "auto";
-        r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", t.speaker === "me" ? "Me" : "Others"), said);
+        r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", who(t)), said);
         return r;
     });
     if (!turns.length && m.status === "done") {
@@ -548,6 +548,12 @@ function showDetail(m) {
     showContext(m);
     showSummary(m);
     showMatches();
+}
+/** `Turn::who`. */
+export function who(t) {
+    if (t.voice)
+        return `Speaker ${t.voice}`;
+    return t.speaker === "me" ? "Me" : "Others";
 }
 function scroller() {
     return $("mt_detail").closest(".lw-main");

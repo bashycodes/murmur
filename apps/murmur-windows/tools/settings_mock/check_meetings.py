@@ -13,12 +13,13 @@ disabled without audio), copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
 Settings -> Shortcuts, the Beta badges (D136) and the empty
-page of a fresh install (?meetings=0), and the search (?meetings=search):
+page of a fresh install (?meetings=0), Speaker 1, 2, 3 (?meetings=speakers),
+and the search (?meetings=search):
 the list, no result, clearing it, the marks in an open meeting, Enter and
 Shift+Enter, a match only in the summary, redraws while typing, slow
 replies, Enter or another page right after typing, and a run of events.
 Exits non-zero on the first failed check. Writes
-shots/meeting-{transcript,summary,list,empty,no-audio,search-list,search-none,search-open,search-summary}-{light,dark}.png
+shots/meeting-{transcript,summary,list,empty,no-audio,speakers,search-list,search-none,search-open,search-summary}-{light,dark}.png
 (gitignored).
 """
 import sys
@@ -240,6 +241,27 @@ with sync_playwright() as p:
         pg.mouse.move(0, 0)
         pg.wait_for_timeout(500)
         pg.screenshot(path=str(out / f"meeting-empty-{scheme}.png"))
+
+    # The others told apart (D223).
+    pg.goto(f"http://127.0.0.1:{port}/notetaker-on/settings.html?meetings=speakers")
+    pg.wait_for_timeout(300)
+    pg.click('.lw-sidebar [data-page="meetings"]')
+    pg.click('#mt_list [data-id="m6"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    who = pg.eval_on_selector_all("#mt_turns .lw-mt-who", "els => els.map(e => e.textContent)")
+    check(who == ["Me", "Speaker 1", "Speaker 2", "Speaker 3", "Me", "Speaker 3", "Others", "Speaker 1"], f"who spoke: {who}")
+    lefts = pg.eval_on_selector_all("#mt_turns .lw-mt-said", "els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]")
+    check(len(lefts) == 1, f"the texts line up: {lefts}")
+    highs = pg.eval_on_selector_all("#mt_turns .lw-mt-who", "els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().height)))]")
+    check(len(highs) == 1, f"every label is on one line: {highs}")
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(500)
+        pg.screenshot(path=str(out / f"meeting-speakers-{scheme}.png"))
+    pg.click("#mt_copy")
+    pg.wait_for_timeout(100)
+    check("\nSpeaker 2: I can bring" in pg.evaluate("window.__copied"), "copied with the labels")
 
     # Search.
     pg.goto(f"http://127.0.0.1:{port}/notetaker-on/settings.html?meetings=search")
