@@ -39,6 +39,9 @@ ivrit-whisper-large-v3-turbo-q5_0 hebrew whisper ggml-ivrit-large-v3-turbo-q5_0.
 # Language detection (not a catalogue model: no catalogue_id in its model.toml)
 whisper-tiny-lid lid whisper ggml-tiny-q5_1.bin 32152673 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7 https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin Whisper tiny (language detection)
 
+# Speaker labels in meetings (Windows app)
+nemotron-3-diarization-q8_0 vad nemo_speech Nemotron-3-Diarization.q8_0.gguf 107012128 08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1 https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/52a432672732425e4c19765b9fec9b5810e6f4ba/Nemotron-3-Diarization.q8_0.gguf Nemotron speaker labels
+
 # AI cleanup
 qwen2.5-1.5b-instruct-q4_k_m llm gguf qwen2.5-1.5b-instruct-q4_k_m.gguf 1117320736 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf Qwen2.5 1.5B Instruct (cleanup)
 llama-3.2-3b-instruct-q4_k_m llm gguf Llama-3.2-3B-Instruct-Q4_K_M.gguf 2019377696 6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf Llama 3.2 3B Instruct (cleanup)

@@ -147,9 +147,9 @@ data class Plan(val slot: Slot, val catalogue: CatalogueModel?, val target: File
 
 object ServerSlots {
     /** The engines a tag can name (`murmur_protocol::library::ENGINES`; ServerCatalogTest keeps them equal). */
-    val ENGINES = listOf("whisper", "parakeet", "sherpa_online", "gguf")
+    val ENGINES = listOf("whisper", "parakeet", "sherpa_online", "gguf", "nemo_speech")
 
-    /** [ENGINES] for a message: `"whisper", "parakeet", "sherpa_online" or "gguf"`. */
+    /** [ENGINES] for a message: `"whisper", "parakeet", … or "nemo_speech"`. */
     fun enginesHint(): String = ENGINES.map { "\"$it\"" }.let { q -> q.dropLast(1).joinToString(", ") + " or " + q.last() }
 
     /** Folder name of custom model [id] inside its slot's folder. */

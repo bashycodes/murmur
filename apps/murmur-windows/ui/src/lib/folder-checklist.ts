@@ -61,6 +61,9 @@ export interface DlEntry {
   missing?: number;
 }
 
+/** A speech-to-text model: not AI cleanup, not speaker labels. */
+export const isSpeech = (c: { engine: string }): boolean => c.engine !== "llm" && c.engine !== "speakers";
+
 /** What a missing row would download, and how big it is. */
 export interface DlTarget {
   id: string;
@@ -77,7 +80,7 @@ export interface DlTarget {
  * brings it along.
  */
 export function downloadTarget(key: RowKey, catalog: DlEntry[]): DlTarget | undefined {
-  const speech = catalog.filter((c) => c.engine !== "llm");
+  const speech = catalog.filter(isSpeech);
   const mb = (n: number): string => `${Math.max(1, Math.round(n / 1e6))} MB`;
   if (key === "english") {
     const e = speech.find((c) => !c.language && c.recommended);

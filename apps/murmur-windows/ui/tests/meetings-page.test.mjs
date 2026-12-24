@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MAIN_NAV } from "../dist/nav.js";
-import { findText, languageRows, meetingsPage, summaryByText } from "../dist/pages/meetings.js";
+import { findText, languageRows, meetingsPage, summaryByText, who } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -34,6 +34,10 @@ test("the language menu: Automatic, Hebrew, English, own languages, Mixed (D215)
   assert.deepEqual(languageRows([], "").slice(0, 2), [["", "Language"], ["auto", "Automatic"]]);
   // A pick made with other dictation languages still shows.
   assert.deepEqual(languageRows([], "ru")[3], ["ru", "Russian"]);
+});
+
+test("a turn says who spoke (Turn::who, D223)", () => {
+  assert.deepEqual([{ speaker: "me" }, { speaker: "others" }, { speaker: "others", voice: 2 }].map(who), ["Me", "Others", "Speaker 2"]);
 });
 
 // The cases MeetingStore::list runs too (src/meetings/store.rs).

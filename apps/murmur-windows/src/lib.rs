@@ -51,6 +51,7 @@ pub mod server_library;
 pub mod shell;
 pub mod single_instance;
 pub mod sounds;
+pub mod speaker_model;
 pub mod suggestions;
 pub mod team_dictionary;
 pub mod transforms;

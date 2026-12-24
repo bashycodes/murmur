@@ -3,6 +3,10 @@
 
 #[cfg(windows)]
 fn main() {
+    // The hidden speaker-label process (D223): ahead of everything the app is.
+    if let Some(code) = murmur_windows::speaker_model::run_as_child() {
+        std::process::exit(code);
+    }
     murmur_windows::app::run();
 }
 

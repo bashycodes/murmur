@@ -105,12 +105,24 @@ languages and dictionary) on its own router and engine: it waits while you
 dictate, runs below normal priority on half the threads, and frees the
 engine when done (a second local model costs about its size in RAM while it
 runs). Parts that came out in another language than the meeting's main one
-are transcribed again in it (D215). The two tracks merge into Me / Others
+are transcribed again in it (D215). With the speaker-label model on the PC,
+the Others track is also cut where the speaker changes and its turns say
+Speaker 1, 2, 3 (D223, below). The two tracks merge into Me / Others
 turns by time. Unfinished meetings resume at the next start; while its audio
 is kept, a failed meeting can be transcribed again, and the page's language
 menu transcribes any meeting again (Mixed = each part's own language). A pick
 wins over OpenRouter's own Language setting, which only a meeting nobody
 picked for follows.
+
+**Speaker labels** (D223). `murmur-windows.exe` starts itself again as a
+hidden process (`--speaker-labels`, `src/speaker_model.rs`), which loads
+NVIDIA's NeMo-Speech.cpp from the app's `nemo-speech\` folder, reads the
+Others track from a pipe and answers which voices speak in every 10 ms. It
+gets no audio while you dictate. `src/meetings/speakers.rs` turns that into
+cuts and labels. Only a new transcription gets them. No model, an error or
+one voice: the transcript is as without it, and the debug log has a
+`no speaker labels:` line for an error (exit code 2 = bad input, 3 = the
+DLLs, 4 = the model, 5 = while running).
 
 Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings
@@ -430,7 +442,8 @@ before the paste.
 | `src/learn.rs` | Learn-from-edits, pure: anchor-bounded region, end reasons, watch state machine in injected time, semi-global trim of text typed after the dictation |
 | `src/recent_apps.rs` | Exe names recently dictated into (`recent_apps.json`, names only) and the picker's built-in exe → group rows |
 | `src/suggestions.rs` | Learned words waiting for an explicit accept (`suggestions.json`); dismissed words are never re-suggested |
-| `src/meetings/` | Notetaker (D45): `record.rs` two-stream WAV recorder on one clock, `transcript.rs` D44 per track + Me/Others merge, `store.rs` meetings dir + keep-3 audio, `mod.rs` the service (start/stop, job queue, yield to dictation, recover); `plugins.rs` the plugins that start when a meeting ends (D217); `detect.rs` meeting detection (D48: Zoom/Webex/Jabber signals → ask or auto-record, stop at call end; `detect/win.rs` the Win32/WASAPI probe, fixtures in `tests/fixtures/meeting-detect/`) |
+| `src/meetings/` | Notetaker (D45): `record.rs` two-stream WAV recorder on one clock, `transcript.rs` D44 per track + Me/Others merge, `speakers.rs` Speaker 1, 2, 3 on the Others track (D223), `store.rs` meetings dir + keep-3 audio, `mod.rs` the service (start/stop, job queue, yield to dictation, recover); `plugins.rs` the plugins that start when a meeting ends (D217); `detect.rs` meeting detection (D48: Zoom/Webex/Jabber signals → ask or auto-record, stop at call end; `detect/win.rs` the Win32/WASAPI probe, fixtures in `tests/fixtures/meeting-detect/`) |
+| `src/speaker_model.rs` | The speaker-label model (D223) in a child process of the app: the child's pipe protocol and C ABI, the parent's feeding, pause during a dictation, time limit and kill |
 | `src/notes.rs` | Notes: one `<id>.txt` per note in `%APPDATA%\Murmur\notes\` + `index.json` (pinned, created/updated), tolerant of missing/stale entries; list/search/pin/delete/export; Scratchpad migration; atomic save, debounced `AutoSave` with injected time, flush on close/quit |
 | `src/dictionary.rs` | Import/export of the shared `[{word, replacement, isSnippet}]` JSON: tolerant parse, validation, case-insensitive merge |
 | `src/overlay.rs` | Pill hit-testing so the hands-free ✕/✓ are clickable while the canvas stays click-through |
@@ -665,6 +678,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Quit and restart: usage counters and the key are unchanged.
 - [ ] Notetaker hidden (D51): the tray has no meeting line, the sidebar's Notetaker shows the "Coming later" page, Shortcuts has no meeting shortcut row, Speech to text has no Meetings group. The two Meetings checks below need it switched on.
 - [ ] Meetings: in a call, tray "Start meeting recording" → the Murmur bar shows "Recording meeting · 0:0x"; speak, let the other side speak; tray "■ Stop meeting recording" → the Meetings page shows "Transcribing… n%", then Me / Others turns in order. Dictate (Right Alt) during the transcription: it pastes as fast as usual.
+- [ ] Speaker labels: Settings → Speech to text → Advanced → *Speaker labels* → Download, then record a call with two or more others → their turns say Speaker 1, Speaker 2, …; Task Manager shows a second `murmur-windows.exe` for a few seconds per minute of call, idle while you dictate and gone after. Delete the model, transcribe again → Others.
 - [ ] Meetings with nothing playing: the Others track stays silent, the transcript is Me only with the "No sound from the PC" note. After a 4th meeting only the newest 3 have `.wav` files in `%APPDATA%\Murmur\meetings\`.
 
 ## Known gaps / v1 limitations

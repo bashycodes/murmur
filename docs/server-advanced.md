@@ -526,11 +526,11 @@ sudo murmur-server library list   # what is served, and why folders were skipped
 
 | Key | Required | Meaning |
 |---|---|---|
-| `kind` | yes | `stt` (speech to text, every language), `hebrew` (the Hebrew route), `llm` (AI cleanup), `lid` (language detection), `vad` (voice activity) |
+| `kind` | yes | `stt` (speech to text, every language), `hebrew` (the Hebrew route), `llm` (AI cleanup), `lid` (language detection), `vad` (voice activity, and speaker labels) |
 | `title` | yes | Shown in the apps |
 | `language` | no | `en`, `he`, …; leave out for a multilingual model |
 | `catalogue_id` | no | The app catalogue id this folder is a copy of (list below). The apps then check the files against the hashes built into them, and `engine` may be left out (the server fills it in from the catalogue) |
-| `engine` | no, with a known `catalogue_id` | How the app loads it: `whisper` (whisper.cpp ggml `.bin`), `parakeet` (sherpa-onnx NeMo transducer), `sherpa_online` (sherpa-onnx streaming transducer), `gguf` (llama.cpp), or another short name |
+| `engine` | no, with a known `catalogue_id` | How the app loads it: `whisper` (whisper.cpp ggml `.bin`), `parakeet` (sherpa-onnx NeMo transducer), `sherpa_online` (sherpa-onnx streaming transducer), `gguf` (llama.cpp), `nemo_speech` (speaker labels in meetings, Windows), or another short name |
 
 Catalogue ids (`murmur_protocol::library::CATALOGUE`; the folder must hold the
 catalogue's files under their upstream names):
@@ -545,6 +545,7 @@ catalogue's files under their upstream names):
 | `ivrit-whisper-large-v3-turbo-q5_0` | `ggml-ivrit-large-v3-turbo-q5_0.bin` (kind `hebrew`; Windows, and the server's CUDA image as `[model.languages.he]`) | `whisper` |
 | `whisper-large-v3-turbo-q5_0` | `ggml-large-v3-turbo-q5_0.bin` (GPU: the server's CUDA image, Windows with Vulkan) | `whisper` |
 | `qwen2.5-0.5b-instruct-q4_k_m`, `qwen2.5-1.5b-instruct-q4_k_m`, `llama-3.2-3b-instruct-q4_k_m`, `gemma-3-12b-it-q4_k_m` (server only) | the `.gguf` (kind `llm`) | `gguf` |
+| `nemotron-3-diarization-q8_0` | `Nemotron-3-Diarization.q8_0.gguf` (kind `vad`; Windows, speaker labels in meetings) | `nemo_speech` |
 
 Unknown keys are an error (a typo would otherwise vanish silently).
 
@@ -604,6 +605,7 @@ Folders with a
 is refused); other folders are trusted by the hash the server lists. `kind`
 + `engine` decide what a model is used for: `stt` + `whisper` / `parakeet`,
 `hebrew` + `sherpa_online` / `parakeet`, `llm` + `gguf`, `lid` + `whisper`.
+Speaker labels are the `nemotron-3-diarization-q8_0` copy only. Any other
 `vad` and other engines are listed with the reason and can't be chosen.
 Interrupted downloads resume. The Android hybrid app does the same from
 each model screen (*From your server*).

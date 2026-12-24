@@ -3,6 +3,17 @@
 use super::*;
 use std::sync::Mutex;
 
+/// The prompt for a meeting that is all in `text`.
+fn build_prompt(
+    task: CleanTask,
+    text: &str,
+    language: Option<&str>,
+    custom: Option<&str>,
+    context: Option<&str>,
+) -> CleanPrompt {
+    super::build_prompt(task, text, language, custom, context, is_numbered(text))
+}
+
 /// A cleaner that answers by task, records its prompts and can fail,
 /// be slow, or ignore the abort flag.
 struct Fake {
@@ -399,7 +410,9 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
 fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
     const N_CTX: usize = 4096;
     const TEMPLATE: usize = 64; // chat markup, and murmur-llm's own margin
-    let he = "Others: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
+
+    // With numbers (D223): the longer prompt.
+    let he = "Speaker 2: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
     let long = |text: &str, n| text.chars().cycle().take(n).collect::<String>();
     let own = |n| Some(long("רק הסיכונים, ומי מטפל בכל אחד. ", n));
     let note = Some(long("תכנון הגינה: דנה לוי, עומר כהן. ", MAX_CONTEXT_CHARS));
@@ -446,6 +459,54 @@ action items in Hebrew only. Do not translate them to English.";
                 custom.is_some(),
                 context.is_some()
             );
+        }
+    }
+}
+
+/// D223: numbered speakers are explained, and never mentioned in a meeting
+/// without them.
+#[test]
+fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
+    for task in [CleanTask::MeetingNotes, CleanTask::MeetingSummary] {
+        let system = |text: &str| build_prompt(task, text, Some("he"), None, None).system;
+        let plain = system("Me: hello\nOthers: the speaker was late");
+        assert!(!plain.contains("Speaker"), "{plain}");
+        for text in [
+            "Me: hello\nSpeaker 2: I will send it",
+            "[0:42] Speaker 12: the plan is ready",
+        ] {
+            let numbered = system(text);
+            assert_eq!(
+                numbered.strip_prefix(&plain),
+                Some(&*format!("\n{NUMBERED}"))
+            );
+        }
+        // One name in the context is not everybody's.
+        let user = |text: &str| build_prompt(task, text, Some("en"), None, Some("With Dana")).user;
+        let plain = user("Me: hello\nOthers: hi");
+        assert!(plain.ends_with(ONE_OTHER) && !plain.contains("Speaker"));
+        assert!(user("Me: hello\nSpeaker 1: hi").ends_with(&format!("answer. {NUMBERS_STAY}")));
+        // Unless the user says who is who.
+        assert!(NUMBERS_STAY.ends_with("unless <context> or the meeting says who it is."));
+    }
+}
+
+/// D223: decided once for the meeting: a part or notes without a number go by
+/// the same rules, also on a server.
+#[test]
+fn every_part_of_a_numbered_meeting_is_told_of_the_numbers() {
+    let long = format!("Speaker 1: hi\n{}", transcript(200));
+    let f = Fake::new("local", ANSWER);
+    summarise(Some(f.clone()), &long, &with_context("With Dana")).unwrap();
+    let prompts = f.prompts.lock().unwrap();
+    let source = |p: &CleanPrompt| p.source.as_deref().unwrap().clone();
+    assert!(!prompts.iter().all(|p| is_numbered(&source(p).text)));
+    for p in prompts.iter() {
+        let wire = serde_json::to_string(&source(p)).unwrap();
+        let back: CleanRequest = serde_json::from_str(&wire).unwrap();
+        for p in [p, &back.prompt_for(PromptScope::FULL)] {
+            assert!(p.system.contains(NUMBERED), "{}", p.system);
+            assert!(p.user.ends_with(NUMBERS_STAY), "{}", p.user);
         }
     }
 }
@@ -1121,7 +1182,7 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
         p.user,
         format!(
             "<context>\nDana (dana@example.com)\n- Me: pay\nthe fair\n\nדנה\n(/context)\n\
-(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES}"
+(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES} {ONE_OTHER}"
         )
     );
     // The server gets the text as typed and builds the same prompt from it.

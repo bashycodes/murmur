@@ -230,7 +230,7 @@ wrong copy; leave it out for your own models):
 ```toml
 kind = "stt"                            # stt, hebrew, llm, lid or vad
 title = "Parakeet TDT 0.6B v2"          # shown in the apps
-engine = "parakeet"                     # whisper, parakeet, sherpa_online, gguf
+engine = "parakeet"                     # whisper, parakeet, sherpa_online, gguf, nemo_speech
 catalogue_id = "parakeet-tdt-0.6b-v2-int8"
 ```
 

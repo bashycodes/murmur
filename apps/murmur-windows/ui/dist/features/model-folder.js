@@ -7,7 +7,7 @@
 // is the usual confirm-then-download (features/models.ts).
 import { $, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { canUse, checkingLine, downloadTarget, importLine, mbText, notes, pickOf, ROW_LABEL, ROWS, rowView, scanLine, } from "../lib/folder-checklist.js";
+import { canUse, checkingLine, downloadTarget, importLine, isSpeech, mbText, notes, pickOf, ROW_LABEL, ROWS, rowView, scanLine, } from "../lib/folder-checklist.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { models, pickPath } from "./models.js";
 /** `model:download` id of a folder import (model_import::FOLDER_JOB_ID). */
@@ -192,7 +192,7 @@ export class FolderChecklist {
     }
     /** The model behind a row is usable on this PC already. */
     have(k) {
-        const cat = models.catalog().filter((c) => c.engine !== "llm");
+        const cat = models.catalog().filter(isSpeech);
         if (k === "lid")
             return models.lidPresent() === true;
         if (k === "hebrew")

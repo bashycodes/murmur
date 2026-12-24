@@ -233,6 +233,7 @@ impl Hooked {
             mono: Arc::new(|| 9),
             params: MeetingParams::default(),
             keep_audio: store::KEEP_AUDIO,
+            find_speakers: None,
             summaries: summaries_on(Some(self.llm.clone())),
             plugins: Some(p),
         });

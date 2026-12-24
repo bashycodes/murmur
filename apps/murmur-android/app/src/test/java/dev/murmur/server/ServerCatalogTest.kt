@@ -20,8 +20,8 @@ class ServerCatalogTest {
     }
 
     @Test fun enginesAreTheSharedList() {
-        val line = protocol.lines().first { it.startsWith("pub const ENGINES") }
-        assertEquals(Regex(""""([a-z_]+)"""").findAll(line).map { it.groupValues[1] }.toList(), ServerSlots.ENGINES)
+        val list = protocol.substringAfter("pub const ENGINES").substringBefore("];")
+        assertEquals(Regex(""""([a-z_]+)"""").findAll(list).map { it.groupValues[1] }.toList(), ServerSlots.ENGINES)
     }
 
     @Test fun everyPinIsTheWindowsPin() {

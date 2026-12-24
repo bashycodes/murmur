@@ -164,30 +164,7 @@ pub fn run_command(mut cmd: Command, body: &str, timeout: Duration) -> Result<Ru
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATION_FLAGS);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    let mut child = cmd.spawn().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
-            format!("{} was not found", Path::new(cmd.get_program()).display())
-        }
-        _ => e.to_string(),
-    })?;
-    let tree = match Tree::contain(&child) {
-        Ok(t) => t,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e);
-        }
-    };
+    let (mut child, tree) = start(cmd)?;
     if let Some(mut stdin) = child.stdin.take() {
         let body = body.as_bytes().to_vec();
         // Its own thread: a script that never reads must not block us.
@@ -214,6 +191,34 @@ pub fn run_command(mut cmd: Command, body: &str, timeout: Duration) -> Result<Ru
         stdout: out.recv_timeout(grace).unwrap_or_default(),
         stderr: err.recv_timeout(grace).unwrap_or_default(),
     })
+}
+
+/// Spawn `cmd` in its own job / process group.
+pub(crate) fn start(mut cmd: Command) -> Result<(Child, Tree), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATION_FLAGS);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            format!("{} was not found", Path::new(cmd.get_program()).display())
+        }
+        _ => e.to_string(),
+    })?;
+    match Tree::contain(&child) {
+        Ok(tree) => Ok((child, tree)),
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(e)
+        }
+    }
 }
 
 fn wait(child: &mut Child, deadline: Instant) -> std::io::Result<Option<ExitStatus>> {
@@ -279,7 +284,7 @@ pub fn outcome(r: Result<Run, String>) -> Outcome {
 
 /// The child and everything it starts; dropping it kills them all.
 #[cfg(unix)]
-struct Tree(i32);
+pub(crate) struct Tree(i32);
 
 #[cfg(unix)]
 impl Tree {
@@ -304,7 +309,7 @@ impl Drop for Tree {
 /// The child's Job object ([`JOB_LIMITS`]): closing it kills the whole
 /// tree, but for children that asked to break away.
 #[cfg(windows)]
-struct Tree(windows::Win32::Foundation::HANDLE);
+pub(crate) struct Tree(windows::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
 impl Tree {

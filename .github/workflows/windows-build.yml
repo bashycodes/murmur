@@ -252,6 +252,16 @@ jobs:
           ls target/release/*.dll
           # D80: the DLLs the installers bundle carry no espeak-ng/piper (TTS) code.
           ../../tools/checks/no-tts-libs.sh target/release/sherpa-onnx*.dll target/release/onnxruntime*.dll
+          # Speaker labels in meetings (D223): NVIDIA's prebuilt DLLs, by SHA-256.
+          tools/ci/nemo-speech.sh target/release/nemo-speech
+          # The app as its own hidden child loads them and refuses a model that
+          # is none: exit 4 (3 = the DLLs did not load).
+          fake="$RUNNER_TEMP/Nemotron-3-Diarization.q8_0.gguf"
+          echo "not a model" > "$fake"
+          code=0
+          printf 'murmur speaker labels 1\n%s\n' "$(cygpath -w "$fake")" |
+            target/release/murmur-windows.exe --speaker-labels || code=$?
+          [ "$code" = 4 ] || { echo "speaker-label child: exit $code, not 4" >&2; exit 1; }
           tools/ci/parakeet-conf.sh target/release
 
       # I3/I4 + C2 + D28 gate, strict and cloud-strict (the defaults): the

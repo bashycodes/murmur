@@ -26,7 +26,9 @@ pub enum ModelKind {
     Llm,
     /// Language identification (D34).
     Lid,
-    /// Voice activity detection.
+    /// Voice activity detection. Speaker labels (engine `nemo_speech`, D223)
+    /// are listed under it: Windows apps up to 2.6 drop the whole list on a kind
+    /// they don't know.
     Vad,
 }
 
@@ -44,10 +46,17 @@ impl ModelKind {
 
 /// The engines the apps load, as a tag's `engine` names them: whisper.cpp
 /// ggml, sherpa-onnx NeMo transducer, sherpa-onnx streaming transducer,
-/// llama.cpp GGUF. A tag may name another engine; no app can use it yet.
-pub const ENGINES: &[&str] = &["whisper", "parakeet", "sherpa_online", "gguf"];
+/// llama.cpp GGUF, NeMo-Speech.cpp GGUF (speaker labels, Windows). A tag may
+/// name another engine; no app can use it yet.
+pub const ENGINES: &[&str] = &[
+    "whisper",
+    "parakeet",
+    "sherpa_online",
+    "gguf",
+    "nemo_speech",
+];
 
-/// [`ENGINES`] for a message: `"whisper", "parakeet", "sherpa_online" or "gguf"`.
+/// [`ENGINES`] for a message: `"whisper", "parakeet", … or "nemo_speech"`.
 pub fn engines_hint() -> String {
     let q: Vec<String> = ENGINES.iter().map(|e| format!("\"{e}\"")).collect();
     match q.split_last() {
@@ -97,6 +106,7 @@ pub const CATALOGUE: &[CatalogueModel] = &[
     cat("qwen2.5-1.5b-instruct-q4_k_m", ModelKind::Llm, "gguf"),
     cat("llama-3.2-3b-instruct-q4_k_m", ModelKind::Llm, "gguf"),
     cat("gemma-3-12b-it-q4_k_m", ModelKind::Llm, "gguf"),
+    cat("nemotron-3-diarization-q8_0", ModelKind::Vad, "nemo_speech"),
 ];
 
 /// Catalogue ids only a server runs, so no app catalogue pins them: Gemma 3
@@ -212,7 +222,7 @@ mod tests {
         assert!(catalogue("nope").is_none());
         assert_eq!(
             engines_hint(),
-            r#""whisper", "parakeet", "sherpa_online" or "gguf""#
+            r#""whisper", "parakeet", "sherpa_online", "gguf" or "nemo_speech""#
         );
     }
 

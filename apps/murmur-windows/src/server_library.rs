@@ -87,6 +87,8 @@ pub enum Slot {
     Llm,
     /// Language identification (auto-detect → Hebrew): whisper ggml file.
     Lid,
+    /// Speaker labels in meetings: the catalogue's GGUF file (D223).
+    Speakers,
 }
 
 impl Slot {
@@ -96,6 +98,7 @@ impl Slot {
             Slot::SttParakeet | Slot::HebrewParakeet => ModelEngine::Parakeet,
             Slot::HebrewZipformer => ModelEngine::SherpaOnline,
             Slot::Llm => ModelEngine::Llm,
+            Slot::Speakers => ModelEngine::Speakers,
         }
     }
 
@@ -103,7 +106,7 @@ impl Slot {
     fn file_ext(self) -> Option<&'static str> {
         match self {
             Slot::SttWhisper | Slot::Lid | Slot::HebrewWhisper => Some(".bin"),
-            Slot::Llm => Some(".gguf"),
+            Slot::Llm | Slot::Speakers => Some(".gguf"),
             _ => None,
         }
     }
@@ -111,6 +114,7 @@ impl Slot {
     fn of_catalogue(e: &CatalogEntry) -> Slot {
         match (e.engine, e.language.is_some()) {
             (ModelEngine::Llm, _) => Slot::Llm,
+            (ModelEngine::Speakers, _) => Slot::Speakers,
             (ModelEngine::SherpaOnline, _) => Slot::HebrewZipformer,
             (ModelEngine::Parakeet, true) => Slot::HebrewParakeet,
             (ModelEngine::Parakeet, false) => Slot::SttParakeet,
@@ -231,6 +235,7 @@ fn engine_name(e: ModelEngine) -> &'static str {
         ModelEngine::Parakeet => "Parakeet",
         ModelEngine::SherpaOnline => "streaming (sherpa-onnx)",
         ModelEngine::Llm => "AI cleanup (GGUF)",
+        ModelEngine::Speakers => "speaker label",
     }
 }
 
@@ -300,6 +305,8 @@ pub fn apply(slot: Slot, path: &Path, prefs: &mut Prefs) {
             prefs.llm_model_path = p;
         }
         Slot::Lid => prefs.lid_model_path = p,
+        // Used whenever it is there.
+        Slot::Speakers => {}
     }
 }
 
@@ -328,6 +335,7 @@ pub fn in_use(slot: Slot, path: &Path, prefs: &Prefs, appdata: Option<&str>) -> 
         }
         Slot::Llm => prefs.llm_enabled && prefs.resolved_llm_path(appdata) == path,
         Slot::Lid => prefs.resolved_lid_path(appdata) == path,
+        Slot::Speakers => true,
     }
 }
 
@@ -842,6 +850,34 @@ mod tests {
         let mut prefs = Prefs::default();
         apply(Slot::Llm, &t, &mut prefs);
         let v = views(&[ok], &d, &prefs, None, ALL);
+        assert!(v[0].installed && v[0].in_use);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// D223: only the catalogue's speaker-label model is one; no setting
+    /// points at it, so it is in use once it is there.
+    #[test]
+    fn a_servers_copy_of_the_speaker_label_model_is_used_once_installed() {
+        let e = md::entry(md::SPEAKERS_ID).unwrap();
+        let f = &e.files[0];
+        let mut m = model(
+            "speakers",
+            ModelKind::Vad,
+            Some("nemo_speech"),
+            vec![file(f.name, f.size, f.sha256)],
+        );
+        assert!(plan(&m, ALL).is_err());
+        m.catalogue_id = Some(e.id.into());
+        assert_eq!(plan(&m, ALL).unwrap().slot, Slot::Speakers);
+        let d = std::env::temp_dir().join("murmur-srvlib-speakers");
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let prefs = Prefs::default();
+        let v = views(std::slice::from_ref(&m), &d, &prefs, None, ALL);
+        assert!(!v[0].installed && !v[0].in_use);
+        let there = std::fs::File::create(e.dest_path(&d)).unwrap();
+        there.set_len(f.size).unwrap();
+        let v = views(&[m], &d, &prefs, None, ALL);
         assert!(v[0].installed && v[0].in_use);
         let _ = std::fs::remove_dir_all(&d);
     }
