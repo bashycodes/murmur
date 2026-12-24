@@ -252,6 +252,8 @@ jobs:
           ls target/release/*.dll
           # D80: the DLLs the installers bundle carry no espeak-ng/piper (TTS) code.
           ../../tools/checks/no-tts-libs.sh target/release/sherpa-onnx*.dll target/release/onnxruntime*.dll
+          # Speaker labels in meetings (D223): NVIDIA's prebuilt DLLs, by SHA-256.
+          tools/ci/nemo-speech.sh target/release/nemo-speech
           tools/ci/parakeet-conf.sh target/release
 
       # I3/I4 + C2 + D28 gate, strict and cloud-strict (the defaults): the

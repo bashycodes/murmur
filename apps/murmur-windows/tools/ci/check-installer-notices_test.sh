@@ -18,18 +18,21 @@ SH
 chmod +x "$T/7z"
 export SEVENZIP="$T/7z"
 dll() { printf 'MZ\0\0SherpaOnnxCreateOfflineRecognizer %s\0' "$2" > "$1"; }
+nemo() { printf 'MZ\0\0nemo_speech_diar_create\0' > "$1"; }
 
 # NSIS-like: files by name.
 mkdir -p "$T/src/a.exe.d/res"; : > "$T/src/a.exe"; : > "$T/src/a.msi"
 for f in COPYRIGHT NOTICE THIRD-PARTY-LICENSES; do cp "$root/$f" "$T/src/a.exe.d/res/$f.txt"; done
 dll "$T/src/a.exe.d/sherpa-onnx-c-api.dll" ok
 dll "$T/src/a.exe.d/sherpa-onnx-cxx-api.dll" ok
+nemo "$T/src/a.exe.d/nemo_speech_asr_c.dll"
 "$C" "$T/src/a.exe" | grep -q '^ok ' || fail "NSIS layout"
 
 # MSI-like: streams, one of them a cabinet whose files have WiX ids.
 mkdir -p "$T/src/a.msi.d" "$T/src/cab1.cab.d"
 cp "$root/COPYRIGHT" "$T/src/cab1.cab.d/I1a2b"; cp "$root/NOTICE" "$T/src/cab1.cab.d/I3c4d"
 cp "$root/THIRD-PARTY-LICENSES" "$T/src/cab1.cab.d/I5e6f"; dll "$T/src/cab1.cab.d/I7a8b" ok
+nemo "$T/src/cab1.cab.d/I9c0d"
 printf 'cab' > "$T/src/a.msi.d/cab1.cab"
 dll "$T/src/a.msi.d/Binary.WixUIWixca" ok
 "$C" "$T/src/a.msi" > "$T/out" || fail "MSI layout"
@@ -41,6 +44,10 @@ if "$C" "$T/src/a.msi" > /dev/null 2>&1; then fail "MSI without THIRD-PARTY-LICE
 rm "$T/src/a.exe.d/res/THIRD-PARTY-LICENSES.txt"
 if "$C" "$T/src/a.exe" > /dev/null 2>&1; then fail "missing THIRD-PARTY-LICENSES accepted"; fi
 cp "$root/THIRD-PARTY-LICENSES" "$T/src/a.exe.d/res/THIRD-PARTY-LICENSES.txt"
+# So does a missing speaker-label runtime.
+rm "$T/src/a.exe.d/nemo_speech_asr_c.dll"
+if "$C" "$T/src/a.exe" > /dev/null 2>&1; then fail "missing nemo-speech DLL accepted"; fi
+nemo "$T/src/a.exe.d/nemo_speech_asr_c.dll"
 # A DLL with TTS code fails, whatever its name.
 dll "$T/src/a.exe.d/sherpa-onnx-cxx-api.dll" espeak-ng-data
 if "$C" "$T/src/a.exe" > /dev/null 2>&1; then fail "TTS DLL accepted"; fi

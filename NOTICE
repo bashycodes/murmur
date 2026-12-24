@@ -28,6 +28,16 @@ MODEL-LICENSES.txt.
 - ONNX Runtime 1.28.2 (bundled with sherpa-onnx as libonnxruntime / onnxruntime.dll)
   MIT, with its own third-party notices (in THIRD-PARTY-LICENSES).
   https://github.com/microsoft/onnxruntime
+- NeMo-Speech.cpp 0.3.1 (speaker labels in meetings, Windows; NVIDIA's own
+  CPU build, unmodified: eight of its DLLs, in the app's nemo-speech folder)
+  Apache-2.0. https://github.com/NVIDIA/NeMo-Speech.cpp
+  Linked into them: llama.cpp and ggml (MIT, with NVIDIA's changes),
+  parakeet.cpp (MIT), miniaudio (MIT-0), SentencePiece and Abseil
+  (Apache-2.0), protobuf-lite (BSD-3-Clause), utf8-range (MIT) and tables
+  from the Unicode Character Database (Unicode-3.0). Upstream's list also
+  names KenLM (LGPL) and other parts of its text-to-speech, translation and
+  Linux builds; they are not in these DLLs. Its notice and all the texts are
+  in THIRD-PARTY-LICENSES.
 - llama.cpp and ggml (AI cleanup plugin murmur-llm, via the llama-cpp-sys-2
   0.1.160 crate, which vendors them)
   MIT. https://github.com/ggml-org/llama.cpp

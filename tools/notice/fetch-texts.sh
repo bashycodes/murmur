@@ -46,6 +46,15 @@ take nlohmann-json/LICENSE.MIT "$deps/json-src/LICENSE.MIT"
 get onnxruntime/LICENSE https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE
 get onnxruntime/ThirdPartyNotices.txt https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt
 
+# NeMo-Speech.cpp 0.3.1 (speaker labels, D223): the texts of the Windows zip
+# whose DLLs we ship, llama.cpp's and vcpkg's among them.
+nemo="$(mktemp -d)"
+curl -fsSL --retry 3 -o "$nemo/a.zip" https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.1/nemo-speech-0.3.1-windows-x86_64-cpu.zip
+echo "18b422adc6866fcc0778c6505a5ea0bd5d4e10e4916cde6b8687b63ac25ae3c8  $nemo/a.zip" | sha256sum -c -
+unzip -q "$nemo/a.zip" '*/share/licenses/nemo-speech/*' -d "$nemo"
+cp -R "$nemo"/nemo-speech-*/share/licenses/nemo-speech "$L/nemo-speech"
+rm -rf "$nemo"
+
 # LLVM libc++ (libc++_shared.so from NDK r27, LLVM 18).
 get llvm-libcxx/LICENSE.TXT https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/libcxx/LICENSE.TXT
 

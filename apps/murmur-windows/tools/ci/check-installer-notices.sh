@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI helper (Windows, Git Bash; D80): every installer given (NSIS .exe or
-# WiX .msi) holds the repo's COPYRIGHT, NOTICE and THIRD-PARTY-LICENSES and
-# its DLLs carry no espeak-ng (TTS) code.
+# WiX .msi) holds the repo's COPYRIGHT, NOTICE and THIRD-PARTY-LICENSES, the
+# speech and speaker-label DLLs, and no espeak-ng (TTS) code in any of them.
 #   tools/ci/check-installer-notices.sh INSTALLER.exe|.msi...
 # 7-Zip unpacks both: an NSIS installer into its files by name; an MSI into
 # its streams, whose cabinet holds the files under WiX file ids, not their
@@ -33,6 +33,7 @@ for inst in "$@"; do
   sherpa=0
   for p in "${pe[@]}"; do LC_ALL=C grep -aq 'SherpaOnnx' "$p" && sherpa=$((sherpa + 1)); done
   [ "$sherpa" -gt 0 ] || { echo "FAIL $inst: no sherpa-onnx DLL inside" >&2; exit 1; }
+  LC_ALL=C grep -aq 'nemo_speech_diar_create' "${pe[@]}" || { echo "FAIL $inst: no nemo-speech DLL inside" >&2; exit 1; }
   "$root/tools/checks/no-tts-libs.sh" "${pe[@]}" > /dev/null
   echo "ok   $inst: COPYRIGHT, NOTICE, THIRD-PARTY-LICENSES; ${#pe[@]} PE files (sherpa-onnx in $sherpa) without TTS"
   rm -rf "$dir"
