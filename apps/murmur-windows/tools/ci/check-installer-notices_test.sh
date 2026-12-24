@@ -18,14 +18,16 @@ SH
 chmod +x "$T/7z"
 export SEVENZIP="$T/7z"
 dll() { printf 'MZ\0\0SherpaOnnxCreateOfflineRecognizer %s\0' "$2" > "$1"; }
-nemo() { printf 'MZ\0\0nemo_speech_diar_create\0' > "$1"; }
+nemo() { printf 'MZ\0\0nemo_speech_diar_create\0nemo_speech_diar_offline_f32\0' > "$1"; }
+# The app itself, which names the functions it loads.
+app() { printf 'MZ\0\0nemo_speech_diar_create\0' > "$1"; }
 
 # NSIS-like: files by name.
 mkdir -p "$T/src/a.exe.d/res"; : > "$T/src/a.exe"; : > "$T/src/a.msi"
 for f in COPYRIGHT NOTICE THIRD-PARTY-LICENSES; do cp "$root/$f" "$T/src/a.exe.d/res/$f.txt"; done
 dll "$T/src/a.exe.d/sherpa-onnx-c-api.dll" ok
 dll "$T/src/a.exe.d/sherpa-onnx-cxx-api.dll" ok
-nemo "$T/src/a.exe.d/nemo_speech_asr_c.dll"
+nemo "$T/src/a.exe.d/nemo_speech_asr_c.dll"; app "$T/src/a.exe.d/murmur-windows.exe"
 "$C" "$T/src/a.exe" | grep -q '^ok ' || fail "NSIS layout"
 
 # MSI-like: streams, one of them a cabinet whose files have WiX ids.

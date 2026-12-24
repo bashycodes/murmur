@@ -33,7 +33,8 @@ for inst in "$@"; do
   sherpa=0
   for p in "${pe[@]}"; do LC_ALL=C grep -aq 'SherpaOnnx' "$p" && sherpa=$((sherpa + 1)); done
   [ "$sherpa" -gt 0 ] || { echo "FAIL $inst: no sherpa-onnx DLL inside" >&2; exit 1; }
-  LC_ALL=C grep -aq 'nemo_speech_diar_create' "${pe[@]}" || { echo "FAIL $inst: no nemo-speech DLL inside" >&2; exit 1; }
+  # A function the app doesn't call: the exe names those it does.
+  LC_ALL=C grep -aq 'nemo_speech_diar_offline_f32' "${pe[@]}" || { echo "FAIL $inst: no nemo-speech DLL inside" >&2; exit 1; }
   "$root/tools/checks/no-tts-libs.sh" "${pe[@]}" > /dev/null
   echo "ok   $inst: COPYRIGHT, NOTICE, THIRD-PARTY-LICENSES; ${#pe[@]} PE files (sherpa-onnx in $sherpa) without TTS"
   rm -rf "$dir"
