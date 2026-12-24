@@ -33,7 +33,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Fixed
 
 - Windows, Meetings: with a larger AI model on a Murmur server, a long meeting's notes are shortened as often as needed, instead of failing as "the meeting is too long" after three rounds.
-- Plugins: importing a file over a plugin that is on now switches it off, unless only its name, icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
+- Plugins: importing a file over a plugin that is on now switches it off, unless only its icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
 - Windows: a meeting held mostly in one language no longer comes out with some lines in another; those parts are transcribed again in the meeting's main language.
 - Windows: a meeting no longer opens again by itself just after you go back to the list.
 - AI on OpenRouter or your own AI server: a call Murmur stops itself, such as a meeting summary that makes way for a dictation, no longer turns AI cleanup off for the next 5 to 60 seconds.

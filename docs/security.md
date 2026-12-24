@@ -80,11 +80,11 @@ another machine is treated as a suggestion.
   sends of them. Android shows the address's host; scripts and plugins for
   after meetings never run there, and it says so.
 * **A change can't redirect a plugin that is on.** An update that changes
-  anything but the name, icon, shortcut or layout switches it off. "Use when"
-  and the AI prompt count too: Auto picks a plugin by them, and the prompt
-  decides what its fields hold. So does an entry this app doesn't know. One
-  that starts after meetings goes off on every update. A plugins file somebody
-  imports by hand follows the same rules.
+  anything but the icon, shortcut or layout switches it off. The name, "Use
+  when" and the AI prompt count too: Auto picks a plugin by them, a script is
+  told the name, and the prompt decides what the fields hold. So does an entry
+  this app doesn't know. One that starts after meetings goes off on every
+  update. A plugins file somebody imports by hand follows the same rules.
 * **An update is never silent.** The person takes it, and the preview says
   when it replaces their own changes.
 * **Names are text.** The apps never read them as markup. Control characters,
@@ -98,9 +98,8 @@ another machine is treated as a suggestion.
 
 What it doesn't cover: everyone with a key can read the file, its web
 addresses and any token in them. A key of another shape in an address or a
-body isn't recognised. A new name alone keeps the switch on, and Auto reads
-names too. Over plain `ws://` or `http://`, someone on the network can change
-the list on its way; the rules above still apply.
+body isn't recognised. Over plain `ws://` or `http://`, someone on the network
+can change the list on its way; the rules above still apply.
 
 ## Leak scan
 

@@ -297,8 +297,8 @@ file.
 
 * An edit is served at the next fetch, no restart. To change a plugin people
   have, keep its `id`: the apps then offer the change as an update. After it
-  the plugin is off until the person switches it on again. Only a new name or
-  icon keeps their switch, and not for a plugin that starts after meetings. An
+  the plugin is off until the person switches it on again. Only a new icon
+  keeps their switch, and not for a plugin that starts after meetings. An
   update says so before it replaces a person's own changes.
 * The server refuses the whole edit when the file has an entry a plugin
   doesn't have (cloud consent, say), something that looks like an AI key,
