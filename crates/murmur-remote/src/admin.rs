@@ -106,12 +106,8 @@ impl AdminClient {
 
     /// The server's organization setup document (D214, any active key), as
     /// sent: [`murmur_protocol::org_setup::OrgSetup::read`] reads it.
-    /// `etag` and `Ok(None)` as [`Self::team_dictionary`].
-    pub fn org_setup(
-        &self,
-        etag: Option<&str>,
-    ) -> Result<Option<(serde_json::Value, Option<String>)>, AdminError> {
-        self.get_tagged(murmur_protocol::org_setup::PATH_ORG_SETUP, etag)
+    pub fn org_setup(&self) -> Result<serde_json::Value, AdminError> {
+        self.call("GET", murmur_protocol::org_setup::PATH_ORG_SETUP, None, 200)
             .map_err(|e| match e.code.as_str() {
                 code::UNSUPPORTED => AdminError::new(
                     code::UNSUPPORTED,

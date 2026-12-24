@@ -19,16 +19,14 @@ const NONE: &[&str] = &[code::NOT_FOUND, code::AUTH_OFF, code::UNSUPPORTED];
 /// The server's setup as it is now, or why there is none to apply
 /// ([`NO_SETUP`] when the server has none).
 pub fn fetch(client: &AdminClient) -> Result<OrgSetup, Failure> {
-    let doc = client.org_setup(None).map_err(|e| {
+    let doc = client.org_setup().map_err(|e| {
         if NONE.contains(&e.code.as_str()) {
             Failure::new(NO_SETUP, line(&AdminError::new(code::NOT_FOUND, "")))
         } else {
             e.into()
         }
     })?;
-    Ok(doc
-        .map(|(doc, _)| OrgSetup::read(&doc).0)
-        .unwrap_or_default())
+    Ok(OrgSetup::read(&doc).0)
 }
 
 /// Step 2 (D222): the setup whose settings go into the app, and whether they

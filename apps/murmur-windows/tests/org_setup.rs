@@ -912,8 +912,8 @@ fn a_scheme_in_the_address_drops_no_saved_key() {
     assert_eq!(why(typed("http://", "")), "Type your key.");
 }
 
-/// A certificate pin saved with a plain address waits for its https://: it
-/// survives signing in there again, and it is the pin once https:// is typed.
+/// Signing in again at a plain address keeps the certificate pin saved with
+/// it. Another server doesn't get it.
 #[test]
 fn a_plain_address_keeps_the_saved_pin() {
     let (_d, server, pc) = dirs();
