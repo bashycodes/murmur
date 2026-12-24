@@ -52,6 +52,7 @@ object CoreJson {
         put("llm_prefill", c.llmPrefill)
         // Omitted (not null) when unset, like the core's serde: old servers see the same config.
         c.endpointSilenceMs?.let { put("endpoint_silence_ms", it) }
+        if (c.lidRerun) put("lid_rerun", true)
         // D22: omitted when off; segment_min_ms / segment_soft_max_ms stay at the core defaults.
         c.segmentPauseMs?.let { put("segment_pause_ms", it) }
     }.toString()

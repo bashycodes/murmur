@@ -28,6 +28,8 @@
 //! of 0.003. [`asr_level`] raises the gain of quiet speech the VAD passed,
 //! so that second gate does not blank it.
 
+use std::ops::Range;
+
 use crate::config::SAMPLE_RATE;
 
 pub const FRAME: usize = SAMPLE_RATE / 50; // 20 ms
@@ -55,9 +57,11 @@ pub(crate) const MIN_RUN: usize = 3;
 /// Measured: the stop-key clicks in two PC recordings had longest runs of
 /// 60-140 ms; real speech over 63 clips (PC recordings, parity main and
 /// English sets) never had a longest run under 300 ms
-/// (`docs/findings/2026-11-07-stray-yeah.md`). Judged on the whole
-/// recording, not on a piece: the VAD bars follow the slice analysed, and a
-/// quiet piece alone breaks into runs under 200 ms (FLEURS Hebrew).
+/// (`docs/findings/2026-11-07-stray-yeah.md`). A dictation is refused by it
+/// only as a whole: the VAD bars follow the slice analysed, and a quiet
+/// piece alone breaks into runs under 200 ms (FLEURS Hebrew). Such a piece
+/// is kept with the next instead (D219, `segment::Segmenter`), in a dictation
+/// until the two are 30 s long.
 pub const MIN_LONGEST_RUN_MS: usize = 200;
 pub const PAD_HEAD: usize = SAMPLE_RATE * 3 / 10; // 300 ms
 pub const PAD_TAIL: usize = SAMPLE_RATE * 2 / 5; // 400 ms
@@ -76,7 +80,7 @@ pub struct Speech {
 impl Speech {
     /// Only taps and clicks: no run reaches [`MIN_LONGEST_RUN_MS`].
     pub fn only_taps(&self) -> bool {
-        self.longest_run * FRAME * 1000 < MIN_LONGEST_RUN_MS * SAMPLE_RATE
+        is_tap(self.longest_run)
     }
 
     pub fn speech_ms(&self) -> u64 {
@@ -95,11 +99,14 @@ pub(crate) fn frame_stats(f: &[f32]) -> (f32, f32) {
 
 /// Per-frame speech decision (before the `MIN_RUN` filter).
 pub fn frame_flags(pcm: &[f32]) -> Vec<bool> {
-    let stats: Vec<(f32, f32)> = pcm.chunks(FRAME).map(frame_stats).collect();
+    flags(&pcm.chunks(FRAME).map(frame_stats).collect::<Vec<_>>())
+}
+
+fn flags(stats: &[(f32, f32)]) -> Vec<bool> {
     if stats.is_empty() {
         return Vec::new();
     }
-    let thr = Thresholds::from_stats(&stats);
+    let thr = Thresholds::from_stats(stats);
     stats.iter().map(|&s| thr.is_speech(s)).collect()
 }
 
@@ -224,6 +231,20 @@ impl StreamVad {
         self.speech_end
     }
 
+    /// The speech runs of frames `from..to` judged on their own, as
+    /// [`detect`] would (at most the last 30 s seen; none for `to` before
+    /// `from`, a cut that falls in audio the caller already took).
+    pub(crate) fn runs_between(&self, from: u64, to: u64) -> Vec<Range<usize>> {
+        let oldest = self.frames - self.window.len() as u64;
+        let at = |f: u64| f.saturating_sub(oldest) as usize;
+        let stats: Vec<_> = self
+            .window
+            .range(at(from).min(at(to))..at(to))
+            .copied()
+            .collect();
+        runs_of(&flags(&stats))
+    }
+
     /// Length of the current speech-frame run (any length).
     pub fn run(&self) -> usize {
         self.run
@@ -235,31 +256,42 @@ impl StreamVad {
     }
 }
 
-/// The span of `pcm` that holds speech, or `None` when there is none.
-pub fn detect(pcm: &[f32]) -> Option<Speech> {
-    let flags = frame_flags(pcm);
-    let (mut first, mut last, mut frames, mut longest) = (None, 0, 0, 0);
+/// The speech runs of `pcm`, in frames: at least `MIN_RUN` each, in order.
+pub(crate) fn runs(pcm: &[f32]) -> Vec<Range<usize>> {
+    runs_of(&frame_flags(pcm))
+}
+
+fn runs_of(flags: &[bool]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if !flags[i] {
-            i += 1;
-            continue;
+        let n = flags[i..].iter().take_while(|&&f| f).count();
+        if n >= MIN_RUN {
+            out.push(i..i + n);
         }
-        let j = flags[i..].iter().take_while(|&&f| f).count() + i;
-        if j - i >= MIN_RUN {
-            first.get_or_insert(i);
-            last = j;
-            frames += j - i;
-            longest = longest.max(j - i);
-        }
-        i = j;
+        i += n + 1;
     }
-    let first = first?;
+    out
+}
+
+fn is_tap(run_frames: usize) -> bool {
+    run_frames * FRAME * 1000 < MIN_LONGEST_RUN_MS * SAMPLE_RATE
+}
+
+/// The first run long enough to be speech, not a tap or a scrap of a quiet
+/// word ([`MIN_LONGEST_RUN_MS`]).
+pub(crate) fn clear_run(runs: &[Range<usize>]) -> Option<&Range<usize>> {
+    runs.iter().find(|r| !is_tap(r.len()))
+}
+
+/// The span of `pcm` that holds speech, or `None` when there is none.
+pub fn detect(pcm: &[f32]) -> Option<Speech> {
+    let runs = runs(pcm);
     Some(Speech {
-        start: (first * FRAME).saturating_sub(PAD_HEAD),
-        end: (last * FRAME + PAD_TAIL).min(pcm.len()),
-        speech_frames: frames,
-        longest_run: longest,
+        start: (runs.first()?.start * FRAME).saturating_sub(PAD_HEAD),
+        end: (runs.last()?.end * FRAME + PAD_TAIL).min(pcm.len()),
+        speech_frames: runs.iter().map(Range::len).sum(),
+        longest_run: runs.iter().map(Range::len).max()?,
     })
 }
 
@@ -267,25 +299,11 @@ pub fn detect(pcm: &[f32]) -> Option<Speech> {
 /// frames in [`detect`]'s speech runs, or `None` without speech. A median,
 /// so one short loud sound (a cough, a bump on the desk) does not move it.
 pub fn speech_level(pcm: &[f32]) -> Option<f32> {
-    let flags = frame_flags(pcm);
-    let mut rms = Vec::new();
-    let mut i = 0;
-    while i < flags.len() {
-        if !flags[i] {
-            i += 1;
-            continue;
-        }
-        let j = flags[i..].iter().take_while(|&&f| f).count() + i;
-        if j - i >= MIN_RUN {
-            rms.extend(
-                pcm.chunks(FRAME)
-                    .skip(i)
-                    .take(j - i)
-                    .map(|f| frame_stats(f).0),
-            );
-        }
-        i = j;
-    }
+    let mut rms: Vec<f32> = runs(pcm)
+        .into_iter()
+        .flat_map(|r| pcm[r.start * FRAME..].chunks(FRAME).take(r.len()))
+        .map(|f| frame_stats(f).0)
+        .collect();
     if rms.is_empty() {
         return None;
     }

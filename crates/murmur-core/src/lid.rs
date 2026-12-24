@@ -115,6 +115,14 @@ pub fn top_whole(windows: &[LidWindow], default: &str) -> Option<String> {
     lead(speech_time(windows, default, top))
 }
 
+/// Every language some window voted for (`None` = the default model), the
+/// one with the most speech first.
+pub fn heard(windows: &[LidWindow], default: &str) -> Vec<Option<String>> {
+    let mut time = speech_time(windows, default, choose);
+    time.sort_by_key(|t| std::cmp::Reverse(t.1));
+    time.into_iter().map(|t| t.0).collect()
+}
+
 /// The answer with the most speech; a tie goes to a language over the default.
 fn lead(time: Vec<(Option<String>, usize)>) -> Option<String> {
     let most = time.iter().map(|t| t.1).max()?;

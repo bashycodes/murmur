@@ -482,6 +482,7 @@ class DictationControllerTest {
             assertEquals(listOf("en"), host.detected)
             assertEquals(2, lid.starts)
             assertEquals("atCommit=$atCommit: auto, not English", emptyList<String>(), core.lastConfig!!.languages)
+            assertTrue("its text is final", core.lastConfig!!.lidRerun)
             assertEquals(listOf("en", "lid"), host.traces.last().let { listOf(it.stopLanguage, it.languageSource) })
         }
     }

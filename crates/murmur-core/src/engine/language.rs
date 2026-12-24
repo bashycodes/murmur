@@ -89,22 +89,8 @@ pub(super) fn identify_at_commit(routes: &AsrRoutes, s: &mut Session, abort: &At
     if s.lid.windows.is_empty() {
         return;
     }
-    let Some(speech) = vad::detect(&s.buf) else {
+    if !score_rest(&**id, s, abort, true) {
         return;
-    };
-    loop {
-        if abort.load(Ordering::SeqCst) {
-            return;
-        }
-        let remaining = speech.end.saturating_sub(s.lid.next);
-        if lid::decided_without(&s.lid.windows, DEFAULT_LANGUAGE, remaining) {
-            break;
-        }
-        let Some(range) = lid::window_after(s.lid.next, speech.end, true) else {
-            break;
-        };
-        s.lid.next = range.end;
-        score_speech(&**id, s, range);
     }
     let now = s.route_language.as_deref().and_then(primary_language);
     let whole = lid::choose_whole(&s.lid.windows, DEFAULT_LANGUAGE);
@@ -114,6 +100,61 @@ pub(super) fn identify_at_commit(routes: &AsrRoutes, s: &mut Session, abort: &At
         let sure = lid::top_whole(&s.lid.windows, DEFAULT_LANGUAGE) == whole;
         route_session(routes, s, whole.as_deref(), sure);
     }
+}
+
+/// Score the speech not heard yet, stopping early once it cannot change the
+/// vote when `until_decided`. False without speech or when cancelled.
+fn score_rest(
+    id: &dyn LanguageId,
+    s: &mut Session,
+    abort: &AtomicBool,
+    until_decided: bool,
+) -> bool {
+    let Some(speech) = vad::detect(&s.buf) else {
+        return false;
+    };
+    loop {
+        if abort.load(Ordering::SeqCst) {
+            return false;
+        }
+        let remaining = speech.end.saturating_sub(s.lid.next);
+        if until_decided && lid::decided_without(&s.lid.windows, DEFAULT_LANGUAGE, remaining) {
+            return true;
+        }
+        let Some(range) = lid::window_after(s.lid.next, speech.end, true) else {
+            return true;
+        };
+        s.lid.next = range.end;
+        score_speech(id, s, range);
+    }
+}
+
+/// D219, when the session's model wrote nothing for its speech: move the
+/// session to the language heard most among those another model serves
+/// (noisy speech is often heard as English, and an English model can write
+/// nothing at all for Hebrew). False = none was heard in any window: noise,
+/// for which that other model may make up a word.
+pub(super) fn try_other_language(routes: &AsrRoutes, s: &mut Session, abort: &AtomicBool) -> bool {
+    let Some(id) = routes.lid.as_ref() else {
+        return false;
+    };
+    if s.lid.windows.is_empty() || !score_rest(&**id, s, abort, false) {
+        return false;
+    }
+    let other = lid::heard(&s.lid.windows, DEFAULT_LANGUAGE)
+        .into_iter()
+        .find(|l| match &routes.resident {
+            Some(r) => r.wanted(l.as_deref()).is_some(),
+            None => {
+                let route = l.as_deref().and_then(|l| routes.route(l));
+                route.map(|(k, _)| k) != s.route_language.as_ref()
+            }
+        });
+    let Some(language) = other else {
+        return false;
+    };
+    route_session(routes, s, language.as_deref(), true);
+    true
 }
 
 /// Score `range` as one more window when it holds speech.
@@ -134,10 +175,10 @@ fn score_speech(id: &dyn LanguageId, s: &mut Session, range: Range<usize>) {
 /// D119: on a one-model core, a language the loaded model does not serve
 /// leaves the session on it and records the wanted language instead.
 ///
-/// `sure`: `language` is also the identifier's most likely answer. A
-/// one-model core never moves the session (it has no other engine); it
-/// asks for the other model only for a sure decision (D119: an uncertain
-/// one must not cost a reload and a re-run).
+/// `sure`: worth a reload and a re-run on a one-model core, which never
+/// moves the session (it has no other engine): `language` is also the
+/// identifier's most likely answer (D119), or the loaded model wrote
+/// nothing (D219).
 fn route_session(routes: &AsrRoutes, s: &mut Session, language: Option<&str>, sure: bool) {
     if let Some(r) = &routes.resident {
         s.lid.wanted = r.wanted(language).filter(|_| sure);

@@ -177,6 +177,12 @@ pub struct SessionConfig {
     /// command words left, and for English no number left as words, D63).
     /// `fallback_reason` is then `llm_skipped_clean`. Default on (D27).
     pub llm_skip_clean: bool,
+    /// D119: the shell re-runs a recording on the model language ID asked
+    /// for. A one-model core then skips language ID and asks for no other,
+    /// so this text, the one the user gets, has its AI cleanup. Default off,
+    /// omitted from JSON.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lid_rerun: bool,
     /// Deterministic spoken cleanup before the LLM and post-processing:
     /// spoken punctuation, fillers, stutters, "scratch that"/"no wait"
     /// backtracking, money/time/date formatting (`postprocess::spoken`),
@@ -236,6 +242,7 @@ impl Default for SessionConfig {
             hallucination_guard: true,
             llm_prefill: true,
             llm_skip_clean: true,
+            lid_rerun: false,
             spoken_cleanup: true,
             endpoint_silence_ms: None,
             segment_pause_ms: None,

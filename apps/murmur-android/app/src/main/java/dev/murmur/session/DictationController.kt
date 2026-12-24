@@ -1270,7 +1270,7 @@ class DictationController(
                 // Its own isActive: a parent waiting for a running child stays active.
                 val pending = job.async(commitDispatcher) {
                     try {
-                        replay(c, cfg, ctx, pcmAll, gen, got.phoneOnly) { !isActive || generation != gen }
+                        replay(c, cfg.copy(lidRerun = true), ctx, pcmAll, gen, got.phoneOnly) { !isActive || generation != gen }
                             .also { diag = try { c.lastRouteDiag() } catch (_: Throwable) { null } }
                     } catch (e: CoreException) {
                         CommitResult(CommitStatus.ERROR, error = e.message ?: "start failed")

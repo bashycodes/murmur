@@ -252,10 +252,12 @@ fn segmented_dictation_holds_its_pieces_until_identified() {
 
 /// D106: a rig whose identifier answers `heard[k]` for window `k`.
 fn rig_seq(heard: &[&str]) -> Rig {
-    let (en, he) = (
-        Arc::new(MockAsr::new("hello there")),
-        Arc::new(MockAsr::new("שלום לכולם")),
-    );
+    rig_saying(heard, "hello there", "שלום לכולם")
+}
+
+/// [`rig_seq`] whose engines write `en` and `he` ("" = nothing).
+fn rig_saying(heard: &[&str], en: &str, he: &str) -> Rig {
+    let (en, he) = (Arc::new(MockAsr::new(en)), Arc::new(MockAsr::new(he)));
     let lid = Arc::new(MockLid::sequence(heard));
     let core = MurmurCore::from_language_engines_with_lid(
         en.clone(),
@@ -378,4 +380,59 @@ fn cancel_during_commit_time_language_id_returns_promptly() {
     assert_eq!(out.error.as_deref(), Some("cancelled"), "{out:?}");
     assert!(after < Duration::from_millis(1000), "{after:?}");
     assert!(lid.calls() < 12, "{} windows scored", lid.calls());
+}
+
+/// D219: noisy Hebrew the identifier hears as English for most of its
+/// windows, on an English model that writes nothing for it.
+#[test]
+fn a_blank_result_is_decoded_in_the_other_language_heard() {
+    let r = rig_saying(&["en", "en", "he", "en"], "", "שלום לכולם");
+    let out = dictate_ms(&r.core, SessionConfig::default(), 12_000);
+    assert_eq!(out.asr_text, "שלום לכולם", "{out:?}");
+    assert_eq!(out.language.as_deref(), Some("he"));
+    assert_eq!((out.empty_reason, r.en.calls(), r.he.calls()), (None, 1, 1));
+    // The other way round: the Hebrew model wrote nothing.
+    let r = rig_saying(&["he", "he", "en", "he"], "hello there", "");
+    let out = dictate_ms(&r.core, SessionConfig::default(), 12_000);
+    assert_eq!(out.asr_text, "hello there", "{out:?}");
+    // In pieces, as the apps dictate.
+    let r = rig_saying(&["en", "en", "he", "en"], "", "שלום לכולם");
+    let cfg = SessionConfig {
+        segment_pause_ms: Some(400),
+        segment_min_ms: Some(500),
+        ..Default::default()
+    };
+    let out = dictate_pieces(&r.core, cfg, 4, 2500);
+    assert!(out.asr_text.contains("שלום לכולם"), "{out:?}");
+}
+
+/// The tail skipped because it could not change the vote is heard too.
+#[test]
+fn a_blank_result_looks_for_another_language_in_all_of_the_speech() {
+    let r = rig_saying(&["en", "en", "en", "he"], "", "שלום לכולם");
+    let out = dictate_ms(&r.core, SessionConfig::default(), 12_000);
+    assert_eq!(out.asr_text, "שלום לכולם", "{out:?}");
+}
+
+/// Noise is English to the identifier throughout, and the Hebrew model
+/// writes a word for it: no other language heard, no second decode.
+#[test]
+fn a_blank_result_with_one_language_heard_stays_empty() {
+    let r = rig_saying(&["en"], "", "אממ");
+    let out = dictate_ms(&r.core, SessionConfig::default(), 12_000);
+    assert_eq!(out.empty_reason.as_deref(), Some("blank_asr"), "{out:?}");
+    assert_eq!((r.en.calls(), r.he.calls()), (1, 0));
+    // A forced language is never second-guessed.
+    let r = rig_saying(&["he"], "", "שלום לכולם");
+    let out = dictate_ms(&r.core, lang("en"), 12_000);
+    assert_eq!(out.empty_reason.as_deref(), Some("blank_asr"), "{out:?}");
+    assert_eq!((r.he.calls(), r.lid.calls()), (0, 0));
+    // Nor is one without a model of its own.
+    let r = rig_saying(&["en", "fr"], "", "שלום לכולם");
+    let cfg = SessionConfig {
+        languages: vec!["en".into(), "fr".into(), "he".into()],
+        ..Default::default()
+    };
+    dictate_ms(&r.core, cfg, 6_000);
+    assert_eq!((r.en.calls(), r.he.calls()), (1, 0));
 }

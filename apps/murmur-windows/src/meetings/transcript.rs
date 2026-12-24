@@ -278,8 +278,8 @@ fn main_language(tracks: &[Vec<Segment>; 2], own: &[String]) -> Option<String> {
         .map(|(l, _)| l)
 }
 
-/// Quiet kept on each side of a redone piece's speech, so soft first and
-/// last sounds survive: at least what the VAD keeps (300 ms, 400 ms).
+/// Quiet kept after a redone piece's speech, so soft last sounds survive:
+/// what the VAD keeps.
 const REDO_PAD_MS: u64 = 400;
 
 /// `from_ms..to_ms` of a recording (`super::record`: 16 kHz mono PCM16).
@@ -329,11 +329,11 @@ fn redo_other_languages(
         let track = &tracks[t];
         let s = &track[i];
         // The padding never reaches into the speech next to it.
-        let before = track[..i].last().map_or(0, |x| x.end_ms);
         let after = track.get(i + 1).map_or(u64::MAX, |x| x.start_ms);
-        let from = s.start_ms.saturating_sub(REDO_PAD_MS).max(before);
         let to = (s.end_ms + REDO_PAD_MS).min(after);
-        let pcm = read_piece(paths[t], from.min(s.start_ms), to.max(s.end_ms))?;
+        // D219: from the piece's own start, as quiet words can come ahead of
+        // its start time.
+        let pcm = read_piece(paths[t], s.from_ms, to.max(s.end_ms))?;
         let out = run(
             engine,
             &forced,
