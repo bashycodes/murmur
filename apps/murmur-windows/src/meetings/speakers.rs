@@ -17,7 +17,7 @@ use crate::speaker_model::{self, Listen, FRAME_MS, VOICES};
 
 /// A change of speaker with less speech than this (10 ms frames) goes with
 /// the speech next to it. With 1 s, a 16-meeting English set (AMI) is cut
-/// 3.6 times a minute; every "yes" would otherwise be a request of its own.
+/// 2.6 times a minute; every "yes" would otherwise be a request of its own.
 const MIN_TURN: usize = 100;
 
 /// The voices of a track with more than one.
@@ -142,9 +142,35 @@ impl Speakers {
         labels
     }
 
-    fn voice(&self, start_ms: u64, end_ms: u64) -> Option<usize> {
+    /// Which pieces are the user's own voice, come back from someone's
+    /// loudspeaker; `back` = those that repeat the user's words. Decided per
+    /// voice, by most of its speech: a person's reply can repeat the user,
+    /// and an echoed "ok thanks" is too short to tell. A piece without a
+    /// clear voice is on its own.
+    pub fn echoes(&self, pieces: &[Segment], back: &[bool]) -> Vec<bool> {
+        let voice = |p: &Segment| self.voice(p.start_ms, p.end_ms);
+        let voices: Vec<Option<usize>> = pieces.iter().map(voice).collect();
+        // Per voice, the frames that came back less those that did not.
+        let mut most = [0i64; VOICES];
+        for ((p, voice), back) in pieces.iter().zip(&voices).zip(back) {
+            if let Some(v) = *voice {
+                let span = self.span(p.start_ms, p.end_ms);
+                let speech = span.iter().filter(|f| *f >> v & 1 == 1).count() as i64;
+                most[v] += if *back { speech } else { -speech };
+            }
+        }
+        let own = voices.iter().zip(back);
+        own.map(|(v, back)| v.map_or(*back, |v| most[v] > 0))
+            .collect()
+    }
+
+    fn span(&self, start_ms: u64, end_ms: u64) -> &[u8] {
         let at = |ms: u64| ((ms / FRAME_MS) as usize).min(self.frames.len());
-        let span = self.frames.get(at(start_ms)..at(end_ms))?;
+        self.frames.get(at(start_ms)..at(end_ms)).unwrap_or(&[])
+    }
+
+    fn voice(&self, start_ms: u64, end_ms: u64) -> Option<usize> {
+        let span = self.span(start_ms, end_ms);
         let speech = span.iter().filter(|f| **f != 0).count();
         let time = |v: usize| span.iter().filter(|f| *f >> v & 1 == 1).count();
         let mut most: Vec<(usize, usize)> = (0..VOICES).map(|v| (time(v), v)).collect();

@@ -102,17 +102,23 @@ fn turn(speaker: Speaker, s: &Segment) -> Turn {
 pub fn merge(mic: &[Segment], system: &[Segment], speakers: Option<&Speakers>) -> Vec<Turn> {
     let mut others: Vec<Turn> = system.iter().map(|s| turn(Speaker::Others, s)).collect();
     let mine: Vec<Turn> = mic.iter().map(|s| turn(Speaker::Me, s)).collect();
+    // The user's own voice among the others.
+    let mut own = vec![false; others.len()];
     if let Some(s) = speakers {
-        let told = |i: &usize| !came_back(&others[*i], &mine, &others);
-        let told: Vec<usize> = (0..others.len()).filter(told).collect();
+        let back = |o: &Turn| came_back(o, &mine, &others);
+        own = s.echoes(system, &others.iter().map(back).collect::<Vec<_>>());
+        let told: Vec<usize> = (0..others.len()).filter(|i| !own[*i]).collect();
         let voices = s.label(told.iter().map(|i| &system[*i]));
         for (i, voice) in told.into_iter().zip(voices) {
             others[i].voice = voice;
         }
     }
+    // An echo of the user is no reason to drop what the user said.
+    let sources = others.iter().zip(&own).filter(|(_, own)| !**own);
+    let sources: Vec<&Turn> = sources.map(|(o, _)| o).collect();
     let mut all: Vec<Turn> = mine
         .into_iter()
-        .filter(|t| !drop_echo(t, &others))
+        .filter(|t| !drop_echo(t, &sources))
         .collect();
     all.extend(others);
     all.sort_by_key(|t| (t.start_ms, t.end_ms, t.speaker == Speaker::Others));
@@ -136,10 +142,11 @@ fn repeats(said: &[String], source: &HashSet<String>) -> bool {
 /// the microphone sooner, and the two tracks' times differ by less.
 const ECHO_LAG_MS: u64 = 100;
 
-/// D223: `o` is the user's own voice, back from someone's loudspeaker, not
-/// one more person: it begins during a "Me" turn whose words it repeats.
-/// Where the microphone heard the call instead, the "Others" turn with the
-/// "Me" turn's first words began first.
+/// D223: `o` sounds like the user's own voice, back from someone's
+/// loudspeaker: it begins during a "Me" turn whose words it repeats. Where
+/// the microphone heard the call instead, the "Others" turn with the "Me"
+/// turn's first words began first. A person's reply can do the same, so
+/// [`Speakers::echoes`] decides.
 fn came_back(o: &Turn, mine: &[Turn], others: &[Turn]) -> bool {
     let said = words(&o.text);
     let after = |a: &Turn, b: &Turn| a.start_ms > b.start_ms + ECHO_LAG_MS;
@@ -166,7 +173,7 @@ fn came_back(o: &Turn, mine: &[Turn], others: &[Turn]) -> bool {
 /// at least 60 % that turn's words (at least 3 of them): the call heard
 /// through the speakers, not the user. Of a track cut at its speakers, the
 /// overlapping turns count as one: the mic's pieces are not cut there.
-pub fn drop_echo(me: &Turn, others: &[Turn]) -> bool {
+pub fn drop_echo(me: &Turn, others: &[&Turn]) -> bool {
     let mine = words(&me.text);
     let near = others
         .iter()
@@ -629,22 +636,44 @@ mod tests {
     /// one more voice to the model.
     #[test]
     fn the_users_own_voice_coming_back_is_no_speaker() {
-        let mine = "can you send me the budget sheet by Friday";
         let sys = [
             seg(0, 4_000, "shall we start with the numbers"),
             // Back, half a second later.
             seg(5_500, 9_500, "can you send me a budget sheet by Friday"),
             // Someone who says it again as an answer.
             seg(10_200, 13_000, "the budget sheet by Friday yes"),
+            // Back again, too short to tell by its words.
+            seg(14_500, 16_000, "ok thanks"),
         ];
-        let mic = [seg(5_000, 9_000, mine)];
+        let mic = [
+            seg(5_000, 9_000, "can you send me the budget sheet by Friday"),
+            seg(14_000, 15_500, "ok thanks"),
+        ];
         let ms = |voice: u8, ms: usize| vec![voice; ms / 10];
-        let heard = [ms(1, 4_500), ms(2, 5_300), ms(4, 4_000)].concat();
+        let heard = [ms(1, 4_500), ms(2, 5_300), ms(4, 4_200), ms(2, 2_000)].concat();
         let t = merge(&mic, &sys, Speakers::new(heard).as_ref());
-        t.iter()
-            .for_each(|t| assert_eq!(t.speaker, Speaker::Others));
         let who: Vec<String> = t.iter().map(Turn::who).collect();
-        assert_eq!(who, ["Speaker 1", "Others", "Speaker 2"]);
+        // What the user said stays theirs.
+        let want = ["Speaker 1", "Me", "Others", "Speaker 2", "Me", "Others"];
+        assert_eq!(who, want);
+    }
+
+    /// D223: a reply may begin before the user is done and use their words.
+    #[test]
+    fn a_reply_with_the_users_words_keeps_its_number() {
+        let sys = [
+            seg(0, 4_000, "shall we start with the numbers"),
+            seg(7_500, 9_000, "yes by Friday"),
+            seg(10_000, 16_000, "and I add the costs of the new hall"),
+            seg(16_000, 19_000, "that would help us a lot"),
+        ];
+        let mic = [seg(5_000, 8_000, "can you send it by Friday yes or no")];
+        let ms = |voice: u8, ms: usize| vec![voice; ms / 10];
+        let heard = [ms(1, 6_000), ms(2, 10_000), ms(1, 3_000)].concat();
+        let t = merge(&mic, &sys, Speakers::new(heard).as_ref());
+        let who: Vec<String> = t.iter().map(Turn::who).collect();
+        let want = ["Speaker 1", "Me", "Speaker 2", "Speaker 2", "Speaker 1"];
+        assert_eq!(who, want);
     }
 
     /// D223: a new field, not a new speaker, so older versions still open it.
