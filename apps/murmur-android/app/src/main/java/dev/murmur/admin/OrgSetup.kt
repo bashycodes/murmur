@@ -252,12 +252,13 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /**
-     * The AI server at [url] with the key typed for it. The key first: when the phone can't store it,
-     * the old server and its key stay as they were (D228).
+     * The AI server at [url] with the key typed for it. Both keys are sealed before anything is stored:
+     * when the phone can't seal one, the old servers and their keys stay as they were (D228).
      */
     private fun saveWithKey(d: DevSettings, url: String, key: String) {
-        app.cloudKeys.set(LiteLLM.ID, key, url)
+        val storeKey = app.cloudKeys.sealed(LiteLLM.ID, key, url)
         app.dev.save(CloudPage.withCustom(d) { copy(baseUrl = url).withConsent(System.currentTimeMillis()) })
+        storeKey()
     }
 
     /** No key was typed for the AI server at [url]: a saved one stays with the host it was typed for (D121). */

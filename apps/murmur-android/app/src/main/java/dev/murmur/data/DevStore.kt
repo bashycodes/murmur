@@ -132,8 +132,9 @@ private object Addressed {
 val TokenVault: SecretBox = SecretVault("murmur_dev_token")
 
 /**
- * D18: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; only the
- * ciphertext is in the `dev` prefs (`cloud.key_sealed.<id>`, backup disabled app-wide). Keys never
+ * D18: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; the
+ * `dev` prefs hold the ciphertext and, in clear, the address the key is for ([Addressed],
+ * `cloud.key_sealed.<id>`, in no backup). Keys never
  * enter [DevSettings], router JSON, logs or exports; they reach native code only through
  * `NativeMurmurCore.setCloudKey`. D28: one key, id [OpenRouter.ID].
  */
@@ -163,9 +164,13 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
     /** Blank clears. [address]: the server an AI server key is for (D228); OpenRouter's has one fixed host. */
     fun set(id: String, key: String?, address: String = "") {
         val v = key?.trim().orEmpty()
-        if (v.isEmpty()) { remove(id); return }
-        val sealed = vaultFor(id).seal(v)
-        kv.edit { putString(k(id), Addressed.join(sealed, address)) }
+        if (v.isEmpty()) remove(id) else sealed(id, v, address)()
+    }
+
+    /** [set] in two steps: seals now, which can throw; the result stores it. */
+    fun sealed(id: String, key: String, address: String): () -> Unit {
+        val sealed = vaultFor(id).seal(key)
+        return { kv.edit { putString(k(id), Addressed.join(sealed, address)) } }
     }
 
     /** Provider deleted: drop the ciphertext and its Keystore key. */

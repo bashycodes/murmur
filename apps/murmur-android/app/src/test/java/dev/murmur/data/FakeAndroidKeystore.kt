@@ -32,13 +32,13 @@ class FakeAndroidKeystore : Provider("AndroidKeyStore", 1.0, "JVM tests") {
         override fun engineInit(params: AlgorithmParameterSpec, random: SecureRandom?) { alias = (params as KeyGenParameterSpec).keystoreAlias }
         override fun engineInit(keysize: Int, random: SecureRandom?) = Unit
         override fun engineGenerateKey(): SecretKey {
-            if (broken) throw ProviderException("keystore")
+            if (broken(alias)) throw ProviderException("keystore")
             return KeyGenerator.getInstance("AES", "SunJCE").apply { init(256) }.generateKey().also { KEYS[alias] = it }
         }
     }
 
     class Store : KeyStoreSpi() {
-        override fun engineGetKey(alias: String, password: CharArray?): Key? = if (broken) throw ProviderException("keystore") else KEYS[alias]
+        override fun engineGetKey(alias: String, password: CharArray?): Key? = if (broken(alias)) throw ProviderException("keystore") else KEYS[alias]
         override fun engineDeleteEntry(alias: String) { KEYS.remove(alias) }
         override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
         override fun engineContainsAlias(alias: String) = alias in KEYS
@@ -60,8 +60,11 @@ class FakeAndroidKeystore : Provider("AndroidKeyStore", 1.0, "JVM tests") {
         private val KEYS: MutableMap<String, SecretKey> = ConcurrentHashMap()
         /** Every use fails, as on a phone whose Keystore is broken. */
         @Volatile var broken = false
+        /** Only this key's use fails. */
+        @Volatile var brokenAlias: String? = null
+        private fun broken(alias: String) = broken || alias == brokenAlias
 
         fun install() { remove(); Security.addProvider(FakeAndroidKeystore()) }
-        fun remove() { broken = false; KEYS.clear(); Security.removeProvider("AndroidKeyStore") }
+        fun remove() { broken = false; brokenAlias = null; KEYS.clear(); Security.removeProvider("AndroidKeyStore") }
     }
 }

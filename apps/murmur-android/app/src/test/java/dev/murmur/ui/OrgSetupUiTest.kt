@@ -608,19 +608,24 @@ class OrgSetupUiTest {
         assertTrue("If your AI server needs a key, add it in Settings › Engines." in texts(a))
     }
 
-    @Test fun aSaveThatFailsLosesNoKeyAndAllowsNone() {
+    @Test fun aSaveThatFailsLosesNoKeyAndAllowsNone() = saveFails { FakeAndroidKeystore.broken = true }
+
+    /** D228: the AI key could be stored, the Murmur key can't: neither is. */
+    @Test fun aMurmurKeyThatCantBeStoredLosesNoAiKey() = saveFails { FakeAndroidKeystore.brokenAlias = "murmur_dev_token" }
+
+    private fun saveFails(breakIt: () -> Unit) {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val sealed = ctx.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE).getString(CloudKeyStore.PREFIX + LiteLLM.ID, null)
-        FakeAndroidKeystore.broken = true
+        breakIt()
         val a = open().get()
         type(a); connect(a)
         assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Could not store the key on this phone") })
         assertEquals(Step.CONNECT, app.org.step)
         assertEquals(sealed, ctx.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE).getString(CloudKeyStore.PREFIX + LiteLLM.ID, null))
+        FakeAndroidKeystore.broken = false; FakeAndroidKeystore.brokenAlias = null
         val c = app.dev.load().cloud.customCleanup
-        assertTrue("never the old key's consent at the new address", c.baseUrl == "https://own.example.com/v1" || !c.consentOk)
-        FakeAndroidKeystore.broken = false
+        assertTrue("the old server still works with its key", c.baseUrl == "https://own.example.com/v1" && c.consentOk)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
         tap(a, "Try again"); rested()
         assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
