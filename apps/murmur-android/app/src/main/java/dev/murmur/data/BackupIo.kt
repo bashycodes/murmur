@@ -66,6 +66,19 @@ class BackupIo(private val app: MurmurApp) {
         app.engine.reload()
     }
 
+    /**
+     * The keys the settings need and this phone lacks. An AI server may need none, so its key is missing
+     * only when the saved one is another server's.
+     */
+    fun missingKeys(): List<String> {
+        val d = app.dev.load()
+        return listOfNotNull(
+            "Murmur server token".takeIf { d.serverConfigured && d.token.isEmpty() },
+            "AI server key".takeIf { CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)) != null },
+            "OpenRouter key".takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
+        )
+    }
+
     /** Clears [name] except its secrets / device-local values, then writes [m]; one commit. */
     private fun replacePrefs(name: String, m: Map<String, Backup.Pref>) {
         val sp = prefs(name)
