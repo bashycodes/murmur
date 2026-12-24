@@ -11,6 +11,7 @@ import { $, askDialog, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { onServer } from "../lib/model-source.js";
 import { confirmFacts } from "../lib/download-confirm.js";
+import { isSpeech } from "../lib/folder-checklist.js";
 import { isHebrewCode } from "../lib/lid-warning.js";
 import { fitText } from "../lib/machine-fit.js";
 import { llmModelChip } from "../lib/model-pages.js";
@@ -225,7 +226,7 @@ export const models = {
 export const serverProgressId = (id) => `server:${id}`;
 /** File names of the model's single file (whisper ggml, GGUF): "*.bin" / "*.gguf". */
 function singleFilePattern(e) {
-    if (e.engine !== "whisper" && e.engine !== "llm")
+    if (e.engine === "parakeet" || e.engine === "sherpa_online")
         return null;
     const ext = e.files[0]?.name.split(".").pop();
     return ext ? `*.${ext}` : null;
@@ -274,8 +275,6 @@ function askImport(e) {
         $("imp_cancel").focus();
     });
 }
-/** Speech models (Settings → Speech to text, onboarding). */
-const isSpeech = (c) => c.engine !== "llm";
 function confirm(e) {
     const f = confirmFacts(e, serverName());
     return askDownload(f.title, f.from, f.size, f.files, f.dest, e.from_server ? CHECK_PINNED_SERVER : CHECK_PINNED);
@@ -568,26 +567,31 @@ async function useLlm(id) {
     });
     renderLlmRow();
 }
-async function deleteLlm(id) {
-    const e = models.entry(id);
+/** Ask, then delete a downloaded model; `note` gets the outcome for its row. */
+async function deleteModel(e, effect, note) {
     if (!e?.installed || models.busy(e.id))
         return;
     $("llm_del_title").textContent = `Delete ${e.title}?`;
-    $("llm_del_body").textContent = llmInUse(e)
-        ? `Frees ${mb(e.size)}. AI cleanup on this PC turns off.`
-        : `Frees ${mb(e.size)}. You can download it again any time.`;
+    $("llm_del_body").textContent = `Frees ${mb(e.size)}. ${effect}`;
     if (!(await askDialog("llm_del_confirm", "llm_del_ok", "llm_del_cancel")))
         return;
     try {
-        await invoke("model_delete", { id });
-        llmNote = "Deleted.";
+        await invoke("model_delete", { id: e.id });
+        note("Deleted.");
     }
     catch (err) {
-        llmNote = `Could not delete: ${String(err)}`;
+        note(`Could not delete: ${String(err)}`);
     }
-    progress.delete(id);
+    progress.delete(e.id);
     await prefsStore.load().catch(() => { });
     await models.refresh().catch(() => { });
+}
+async function deleteLlm(id) {
+    const e = models.entry(id);
+    const effect = e && llmInUse(e) ? "AI cleanup on this PC turns off." : "You can download it again any time.";
+    await deleteModel(e, effect, (s) => {
+        llmNote = s;
+    });
 }
 /** Settings → AI cleanup → This PC model: pick, download, use or delete a cleanup model. */
 export const LLM_DOWNLOAD_ROW = `
@@ -805,6 +809,57 @@ export const HEBREW_ROW = `
     <button type="button" class="fl-btn fl-btn-secondary" id="he_stop" hidden>Cancel</button>
   </div>
 </div>`;
+// ------------------------------------------------------------ Speaker labels in meetings (D223)
+/** The outcome of a delete, until the next download or import. */
+let spkNote = "";
+const speakersModel = () => catalog.find((c) => c.engine === "speakers");
+function renderSpeakersRow() {
+    const row = document.getElementById("spk_row");
+    if (!row)
+        return;
+    const e = speakersModel();
+    row.hidden = !e;
+    if (!e)
+        return;
+    const p = models.progress(e.id);
+    const busy = models.busy(e.id);
+    const missing = models.notOnServer(e);
+    const show = (id, on) => {
+        const b = $(id);
+        b.hidden = !on;
+        return b;
+    };
+    show("spk_missing", !e.installed && !busy && missing);
+    const start = show("spk_download", !e.installed && !busy && models.canStart(e));
+    start.disabled = models.busy();
+    start.textContent = `Download ${mb(e.size)}…`;
+    show("spk_import", !e.installed && !busy && !!e.importable).disabled = models.busy();
+    show("spk_stop", busy);
+    show("spk_delete", e.installed && !busy);
+    $("spk_bar").hidden = !busy;
+    if (p && busy)
+        $("spk_bar").firstElementChild.style.width = `${p.total ? Math.round((p.received / p.total) * 100) : 0}%`;
+    const line = $("spk_status");
+    const tell = p && (busy || p.state === "error" || (p.state === "cancelled" && !e.installed));
+    line.textContent = tell ? progressLine(p, e) : spkNote || (e.installed ? "Downloaded." : missing ? NOT_ON_SERVER : "");
+    line.className = `hint${p?.state === "error" ? " err" : ""}`;
+    showCredit($("spk_credit"), e);
+}
+/** Settings → Speech to text → Advanced: the speaker-label model. */
+export const SPEAKERS_ROW = `
+<div class="fl-row lw-dl-row" id="spk_row" hidden>
+  <div class="fl-row-text">
+    <div class="fl-row-title">Speaker labels</div>
+    <div class="fl-row-desc">Speaker 1, 2, 3 in meetings instead of Others.<span class="lw-status-sub"><span class="lw-dl-bar" id="spk_bar" hidden><span></span></span><span id="spk_status"></span></span><span class="lw-status-sub lw-he-credit" id="spk_credit" hidden></span></div>
+  </div>
+  <div class="fl-row-control">
+    ${NOT_ON_SERVER_BADGE("spk_missing")}
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_download" hidden>Download…</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_import" hidden>Import from file…</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_stop" hidden>Cancel</button>
+    <button type="button" class="fl-btn fl-btn-secondary" id="spk_delete" hidden>Delete…</button>
+  </div>
+</div>`;
 // ------------------------------------------------------------ Settings → Engines → Murmur server: Models on the Murmur server (D41)
 const KIND_LABEL = {
     stt: "Speech to text",
@@ -821,6 +876,7 @@ const SLOT_LABEL = {
     hebrew_whisper: "the Hebrew model (Whisper)",
     llm: "AI cleanup on this PC",
     lid: "language detection (auto-detect → Hebrew)",
+    speakers: "speaker labels in meetings",
 };
 function serverRow(m) {
     const pid = m.catalogue_id ?? serverProgressId(m.id);
@@ -836,7 +892,7 @@ function serverRow(m) {
     title.textContent = m.title;
     const meta = document.createElement("div");
     meta.className = "fl-row-desc";
-    meta.textContent = `${KIND_LABEL[m.kind]}${m.language ? ` · ${m.language}` : ""} · ${mb(m.size)}${m.engine ? ` · ${m.engine}` : ""}${m.catalogue_id ? " · same as the built-in model" : ""}`;
+    meta.textContent = `${m.slot === "speakers" ? "Speaker labels" : KIND_LABEL[m.kind]}${m.language ? ` · ${m.language}` : ""} · ${mb(m.size)}${m.engine ? ` · ${m.engine}` : ""}${m.catalogue_id ? " · same as the built-in model" : ""}`;
     const status = document.createElement("div");
     status.className = "hint lw-srv-status";
     text.append(title, meta, status);
@@ -1014,6 +1070,21 @@ export const modelsFeature = {
         });
         document.getElementById("llm_dl_use")?.addEventListener("click", () => void useLlm(llmSel()));
         document.getElementById("llm_dl_delete")?.addEventListener("click", () => void deleteLlm(llmSel()));
+        models.onChange(renderSpeakersRow);
+        document.getElementById("spk_download")?.addEventListener("click", () => {
+            spkNote = "";
+            void models.confirmAndStart(speakersModel()?.id ?? "");
+        });
+        document.getElementById("spk_import")?.addEventListener("click", () => {
+            spkNote = "";
+            void models.importFlow(speakersModel()?.id ?? "");
+        });
+        document.getElementById("spk_stop")?.addEventListener("click", () => void models.cancel(speakersModel()?.id ?? ""));
+        document.getElementById("spk_delete")?.addEventListener("click", () => {
+            void deleteModel(speakersModel(), "Meetings say Others again.", (s) => {
+                spkNote = s;
+            });
+        });
         models.onChange(renderHebrewRow);
         models.onChange(renderServerModels);
         document.getElementById("srv_refresh")?.addEventListener("click", () => void models.refreshServer());

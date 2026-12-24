@@ -86,6 +86,7 @@ get models/Llama-3.2-Acceptable-Use-Policy.md https://raw.githubusercontent.com/
 curl -fsSL --retry 3 https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/ |
   python3 -I "$ROOT/tools/notice/html_text.py" 'NVIDIA Open Model License Agreement' 'Version Release Date:' \
   > "$L/models/NVIDIA-Open-Model-License.txt"
+get models/OpenMDW-1.1.txt https://raw.githubusercontent.com/OpenMDW/OpenMDW/9067ba54b2f84bc9e15a05734f570ec88e9f445d/1.1/LICENSE.OpenMDW-1.1
 # Gemma 3 (the GPU server's cleanup model, D31/D80): the Terms of Use and the
 # Prohibited Use Policy they include; the texts are here for NOTICE and the
 # colleague bundle's Gemma zip (D99), which must carry them. Google edits

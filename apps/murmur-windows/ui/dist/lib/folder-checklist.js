@@ -10,6 +10,8 @@ export const ROW_LABEL = {
     hebrew: "Hebrew speech model",
     lid: "Language auto-detect model",
 };
+/** A speech-to-text model: not AI cleanup, not speaker labels. */
+export const isSpeech = (c) => c.engine !== "llm" && c.engine !== "speakers";
 /**
  * The model a missing row downloads: the recommended English model, the
  * recommended Hebrew model, and for language detection the installed Hebrew
@@ -18,7 +20,7 @@ export const ROW_LABEL = {
  * brings it along.
  */
 export function downloadTarget(key, catalog) {
-    const speech = catalog.filter((c) => c.engine !== "llm");
+    const speech = catalog.filter(isSpeech);
     const mb = (n) => `${Math.max(1, Math.round(n / 1e6))} MB`;
     if (key === "english") {
         const e = speech.find((c) => !c.language && c.recommended);

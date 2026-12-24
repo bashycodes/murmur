@@ -9,6 +9,7 @@ const base = { use: true, skipped: false, have: false, canStart: true, pct: null
 const dl = { id: "en", size: 640e6, label: "Download 640 MB" };
 
 const CATALOG = [
+  { id: "spk", title: "Speaker labels", size: 107e6, engine: "speakers", recommended: true, installed: false },
   { id: "en", title: "Parakeet", size: 640e6, engine: "parakeet", recommended: true, installed: false },
   { id: "wb", title: "Whisper base", size: 150e6, engine: "whisper", recommended: false, installed: false },
   { id: "he", title: "Hebrew fast", size: 120e6, language: "he", engine: "sherpa_online", recommended: true, installed: false },

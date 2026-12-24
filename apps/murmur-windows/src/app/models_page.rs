@@ -527,10 +527,10 @@ pub(super) fn model_download_cancel(state: tauri::State<'_, AppState>, id: Strin
     state.downloads.cancel(&id)
 }
 
-/// Delete a downloaded AI cleanup model (Settings → AI cleanup). When the
-/// prefs use it, local cleanup is turned off first so the engine lets go of
-/// the file; the formatting rules keep working. Speech models are not
-/// deleted from the app.
+/// Delete a downloaded AI cleanup model (Settings → AI cleanup) or the
+/// speaker-label model. When the prefs use a cleanup model, local cleanup is
+/// turned off first so the engine lets go of the file; the formatting rules
+/// keep working. Speech models are not deleted from the app.
 #[tauri::command]
 pub(super) fn model_delete(
     app: AppHandle,
@@ -538,8 +538,8 @@ pub(super) fn model_delete(
     id: String,
 ) -> Result<(), String> {
     let entry = crate::model_download::entry(&id).ok_or_else(|| format!("unknown model {id}"))?;
-    if !entry.is_llm() {
-        return Err("only AI cleanup models can be deleted here".into());
+    if entry.is_speech() {
+        return Err("speech models can't be deleted here".into());
     }
     if state.downloads.running().as_deref() == Some(entry.id) {
         return Err("this model is downloading; cancel it first".into());
