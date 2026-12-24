@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+// Its plugins send to webhooks.
+#[cfg(feature = "webhook")]
 mod plugins;
 
 const S: usize = 16_000;

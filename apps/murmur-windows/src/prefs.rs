@@ -1194,6 +1194,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "webhook")]
     #[test]
     fn an_imported_meeting_plugin_always_arrives_off() {
         let hook = plugin(
