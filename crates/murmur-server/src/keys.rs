@@ -333,6 +333,7 @@ impl KeyStore {
         let Some(path) = self.keys_path() else { return };
         let st = stamp(&path);
         if st == g.stamp {
+            g.unreadable = false;
             return;
         }
         match read_json::<KeysFile>(&path) {
@@ -617,7 +618,6 @@ impl KeyStore {
         if let Some(path) = self.keys_path() {
             write_json(&path, &keys)?;
             g.stamp = stamp(&path);
-            g.unreadable = false;
         }
         g.keys = keys;
         Ok(())
@@ -1076,6 +1076,32 @@ mod tests {
         drop(busy);
         assert_eq!(s.is_active(&id), Some(true));
         assert_eq!(s.is_active("k-gone"), Some(false));
+    }
+
+    /// Open connections ask every [`RECHECK`]: one line per breakage.
+    #[test]
+    fn a_broken_keys_file_is_logged_once_until_it_is_whole_again() {
+        let d = tempfile::tempdir().unwrap();
+        let s = KeyStore::open(d.path(), Some(TOKEN)).unwrap();
+        let id = s.list()[0].key.id.clone();
+        let (file, aside) = (d.path().join(KEYS_FILE), d.path().join("aside"));
+        let log = crate::ws::tests::logged(|| {
+            for _ in 0..2 {
+                std::fs::rename(&file, &aside).unwrap();
+                std::fs::write(&file, "{").unwrap();
+                for _ in 0..3 {
+                    assert_eq!(s.is_active(&id), Some(true));
+                }
+                // The very file read before, so there is nothing to reload.
+                std::fs::rename(&aside, &file).unwrap();
+                assert_eq!(s.is_active(&id), Some(true));
+            }
+        });
+        assert_eq!(
+            log.matches("keeping the keys read before").count(),
+            2,
+            "{log}"
+        );
     }
 
     #[test]

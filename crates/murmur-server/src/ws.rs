@@ -1017,7 +1017,7 @@ fn log_result(sid: u64, peer: SocketAddr, key: Option<&str>, r: &CommitResult, s
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn result() -> CommitResult {
@@ -1031,7 +1031,7 @@ mod tests {
     }
 
     /// Captures what `f` logs with the server's fmt layer.
-    fn logged(f: impl FnOnce()) -> String {
+    pub(crate) fn logged(f: impl FnOnce()) -> String {
         #[derive(Clone, Default)]
         struct Buf(Arc<Mutex<Vec<u8>>>);
         impl std::io::Write for Buf {
