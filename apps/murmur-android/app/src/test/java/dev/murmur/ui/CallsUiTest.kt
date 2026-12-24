@@ -158,6 +158,7 @@ class CallsUiTest {
     }
 
     private fun withQueue(block: (AutoQueue, FakeIndex) -> Unit) {
+        UiTestKit.awaitStartUp()
         val idx = FakeIndex()
         val q = AutoQueue(File(ctx.filesDir, "calls-auto.json"), idx)
         app.autoCalls = q

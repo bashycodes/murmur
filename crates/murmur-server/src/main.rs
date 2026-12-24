@@ -167,7 +167,10 @@ fn main() -> ExitCode {
                 if c.debug.capture {
                     println!(
                         "debug capture: on, {} (newest {} files, {} h)",
-                        c.debug.resolve_dir().expect("validated").display(),
+                        c.debug
+                            .resolve_dir(c.default_state_dir())
+                            .expect("validated")
+                            .display(),
                         c.debug.max_files,
                         c.debug.max_age_h
                     );

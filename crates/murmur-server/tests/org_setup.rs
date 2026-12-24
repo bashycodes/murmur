@@ -93,8 +93,9 @@ fn check_config_reports_the_file() {
     std::fs::write(
         &conf,
         format!(
-            "auth = \"none\"\norg_setup = {}\n[library]\ndir = {}\n",
+            "auth = \"none\"\norg_setup = {}\nstate_dir = {}\n[library]\ndir = {}\n",
             quoted(&file),
+            quoted(d.path()),
             quoted(d.path())
         ),
     )

@@ -58,20 +58,21 @@ impl Default for DebugConfig {
 }
 
 impl DebugConfig {
-    /// The capture directory: `dir`, else `<state dir>/debug`.
-    pub fn resolve_dir(&self) -> Result<PathBuf, String> {
+    /// The capture directory: `dir`, else `<default_state>/debug`
+    /// ([`crate::Config::default_state_dir`]).
+    pub fn resolve_dir(&self, default_state: Option<PathBuf>) -> Result<PathBuf, String> {
         if let Some(d) = &self.dir {
             if !d.is_absolute() {
                 return Err(format!("[debug] dir {} must be absolute", d.display()));
             }
             return Ok(d.clone());
         }
-        state_dir()
+        default_state
             .map(|d| d.join("debug"))
             .ok_or_else(|| "[debug] capture: no state directory (set [debug] dir)".into())
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self, default_state: Option<PathBuf>) -> Result<(), String> {
         if self.max_files == 0 {
             return Err("[debug] max_files must be >= 1".into());
         }
@@ -79,7 +80,7 @@ impl DebugConfig {
             return Err("[debug] max_age_h must be >= 1".into());
         }
         if self.capture {
-            self.resolve_dir()?;
+            self.resolve_dir(default_state)?;
         }
         Ok(())
     }
@@ -143,9 +144,10 @@ impl CaptureStore {
         }
     }
 
-    pub fn from_config(c: &DebugConfig, token: Option<&str>) -> Result<Self, String> {
+    pub fn from_config(cfg: &crate::Config, token: Option<&str>) -> Result<Self, String> {
+        let c = &cfg.debug;
         Ok(Self::new(
-            c.resolve_dir()?,
+            c.resolve_dir(cfg.default_state_dir())?,
             c.max_files,
             Duration::from_secs(c.max_age_h.saturating_mul(3600)),
             token.map(str::to_string).into_iter().collect(),
@@ -539,22 +541,22 @@ mod tests {
         let c = DebugConfig::default();
         assert!(!c.capture);
         assert_eq!((c.max_files, c.max_age_h), (30, 72));
-        assert!(c.validate().is_ok());
+        assert!(c.validate(None).is_ok());
         let bad = DebugConfig {
             max_files: 0,
             ..Default::default()
         };
-        assert!(bad.validate().is_err());
+        assert!(bad.validate(None).is_err());
         let bad = DebugConfig {
             max_age_h: 0,
             ..Default::default()
         };
-        assert!(bad.validate().is_err());
+        assert!(bad.validate(None).is_err());
         let rel = DebugConfig {
             capture: true,
             dir: Some("debug".into()),
             ..Default::default()
         };
-        assert!(rel.validate().unwrap_err().contains("absolute"));
+        assert!(rel.validate(None).unwrap_err().contains("absolute"));
     }
 }

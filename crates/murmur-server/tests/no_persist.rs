@@ -44,6 +44,8 @@ async fn run_session(rust_log: Option<&str>, level: &str, log_text: bool) -> Run
         .arg(&cfg_path)
         .current_dir(state.path())
         .env("HOME", state.path())
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("STATE_DIRECTORY")
         .env("TMPDIR", state.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
