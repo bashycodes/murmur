@@ -278,23 +278,39 @@ pub fn openrouter_key(store: &dyn CredentialStore) -> Option<String> {
 }
 
 /// D52: the id of the optional key for the user's own OpenAI-compatible
-/// cleanup server: Credential Manager `murmur/cloud/custom`. Not bound
-/// to a host (the base URL is the user's to change); the router only calls
-/// a server whose host the user consented to, so a changed URL sends
-/// nothing, key included, until that consent is given again.
+/// cleanup server: Credential Manager `murmur/cloud/custom`. Stored with the
+/// address it was saved for, and never sent to another server (D228). One
+/// from before that has none: the router then calls only a server whose host
+/// the user consented to.
 pub const CUSTOM: &str = murmur_router::cloud::CUSTOM_CLEANUP_ID;
 
-/// Save the custom cleanup server's key.
-pub fn store_custom_key(store: &dyn CredentialStore, key: &str) -> Result<(), String> {
-    store.set(CUSTOM, key)
+/// Save the custom cleanup server's key for the server at `base_url`.
+pub fn store_custom_key(
+    store: &dyn CredentialStore,
+    key: &str,
+    base_url: &str,
+) -> Result<(), String> {
+    store.set(CUSTOM, &encode(key, &(base_url.into(), CUSTOM.into())))
 }
 
-/// The custom cleanup server's key to hand the router, or `None` (the key
-/// is optional: LiteLLM without a master key, Ollama, vLLM).
+/// The custom cleanup server's key, or `None` (the key is optional: LiteLLM
+/// without a master key, Ollama, vLLM), and the address it was saved for.
+pub fn custom_key_and_address(store: &dyn CredentialStore) -> Option<(String, Option<String>)> {
+    let sk = decode(&store.get(CUSTOM).ok().flatten()?);
+    (!sk.key.is_empty()).then(|| (sk.key, sk.bound.map(|b| b.0)))
+}
+
+/// [`custom_key_and_address`]'s key.
 pub fn custom_key(store: &dyn CredentialStore) -> Option<String> {
-    let raw = store.get(CUSTOM).ok().flatten()?;
-    let k = decode(&raw).key;
-    (!k.is_empty()).then_some(k)
+    custom_key_and_address(store).map(|k| k.0)
+}
+
+/// [`custom_key`] for a call to `url`: none when it was saved for another
+/// server, whatever settings the caller read before (D228).
+pub fn custom_key_to(store: &dyn CredentialStore, url: &str) -> Option<String> {
+    let (key, saved_for) = custom_key_and_address(store)?;
+    let goes = |from: &str| murmur_router::cloud::key_may_go(from, url);
+    saved_for.as_deref().is_none_or(goes).then_some(key)
 }
 
 /// D52: the key the settings page's custom-server calls ("Load models",
@@ -551,17 +567,27 @@ mod tests {
         assert_eq!(custom_key(&*s), None);
         store_openrouter_key(&*s, "sk-or-v1-abcdefgh1234").unwrap();
         assert_eq!(custom_key(&*s), None, "the OpenRouter key is not it");
-        store_custom_key(&*s, "sk-litellm-LEAKCHECK-0001").unwrap();
+        store_custom_key(
+            &*s,
+            "sk-litellm-LEAKCHECK-0001",
+            "https://ai.example.lan/v1",
+        )
+        .unwrap();
         assert_eq!(
             custom_key(&*s).as_deref(),
             Some("sk-litellm-LEAKCHECK-0001")
         );
+        assert!(custom_key_to(&*s, "https://ai.example.lan:8443").is_some());
+        assert_eq!(custom_key_to(&*s, "https://old.example.lan"), None);
         assert!(s.targets().contains(&"murmur/cloud/custom".to_string()));
         assert_eq!(key_state(&*s, CUSTOM).masked, "••••0001");
         assert_eq!(
             openrouter_key(&*s).as_deref(),
             Some("sk-or-v1-abcdefgh1234")
         );
+        // From before D228: the caller's consent alone decides.
+        s.set(CUSTOM, "sk-litellm-LEAKCHECK-0002").unwrap();
+        assert!(custom_key_to(&*s, "https://old.example.lan").is_some());
         s.delete(CUSTOM).unwrap();
         assert_eq!(custom_key(&*s), None);
         assert!(!key_state(&*s, CUSTOM).set);

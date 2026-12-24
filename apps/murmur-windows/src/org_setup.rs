@@ -148,8 +148,8 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
                         ..p.clone()
                     })
                 },
-                || {
-                    credentials::store_custom_key(app.creds(), f.key.trim())?;
+                |at| {
+                    credentials::store_custom_key(app.creds(), f.key.trim(), at)?;
                     app.keys_changed();
                     Ok(())
                 },

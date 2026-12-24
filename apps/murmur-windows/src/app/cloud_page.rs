@@ -423,7 +423,7 @@ pub(super) async fn dev_or_test_cleanup(app: AppHandle) -> Result<CleanupTest, S
         let cc = cloud.custom_cleanup;
         let key = credentials::custom_key_for(
             None,
-            || credentials::custom_key(&*state.creds),
+            || credentials::custom_key_to(&*state.creds, &cc.base_url),
             &cc,
             &cc.base_url,
         )?;
@@ -586,8 +586,8 @@ pub(super) fn dev_cloud_set_custom_key(
         &base_url,
         now_unix_ms(),
         |d| save_cloud(&app, &state, d),
-        || {
-            credentials::store_custom_key(&*state.creds, &key)?;
+        |at| {
+            credentials::store_custom_key(&*state.creds, &key, at)?;
             if let Some(r) = state.router.get() {
                 r.load_cloud_keys(&*state.creds);
             }
@@ -644,7 +644,7 @@ pub(super) async fn dev_or_custom_models(
     }
     let key = credentials::custom_key_for(
         key.as_deref(),
-        || credentials::custom_key(&*state.creds),
+        || credentials::custom_key_to(&*state.creds, &base_url),
         &cc,
         &base_url,
     )?;

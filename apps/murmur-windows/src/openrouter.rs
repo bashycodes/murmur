@@ -311,17 +311,18 @@ pub fn bind_custom_key(dev: &mut DevSettings, base_url: &str, now_ms: u64) -> Re
     Ok(())
 }
 
-/// A key typed for `base_url` (`store` saves it) and that address, in `dev`.
-/// Saved twice, so that no key is ever allowed at an address it isn't for, and
-/// one save that fails or a crash loses none: first the address with no key
-/// allowed there, then the key in place of the old one, then the yes for both.
+/// A key typed for `base_url` (`store` saves it, for the address it gets) and
+/// that address, in `dev`. Saved twice, so that no key is ever allowed at an
+/// address it isn't for, and one save that fails or a crash loses none: first
+/// the address with no key allowed there, then the key in place of the old
+/// one, then the yes for both.
 /// A key that can't be stored leaves the old one with its own server (D228).
 pub fn save_custom_key(
     mut dev: DevSettings,
     base_url: &str,
     now_ms: u64,
     save: impl Fn(DevSettings) -> Result<(), String>,
-    store: impl FnOnce() -> Result<(), String>,
+    store: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
     let was = dev.clone();
     bind_custom_key(&mut dev, base_url, now_ms)?;
@@ -330,7 +331,7 @@ pub fn save_custom_key(
     (cc.consent_host, cc.consent_at_ms) = Default::default();
     (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
     save(unbound)?;
-    if let Err(e) = store() {
+    if let Err(e) = store(&dev.cloud.custom_cleanup.base_url) {
         let _ = save(was); // `e` is what the person can act on
         return Err(e);
     }
@@ -1111,7 +1112,8 @@ mod tests {
                 check();
                 Ok(())
             };
-            let store = || {
+            let store = |at: &str| {
+                assert_eq!(at, "http://10.0.0.5:4000/v1");
                 if full {
                     return Err("the disk is full".into());
                 }

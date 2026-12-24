@@ -845,7 +845,7 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
         pc.edit(|p| {
             murmur_windows::openrouter::bind_custom_key(&mut p.developer, old_at, NOW).unwrap()
         });
-        credentials::store_custom_key(&pc.creds, OLD).unwrap();
+        credentials::store_custom_key(&pc.creds, OLD, old_at).unwrap();
         pc.creds.left.store(n, Ordering::SeqCst);
         let r = pc.connect(&s.form(AI_KEY));
         pc.creds.left.store(usize::MAX, Ordering::SeqCst);
@@ -945,7 +945,7 @@ fn audio_takes_no_key_to_an_ai_server_it_isnt_for() {
                 "[engines]\n{f} = \"own_ai\"\n[ai]\nspeech_model = \"m\"\n"
             ));
             let pc = Pc::new(pc).with_model();
-            credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
+            credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", mine).unwrap();
             pc.edit(|p| {
                 let dev = &mut p.developer;
                 murmur_windows::openrouter::bind_custom_key(dev, mine, NOW).unwrap();
@@ -1003,7 +1003,7 @@ fn a_public_ai_address_without_tls_is_not_used_and_said() {
     // Nor does a key typed for https:// go to the same host without it.
     let mine = "https://10.0.0.5";
     pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
-    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", mine).unwrap();
     s.down();
     s.configure("ai_url = \"http://10.0.0.5:4000\"");
     s.up();
@@ -1032,7 +1032,7 @@ fn a_murmur_key_sets_the_ai_server_without_a_key() {
     // An AI key the person typed for another AI server never goes there.
     let mine = "https://mine.example.lan";
     pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
-    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", mine).unwrap();
     pc.connect(&s.form("")).unwrap();
     let cc = pc.prefs().developer.cloud.custom_cleanup;
     assert_eq!(cc.base_url, "https://ai.example.lan/v1");
