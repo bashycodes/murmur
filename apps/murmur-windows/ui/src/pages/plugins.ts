@@ -93,6 +93,7 @@ import {
   scriptRunner,
   serverLabel,
   removeStep,
+  sameJson,
   sourceName,
   staleEdit,
   stepLabel,
@@ -1226,7 +1227,7 @@ function showEditor(on: boolean): void {
 
 /** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor(): Promise<void> {
-  if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel"))) return;
+  if (!sameJson(pristine, draft) && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel"))) return;
   showEditor(false);
 }
 
@@ -1588,7 +1589,7 @@ export const pluginsPage: Page = {
       if (!id) return;
       router.go("plugins");
       // An open draft with changes stays: opening another plugin would lose them.
-      if ($<HTMLElement>("va_editor").hidden || JSON.stringify(draft) === pristine) open(id);
+      if ($<HTMLElement>("va_editor").hidden || sameJson(pristine, draft)) open(id);
       else if (id !== draft.id) flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
     });
     listen("va_chord_rec", "click", () => void recordChord());

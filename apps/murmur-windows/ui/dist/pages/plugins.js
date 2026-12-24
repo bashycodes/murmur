@@ -23,7 +23,7 @@ import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
 import { arrowKeys, initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, held, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, newerStep, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, held, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, newerStep, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sameJson, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -1084,7 +1084,7 @@ function showEditor(on) {
 }
 /** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor() {
-    if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
+    if (!sameJson(pristine, draft) && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
         return;
     showEditor(false);
 }
@@ -1449,7 +1449,7 @@ export const pluginsPage = {
                 return;
             router.go("plugins");
             // An open draft with changes stays: opening another plugin would lose them.
-            if ($("va_editor").hidden || JSON.stringify(draft) === pristine)
+            if ($("va_editor").hidden || sameJson(pristine, draft))
                 open(id);
             else if (id !== draft.id)
                 flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);

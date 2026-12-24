@@ -329,6 +329,11 @@ test("staleEdit: Save refuses when the saved plugin was deleted or changed since
   assert.equal(staleEdit(opened, [a], "va_s1"), null);
   assert.match(staleEdit(opened, [], "va_s1"), /deleted/);
   assert.match(staleEdit(opened, [{ ...a, enabled: !a.enabled }], "va_s1"), /changed/);
+  // A settings reload gives the keys in alphabetical order.
+  const ai = (...fields) => ({ ...a, steps: [{ id: "ai", kind: "interpret", fields, next: [] }] });
+  const saved = JSON.stringify(ai({ name: "to", contact: true }, { name: "when", hint: "HH:mm" }));
+  assert.equal(staleEdit(saved, [ai({ contact: true, name: "to" }, { hint: "HH:mm", name: "when" })], "va_s1"), null);
+  assert.match(staleEdit(saved, [ai({ hint: "HH:mm", name: "when" }, { contact: true, name: "to" })], "va_s1"), /changed/, "the fields' order counts");
 });
 
 test("edgePath: right side's middle to the left side's middle (measured heights); a backward one loops out 40px", async () => {

@@ -368,7 +368,7 @@ test("open and save without a change keeps what the editor doesn't show", () => 
 test("the fields box keeps a field's other entries by its name, never another's", () => {
   const old = [{ name: "to", contact: true }, { name: "when", hint: "HH:mm", from_a_newer_app: 1 }, { name: "message" }];
   const [to, when, message] = old;
-  assert.equal(JSON.stringify(parseFields(fieldsText(old), old)), JSON.stringify(old), "the page compares the JSON");
+  assert.deepEqual(parseFields(fieldsText(old), old), old);
   // A hint edited, added or cleared; the lines in another order; one deleted.
   assert.deepEqual(parseFields("to: a first name\nwhen\nmessage", old), [{ ...to, hint: "a first name" }, { name: "when", from_a_newer_app: 1 }, message]);
   assert.deepEqual(parseFields("message\nwhen: HH:mm\nto", old), [message, when, to]);

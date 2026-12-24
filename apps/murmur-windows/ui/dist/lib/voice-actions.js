@@ -51,8 +51,7 @@ export const MAX_USE_WHEN = 200;
 export function fieldsText(fields) {
     return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");
 }
-/** `f` as saved: name and hint trimmed, no empty hint; its other keys stay.
- *  Keys in core's order: the page compares a plugin's JSON (`staleEdit`). */
+/** `f` as saved: name and hint trimmed, no empty hint; its other keys stay. */
 function tidyField({ name, hint, ...rest }) {
     const h = hint?.trim();
     return { name: name.trim(), ...(h ? { hint: h } : {}), ...rest };
@@ -457,6 +456,12 @@ export function oldAutoLayout(a) {
         return !!at && at.x === p.x && at.y === p.y;
     });
 }
+/** `json` holds `v`, whatever the order of the keys: a settings reload gives
+ *  them in another order than the editor does. */
+export function sameJson(json, v) {
+    const sorted = (x) => JSON.stringify(x, (_, o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))) : o));
+    return sorted(JSON.parse(json)) === sorted(v);
+}
 /** Why Save must not store the editor's plugin `id` (null = a new one):
  *  the saved one is gone, or no longer what the editor opened (`openedAs`,
  *  its JSON then). Null when saving is safe. */
@@ -466,7 +471,7 @@ export function staleEdit(openedAs, items, id) {
     const now = items.find((x) => x.id === id);
     if (!now)
         return "This plugin was deleted while you were editing it.";
-    return JSON.stringify(now) === openedAs ? null : "This plugin changed since you opened it: go back and open it again.";
+    return openedAs && sameJson(openedAs, now) ? null : "This plugin changed since you opened it: go back and open it again.";
 }
 /** A stored position, or null when it isn't integer {x, y}. */
 export function layoutPoint(v) {
