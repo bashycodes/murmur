@@ -62,5 +62,9 @@ pids+=($!)
 for _ in $(seq 50); do grep -q "ready" "$work/server.log" && break; sleep 0.2; done
 grep -q "ready" "$work/server.log" || { cat "$work/server.log"; exit 1; }
 cd "$app"
-./gradlew --offline "$@" testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$bin" \
+./gradlew --offline --no-daemon "$@" testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$bin" \
   -Pmurmur.server="127.0.0.1:$port/$key" --tests 'dev.murmur.core.OrgSetupHostTest'
+# A skipped test is no pass.
+counts="$(grep -om1 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.OrgSetupHostTest.xml)"
+echo "OrgSetupHostTest: $counts"
+[[ "$counts" == 'tests="1" skipped="0" failures="0" errors="0"' ]]
