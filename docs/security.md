@@ -24,8 +24,12 @@ set it up: `docs/server-setup.md`.
 
 In the Windows app, *Set up with my organization* (D222) sends the key last. A
 mistyped address first has to answer like a murmur-server, without the key. A
-certificate that isn't trusted stops everything before that, and a plain
-`http://` connection to a public address asks first. A stranger who runs a
+certificate that isn't trusted stops everything before that. A plain `http://`
+connection to a public address (D111) sends nothing until the person clicks
+*Connect anyway*, a yes for that address alone; the addresses checked are the
+ones connected to. The AI server's address comes from the Murmur server: a
+plain `http://` one on the internet isn't used, and a saved AI key doesn't
+follow its host from `https://` to `http://`. A stranger who runs a
 murmur-server at the mistyped address still gets the key.
 
 Known limits:
@@ -46,13 +50,13 @@ Known limits:
 - Whoever controls the AI server, or a plain `http://` path to it, decides who
   gets a key.
 - An AI server that checks only what a key looks like is not detected.
+- A Murmur key this server has no record of still reaches the AI server when it
+  is typed for signing in: another server's, or an old one of a device that
+  signed in again.
 - A LiteLLM key that is over its budget still signs in.
 - Someone with one working AI key can invent devices until the 1000 are used
   up, in about half an hour, and anybody can use up the 30 a minute. Both stop
   only new sign-ins. In that half hour the made-up devices also push out the
-- A Murmur key this server has no record of still reaches the AI server when it
-  is typed for signing in: another server's, or an old one of a device that
-  signed in again.
   record of every revoked sign-in key. Those keys stay dead; the server's log
   has a line with the id of each one.
 - Addresses are all the lockout sees: behind a reverse proxy everyone shares

@@ -25,6 +25,8 @@ export interface OrgView {
   /** Back, or Stop while the speech model comes in. */
   back: string;
   backOff: boolean;
+  /** "Connect anyway", beside the main button: the address is public and not encrypted. */
+  anyway: boolean;
   /** The certificate fingerprint is asked for only when it is the way on. */
   fingerprint: boolean;
   /** The steps' marks; null = not shown (nothing started, or no model named). */
@@ -50,7 +52,6 @@ export function orgView(s: OrgState): OrgView {
   let next = "Connect";
   if (s.running) next = s.step === 0 ? "Connecting…" : "Setting up…";
   else if (s.step === 3) next = "Finish";
-  else if (code === "plaintext") next = "Connect anyway";
   else if (code === "folder") next = "Open folder";
   else if (code === "no_setup") next = s.onboarded ? "Close" : "Continue";
   else if (s.failed) next = "Try again";
@@ -58,6 +59,7 @@ export function orgView(s: OrgState): OrgView {
     next,
     back: s.running && s.step === 2 ? "Stop" : "Back",
     backOff: s.running && s.step < 2,
+    anyway: code === "plaintext",
     fingerprint: code === "cert_untrusted" || code === "cert_mismatch",
     marks: [0, 1, 2].map(mark),
   };

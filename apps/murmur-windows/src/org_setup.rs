@@ -10,10 +10,10 @@
 //!    themselves, and [`apply`] runs again only when the person asks.
 //! 3. [`install_model`]: the speech model it names.
 //!
-//! Which key it is and when it may be sent is `murmur_remote::org_connect`'s
-//! (shared with Android), what is remembered `murmur_remote::org_setup`'s.
-//! The steps reach the app through [`App`], so they run without Tauri in
-//! `tests/org_setup.rs`.
+//! Which key it is, when it may be sent and what a failure says is
+//! `murmur_remote::org_connect`'s (shared with Android), when a setup applies
+//! `murmur_remote::org_setup`'s. The steps reach the app through [`App`], so
+//! they run without Tauri in `tests/org_setup.rs`.
 //!
 //! No consent is given for the person: OpenRouter still asks ([`Applied::ask`]),
 //! and a folder is opened only after they saw its name, because opening a
@@ -23,21 +23,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use murmur_core::engines::{Engine, Function};
-use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
 use murmur_protocol::sign_in::SignIn;
-use murmur_remote::library::{ErrorKind, LibraryClient, LibraryError};
-use murmur_remote::org_connect::{self, line};
-use murmur_remote::org_setup::OrgState;
+use murmur_remote::library::LibraryClient;
+use murmur_remote::org_connect::{self, MODEL_GONE};
+pub use murmur_remote::org_connect::{Failure, CANCELLED, FOLDER, NO_SETUP};
+use murmur_remote::org_setup::{self, OrgState};
 use serde::{Deserialize, Serialize};
 
 use crate::core_api::CleanupLevel;
 use crate::credentials::{self, CredentialStore};
-use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings, DEFAULT_PORT};
+use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
 use crate::model_download::{engine_built, Progress, Stop};
 use crate::model_import::{self, FolderPick, SlotView};
 use crate::prefs::{AsrEngineChoice, Prefs};
+use crate::server_admin::client_name;
 use crate::server_library as library;
 
 /// What the steps need of the running app.
@@ -51,67 +52,8 @@ pub trait App {
     fn appdata(&self) -> Option<String>;
 }
 
-/// Why a step stopped: one line for the person, and for the page a code
-/// (`murmur_protocol::admin::code`, `org_connect::PLAINTEXT` or one below).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Failure {
-    pub code: String,
-    pub text: String,
-}
-
-/// The server has no organization setup.
-pub const NO_SETUP: &str = "no_setup";
-/// Show the folder in `text`; open it only after a yes.
-pub const FOLDER: &str = "folder";
 /// The download's id for `Downloads`, whatever model it gets.
 pub const JOB_ID: &str = "organization";
-/// The person stopped the download.
-pub const CANCELLED: &str = "cancelled";
-
-impl Failure {
-    fn new(code: &str, text: impl Into<String>) -> Self {
-        Self {
-            code: code.into(),
-            text: text.into(),
-        }
-    }
-}
-
-impl From<AdminError> for Failure {
-    fn from(e: AdminError) -> Self {
-        Self::new(&e.code, line(&e))
-    }
-}
-
-/// This PC's own errors (a full disk, a refused setting).
-impl From<String> for Failure {
-    fn from(e: String) -> Self {
-        Self::new("", e)
-    }
-}
-
-fn lib_err(e: LibraryError) -> Failure {
-    let code = match e.kind {
-        ErrorKind::Network => code::CONNECT_FAILED,
-        ErrorKind::Auth => code::UNAUTHORIZED,
-        ErrorKind::Throttled => code::THROTTLED,
-        _ => {
-            return Failure::new(
-                "",
-                format!("The speech model isn't available: {}", e.message),
-            )
-        }
-    };
-    let e = AdminError {
-        retry_after_s: e.retry_after_s,
-        ..AdminError::new(code, "")
-    };
-    e.into()
-}
-
-fn client_name() -> String {
-    format!("murmur-windows {}", murmur_build_info::FULL)
-}
 
 /// [`OrgState`]'s file, next to `prefs.json`.
 pub fn state_path(appdata: Option<&str>) -> PathBuf {
@@ -133,29 +75,13 @@ pub struct View {
 pub fn view(app: &dyn App) -> View {
     let dev = app.prefs().developer;
     let state = OrgState::load(&state_path(app.appdata().as_deref()));
-    let host = dev.server.host.clone();
-    let port = dev.server.port;
     View {
-        address: match port {
-            DEFAULT_PORT => host.clone(),
-            // An IPv6 address needs brackets before a port.
-            _ if host.matches(':').count() > 1 && !host.contains("://") => {
-                format!("[{host}]:{port}")
-            }
-            _ if host.is_empty() => host.clone(),
-            _ => format!("{host}:{port}"),
-        },
+        address: org_connect::join_address(&dev.server.host, dev.server.port),
         key_saved: !dev.token().is_empty(),
-        applied: !host.is_empty() && state.applied == server_id(&dev),
+        applied: crate::server_admin::client(&dev)
+            .is_ok_and(|c| !state.applies(&c.server(), false)),
         name: state.name,
     }
-}
-
-/// `host:port` of the saved server, as [`OrgState::applied`] has it.
-fn server_id(dev: &DevSettings) -> String {
-    crate::server_admin::client(dev)
-        .map(|c| c.server())
-        .unwrap_or_default()
 }
 
 /// [`connect`]'s input. No `Debug`: it holds the key.
@@ -168,30 +94,20 @@ pub struct ConnectForm {
     pub key: String,
     /// The certificate's SHA-256, asked for only when it isn't trusted.
     pub fingerprint: String,
-    /// The person said yes to a public address without encryption.
-    pub plain_ok: bool,
+    /// The public address the person said yes to without encryption; for any
+    /// other `address` it is no yes.
+    pub plain_ok: String,
 }
 
 /// One typed address as the server's settings.
 fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, String> {
-    let typed = f.address.trim().trim_end_matches('/');
-    if typed.is_empty() {
+    let (host, port) = org_connect::split_address(&f.address);
+    if host.is_empty() {
         return Err("Type your organization's server address.".into());
     }
-    // `host:port`, but not the end of a bare IPv6 address or `https:`.
-    let (host, port) = match typed.rsplit_once(':') {
-        Some((h, p))
-            if !p.is_empty()
-                && p.bytes().all(|b| b.is_ascii_digit())
-                && (h.ends_with(']') || !h.split("://").last().unwrap_or(h).contains(':')) =>
-        {
-            (h, p.parse().unwrap_or(0))
-        }
-        _ => (typed, DEFAULT_PORT.into()),
-    };
     let form = DevForm {
         host: host.into(),
-        port,
+        port: port.into(),
         tls_pin_sha256: f.fingerprint.clone(),
         ..DevForm::from_settings(dev, "")
     };
@@ -226,8 +142,9 @@ fn save_state(state: &OrgState, path: &Path) -> Result<(), String> {
 }
 
 /// Step 1: sign in, then save the server and its key; with an AI key also the
-/// AI server and that key, where both are kept today (D121).
-pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<(), Failure> {
+/// AI server and that key, where both are kept today (D121). Answers a line
+/// about the organization's AI server; empty = the server names none.
+pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
     let dev = app.prefs().developer;
     let server = server_of(&dev, f)?;
     let same = (&server.host, server.port) == (&dev.server.host, dev.server.port);
@@ -250,44 +167,57 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<(), Failur
     };
     let mut cfg = crate::router_adapter::server_config(&to, "")?;
     cfg.token = saved;
-    let c = org_connect::connect(&cfg, &client_name(), typed.as_ref(), f.plain_ok)?;
+    let plain_ok = !f.plain_ok.is_empty() && f.plain_ok == f.address;
+    let c = org_connect::connect(&cfg, &client_name(), typed.as_ref(), plain_ok)?;
 
     // Read again: the server took its time, and the page may have saved.
     let mut p = app.prefs();
     p.developer.server = server;
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
-    let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
-    match &c.ai_server {
-        Some(url) if c.ai_key => {
-            crate::openrouter::bind_custom_key(&mut p.developer, url, now_ms)?;
-            // Gone before its new address is used: it may be another server's.
-            app.creds().delete(credentials::CUSTOM)?;
-            app.keys_changed();
+    let said = match c.ai_server {
+        None => String::new(),
+        Some(Err(why)) => why.into(),
+        Some(Ok(url)) => {
+            let a = murmur_router::cloud::custom_server_address(&url)?;
+            let plain = if a.url.starts_with("https:") {
+                ""
+            } else {
+                ", unencrypted"
+            };
+            let said = format!("AI server: {}{plain}", a.host);
+            if c.ai_key {
+                // Saved twice, so that no key is ever allowed at an address
+                // it isn't for, and one save that fails or a crash loses
+                // none: first the address with no key allowed there, then the
+                // key in place of the old one, then the yes for both.
+                let cc = &mut p.developer.cloud.custom_cleanup;
+                cc.base_url = a.url;
+                (cc.consent_host, cc.consent_at_ms) = Default::default();
+                (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+                app.save(p)?;
+                credentials::store_custom_key(app.creds(), key)?;
+                app.keys_changed();
+                p = app.prefs();
+                crate::openrouter::bind_custom_key(&mut p.developer, &url, now_ms)?;
+            } else {
+                // The person's AI key, if any, stays bound to the host it was
+                // typed for: at another one it is asked for, never sent (D121).
+                let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
+                let cloud = &mut p.developer.cloud;
+                cloud.custom_cleanup.move_to(a);
+                crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
+            }
+            said
         }
-        // The person's AI key, if any, stays bound to the host it was typed
-        // for: at another one it is asked for, never sent (D121).
-        Some(url) => {
-            let a = murmur_router::cloud::custom_server_address(url)?;
-            let cloud = &mut p.developer.cloud;
-            cloud.custom_cleanup.base_url = a.url;
-            crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
-        }
-        None => {}
-    }
+    };
     app.save(p)?;
-    if c.ai_key && c.ai_server.is_some() {
-        credentials::store_custom_key(app.creds(), key)?;
-        app.keys_changed();
-    }
-    Ok(())
+    Ok(said)
 }
 
-/// What step 2 did.
+/// What the person still has to do after step 2.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Applied {
-    /// The organization's name; empty = it has none.
-    pub name: String,
-    /// What the person still has to do, a line each.
+    /// A line each.
     pub notes: Vec<String>,
     /// Functions the setup puts on OpenRouter: each waits for a yes.
     pub ask: Vec<Function>,
@@ -296,28 +226,18 @@ pub struct Applied {
 }
 
 /// Step 2: the organization's settings become this person's. With `again`
-/// false a setup that was applied before is left alone, whatever the server
-/// or the person changed since.
+/// false a setup that was applied before changes nothing, whatever the server
+/// or the person changed since; it only says what is still to do.
 pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure> {
     let path = state_path(app.appdata().as_deref());
     let client = crate::server_admin::client(&app.prefs().developer)?;
     let mut state = OrgState::load(&path);
-    if state.applied == client.server() && !again {
-        return Ok(Applied {
-            name: state.name,
-            model: state.speech_model.is_some(),
-            ..Applied::default()
-        });
-    }
-    let doc = client.org_setup(None).map_err(|e| match e.code.as_str() {
-        // No file, no keys, or a server from before D214.
-        code::NOT_FOUND | code::AUTH_OFF | code::UNSUPPORTED => {
-            Failure::new(NO_SETUP, line(&AdminError::new(code::NOT_FOUND, "")))
-        }
-        _ => e.into(),
-    })?;
-    let doc = doc.map(|(doc, _)| doc).unwrap_or_default();
-    let (setup, _) = OrgSetup::read(&doc);
+    let now = state.applies(&client.server(), again);
+    let setup = match org_setup::fetch(&client) {
+        // Applied, and gone from the server since.
+        Err(e) if !now && e.code == NO_SETUP => OrgSetup::default(),
+        r => r?,
+    };
 
     let mut p = app.prefs();
     let keys = Keys {
@@ -325,29 +245,33 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
         custom: credentials::key_state(app.creds(), credentials::CUSTOM).set,
     };
     let mut done = apply_to(&mut p, BuildCaps::current(), keys, &setup, now_ms);
-    state.set_applied(&client.server(), &setup);
-    done.model = state.speech_model.is_some();
-    let appdata = app.appdata();
+    if now {
+        state.set_applied(&client.server(), &setup);
+        app.save(p)?;
+        save_state(&state, &path)?;
+    }
+    done.model = state.model_pending;
+    if !done.model {
+        done.notes.extend(no_model(app));
+    }
+    Ok(done)
+}
+
+/// The line for speech to text on this PC without its model.
+fn no_model(app: &dyn App) -> Option<String> {
+    let (p, appdata) = (app.prefs(), app.appdata());
     let model = match p.asr_engine {
         AsrEngineChoice::Whisper => p.resolved_model_path(appdata.as_deref()),
         AsrEngineChoice::Parakeet => p.resolved_parakeet_dir(appdata.as_deref()),
     };
     let on_pc = p.developer.functions.get(Function::Speech) == Some(Engine::Device);
-    if on_pc && !done.model && !model.exists() {
-        done.notes
-            .push("No speech model yet. Add one in Settings → Speech to text.".into());
-    }
-    app.save(p)?;
-    save_state(&state, &path)?;
-    Ok(done)
+    (on_pc && !model.exists())
+        .then(|| "No speech model yet. Add one in Settings → Speech to text.".into())
 }
 
 /// Each entry of `s` in its setting. A missing entry leaves its setting alone.
 fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u64) -> Applied {
-    let mut done = Applied {
-        name: s.name.clone().unwrap_or_default(),
-        ..Applied::default()
-    };
+    let mut done = Applied::default();
     // First every function gets a choice, from the settings as they were:
     // once one has, the others would count as off (D178), and the setup may
     // name only one.
@@ -409,7 +333,7 @@ fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u6
     if !no_ai.is_empty() {
         let what = no_ai.join(", ");
         let why = if ai.base_url.is_empty() {
-            "The server names no AI server"
+            "The server names no AI server this PC can use"
         } else {
             "The setup names no AI model"
         };
@@ -426,33 +350,41 @@ fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u6
     done
 }
 
-/// Step 3: get the speech model the setup names. Again after a failure goes on
-/// where a download stopped; files that are already here are only checked.
-/// `open_folder`: the person saw the folder's name and said yes.
+/// Step 3: get the speech model the setup names now. Again after a failure
+/// goes on where a download stopped; files that are already here are only
+/// checked. `folder`: the one the person saw and said yes to. Answers what is
+/// still to do, when the setup no longer names a model.
 pub fn install_model(
     app: &dyn App,
-    open_folder: bool,
+    folder: &str,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(Progress),
-) -> Result<(), Failure> {
+) -> Result<Option<String>, Failure> {
     let appdata = app.appdata();
     let path = state_path(appdata.as_deref());
     let mut state = OrgState::load(&path);
+    if !state.model_pending {
+        return Ok(None);
+    }
+    let dev = app.prefs().developer;
+    let source = org_setup::fetch(&crate::server_admin::client(&dev)?)?.speech_model_source;
     let dir = crate::core_adapter::models_dir(appdata.as_deref());
     let stopped = |s: Stop| match s {
         Stop::Cancelled => Failure::new(CANCELLED, "Stopped."),
         Stop::Failed(m) => Failure::new("", format!("The speech model isn't installed: {m}")),
     };
     type Use = Box<dyn FnOnce(&mut Prefs)>;
-    let use_it: Use = match &state.speech_model {
-        None => return Ok(()),
-        Some(SpeechModelSource::Folder(f)) if !open_folder => {
-            return Err(Failure::new(FOLDER, f.clone()))
+    let use_it: Use = match source {
+        None => {
+            state.model_pending = false;
+            save_state(&state, &path)?;
+            return Ok(no_model(app));
         }
+        Some(SpeechModelSource::Folder(f)) if f != folder => return Err(Failure::new(FOLDER, f)),
         Some(SpeechModelSource::Folder(f)) => {
-            let folder = Path::new(f);
+            let folder = Path::new(&f);
             let pick = pick_all(folder, &dir, cancel)?;
-            let mut done =
+            let done =
                 model_import::import_folder(folder, &dir, pick, cancel, emit).map_err(stopped)?;
             if done.view.cancelled {
                 return Err(stopped(Stop::Cancelled));
@@ -460,17 +392,14 @@ pub fn install_model(
             if let Some(e) = done.errors().into_iter().next() {
                 return Err(stopped(Stop::Failed(e)));
             }
-            Box::new(move |p| done.apply(p, &dir, appdata.as_deref()))
+            Box::new(move |p| done.use_models(p, &dir))
         }
         Some(SpeechModelSource::Library(id)) => {
-            let dev = app.prefs().developer;
             let cfg = crate::router_adapter::server_config(&dev, &dev.token())?;
-            let client = LibraryClient::new(cfg.clone(), &client_name()).map_err(lib_err)?;
-            let models = client.list().map_err(lib_err)?.models;
-            let Some(m) = models.iter().find(|m| m.id == *id) else {
-                // Also while a server that has just started reads its library.
-                let gone = "The server doesn't list the speech model. Try again, or ask its admin.";
-                return Err(Failure::new("", gone));
+            let client = LibraryClient::new(cfg.clone(), &client_name())?;
+            let models = client.list()?.models;
+            let Some(m) = models.iter().find(|m| m.id == id) else {
+                return Err(Failure::new("", MODEL_GONE));
             };
             let unusable = |e| Failure::new("", format!("Ask your admin for another model: {e}."));
             let plan = library::plan(m, &engine_built).map_err(unusable)?;
@@ -499,15 +428,11 @@ pub fn install_model(
         }
     };
     let mut p = app.prefs();
-    // A folder import may switch to "Detect automatically"; the languages are
-    // the setup's, or the person's.
-    let languages = (p.languages.clone(), p.keyboard_language);
     use_it(&mut p);
-    (p.languages, p.keyboard_language) = languages;
     app.save(p)?;
-    state.speech_model = None;
+    state.model_pending = false;
     save_state(&state, &path)?;
-    Ok(())
+    Ok(None)
 }
 
 /// Every model setup can use in `folder`, or why it can't be used.

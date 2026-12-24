@@ -1120,7 +1120,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   };
   // D222 "Set up with my organization" (src/org_setup.rs), synthetic. A check
   // sets window.__orgFail[command] = { code, text } to make that step fail,
-  // __orgMs to slow the steps down, __orgApplied to change what step 2 says.
+  // __orgMs to slow the steps down, __orgAi, __orgApplied and __orgNote to
+  // change what the steps answer.
   const org = { address: "", key_saved: false, applied: false, name: "" };
   let orgStop = false;
   window.__orgFail = {};
@@ -1133,19 +1134,22 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     org_connect: async ({ form }) => {
       if (!form.address.trim()) throw { code: "", text: "Type your organization's server address." };
       if (!form.key.trim() && !(org.key_saved && form.address.trim() === org.address)) throw { code: "", text: "Type your key." };
-      await orgStep("org_connect");
+      const fails = window.__orgFail.org_connect;
+      if (fails?.code !== "plaintext" || form.plain_ok !== form.address) await orgStep("org_connect");
       Object.assign(org, { address: form.address.trim(), key_saved: true });
       dev = { ...dev, host: org.address, token: "x" };
+      return window.__orgAi ?? "AI server: ai.example.com";
     },
     org_apply: async () => {
       await orgStep("org_apply");
       Object.assign(org, { applied: true, name: "Example Org" });
       prefs = { ...prefs, languages: ["en", "he"] };
-      return { name: org.name, notes: [], ask: [], model: true, ...window.__orgApplied };
+      return { notes: [], ask: [], model: true, ...window.__orgApplied };
     },
-    org_install_model: async ({ openFolder }) => {
-      if (window.__orgFail.org_install_model?.code === "folder" && openFolder) delete window.__orgFail.org_install_model;
-      await orgStep("org_install_model", 1);
+    org_install_model: async ({ folder }) => {
+      const fails = window.__orgFail.org_install_model;
+      if (fails?.code !== "folder" || fails.text !== folder) await orgStep("org_install_model", 1);
+      if (window.__orgNote) return window.__orgNote;
       orgStop = false;
       const total = 188e6;
       for (let i = 1; i <= 10; i++) {
@@ -1154,6 +1158,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         window.__emit("model:download", { id: "whisper-base", received: (total * i) / 10, total, state: "downloading" });
       }
       modelStatus = { state: "ready", path: modelStatus.path, load_ms: 900 };
+      return null;
     },
   });
   const cancelDownload = cmds.model_download_cancel;

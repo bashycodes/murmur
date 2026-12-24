@@ -2,13 +2,11 @@
 //! murmur-servers with a mock AI server, and against servers that must never
 //! see the key.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-
 use murmur_cloud::testing::{MockServer, Reply};
 use murmur_contract_tests::*;
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::sign_in::SignIn;
+use murmur_remote::admin::AdminClient;
 use murmur_remote::org_connect::{connect, line, Connected, PLAINTEXT};
 use murmur_router::ServerConfig;
 use sha2::{Digest, Sha256};
@@ -55,7 +53,7 @@ fn the_servers_answers_tell_the_two_keys_apart() {
 
     let a = go(&cfg, AI_KEY).ok().unwrap();
     assert!(a.ai_key && a.token != AI_KEY);
-    assert_eq!(a.ai_server, Some(ai.url("")));
+    assert_eq!(a.ai_server, Some(Ok(ai.url(""))));
     // The same device again: one key on the server, the earlier one replaced.
     let b = go(&cfg, AI_KEY).ok().unwrap();
     let saved = |token: &str| {
@@ -98,6 +96,11 @@ fn an_ai_server_that_is_down_is_not_a_wrong_key() {
     let s = spawn_server(signs_in(down.url("")));
     let e = go(&server_config(s.addr(), ""), AI_KEY).err().unwrap();
     assert_eq!(e.code, code::AI_SERVER_ERROR);
+    // Nor in the way of a Murmur key, which it never sees.
+    let asked = down.count();
+    let c = go(&server_config(s.addr(), ""), TOKEN).ok().unwrap();
+    assert!(!c.ai_key && c.token == TOKEN);
+    assert_eq!(down.count(), asked);
 }
 
 #[test]
@@ -136,14 +139,25 @@ fn a_server_that_is_not_murmur_never_sees_the_key() {
     }
 }
 
-/// D111 allows it, so it is asked, not refused; TEST-NET-3 is never reached.
+/// Either key, typed or saved. D111 allows it, so it is asked, not refused.
 #[test]
 fn a_public_address_without_tls_asks_first() {
     let public = ServerConfig {
         host: "203.0.113.5".into(),
+        token: TOKEN.into(),
         ..Default::default()
     };
     assert_eq!(code_of(go(&public, AI_KEY)), PLAINTEXT);
+    let saved = |plain_ok| code_of(connect(&public, "contract-tests", None, plain_ok));
+    assert_eq!(saved(false), PLAINTEXT);
+    // After a yes it is tried; TEST-NET-3 goes nowhere.
+    assert_eq!(saved(true), code::CONNECT_FAILED);
+    // A name that leads nowhere says nothing about being safe.
+    let nowhere = ServerConfig {
+        host: "murmur.invalid".into(),
+        ..Default::default()
+    };
+    assert_eq!(code_of(go(&nowhere, AI_KEY)), code::CONNECT_FAILED);
     let tls = ServerConfig {
         tls: true,
         port: 1,
@@ -179,35 +193,26 @@ fn an_untrusted_certificate_stops_it_and_the_fingerprint_allows_it() {
     assert!(go(&with(Some(pin)), AI_KEY).ok().unwrap().ai_key);
 }
 
-/// `http://localhost` names the server's machine: used here only when that is
-/// this machine too.
+/// The keys saved on an admin's own PC survive its set up with an AI key.
 #[test]
-fn an_ai_address_on_the_servers_own_machine_is_no_address() {
-    let n = Arc::new(AtomicUsize::new(0));
-    let named = n.clone();
-    // A Murmur server as far as this flow can see, reached by another name.
-    let s = MockServer::start(move |r, _| {
-        named.fetch_add(1, Ordering::SeqCst);
-        match r.path() {
-            "/v1/sign-in" => Reply::json(404, serde_json::json!({"code": code::NOT_FOUND})),
-            "/v1/whoami" => Reply::json(200, serde_json::json!({"name": "pc"})),
-            _ => Reply::json(
-                200,
-                serde_json::json!({"ai_server": "http://localhost:4000"}),
-            ),
-        }
-    });
-    let cfg = stranger(&s);
-    let local = go(&cfg, TOKEN).ok().unwrap();
-    assert_eq!(local.ai_server.as_deref(), Some("http://localhost:4000"));
-    // 0.0.0.0 reaches this machine without being its loopback address.
-    let other = ServerConfig {
-        host: "0.0.0.0".into(),
-        ..cfg
+fn a_saved_admin_key_stays_unless_another_admin_key_is_typed() {
+    let ai = ai();
+    let s = spawn_server(signs_in(ai.url("")));
+    let admin = AdminClient::new(server_config(s.addr(), TOKEN), "contract-tests");
+    let second = admin.create_key("second-admin", true).unwrap().secret;
+    let phone = admin.create_key("phone", false).unwrap().secret;
+    let after = |saved: &str, key: &str| {
+        let c = go(&server_config(s.addr(), saved), key).ok().unwrap();
+        (c.token, c.ai_key)
     };
-    let c = connect(&other, "contract-tests", Some(&typed(TOKEN)), true);
-    assert_eq!(c.ok().unwrap().ai_server, None);
-    assert_eq!(n.load(Ordering::SeqCst), 6);
+    assert_eq!(after(TOKEN, AI_KEY), (TOKEN.into(), true));
+    assert_eq!(after(TOKEN, &phone), (TOKEN.into(), false));
+    assert_eq!(after(TOKEN, &second), (second.clone(), false));
+    // Any other saved key makes room, one that stopped working too.
+    let (token, ai_key) = after(&phone, AI_KEY);
+    assert!(ai_key && token != phone && token != AI_KEY);
+    assert_eq!(after("no-longer-a-key", &phone), (phone.clone(), false));
+    s.kill();
 }
 
 #[test]

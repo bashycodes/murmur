@@ -9,7 +9,7 @@ const at = (step, more = {}) => ({ step, running: false, failed: null, model: tr
 const failed = (step, code, more = {}) => at(step, { failed: { code, text: "x" }, ...more });
 
 test("nothing is listed before the first click", () => {
-  assert.deepEqual(orgView(at(0)), { next: "Connect", back: "Back", backOff: false, fingerprint: false, marks: [null, null, null] });
+  assert.deepEqual(orgView(at(0)), { next: "Connect", back: "Back", backOff: false, anyway: false, fingerprint: false, marks: [null, null, null] });
 });
 
 test("a failed step keeps the ones before it done and offers a retry", () => {
@@ -19,10 +19,15 @@ test("a failed step keeps the ones before it done and offers a retry", () => {
 });
 
 test("a question names what the click does", () => {
-  assert.equal(orgView(failed(0, "plaintext")).next, "Connect anyway");
   assert.equal(orgView(failed(2, "folder")).next, "Open folder");
   assert.equal(orgView(failed(1, "no_setup")).next, "Continue");
   assert.equal(orgView(failed(1, "no_setup", { onboarded: true })).next, "Close");
+});
+
+test("the main button is never the yes to an unencrypted address", () => {
+  const v = orgView(failed(0, "plaintext"));
+  assert.deepEqual([v.next, v.anyway], ["Try again", true]);
+  assert.ok(!orgView(at(0)).anyway && !orgView(failed(0, "connect_failed")).anyway);
 });
 
 test("the fingerprint is asked for only when the certificate is the problem", () => {

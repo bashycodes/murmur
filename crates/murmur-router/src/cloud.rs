@@ -486,6 +486,24 @@ impl CustomCleanupConfig {
         }
     }
 
+    /// `a` is the address from now on, chosen by a server and not by the
+    /// person (D222). Consent, and with it the saved key, is for a host, so on
+    /// the same host without the `https://` it had both end: a server must not
+    /// get a key sent in the clear by naming a weaker address.
+    pub fn move_to(&mut self, a: CustomServerAddress) {
+        let plain = |url: &str| url.starts_with("http://");
+        let was_plain = self.api_base().is_ok_and(|u| plain(&u)) && self.host() == a.host;
+        if plain(&a.url) && !was_plain {
+            if self.consent_host.eq_ignore_ascii_case(&a.host) {
+                (self.consent_host, self.consent_at_ms) = Default::default();
+            }
+            if self.stt_consent_host.eq_ignore_ascii_case(&a.host) {
+                (self.stt_consent_host, self.stt_consent_at_ms) = Default::default();
+            }
+        }
+        self.base_url = a.url;
+    }
+
     /// D85: address and speech model are set, so the proxy can transcribe.
     pub fn stt_ready(&self) -> bool {
         self.api_base().is_ok() && valid_custom_model_id(self.stt_model.trim())
@@ -1325,6 +1343,39 @@ mod tests {
             ..c
         };
         assert!(!no_host.saved_key_allowed_for("http://10.0.0.5:4000"));
+    }
+
+    #[test]
+    fn a_server_cant_move_the_key_to_a_weaker_scheme() {
+        let at = |url: &str| custom_server_address(url).unwrap();
+        let typed = |url: &str| CustomCleanupConfig {
+            base_url: url.into(),
+            consent_host: at(url).host,
+            consent_at_ms: 1,
+            stt_consent_host: at(url).host,
+            stt_consent_at_ms: 1,
+            ..Default::default()
+        };
+        let (safe, plain) = ("https://ai.example.lan", "http://ai.example.lan:4000");
+        let after = |from: &str, to: &[&str]| {
+            let mut c = typed(from);
+            to.iter().for_each(|url| c.move_to(at(url)));
+            assert_eq!(c.consent_ok(), c.stt_consent_ok());
+            c.saved_key_allowed_for(&c.base_url)
+        };
+        assert!(!after(safe, &[plain]));
+        // Nor by way of another host.
+        assert!(!after(safe, &["http://10.0.0.9:4000", plain]));
+        assert!(after(
+            safe,
+            &["https://10.0.0.9", "https://ai.example.lan:8443"]
+        ));
+        assert!(after(plain, &["http://ai.example.lan:5000"]));
+        assert!(after(plain, &[safe]));
+        // Another host is another key, as ever; the old one keeps its own.
+        let mut c = typed(safe);
+        c.move_to(at("http://10.0.0.9:4000"));
+        assert!(!c.saved_key_allowed_for(&c.base_url) && c.saved_key_allowed_for(safe));
     }
 
     #[test]

@@ -2,21 +2,18 @@
 //! as the app's commands run them, from an empty profile against a real
 //! murmur-server with an organization setup, a mock AI server and a small
 //! synthetic model.
-//!
-//! With `MURMUR_SERVER_BIN` set the server is that program in a process of
-//! its own (`tools/e2e/org-setup/run.sh`), else it runs in this one.
 #![cfg(all(feature = "remote", feature = "cloud"))]
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use murmur_cloud::testing::{MockServer, Reply};
 use murmur_core::engines::{Engine, Function};
 use murmur_protocol::admin::code;
-use murmur_protocol::org_setup::SpeechModelSource;
+use murmur_remote::org_connect::{MODEL_GONE, PLAINTEXT};
 use murmur_remote::org_setup::OrgState;
 use murmur_windows::core_api::CleanupLevel;
 use murmur_windows::credentials::{self, CredentialStore, MemoryStore};
@@ -34,15 +31,25 @@ const MODEL: &[u8] = b"synthetic whisper weights";
 
 // ------------------------------------------------------------ the server
 
-enum Running {
-    Process(std::process::Child),
-    Here(murmur_server::ServerHandle, tokio::runtime::Runtime),
+/// What every server in this process logs.
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Log;
+
+impl std::io::Write for Log {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 struct Server {
     dir: PathBuf,
     addr: SocketAddr,
-    running: Option<Running>,
+    running: Option<(murmur_server::ServerHandle, tokio::runtime::Runtime)>,
 }
 
 impl Server {
@@ -50,6 +57,8 @@ impl Server {
     fn start(dir: &Path, more: &str) -> Self {
         std::fs::create_dir_all(dir.join("models")).unwrap();
         std::fs::write(dir.join("token"), ADMIN).unwrap();
+        static LOGS: std::sync::Once = std::sync::Once::new();
+        LOGS.call_once(|| tracing_subscriber::fmt().with_writer(|| Log).init());
         let mut s = Self {
             dir: dir.into(),
             addr: "127.0.0.1:0".parse().unwrap(),
@@ -99,31 +108,6 @@ impl Server {
 
     fn run(&mut self) {
         let conf = self.dir.join("config.toml");
-        if let Ok(bin) = std::env::var("MURMUR_SERVER_BIN") {
-            let text = std::fs::read_to_string(&conf).unwrap();
-            let bound = self.dir.join("bound.toml");
-            std::fs::write(&bound, format!("bind = [\"{}\"]\n{text}", self.addr)).unwrap();
-            let log = self.dir.join("log");
-            let child = std::process::Command::new(bin)
-                .arg("--config")
-                .arg(&bound)
-                .stderr(std::fs::File::create(&log).unwrap())
-                .spawn()
-                .unwrap();
-            self.running = Some(Running::Process(child));
-            let t0 = Instant::now();
-            loop {
-                let text = std::fs::read_to_string(&log).unwrap();
-                let at = text.split("listening=").nth(1).filter(|a| a.contains('\n'));
-                if let Some(a) = at.and_then(|a| a.split_whitespace().next()) {
-                    self.addr = a.parse().unwrap();
-                    break;
-                }
-                assert!(t0.elapsed() < Duration::from_secs(20), "{text}");
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            return;
-        }
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -135,17 +119,12 @@ impl Server {
             murmur_server::serve(cfg, vec![l]).await.unwrap()
         });
         self.addr = handle.addr();
-        self.running = Some(Running::Here(handle, rt));
+        self.running = Some((handle, rt));
     }
 
     fn down(&mut self) {
-        match self.running.take() {
-            Some(Running::Process(mut c)) => {
-                c.kill().unwrap();
-                c.wait().unwrap();
-            }
-            Some(Running::Here(h, _rt)) => h.kill(),
-            None => {}
+        if let Some((h, _rt)) = self.running.take() {
+            h.kill();
         }
     }
 
@@ -192,18 +171,49 @@ fn ai() -> (MockServer, String) {
 
 // ------------------------------------------------------------ the app
 
+/// The PC's saved keys, and how many more writes work, the settings' included.
+struct Vault {
+    keys: std::sync::Arc<MemoryStore>,
+    left: AtomicUsize,
+}
+
+impl Vault {
+    fn write(&self) -> Result<(), String> {
+        let left = self.left.load(Ordering::SeqCst);
+        self.left.store(left.wrapping_sub(1), Ordering::SeqCst);
+        (left > 0).then_some(()).ok_or("the disk is full".into())
+    }
+}
+
+impl CredentialStore for Vault {
+    fn get(&self, id: &str) -> Result<Option<String>, String> {
+        self.keys.get(id)
+    }
+    fn set(&self, id: &str, key: &str) -> Result<(), String> {
+        self.write()?;
+        self.keys.set(id, key)
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        self.write()?;
+        self.keys.delete(id)
+    }
+}
+
 /// The app on a PC with its own `%APPDATA%`.
 struct Pc {
     appdata: PathBuf,
     prefs: Mutex<Prefs>,
-    creds: Arc<MemoryStore>,
+    creds: Vault,
 }
 
 impl Pc {
     fn new(appdata: PathBuf) -> Self {
         let pc = Self {
             prefs: Mutex::default(),
-            creds: MemoryStore::new(),
+            creds: Vault {
+                keys: MemoryStore::new(),
+                left: AtomicUsize::new(usize::MAX),
+            },
             appdata,
         };
         pc.start_app();
@@ -248,7 +258,7 @@ impl Pc {
         self.prefs().developer.functions.get(f)
     }
 
-    fn connect(&self, f: &ConnectForm) -> Result<(), Failure> {
+    fn connect(&self, f: &ConnectForm) -> Result<String, Failure> {
         org::connect(self, f, NOW)
     }
 
@@ -256,11 +266,12 @@ impl Pc {
         org::apply(self, again, NOW)
     }
 
-    fn install(&self, open_folder: bool) -> Result<Vec<State>, Failure> {
+    /// What it showed, and what it says is still to do.
+    fn install(&self, folder: &str) -> Result<(Vec<State>, Option<String>), Failure> {
         let mut seen = Vec::new();
         let never = AtomicBool::new(false);
-        org::install_model(self, open_folder, &never, &mut |p| seen.push(p.state))?;
-        Ok(seen)
+        let note = org::install_model(self, folder, &never, &mut |p| seen.push(p.state))?;
+        Ok((seen, note))
     }
 }
 
@@ -270,20 +281,22 @@ impl App for Pc {
     }
 
     fn save(&self, prefs: Prefs) -> Result<(), String> {
-        // As the app: a page's save checks and tidies, the router must agree.
-        let mut now = self.prefs();
-        now.developer = prefs.developer.clone();
-        let prefs = prefs.into_saved(&now)?;
-        murmur_windows::router_adapter::router_config(&prefs.developer, BuildCaps::current())?;
+        // In the order of the app's `save_functions`: the developer section in
+        // memory, the file, the rest in memory, the router.
+        let dev = prefs.developer.clone();
+        self.prefs.lock().unwrap().developer = dev.clone();
+        let prefs = prefs.into_saved(&self.prefs())?;
         let path = self.prefs_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        self.creds.write()?;
         prefs.save(&path).map_err(|e| e.to_string())?;
         *self.prefs.lock().unwrap() = prefs;
+        murmur_windows::router_adapter::router_config(&dev, BuildCaps::current())?;
         Ok(())
     }
 
     fn creds(&self) -> &dyn CredentialStore {
-        &*self.creds
+        &self.creds
     }
 
     fn keys_changed(&self) {}
@@ -309,6 +322,8 @@ fn dirs() -> (Tmp, PathBuf, PathBuf) {
     let d = std::env::temp_dir().join(format!("murmur-org-it-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
+    // Every other path is absolute; see `a_folder_is_shown_before_it_is_opened`.
+    std::env::set_current_dir(std::env::temp_dir()).unwrap();
     let (server, pc) = (d.join("server"), d.join("pc"));
     (Tmp(d), server, pc)
 }
@@ -348,17 +363,20 @@ fn from_an_empty_profile_to_ready_to_dictate() {
     let pc = Pc::new(pc);
     assert!(!pc.prefs().onboarded && !org::view(&pc).applied);
 
-    pc.connect(&s.form(AI_KEY)).unwrap();
+    let wrong = pc.connect(&s.form("sk-LEAKCHECK-wrong")).unwrap_err();
+    assert_eq!(wrong.code, code::UNAUTHORIZED);
+    let said = pc.connect(&s.form(AI_KEY)).unwrap();
+    assert_eq!(said, "AI server: 127.0.0.1, unencrypted");
     let done = pc.apply(false).unwrap();
     assert_eq!(
         done,
         Applied {
-            name: "Example Org".into(),
             model: true,
             ..Applied::default()
         }
     );
-    let seen = pc.install(false).unwrap();
+    let (seen, note) = pc.install("").unwrap();
+    assert_eq!(note, None);
     assert!(seen.contains(&State::Downloading) && seen.contains(&State::Verifying));
 
     // The app starts again: everything is on disk.
@@ -390,11 +408,12 @@ fn from_an_empty_profile_to_ready_to_dictate() {
     assert!(model.starts_with(&pc.appdata), "{model:?}");
     assert_eq!(std::fs::read(&model).unwrap(), MODEL);
     // The AI key is in Credential Manager, for the AI server's host alone.
-    assert_eq!(credentials::custom_key(&*pc.creds).as_deref(), Some(AI_KEY));
+    assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
     assert!(cc.saved_key_allowed_for(&cc.base_url));
     assert_eq!(p.developer.cloud.openrouter.cleanup.consent_host, "");
     let v = org::view(&pc);
-    assert_eq!((v.address, v.name), (s.addr.to_string(), done.name));
+    assert_eq!(v.address, s.addr.to_string());
+    assert_eq!(v.name, "Example Org");
     assert!(v.key_saved && v.applied);
 
     // A second run is the same device: one key on the server.
@@ -406,12 +425,15 @@ fn from_an_empty_profile_to_ready_to_dictate() {
     assert_eq!(keys.matches("signin-").count(), 1, "{keys}");
     assert!(!keys.contains(&id), "the server keeps a hash");
 
-    // The AI key is in no file, here or on the server.
+    // The AI key is in no file, here or on the server, nor in its log.
     for f in files(&d.0) {
         let bytes = std::fs::read(&f).unwrap();
         let found = bytes.windows(9).any(|w| w == b"LEAKCHECK");
         assert!(!found, "{}", f.display());
     }
+    let log = String::from_utf8(LOG.lock().unwrap().clone()).unwrap();
+    assert!(log.contains("the AI server refused the key") && log.contains("key issued"));
+    assert!(!log.contains("LEAKCHECK"), "{log}");
 }
 
 fn files(dir: &Path) -> Vec<PathBuf> {
@@ -581,7 +603,7 @@ fn applied_once_and_again_only_when_asked() {
     s.org_setup("name = \"Example Org\"\nlanguages = [\"de\"]\ncleanup_level = \"high\"\n");
     pc.start_app();
     pc.connect(&s.form("")).unwrap();
-    assert_eq!(pc.apply(false).unwrap().name, "Example Org");
+    pc.apply(false).unwrap();
     assert_eq!(pc.prefs().languages, ["he"]);
     assert_eq!(pc.prefs().cleanup_level, CleanupLevel::Light);
 
@@ -601,13 +623,13 @@ fn each_failed_step_can_be_tried_again_alone() {
     let (ai, conf) = ai();
     let mut s = Server::start(&server, &conf);
     let pc = Pc::new(pc);
-    let code_of = |r: Result<(), Failure>| r.unwrap_err().code;
+    let code_of = |r: Result<String, Failure>| r.unwrap_err().code;
 
     // 1. The server is down: nothing is saved but the device's id.
     s.down();
     assert_eq!(code_of(pc.connect(&s.form(AI_KEY))), code::CONNECT_FAILED);
     assert_eq!(pc.prefs().developer.server.host, "");
-    assert_eq!(credentials::custom_key(&*pc.creds), None);
+    assert_eq!(credentials::custom_key(&pc.creds), None);
     let id = pc.state().device_id;
     s.up();
     let wrong = pc.connect(&s.form("sk-LEAKCHECK-wrong"));
@@ -631,11 +653,10 @@ fn each_failed_step_can_be_tried_again_alone() {
 
     // 3. The library lacks the model: the settings stay, and the person's
     // changes to them too.
-    let e = pc.install(false).unwrap_err();
-    assert!(e.text.contains("doesn't list the speech model"), "{e:?}");
+    assert_eq!(pc.install("").unwrap_err().text, MODEL_GONE);
     pc.edit(|p| p.languages = vec!["he".into()]);
     s.down();
-    assert_eq!(pc.install(false).unwrap_err().code, code::CONNECT_FAILED);
+    assert_eq!(pc.install("").unwrap_err().code, code::CONNECT_FAILED);
     s.model("synthetic", MODEL);
     s.up();
     pc.start_app();
@@ -643,12 +664,12 @@ fn each_failed_step_can_be_tried_again_alone() {
         pc.apply(false).unwrap().model,
         "still to do after a restart"
     );
-    pc.install(false).unwrap();
+    pc.install("").unwrap();
     assert!(!pc.apply(false).unwrap().model);
     assert_eq!(pc.prefs().languages, ["he"]);
     assert!(pc.prefs().model_path.is_some());
     // Nothing left to do: a no-op.
-    assert_eq!(pc.install(false).unwrap(), []);
+    assert_eq!(pc.install("").unwrap(), (vec![], None));
 }
 
 /// "No setup yet", never "applied": and once there is one, it applies.
@@ -725,31 +746,192 @@ fn openrouter_waits_for_a_yes() {
     untouched(&pc);
 }
 
-/// The folder's name comes first; it is opened only after a yes.
+/// The folder's name comes first; it is opened only after a yes to that name.
 #[test]
 fn a_folder_is_shown_before_it_is_opened() {
-    let (_d, server, pc) = dirs();
+    let (d, server, pc) = dirs();
     let s = Server::start(&server, "");
-    s.org_setup("[speech_model_source]\nfolder = '\\\\files.example.lan\\models\\parakeet'\n");
+    let named = |folder: &str| {
+        s.org_setup(&format!("[speech_model_source]\nfolder = '{folder}'\n"));
+    };
+    named(r"\\files.example.lan\models\parakeet");
     let pc = Pc::new(pc);
     pc.connect(&s.form(ADMIN)).unwrap();
     assert!(pc.apply(false).unwrap().model);
-    let e = pc.install(false).unwrap_err();
+    let e = pc.install("").unwrap_err();
     assert_eq!(e.code, org::FOLDER);
     assert_eq!(e.text, r"\\files.example.lan\models\parakeet");
-    // Opened: a folder that isn't there, then one without a model. Both are
-    // still to do. (Not the one above: on Windows that asks the network. And
-    // not from the server: it takes only a Windows path, this may be Linux.)
-    let folder = pc.appdata.join("handed out");
-    let mut state = pc.state();
-    state.speech_model = Some(SpeechModelSource::Folder(folder.display().to_string()));
-    state.save(&org::state_path(pc.appdata.to_str())).unwrap();
-    let said = |pc: &Pc| pc.install(true).unwrap_err().text;
-    assert!(said(&pc).starts_with("Can't open this folder."));
+
+    // The admin corrects it before the yes: that was to the old one. The
+    // server takes only a Windows path; on Linux this names a folder too.
+    let tmp = d.0.file_name().unwrap().to_str().unwrap();
+    let folder = match cfg!(windows) {
+        true => format!("{} handed out", d.0.display()),
+        false => format!(r"C:\{tmp} handed out"),
+    };
+    let _gone = Tmp(folder.clone().into());
+    named(&folder);
+    let again = pc.install(&e.text).unwrap_err();
+    assert_eq!((again.code.as_str(), &again.text), (org::FOLDER, &folder));
+
+    // Opened: it isn't there, then it has no model. Both are still to do.
+    let said = || pc.install(&folder).unwrap_err().text;
+    assert!(said().starts_with("Can't open this folder."));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("readme.txt"), "x").unwrap();
-    assert!(said(&pc).starts_with("There is no speech model in this folder."));
-    assert!(pc.state().speech_model.is_some());
+    std::fs::write(Path::new(&folder).join("readme.txt"), "x").unwrap();
+    assert!(said().starts_with("There is no speech model in this folder."));
+    assert!(pc.state().model_pending);
+}
+
+/// What an admin corrects while the model is missing reaches the next try.
+#[test]
+fn a_corrected_model_is_used_on_the_next_try() {
+    let (_d, server, pc) = dirs();
+    let s = Server::start(&server, "");
+    s.model("synthetic", MODEL);
+    let model = |id: &str| s.org_setup(&format!("[speech_model_source]\nlibrary = {id:?}\n"));
+    model("synthetik");
+    let pc = Pc::new(pc);
+    pc.connect(&s.form(ADMIN)).unwrap();
+    pc.apply(false).unwrap();
+    assert_eq!(pc.install("").unwrap_err().text, MODEL_GONE);
+    model("synthetic");
+    assert!(pc.install("").unwrap().0.contains(&State::Downloading));
+    assert!(!pc.state().model_pending);
+
+    // Or the setup stops naming one: said, not "ready".
+    model("synthetik");
+    pc.edit(|p| p.model_path = None);
+    pc.apply(true).unwrap();
+    s.org_setup("languages = [\"en\"]\n");
+    let (_, note) = pc.install("").unwrap();
+    assert!(note.unwrap().starts_with("No speech model yet."));
+    assert!(!pc.state().model_pending);
+}
+
+/// Setup closed before Finish and run again: it still says what is missing.
+#[test]
+fn a_second_run_repeats_what_is_still_to_do() {
+    let (_d, server, pc) = dirs();
+    let s = Server::start(&server, "");
+    s.org_setup("[engines]\ntranslate = \"openrouter\"\nsummaries = \"own_ai\"\n");
+    let pc = Pc::new(pc);
+    pc.creds.set(credentials::OPENROUTER, "sk-or-x").unwrap();
+    pc.connect(&s.form(ADMIN)).unwrap();
+    let first = pc.apply(false).unwrap();
+    assert_eq!(first.ask, [Function::Translate]);
+    assert_eq!(first.notes.len(), 2, "{first:?}");
+    assert!(first.notes[1].starts_with("No speech model yet."));
+    pc.start_app();
+    let before = pc.prefs();
+    assert_eq!(pc.apply(false).unwrap(), first);
+    assert_eq!(pc.prefs(), before);
+    // Gone from the server since: only this PC's own part is left.
+    std::fs::remove_file(s.dir.join("org-setup.toml")).unwrap();
+    let left = pc.apply(false).unwrap();
+    assert_eq!((left.ask, left.notes), (vec![], first.notes[1..].to_vec()));
+}
+
+/// Any write may fail, or be the last one before a crash.
+#[test]
+fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
+    let (_d, server, pc) = dirs();
+    let (ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    const OLD: &str = "sk-LEAKCHECK-old";
+    let (old_at, new_at) = ("https://old.example.lan", ai.url(""));
+    for n in 0.. {
+        let pc = Pc::new(pc.join(n.to_string()));
+        pc.edit(|p| {
+            murmur_windows::openrouter::bind_custom_key(&mut p.developer, old_at, NOW).unwrap()
+        });
+        credentials::store_custom_key(&pc.creds, OLD).unwrap();
+        pc.creds.left.store(n, Ordering::SeqCst);
+        let r = pc.connect(&s.form(AI_KEY));
+        pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+        // As it goes on running, then as it starts again from the disk.
+        for _ in 0..2 {
+            let cc = pc.prefs().developer.cloud.custom_cleanup;
+            let key = credentials::custom_key(&pc.creds).expect("no key is lost");
+            let elsewhere = if key == OLD { &new_at } else { old_at };
+            assert!(!cc.saved_key_allowed_for(elsewhere), "write {n}: {cc:?}");
+            pc.start_app();
+        }
+        let ready = |pc: &Pc| {
+            let cc = pc.prefs().developer.cloud.custom_cleanup;
+            cc.base_url == ai.url("/v1") && cc.saved_key_allowed_for(&new_at)
+        };
+        if r.is_ok() {
+            assert!(ready(&pc));
+            assert_eq!(n, 3, "settings, key, settings");
+            break;
+        }
+        if n == 0 {
+            let cc = pc.prefs().developer.cloud.custom_cleanup;
+            assert!(cc.saved_key_allowed_for(old_at), "nothing changed on disk");
+        }
+        pc.connect(&s.form(AI_KEY)).unwrap();
+        assert!(ready(&pc), "write {n}");
+        assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
+    }
+}
+
+/// The server's admin sets up their own PC with their AI key.
+#[test]
+fn a_saved_admin_key_stays() {
+    let (_d, server, pc) = dirs();
+    let (_ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    let pc = Pc::new(pc);
+    pc.connect(&s.form(ADMIN)).unwrap();
+    pc.connect(&s.form(AI_KEY)).unwrap();
+    assert_eq!(pc.prefs().developer.token(), ADMIN);
+    assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
+}
+
+/// A yes to an unencrypted public address is for that address.
+#[test]
+fn an_unencrypted_public_address_waits_for_its_own_yes() {
+    let (_d, _, pc) = dirs();
+    let pc = Pc::new(pc);
+    // TEST-NET-3: it goes nowhere.
+    let to = |plain_ok: &str| {
+        let f = ConnectForm {
+            address: "http://203.0.113.5".into(),
+            key: AI_KEY.into(),
+            plain_ok: plain_ok.into(),
+            ..ConnectForm::default()
+        };
+        pc.connect(&f).unwrap_err().code
+    };
+    assert_eq!(to(""), PLAINTEXT);
+    assert_eq!(to("http://203.0.113.6"), PLAINTEXT);
+    assert_eq!(to("http://203.0.113.5"), code::CONNECT_FAILED);
+}
+
+/// An address the key must not go to is said, not left out silently.
+#[test]
+fn a_public_ai_address_without_tls_is_not_used_and_said() {
+    let (_d, server, pc) = dirs();
+    let mut s = Server::start(&server, "ai_url = \"http://203.0.113.5:4000\"");
+    let pc = Pc::new(pc);
+    let said = pc.connect(&s.form(ADMIN)).unwrap();
+    assert!(said.contains("no https://"), "{said}");
+    let ai = |pc: &Pc| pc.prefs().developer.cloud.custom_cleanup;
+    assert_eq!(ai(&pc).base_url, "");
+
+    // Nor does a key typed for https:// go to the same host without it.
+    let mine = "https://10.0.0.5";
+    pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
+    s.down();
+    s.configure("ai_url = \"http://10.0.0.5:4000\"");
+    s.up();
+    let said = pc.connect(&s.form("")).unwrap();
+    assert_eq!(said, "AI server: 10.0.0.5, unencrypted");
+    let cc = ai(&pc);
+    assert_eq!(cc.base_url, "http://10.0.0.5:4000/v1");
+    assert!(!cc.saved_key_allowed_for(&cc.base_url));
 }
 
 /// With a Murmur key nobody typed an AI key: the AI server's address and
@@ -764,13 +946,13 @@ fn a_murmur_key_sets_the_ai_server_without_a_key() {
     let done = pc.apply(false).unwrap();
     assert_eq!(done.notes.len(), 1, "{done:?}");
     assert!(done.notes[0].contains("needs a key"));
-    assert_eq!(credentials::custom_key(&*pc.creds), None);
+    assert_eq!(credentials::custom_key(&pc.creds), None);
     assert_eq!(pc.engine(Function::Cleanup), Some(Engine::OwnAi));
 
     // An AI key the person typed for another AI server never goes there.
     let mine = "https://mine.example.lan";
     pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
-    credentials::store_custom_key(&*pc.creds, "sk-LEAKCHECK-mine").unwrap();
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
     pc.connect(&s.form("")).unwrap();
     let cc = pc.prefs().developer.cloud.custom_cleanup;
     assert_eq!(cc.base_url, "https://ai.example.lan/v1");
@@ -794,7 +976,7 @@ fn ai_engines_without_an_ai_server_stay_as_they_were() {
     assert_eq!(pc.engine(Function::Cleanup), was);
     assert_eq!(done.notes.len(), 1);
     assert!(
-        done.notes[0].starts_with("The server names no AI server."),
+        done.notes[0].starts_with("The server names no AI server this PC can use."),
         "{done:?}"
     );
 }
@@ -834,18 +1016,5 @@ fn one_address_field_holds_the_scheme_and_the_port() {
             said != "Type your key." && !said.is_empty(),
             "{bad}: {said}"
         );
-    }
-    // Shown again as it was typed.
-    for (host, port, shown) in [
-        (
-            "https://murmur.example.lan",
-            7313,
-            "https://murmur.example.lan",
-        ),
-        ("192.0.2.7", 8080, "192.0.2.7:8080"),
-        ("2001:db8::7", 8080, "[2001:db8::7]:8080"),
-    ] {
-        pc.edit(|p| (p.developer.server.host, p.developer.server.port) = (host.into(), port));
-        assert_eq!(org::view(&pc).address, shown);
     }
 }

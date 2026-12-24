@@ -19,9 +19,12 @@ use murmur_protocol::dictionary::{
     PATH_ADMIN_DICTIONARY, PATH_DICTIONARY,
 };
 use murmur_protocol::sign_in::{SignIn, PATH_SIGN_IN};
+use murmur_router::net::classify_ip;
 use murmur_router::ServerConfig;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+use crate::org_connect::PLAINTEXT;
 
 /// Upper bound on one admin request, connection included.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -35,6 +38,8 @@ const MAX_SPEECH_BYTES: usize = 32 << 20;
 pub struct AdminClient {
     cfg: ServerConfig,
     client: String,
+    /// See [`Self::encrypted_outside`].
+    encrypted_outside: bool,
 }
 
 impl AdminClient {
@@ -43,7 +48,16 @@ impl AdminClient {
         Self {
             cfg,
             client: client.into(),
+            encrypted_outside: false,
         }
+    }
+
+    /// Not over plain `http://` to a public address, until the person said yes
+    /// to it (D111 allows it): such a call fails with [`PLAINTEXT`] and sends
+    /// nothing. The addresses checked are the ones connected to.
+    pub fn encrypted_outside(mut self) -> Self {
+        self.encrypted_outside = true;
+        self
     }
 
     /// The server this client talks to (`host:port`), which names a cached
@@ -146,9 +160,11 @@ impl AdminClient {
         match e.code.as_str() {
             code::BAD_REQUEST => Ok(true),
             code::NOT_FOUND => Ok(false),
-            code::THROTTLED | code::CONNECT_FAILED | code::CERT_UNTRUSTED | code::CERT_MISMATCH => {
-                Err(e)
-            }
+            code::THROTTLED
+            | code::CONNECT_FAILED
+            | code::CERT_UNTRUSTED
+            | code::CERT_MISMATCH
+            | PLAINTEXT => Err(e),
             _ => Err(AdminError::new(
                 code::UNSUPPORTED,
                 "no Murmur server that can sign people in answers at this address",
@@ -169,7 +185,7 @@ impl AdminClient {
                 token: String::new(),
                 ..self.cfg.clone()
             },
-            client: self.client.clone(),
+            ..self.clone()
         }
     }
 
@@ -312,6 +328,16 @@ impl AdminClient {
         })
     }
 
+    async fn dial(&self) -> Result<crate::conn::BoxIo, AdminError> {
+        let addrs = crate::conn::lookup(&self.cfg).await.map_err(connect_err)?;
+        let public = |a: &std::net::SocketAddr| !classify_ip(a.ip()).plaintext_ok();
+        if self.encrypted_outside && !self.cfg.tls && addrs.iter().any(public) {
+            return Err(AdminError::new(PLAINTEXT, "not encrypted"));
+        }
+        let io = crate::conn::dial_at(&self.cfg, &addrs).await;
+        io.map_err(connect_err)
+    }
+
     async fn exchange(
         &self,
         method: &str,
@@ -321,15 +347,14 @@ impl AdminClient {
         cap: usize,
     ) -> Result<Answer, AdminError> {
         let connect = Duration::from_millis(self.cfg.connect_timeout_ms.max(1));
-        let io = tokio::time::timeout(connect, crate::conn::dial(&self.cfg))
+        let io = tokio::time::timeout(connect, self.dial())
             .await
             .map_err(|_| {
                 AdminError::new(
                     code::CONNECT_FAILED,
                     format!("{}: connect timed out", self.cfg.addr()),
                 )
-            })?
-            .map_err(connect_err)?;
+            })??;
         let req = request(
             &self.cfg,
             &self.client,

@@ -18,9 +18,6 @@ impl org::App for Running<'_> {
     fn save(&self, prefs: Prefs) -> Result<(), String> {
         save_functions(self.app, self.state, self.prefs(), prefs)?;
         refresh_debug_secrets(self.state, &self.prefs().developer);
-        // The server may be another one now.
-        probe_in_background(self.app);
-        start_team_refresh(self.app);
         Ok(())
     }
 
@@ -64,8 +61,15 @@ pub(super) async fn org_view(app: AppHandle) -> Result<View, Failure> {
 
 /// Step 1. The key is never logged or echoed.
 #[tauri::command]
-pub(super) async fn org_connect(app: AppHandle, form: ConnectForm) -> Result<(), Failure> {
-    step(app, move |a| org::connect(a, &form, now_unix_ms())).await
+pub(super) async fn org_connect(app: AppHandle, form: ConnectForm) -> Result<String, Failure> {
+    step(app, move |a| {
+        let ai = org::connect(a, &form, now_unix_ms())?;
+        // The server may be another one now.
+        probe_in_background(a.app);
+        start_team_refresh(a.app);
+        Ok(ai)
+    })
+    .await
 }
 
 /// Step 2. `again`: the person said yes to replacing their settings.
@@ -74,10 +78,14 @@ pub(super) async fn org_apply(app: AppHandle, again: bool) -> Result<Applied, Fa
     step(app, move |a| org::apply(a, again, now_unix_ms())).await
 }
 
-/// Step 3, until the model is installed. Progress: `model:download`, with the
-/// id of the model it gets; `model_download_cancel` takes [`org::JOB_ID`].
+/// Step 3, until the model is installed. `folder`: the one the person said yes
+/// to. Progress: `model:download`, with the id of the model it gets;
+/// `model_download_cancel` takes [`org::JOB_ID`].
 #[tauri::command]
-pub(super) async fn org_install_model(app: AppHandle, open_folder: bool) -> Result<(), Failure> {
+pub(super) async fn org_install_model(
+    app: AppHandle,
+    folder: String,
+) -> Result<Option<String>, Failure> {
     use crate::model_download::{Progress, State};
     step(app, move |a| {
         let cancel = a.state.downloads.begin(org::JOB_ID)?;
@@ -85,7 +93,7 @@ pub(super) async fn org_install_model(app: AppHandle, open_folder: bool) -> Resu
             let _ = a.app.emit_to(SETTINGS, "model:download", p);
         };
         let mut last = None;
-        let done = org::install_model(a, open_folder, &cancel, &mut |p| {
+        let done = org::install_model(a, &folder, &cancel, &mut |p| {
             last = Some(p.clone());
             send(p);
         });
@@ -94,7 +102,7 @@ pub(super) async fn org_install_model(app: AppHandle, open_folder: bool) -> Resu
         if let Some(p) = last {
             send(Progress {
                 state: match &done {
-                    Ok(()) => State::Done,
+                    Ok(_) => State::Done,
                     Err(e) if e.code == org::CANCELLED => State::Cancelled,
                     Err(_) => State::Error,
                 },

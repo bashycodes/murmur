@@ -6,10 +6,12 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/check_org_setup.py [port] [folder for the pictures] [light|dark]
 Counts what a new user types and clicks from the first screen to the ready
 app: 2 fields, 3 clicks (4 when the speech model is in a folder, which is
-shown before it is opened). Then every failure line and its one button, a
-retry that goes on from the failed step, Stop, a server with no setup, the
-OpenRouter yes, and on a PC that is already set up: the question before
-anything changes, and Reset. Writes org-*.png, light and dark.
+shown before it is opened). Then every failure line and its button, the
+question before an unencrypted public address, a retry that goes on from the
+failed step, Stop, a server with no setup, the OpenRouter yes, and on a PC
+that is already set up: the question before anything changes, and Reset. Also
+where the focus goes and what a screen reader hears. Writes org-*.png, light
+and dark.
 """
 import pathlib
 import re
@@ -34,11 +36,13 @@ def line(code):
     return re.search(code + r'\b[^"]*=>[^"]*"([^"]+)"', SRC).group(1)
 
 
+NO_TLS_AI = re.search(r'"(The AI server isn\'t used[^"]+)"', (HERE.parents[3] / "crates/murmur-remote/src/org_connect.rs").read_text()).group(1)
+
 CONNECT = {
     "connect_failed": ("CONNECT_FAILED", "Try again"),
     "cert_untrusted": ("CERT_UNTRUSTED", "Try again"),
     "cert_mismatch": ("CERT_MISMATCH", "Try again"),
-    "plaintext": ("PLAINTEXT", "Connect anyway"),
+    "plaintext": ("PLAINTEXT", "Try again"),
     "unsupported": ("UNSUPPORTED", "Try again"),
     "bad_request": ("BAD_REQUEST", "Try again"),
     "unauthorized": ("UNAUTHORIZED", "Try again"),
@@ -67,6 +71,11 @@ def status(pg):
     return pg.inner_text("#ob_org_status")
 
 
+def focused(pg):
+    return pg.evaluate("document.activeElement.id || document.activeElement.getAttribute('aria-label') || document.activeElement.textContent")
+
+
+ANYWAY = "#ob_org_anyway"
 NEXT = '[data-ob-step="org"] [data-ob="next"]'
 BACK = '[data-ob-step="org"] [data-ob="back"]'
 
@@ -131,6 +140,11 @@ def walk(pg, theme):
     shot("04-model")
     settled(pg, "Finish")
     check("it says how to dictate", status(pg).startswith("Ready. Hold "), status(pg))
+    check("it names the AI server", pg.inner_text("#ob_org_ai") == "AI server: ai.example.com")
+    check("no note on an encrypted address", pg.inner_text("#ob_org_plain") == "")
+    rows = pg.locator("[data-ob-org-step]")
+    said = [(r.get_attribute("role"), r.inner_text().split("\n")[0]) for r in rows.all()]
+    check("each step is announced", said == [("status", t) for t in ("Sign in", "Settings", "Speech model")], str(said))
     shot("05-ready")
     who.click(NEXT)
     pg.wait_for_selector("#onboarding", state="hidden")
@@ -147,10 +161,11 @@ def walk(pg, theme):
     who.click(NEXT)
     settled(pg, "Open folder")
     check("the folder is named", r"\\files.example.com\models" in status(pg), status(pg))
-    check("the folder isn't open yet", [c["openFolder"] for c in calls(pg, "org_install_model")] == [False])
+    check("the folder isn't open yet", [c["folder"] for c in calls(pg, "org_install_model")] == [""])
     shot("06-folder")
     who.click(NEXT)
     settled(pg, "Finish")
+    check("the yes is to the folder shown", calls(pg, "org_install_model")[-1]["folder"] == r"\\files.example.com\models")
     who.click(NEXT)
     check("2 fields, 4 clicks with a folder", (who.fields, who.clicks) == (2, 4), f"{who.fields}, {who.clicks}")
 
@@ -158,11 +173,18 @@ def walk(pg, theme):
     for code, (name, label) in CONNECT.items():
         fresh(pg)
         fail(pg, "org_connect", code, line(name))
-        to_form(pg).click(NEXT)
+        who = to_form(pg)
+        if code == "plaintext":
+            pg.fill("#ob_org_address", "http://murmur.example.com")
+        who.click(NEXT)
         settled(pg, label)
         check(f"{code}: its line", status(pg) == line(name), status(pg))
         check(f"{code}: the key can be sent again", pg.input_value("#ob_org_key") == KEY)
-        check(f"{code}: fingerprint field", pg.is_visible("#ob_org_pin") == code.startswith("cert_"))
+        cert = code.startswith("cert_")
+        check(f"{code}: fingerprint field", pg.is_visible("#ob_org_pin") == cert)
+        check(f"{code}: Connect anyway", pg.is_visible(ANYWAY) == (code == "plaintext"))
+        want = "ob_org_pin" if cert else "ob_org_address" if code == "plaintext" else label
+        check(f"{code}: focus", focused(pg) == want, focused(pg))
         shot(f"fail-{code}")
     fresh(pg)
     fail(pg, "org_connect", "throttled", "Too many tries. Try again in 40 s.")
@@ -175,19 +197,36 @@ def walk(pg, theme):
     settled(pg, "Try again")
     shot("fail-empty")
 
-    # Unencrypted: the second click is the yes; a changed address asks again.
+    # Unencrypted: only "Connect anyway" is the yes, and for one address.
     fresh(pg)
     fail(pg, "org_connect", "plaintext", line("PLAINTEXT"))
-    to_form(pg).click(NEXT)
-    settled(pg, "Connect anyway")
-    pg.fill("#ob_org_address", "http://murmur2.example.com")
-    check("another address is another question", button(pg) == "Connect")
+    to_form(pg)
+    pg.fill("#ob_org_address", "murmur.example.com")
     pg.click(NEXT)
-    settled(pg, "Connect anyway")
-    fail(pg, None, "", "")
+    settled(pg, "Try again")
+    pg.fill("#ob_org_address", "murmur2.example.com")
+    check("another address is another question", button(pg) == "Connect" and not pg.is_visible(ANYWAY))
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    pg.click(ANYWAY)
+    settled(pg, "Finish")
+    yes = [c["form"]["plain_ok"] for c in calls(pg, "org_connect")]
+    check("only Connect anyway is the yes", yes == ["", "", "", "murmur2.example.com"], str(yes))
+
+    # A LAN or VPN address just works, with the note; an AI server that can't
+    # be used is said.
+    fresh(pg)
+    pg.evaluate("t => { window.__orgAi = t; }", NO_TLS_AI)
+    to_form(pg)
+    pg.fill("#ob_org_address", "192.168.1.20")
+    pg.focus("#ob_org_key")
+    check("the note comes before anything is sent", pg.inner_text("#ob_org_plain") == "Unencrypted connection")
     pg.click(NEXT)
     settled(pg, "Finish")
-    check("only the click after the line is the yes", [c["form"]["plain_ok"] for c in calls(pg, "org_connect")] == [False, False, True])
+    check("an AI server that isn't used is said", pg.inner_text("#ob_org_ai") == NO_TLS_AI)
+    shot("unencrypted")
 
     # 4. A later step fails: a retry runs only that one.
     fresh(pg)
@@ -236,8 +275,12 @@ def walk(pg, theme):
     check("nothing goes to OpenRouter by itself", calls(pg, "dev_function_set") == [])
     check("two functions wait", pg.locator("#ob_org_ask button").count() == 2)
     shot("openrouter")
+    names = [b.get_attribute("aria-label") for b in pg.locator("#ob_org_ask button").all()]
+    check("each Allow has its own name", names == ["Allow Speech to text on OpenRouter", "Allow AI cleanup on OpenRouter"], str(names))
     pg.click("#ob_org_ask button >> nth=0")
     pg.wait_for_function("document.querySelectorAll('#ob_org_ask button').length === 1")
+    pg.wait_for_function("document.activeElement.textContent === 'Allow'")
+    check("the focus is on the next one", focused(pg) == names[1], focused(pg))
     set_ = calls(pg, "dev_function_set")
     check("the yes answers the backend's question", [c["answered"][:14] for c in set_] == ["", "Accept sending"], str(set_))
     fresh(pg)
@@ -245,6 +288,12 @@ def walk(pg, theme):
     to_form(pg).click(NEXT)
     settled(pg, "Finish")
     shot("note")
+    fresh(pg)
+    pg.evaluate("window.__orgNote = 'No speech model yet. Add one in Settings → Speech to text.'")
+    to_form(pg).click(NEXT)
+    settled(pg, "Finish")
+    check("a model the setup dropped is not Ready", status(pg).startswith("No speech model yet."), status(pg))
+    check("and not a step that is Done", not pg.is_visible("[data-ob-org-step] >> nth=2"))
 
     # 7. Already set up: from Settings, asks first; then Reset.
     fresh(pg, "")
@@ -257,6 +306,8 @@ def walk(pg, theme):
     pg.fill("#ob_org_key", KEY)
     pg.click(NEXT)
     pg.wait_for_selector("#ob_org_dlg[open]")
+    says = pg.inner_text("#ob_org_dlg")
+    check("the question names what goes", all(w in says for w in ("summary prompt", "speech model", "AI key", "admin key")), says)
     shot("settings-ask")
     pg.click("#ob_org_dlg_cancel")
     check("Cancel changes nothing", calls(pg, "org_connect") == [])
@@ -271,6 +322,7 @@ def walk(pg, theme):
     shot("settings-reset")
     pg.click("#org_reset button")
     pg.wait_for_selector("#ob_org_dlg[open]")
+    check("Reset keeps the keys", not pg.is_visible("#ob_org_dlg_keys"))
     shot("settings-reset-ask")
     check("Reset asks before anything runs", len(calls(pg, "org_connect")) == 1)
     pg.click("#ob_org_dlg_ok")

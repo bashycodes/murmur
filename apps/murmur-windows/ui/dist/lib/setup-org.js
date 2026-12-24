@@ -25,8 +25,6 @@ export function orgView(s) {
         next = s.step === 0 ? "Connecting…" : "Setting up…";
     else if (s.step === 3)
         next = "Finish";
-    else if (code === "plaintext")
-        next = "Connect anyway";
     else if (code === "folder")
         next = "Open folder";
     else if (code === "no_setup")
@@ -37,6 +35,7 @@ export function orgView(s) {
         next,
         back: s.running && s.step === 2 ? "Stop" : "Back",
         backOff: s.running && s.step < 2,
+        anyway: code === "plaintext",
         fingerprint: code === "cert_untrusted" || code === "cert_mismatch",
         marks: [0, 1, 2].map(mark),
     };

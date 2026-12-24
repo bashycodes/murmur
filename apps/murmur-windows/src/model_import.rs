@@ -838,9 +838,8 @@ pub struct FolderImport {
 
 impl FolderImport {
     /// Point the prefs at what was imported, the same as after a download
-    /// of each; the language-ID model is the models folder's copy. Then
-    /// setup's language default ([`auto_detect_when_ready`]).
-    pub fn apply(&mut self, prefs: &mut Prefs, models_dir: &Path, appdata: Option<&str>) {
+    /// of each; the language-ID model is the models folder's copy.
+    pub fn use_models(&self, prefs: &mut Prefs, models_dir: &Path) {
         for (k, e) in self.entries.iter() {
             if let (true, Some(e)) = (*self.done.get(k), e) {
                 e.apply_to(prefs, models_dir);
@@ -849,6 +848,12 @@ impl FolderImport {
         if self.done.lid {
             prefs.lid_model_path = None;
         }
+    }
+
+    /// [`Self::use_models`], then setup's language default
+    /// ([`auto_detect_when_ready`]).
+    pub fn apply(&mut self, prefs: &mut Prefs, models_dir: &Path, appdata: Option<&str>) {
+        self.use_models(prefs, models_dir);
         if self.any() && auto_detect_when_ready(prefs, appdata) {
             self.view.auto_detect = true;
         }
@@ -1969,6 +1974,24 @@ mod tests {
         assert!(prefs.lid_model_present(fx.appdata.to_str()));
         assert!(prefs.languages.is_empty() && !prefs.keyboard_language);
         assert!(r.view.auto_detect);
+    }
+
+    /// D222: an organization's folder brings the models, not the languages.
+    #[test]
+    fn use_models_leaves_the_languages_alone() {
+        let fx = Fixture::new("organization");
+        english(&fx.src, "en-model");
+        hebrew(&fx.src, "he-model");
+        put(&fx.src, "whisper-tiny-lid/ggml-tiny-q5_1.bin", LID);
+        let mut prefs = Prefs {
+            languages: en_only(),
+            keyboard_language: true,
+            ..Prefs::default()
+        };
+        fx.import(ALL).use_models(&mut prefs, &fx.models);
+        assert!(languages_ready(&prefs, fx.appdata.to_str()));
+        assert_eq!(prefs.languages, en_only());
+        assert!(prefs.keyboard_language);
     }
 
     #[test]

@@ -138,9 +138,9 @@ export function steps(): Step[] {
 // ------------------------------------------------------------ helpers
 
 /** D177: a step changes one function, through Settings → Functions' own
- *  write. `consented` = the step's own OpenRouter tick, which answers that
- *  consent. */
-export async function chooseFunction(fn: "speech" | "cleanup", engine: FnEngine | null, consented = false): Promise<void> {
+ *  write. `consented` = the step's own OpenRouter tick or click, which
+ *  answers that consent. */
+export async function chooseFunction(fn: string, engine: FnEngine | null, consented = false): Promise<void> {
   const set = (answered: string): Promise<FunctionTile[]> => invoke("dev_function_set", { function: fn, engine, answered });
   try {
     await set("");

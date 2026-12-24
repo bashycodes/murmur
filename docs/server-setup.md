@@ -113,7 +113,10 @@ With Compose, set `MURMUR_AI_URL` in the environment or `.env`. Without
 Docker, put `ai_url = "http://ai.example.lan:4000"` at the top of
 `config.toml` (it wins over the environment). The address must start with
 `http://` or `https://` and must not carry a user name or password. An
-address the user already typed or saved is never replaced.
+address the user already typed or saved is not replaced, except by *Set up
+with my organization* and *Reset to organization defaults*
+([below](#hand-new-apps-their-settings)), which ask first in an app that is
+already set up.
 
 ## Sign in with an AI key
 
@@ -229,11 +232,11 @@ editor replaces it.
   stop handing out a setup, delete the file.
 * A `library` id that isn't a speech model of this server is only a warning
   in the log and `check-config`: the setup is still served.
+* The name and the folder can't hold Unicode's invisible direction marks:
+  they could make one folder look like another.
 * The file never carries keys, the server's or AI server's address, a
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing
-* The name and the folder can't hold Unicode's invisible direction marks:
-  they could make one folder look like another.
   secret in it.
 
 **What a person does (Windows):** in setup, *Set up with my organization*, the
@@ -243,13 +246,21 @@ is already set up finds the same under Settings → Engines → Murmur server �
 *Organization*.
 
 * Give out the address with `https://` (a plain name or IP means an
-  unencrypted connection). If its certificate isn't one that PCs already
-  trust, the app asks for its fingerprint, so give that out too.
+  unencrypted connection: on a LAN or VPN the app only notes it, at a public
+  address it asks before it sends the key). If its certificate isn't one that
+  PCs already trust, the app asks for its fingerprint, so give that out too.
 * The AI server's address comes from `ai_url`, and people's PCs call it
-  directly. An address like `http://localhost:4000` only works on the server
-  itself, so the app ignores it.
+  directly, so the app shows its name. It doesn't use a plain `http://` one on
+  the internet, nor one like `http://localhost:4000`, which only works on the
+  server itself; the page then says so.
 * The setup is applied once. A later edit reaches new people, and those who
-  press *Reset to organization defaults*; nobody else's settings change.
+  press *Reset to organization defaults*; nobody else's settings change. An
+  entry you removed from the file stays as it is in their app, also after a
+  Reset.
+* If the speech model can't be fetched, correct the file: *Try again* asks for
+  it anew.
+* Someone who types an AI key on a PC that has an admin key for this server
+  saved keeps the admin key.
 * The app shows a `folder`'s name and opens it only after a click. A `library`
   model is downloaded from this server and checked.
 * `openrouter` as an engine still asks each person, and needs their own
