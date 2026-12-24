@@ -20,7 +20,8 @@ cat >"$T/bin/murmur-server" <<EOF
 #!/bin/sh
 case "\$1" in
   gen-token) [ -z "\${STUB_GEN_FAIL:-}" ] || exit 1; (umask 077; echo "$SECRET" >"\$3"); exit 0 ;;
-  check-config) [ -z "\${STUB_NO_KEYS:-}" ] || { echo "no keys"; exit 1; }; exit 0 ;;
+  check-config) [ -z "\${STUB_NO_KEYS:-}" ] || { echo "no keys"; exit 1; }
+    echo "config ok"; echo "AI key sign-in: \${STUB_SIGN_IN:-off}"; exit 0 ;;
   keys) echo "stub keys \$*"; exit 0 ;;
 esac
 echo "stub serve \$*"
@@ -190,5 +191,13 @@ env -u MURMUR_CONFIG MURMUR_BIN="$T/bin/murmur-server" MURMUR_DATA="$D" MURMUR_M
     MURMUR_RUN_DIR="$T/run" sh "$T/cli/murmur-server" keys add phone >"$T/out" 2>&1 || fail "cli name"
 grep -q "stub keys keys add phone --config $G" "$T/out" || fail "cli config"
 ok "murmur-server name: CLI with the generated config"
+
+# 8. The log says whether AI key sign-in works (D220); off says nothing.
+run "$D" || fail "sign-in off"
+! grep -q "sign-in\|config ok" "$T/out" || fail "sign-in off is silent"
+run "$D" STUB_SIGN_IN="on, but it can't work: ai_url is not set" || fail "broken sign-in stops the start"
+grep -q "^murmur-server: AI key sign-in: on, but it can't work: ai_url is not set$" "$T/out" || fail "sign-in line"
+grep -q "stub serve" "$T/out" || fail "broken sign-in: server not started"
+ok "AI key sign-in: its check-config line is in the log"
 
 echo "all entrypoint tests passed"

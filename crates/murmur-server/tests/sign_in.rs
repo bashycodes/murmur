@@ -6,7 +6,7 @@ mod common;
 
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -70,16 +70,16 @@ async fn post(addr: SocketAddr, body: &str) -> (u16, String, String) {
 }
 
 async fn post_as(addr: SocketAddr, headers: &str, body: &str) -> (u16, String, String) {
-    let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let req = format!(
-        "POST /v1/sign-in HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    c.write_all(req.as_bytes()).await.unwrap();
-    let mut out = String::new();
-    c.read_to_string(&mut out).await.unwrap();
-    let text = out.split_once("\r\n\r\n").unwrap().1.to_string();
-    (out[9..12].parse().unwrap(), out, text)
+    http_post(addr, "/v1/sign-in", headers, body).await
+}
+
+/// Wait for `done`, however slow the machine is.
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    let t0 = Instant::now();
+    while !done().await {
+        assert!(t0.elapsed() < Duration::from_secs(60), "waited for: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn sign_in(s: &ServerHandle, key: &str, n: usize) -> Result<CreatedKey, (u16, String)> {
@@ -209,6 +209,17 @@ async fn a_moment_of_accepting_any_key_is_not_enough() {
     }
 }
 
+/// A known limit (docs/security.md), written down so a change shows: copies of
+/// the AI server that take turns, one of them accepting any key, can answer
+/// yes, no, yes, and that lets a wrong key in.
+#[tokio::test(flavor = "multi_thread")]
+async fn known_limit_copies_that_take_turns_can_let_a_bad_key_in() {
+    let ai = MockServer::start(|_, n| reply(n % 2 == 0));
+    let s = start(cfg(ai.url(""))).await;
+    assert!(sign_in(&s, BAD, 1).await.is_ok());
+    s.kill();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_is_not_followed() {
     let other = MockServer::fixed(reply(true));
@@ -327,7 +338,15 @@ async fn a_good_key_between_guesses_does_not_reset_the_count() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hanging_up_before_the_answer_still_counts() {
-    let ai = MockServer::fixed(reply(false).delayed(Duration::from_millis(300)));
+    // The AI server answers only once the client that asked is gone.
+    let gone = Arc::new(AtomicUsize::new(0));
+    let g = gone.clone();
+    let ai = MockServer::start(move |_, n| {
+        while g.load(Ordering::SeqCst) <= n {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        reply(false)
+    });
     let s = start(throttled(ai.url(""), 2)).await;
     for n in 0..2 {
         let b = body(BAD, &device(n), "");
@@ -341,13 +360,18 @@ async fn hanging_up_before_the_answer_still_counts() {
         )
         .await
         .unwrap();
-        while ai.count() <= n {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        until("the AI server is asked", async || ai.count() > n).await;
         drop(c);
+        // Let the server see it. Too short on a slow machine can only hide a
+        // failure, never cause one.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        gone.fetch_add(1, Ordering::SeqCst);
     }
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(sign_in(&s, BAD, 9).await.err().unwrap().0, 429);
+    // A malformed request counts nothing, and is refused later than a lockout.
+    until("both counted", async || {
+        post_as(s.addr(), "", "").await.0 == 429
+    })
+    .await;
     assert_eq!(ai.count(), 2);
     s.kill();
 }
@@ -569,7 +593,12 @@ async fn the_ai_key_is_nowhere_afterwards() {
     assert!(child.wait().unwrap().success());
 
     let log = read();
-    for line in ["key issued", "refused the key", "accepts any key"] {
+    for line in [
+        "will be checked by 127.0.0.1",
+        "key issued",
+        "refused the key (HTTP 401)",
+        "accepts any key",
+    ] {
         assert!(log.contains(line), "{line}: {log}");
     }
     let mut places = vec![("log".to_string(), log), ("answers".into(), shown)];
@@ -597,10 +626,20 @@ fn check_config_says_whether_sign_in_works() {
     let token = d.path().join("token");
     std::fs::write(&token, TOKEN).unwrap();
     let (good, any) = (ai(), MockServer::fixed(reply(true)));
+    let proxy = MockServer::fixed(Reply::raw(403, ""));
     let on = |url: &str| format!("ai_sign_in = true\nai_url = \"{url}\"\n");
     for (extra, env, says) in [
         (String::new(), None, "off\n"),
-        (on(&good.url("")), None, "on, keys checked by 127.0.0.1\n"),
+        (
+            on(&good.url("")),
+            None,
+            "on, keys checked by 127.0.0.1, which refused a made-up one (HTTP 401)\n",
+        ),
+        (
+            on(&proxy.url("")),
+            None,
+            "on, keys checked by 127.0.0.1, which refused a made-up one (HTTP 403)\n",
+        ),
         (
             on(&any.url("")),
             None,

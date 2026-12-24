@@ -318,11 +318,11 @@ pub async fn serve_with_pool(
         Arc::new(org_setup::OrgSetupStore::open(p, dir))
     });
     let sign_in = sign_in::AiSignIn::from_config(&cfg).unwrap_or_else(|why| {
-        tracing::warn!("AI key sign-in is on, but it can't work: {why}");
+        tracing::warn!("AI key sign-in: on, but it can't work: {why}");
         None
     });
     if let Some(s) = &sign_in {
-        tracing::info!("AI key sign-in: on, keys checked by {}", s.host());
+        s.log_start();
         if cfg.tls.is_none() && cfg.bind_addrs()?.iter().any(|a| !a.ip().is_loopback()) {
             tracing::warn!("AI key sign-in without [tls]: people's AI keys reach this server unencrypted, unless a VPN or a proxy with TLS carries them");
         }
@@ -364,7 +364,7 @@ pub async fn serve_with_pool(
         library,
         team_dict,
         org_setup,
-        sign_in: sign_in.map(Arc::new),
+        sign_in,
         tts,
         tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
         models,

@@ -5,7 +5,7 @@
 //! The AI server says whether the key is good, with `GET {ai_url}/models`:
 //! an OpenAI-compatible server checks the key there and nothing is billed.
 //! That is this server's only outbound call: to that address alone, no
-//! redirect, no proxy, [`TIME_LIMIT`] for a whole sign-in, and only the
+//! redirect, no proxy, [`TIME_LIMIT`] for a whole check, and only the
 //! status and headers are read, never the body.
 //!
 //! The AI key lives in memory for the request only. No log line, error,
@@ -30,8 +30,9 @@ use crate::config::{gen_token, AuthMode, Config};
 use crate::keys::KeyStore;
 use crate::{admin, net, AppState};
 
-/// One sign-in's calls to the AI server, together. Below the client's own
-/// limit (`murmur_remote::admin::REQUEST_TIMEOUT`, 15 s).
+/// One sign-in's calls to the AI server, together, looking up its name
+/// included. Below the client's own limit
+/// (`murmur_remote::admin::REQUEST_TIMEOUT`, 15 s).
 pub const TIME_LIMIT: Duration = Duration::from_secs(8);
 /// Sign-ins that may reach the AI server per [`WINDOW`], from everyone
 /// together: at most three calls each.
@@ -42,8 +43,8 @@ const WINDOW: Duration = Duration::from_secs(60);
 /// none holds a key or anything the AI server wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// The AI server refused the key.
-    BadKey,
+    /// The AI server refused the key, with this HTTP status.
+    BadKey(u16),
     /// The AI server is down or answered something else.
     AiServer(String),
     /// Signing in is unsafe with this AI server or address.
@@ -53,11 +54,28 @@ pub enum Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refused::BadKey => f.write_str("the AI server refused the key"),
+            Refused::BadKey(status) => {
+                write!(f, "the AI server refused the key (HTTP {status})")
+            }
             Refused::AiServer(why) | Refused::Unsafe(why) => f.write_str(why),
         }
     }
 }
+
+/// `f`'s answer, if it comes within `limit`. A name lookup can't be cut
+/// short (the HTTP client waits for one too when it is dropped), so `f` has a
+/// thread of its own, left to end by itself.
+fn in_time<T: Send + 'static>(
+    limit: Duration,
+    f: impl FnOnce() -> Result<T, Refused> + Send + 'static,
+) -> Result<T, Refused> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(limit)
+        .unwrap_or_else(|_| Err(Refused::AiServer(TOO_SLOW.into())))
+}
+
+const TOO_SLOW: &str = "the AI server did not answer in time";
 
 /// The AI server that checks the keys, and the limits on asking it.
 pub struct AiSignIn {
@@ -74,7 +92,7 @@ pub struct AiSignIn {
 
 impl AiSignIn {
     /// `None` = off; the error = switched on, but it can't work.
-    pub fn from_config(cfg: &Config) -> Result<Option<Self>, String> {
+    pub fn from_config(cfg: &Config) -> Result<Option<Arc<Self>>, String> {
         if cfg.ai_sign_in != Some(true) {
             return Ok(None);
         }
@@ -84,12 +102,12 @@ impl AiSignIn {
         let ai_url = cfg.ai_url.as_deref().ok_or("ai_url is not set")?;
         // As the apps read the same address.
         let root = normalize_custom_base_url(ai_url).map_err(|e| format!("ai_url: {e}"))?;
-        Ok(Some(Self {
+        Ok(Some(Arc::new(Self {
             base: parse_base_url(&root).map_err(|e| format!("ai_url: {e}"))?,
             url: format!("{root}/models"),
             throttle: AuthThrottle::new(cfg.auth_throttle.clone()),
             window: Mutex::new((Instant::now(), 0)),
-        }))
+        })))
     }
 
     /// The AI server's host name.
@@ -123,29 +141,45 @@ impl AiSignIn {
             .map_err(|_| Refused::AiServer("could not set up the connection".into()))
     }
 
-    /// Whether the AI server takes `key`.
-    fn accepts(
+    /// The start line. Nothing is asked here, so it promises nothing; an
+    /// address that can't work is said at once.
+    pub(crate) fn log_start(self: &Arc<Self>) {
+        let s = self.clone();
+        // The name lookup must not hold up the start.
+        std::thread::spawn(move || match s.client() {
+            Ok(_) => tracing::info!(
+                "AI key sign-in: on, keys will be checked by {}; check-config tries it",
+                s.host()
+            ),
+            Err(why) => tracing::warn!("AI key sign-in: on, but it can't work: {why}"),
+        });
+    }
+
+    /// Does the AI server take `key`? [`Refused::BadKey`] = no.
+    fn ask(
         &self,
         client: &reqwest::blocking::Client,
         key: &str,
         deadline: Instant,
-    ) -> Result<bool, Refused> {
+    ) -> Result<(), Refused> {
         let answer = client
             .get(&self.url)
             .bearer_auth(key)
             .timeout(deadline.saturating_duration_since(Instant::now()))
             .send();
         let why = match answer.map(|a| a.status()) {
-            Ok(s) if s.is_success() => return Ok(true),
+            Ok(s) if s.is_success() => return Ok(()),
             // 400: how some servers answer a key they don't know.
-            Ok(s) if matches!(s.as_u16(), 400 | 401 | 403) => return Ok(false),
+            Ok(s) if matches!(s.as_u16(), 400 | 401 | 403) => {
+                return Err(Refused::BadKey(s.as_u16()))
+            }
             Ok(s) if s.is_redirection() => {
                 format!("the AI server answered with a redirect (HTTP {}), which is not followed: set ai_url to the final address", s.as_u16())
             }
             Ok(s) => format!("the AI server answered HTTP {} to GET /models", s.as_u16()),
             Err(e) => match murmur_tls::cert_error_text(&e, self.host()) {
                 Some(why) => why,
-                None if e.is_timeout() => "the AI server did not answer in time".into(),
+                None if e.is_timeout() => TOO_SLOW.into(),
                 None if e.is_connect() => "could not connect to the AI server".into(),
                 None => "the connection to the AI server broke".into(),
             },
@@ -153,16 +187,17 @@ impl AiSignIn {
         Err(Refused::AiServer(why))
     }
 
-    /// Does the AI server refuse a key made up now? One that doesn't can't
-    /// vouch for anybody. `check-config` asks only this.
+    /// The HTTP status the AI server refuses a key made up now with. One that
+    /// takes it can't vouch for anybody. `check-config` asks only this.
     fn refuses_made_up_key(
         &self,
         client: &reqwest::blocking::Client,
         deadline: Instant,
-    ) -> Result<(), Refused> {
-        match self.accepts(client, &format!("sk-{}", gen_token()), deadline)? {
-            false => Ok(()),
-            true => Err(Refused::Unsafe(
+    ) -> Result<u16, Refused> {
+        match self.ask(client, &format!("sk-{}", gen_token()), deadline) {
+            Err(Refused::BadKey(status)) => Ok(status),
+            Err(e) => Err(e),
+            Ok(()) => Err(Refused::Unsafe(
                 "the AI server accepts any key: it took one that was made up".into(),
             )),
         }
@@ -171,19 +206,21 @@ impl AiSignIn {
     /// Is `key` good? Asked before and after a made-up key, on every
     /// sign-in and never remembered: an AI server can start accepting any
     /// key at any time (LiteLLM's `allow_requests_on_db_unavailable`, while
-    /// its database is down), and this way a bad key passes only if that
-    /// starts, stops and starts again within one sign-in. The real key goes
-    /// first because a bad one then costs the AI server one call.
-    pub fn check(&self, key: &str) -> Result<(), Refused> {
-        let deadline = Instant::now() + TIME_LIMIT;
-        let client = self.client()?;
-        let good = || match self.accepts(&client, key, deadline)? {
-            true => Ok(()),
-            false => Err(Refused::BadKey),
-        };
-        good()?;
-        self.refuses_made_up_key(&client, deadline)?;
-        good()
+    /// its database is down). The real key goes first because a bad one then
+    /// costs the AI server one call.
+    ///
+    /// Known limit: a bad key passes when the answers go yes, no, yes. Copies
+    /// of the AI server behind a load balancer do that when they take turns
+    /// and only one of them accepts any key.
+    pub fn check(self: &Arc<Self>, key: &str) -> Result<(), Refused> {
+        let (s, key) = (self.clone(), key.to_string());
+        in_time(TIME_LIMIT, move || {
+            let deadline = Instant::now() + TIME_LIMIT;
+            let client = s.client()?;
+            s.ask(&client, &key, deadline)?;
+            s.refuses_made_up_key(&client, deadline)?;
+            s.ask(&client, &key, deadline)
+        })
     }
 
     /// Count one sign-in, or how long until the next may run.
@@ -200,13 +237,26 @@ impl AiSignIn {
     }
 
     /// Check the key and issue the device's. Blocking.
-    fn run(&self, state: &AppState, store: &KeyStore, peer: SocketAddr, req: &SignIn) -> Response {
+    fn run(
+        self: &Arc<Self>,
+        state: &AppState,
+        store: &KeyStore,
+        peer: SocketAddr,
+        req: &SignIn,
+    ) -> Response {
         if let Err(refused) = self.check(&req.ai_key) {
             return match &refused {
-                Refused::BadKey => {
-                    state.throttle.failed(peer.ip());
-                    self.throttle.failed(peer.ip());
+                Refused::BadKey(_) => {
                     tracing::info!(%peer, "AI key sign-in: {refused}");
+                    let everywhere = state.throttle.failed(peer.ip());
+                    let here = self.throttle.count_failure(peer.ip());
+                    if let (None, Some(wait)) = (everywhere, here) {
+                        tracing::warn!(
+                            peer = %peer.ip(),
+                            lockout_s = wait.as_secs(),
+                            "AI key sign-in: too many refused keys, peer locked out of sign-in only"
+                        );
+                    }
                     admin::error(
                         StatusCode::UNAUTHORIZED,
                         code::UNAUTHORIZED,
@@ -244,13 +294,20 @@ impl AiSignIn {
 
 /// `check-config`'s line. Asks the AI server about a made-up key.
 pub fn state(cfg: &Config) -> String {
-    let probe = |s: &AiSignIn| s.refuses_made_up_key(&s.client()?, Instant::now() + TIME_LIMIT);
     match AiSignIn::from_config(cfg) {
         Ok(None) => "off".into(),
-        Ok(Some(s)) => match probe(&s) {
-            Ok(()) => format!("on, keys checked by {}", s.host()),
-            Err(why) => format!("on, but it can't work: {why}"),
-        },
+        Ok(Some(s)) => {
+            let host = s.host().to_string();
+            let probe = move || s.refuses_made_up_key(&s.client()?, Instant::now() + TIME_LIMIT);
+            match in_time(TIME_LIMIT, probe) {
+                Ok(status) => {
+                    format!(
+                        "on, keys checked by {host}, which refused a made-up one (HTTP {status})"
+                    )
+                }
+                Err(why) => format!("on, but it can't work: {why}"),
+            }
+        }
         Err(why) => format!("on, but it can't work: {why}"),
     }
 }
@@ -341,6 +398,18 @@ mod tests {
             "https://ai.example.lan/v1/models",
             "the apps' rule for a bare address"
         );
+    }
+
+    #[test]
+    fn a_slow_name_lookup_does_not_hold_up_the_answer() {
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let r = in_time(Duration::from_millis(20), move || {
+            let _ = held.recv();
+            Ok(())
+        });
+        assert_eq!(r, Err(Refused::AiServer(TOO_SLOW.into())));
+        drop(hold);
+        assert_eq!(in_time(TIME_LIMIT, || Ok(7)), Ok(7));
     }
 
     #[test]
