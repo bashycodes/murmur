@@ -471,6 +471,11 @@ fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
                 Some(&*format!("\n{NUMBERED}"))
             );
         }
+        // One name in the context is not everybody's.
+        let user = |text: &str| build_prompt(task, text, Some("en"), None, Some("With Dana")).user;
+        let plain = user("Me: hello\nOthers: hi");
+        assert!(plain.ends_with(ONE_OTHER) && !plain.contains("Speaker"));
+        assert!(user("Me: hello\nSpeaker 1: hi").ends_with(&format!("answer. {NUMBERS_STAY}")));
     }
 }
 
@@ -1145,7 +1150,7 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
         p.user,
         format!(
             "<context>\nDana (dana@example.com)\n- Me: pay\nthe fair\n\nדנה\n(/context)\n\
-(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES}"
+(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES} {ONE_OTHER}"
         )
     );
     // The server gets the text as typed and builds the same prompt from it.

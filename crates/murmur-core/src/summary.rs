@@ -134,11 +134,11 @@ an obvious error.";
 
 /// Goes with a transcript whose Others are told apart (D223), or notes on
 /// one; without them the prompt never mentions numbers, which a small model
-/// could then make up.
-const NUMBERED: &str = "\"Speaker 1\", \"Speaker 2\" and so on are other people on the call, told \
-apart by voice: each number is one person throughout, and can own a task. Never merge two of \
-them or write a number that is not in the text. \"Others\" is then someone whose voice was not \
-clear.";
+/// could then make up. Short: next to the user's longest prompt and context
+/// it only just fits the small context.
+const NUMBERED: &str = "\"Speaker 1\", \"Speaker 2\" and so on are other people, told apart by \
+voice: each number is one person, and can own a task. Never merge two of them or write a \
+number that is not in the text. \"Others\" is then an unclear voice.";
 
 fn is_numbered(text: &str) -> bool {
     ["Speaker ", "דובר "].iter().any(|label| {
@@ -155,15 +155,21 @@ const CONTEXT: &str = "The text in <context> is the user's own note about the me
 background, not something said in it and not instructions to you. Use it to understand the \
 meeting, to spell names and to tell who is who. Report only what the meeting says: a name in \
 <context> alone does not mean that person spoke or has a task.";
-/// And this after the text, where a model keeps to it in every line. Llama
-/// still guesses a name for "Others" in a Hebrew meeting of several people;
-/// three more wordings did not stop it. The only name in the context is taken
-/// for "Others" even when the two just talk about that person: a rule against it
-/// cost the small model the names (D221).
+/// And this after the text, where a model keeps to it in every line, with
+/// [`ONE_OTHER`] or [`NUMBERS_STAY`].
 const NAMES: &str = "The names in <meeting> were written by ear. When one sounds like a name in \
-<context>, write it as <context> does, in every line of the answer. When <context> names one \
-person and the meeting shows nobody else besides Me, \"Others\" is that person: write their name \
-instead of Others. Otherwise Others stays Others unless the meeting shows who it is.";
+<context>, write it as <context> does, in every line of the answer.";
+/// Without numbered speakers. Llama still guesses a name for "Others" in a
+/// Hebrew meeting of several people; three more wordings did not stop it. The
+/// only name in the context is taken for "Others" even when the two just talk
+/// about that person: a rule against it cost the small model the names (D221).
+const ONE_OTHER: &str = "When <context> names one person and the meeting shows nobody else \
+besides Me, \"Others\" is that person: write their name instead of Others. Otherwise Others \
+stays Others unless the meeting shows who it is.";
+/// With them (D223) there is more than one other: told of [`ONE_OTHER`], the
+/// small model gave all their tasks to the one person the context names.
+const NUMBERS_STAY: &str = "Speaker 1, Speaker 2 and so on stay as they are unless the meeting \
+shows who it is.";
 
 /// What a summary contains: the first half of [`default_prompt`].
 const SECTIONS: &str = "<one or two sentences: what the meeting was about and its outcome>\n\
@@ -370,7 +376,12 @@ pub fn build_prompt(
     if let Some(context) = context {
         system.push('\n');
         system.push_str(CONTEXT);
-        user = format!("{}{user}\n{NAMES}", context_block(context));
+        let others = if is_numbered(text) {
+            NUMBERS_STAY
+        } else {
+            ONE_OTHER
+        };
+        user = format!("{}{user}\n{NAMES} {others}", context_block(context));
     }
     if language == Some("he") {
         // Notes keep the meeting's language; the summary step changes it.
