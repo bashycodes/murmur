@@ -68,6 +68,36 @@ Known limits:
 - Whoever knows a device's random id and has a working AI key can replace that
   device's key.
 
+## Plugins from the server (D224)
+
+A plugin can run a program or send what you say to an address, so a list from
+another machine is treated as a suggestion.
+
+* **Nothing runs until the person switches it on.** A plugin from the server
+  arrives off whatever the file says. The preview shows what it does, its
+  script's path and its address (without the query string, which may hold a
+  token).
+* **A change can't redirect a plugin that is on.** An update that changes
+  anything but the name, "Use when", icon, shortcut, layout or AI prompt
+  switches it off, also when the change is an entry of a step this app
+  doesn't know. A plugins file somebody imports by hand follows the same
+  rule.
+* **An update is never silent.** The person takes it, and the preview says
+  when it replaces their own changes.
+* **Names are text.** The apps never read them as markup. Characters that
+  turn or hide text are refused by the server and again by the app.
+* **What the file may hold.** The server refuses an entry a plugin doesn't
+  have, so no cloud consent, and anything that looks like an AI key (`sk-…`,
+  `gsk_…`, `hf_…`, `xai-…`, `AIza…`). No log line or error has a value from
+  the file.
+
+What it doesn't cover: everyone with a key can read the file, its web
+addresses and any token in them. A key of another shape in an address or a
+body isn't recognised. An update of the AI prompt alone keeps the switch on:
+it can change what a plugin writes, not where it goes. Over plain `ws://` or
+`http://`, someone on the network can change the list on its way; the rules
+above still apply.
+
 ## Leak scan
 
 Two layers keep secrets and owner details out of the repo:
