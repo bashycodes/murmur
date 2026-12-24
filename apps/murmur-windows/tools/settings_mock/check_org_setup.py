@@ -340,6 +340,44 @@ def walk(pg, theme):
     settled(pg, "Finish")
     check("Reset types nothing", calls(pg, "org_connect")[-1]["form"]["key"] == "")
     check("Reset applies again", [c["again"] for c in calls(pg, "org_apply")] == [True, True])
+    pg.click(NEXT)
+
+    # The yes was to what stood in the fields then: a key or an address typed
+    # after it asks again, before anything is sent.
+    def asked():
+        pg.wait_for_timeout(100)
+        return pg.is_visible("#ob_org_dlg[open]")
+
+    def yes(then):
+        if asked():
+            pg.click("#ob_org_dlg_ok")
+        settled(pg, then)
+
+    fail(pg, "org_connect", "unauthorized", line("UNAUTHORIZED"))
+    pg.evaluate("window.__goPage('settings-server')")
+    pg.click("#org_reset button")
+    yes("Try again")
+    sent = len(calls(pg, "org_connect"))
+    pg.click(NEXT)
+    check("the same again is no new question", not asked() and len(calls(pg, "org_connect")) == sent + 1)
+    settled(pg, "Try again")
+    pg.fill("#ob_org_key", KEY)
+    pg.click(NEXT)
+    check("a key typed after the yes asks, and names the saved key", asked() and pg.is_visible("#ob_org_dlg_keys"))
+    yes("Try again")
+    pg.fill("#ob_org_address", "https://murmur2.example.com")
+    pg.click(NEXT)
+    check("so does another address", asked() and pg.is_visible("#ob_org_dlg_keys"))
+    check("only what was agreed to was sent", len(calls(pg, "org_connect")) == sent + 2, str(len(calls(pg, "org_connect")) - sent))
+    # The page empties the key field itself once the key is used.
+    fail(pg, "org_apply", "connect_failed", line("CONNECT_FAILED"))
+    yes("Try again")
+    fail(pg, None, "", "")
+    check("the used key left the field", pg.input_value("#ob_org_key") == "")
+    pg.click(NEXT)
+    check("which is no new question", not asked())
+    settled(pg, "Finish")
+    check("and the yes still counts", calls(pg, "org_apply")[-1]["again"] is True)
 
 
 with sync_playwright() as p:
