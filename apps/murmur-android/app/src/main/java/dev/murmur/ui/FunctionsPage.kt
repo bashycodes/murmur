@@ -10,10 +10,12 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.CloudCatalog
+import dev.murmur.data.CloudPage
 import dev.murmur.data.CloudText
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.LiteLLM
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
@@ -60,7 +62,7 @@ internal class FunctionsPage(
         val setup = app.functionsSetup(s)
         val rows = Fn.entries.map { f -> Row(f, Functions.engine(d, f), Functions.offered(f).map { it to Functions.missing(d, setup, f, it) }) }
         val key = rows.joinToString("|") { "${it.f}${it.engine}${it.opts}" } + d.functions + d.openRouterConsent + s.translateTo + s.readAloudMurmurVoice +
-            d.cloud.stt.model + d.cloud.cleanup.model + d.cloud.customCleanup.model + s.llmEnabled + s.strength +
+            CloudPage.keyElsewhere(d, setup.ownAiKey) + d.cloud.stt.model + d.cloud.cleanup.model + d.cloud.customCleanup.model + s.llmEnabled + s.strength +
             app.settings.llmModelPath + app.settings.modelPath + app.settings.parakeetPath
         if (key == shown) return
         shown = key
@@ -97,6 +99,10 @@ internal class FunctionsPage(
             // D178: on OpenRouter without this function's own OK (a restore, an upgrade): ask it here.
             if (e == Engine.OPENROUTER && f !in app.dev.load().openRouterConsent) {
                 navRow(R.drawable.ic_dev_cloud, GIVE_OK, Functions.needsConsent(f)) { pick(f, Engine.OPENROUTER) }
+            }
+            // The pick is kept, but nothing runs there with another server's key (D121).
+            if (e == Engine.OWN_AI) CloudPage.keyElsewhere(app.dev.load(), app.cloudKeys.has(LiteLLM.ID))?.let {
+                navRow(R.drawable.ic_set_sparkle, OWN_AI_KEY, it) { EnginesActivity.open(activity, Engine.OWN_AI) }
             }
             val missing = r.opts.filter { it.second != null }
             if (missing.isNotEmpty()) {
@@ -193,6 +199,8 @@ internal class FunctionsPage(
         fun fnOf(i: android.content.Intent): Fn? = i.getStringExtra(EXTRA_FN)?.let { w -> Fn.entries.firstOrNull { it.wire == w } }
         /** The row that asks a function's OpenRouter OK again. */
         const val GIVE_OK = "Give OpenRouter your OK"
+        /** The row that leads to the AI server's key, when the saved one is for another address. */
+        const val OWN_AI_KEY = "AI server key"
         const val INTRO = "Tap a function to choose its engine."
         const val ENGINE = "Engine"
         const val SET_UP = "Set up"

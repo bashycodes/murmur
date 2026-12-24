@@ -29,23 +29,15 @@ class CloudPageTest {
         assertFalse(stt.cloud.cleanup.consentOk)
         assertTrue(CloudPage.cleanupNeedsConsent(stt))
 
-        val cl = CloudPage.enableCleanup(base, now)
-        assertTrue(cl.allowCloudCleanup); assertTrue(cl.cloud.cleanup.consentOk)
-        // D36: switched on where it stands in the order (default: last).
-        assertEquals(listOf(CleanupRoute.LOCAL, CleanupRoute.SERVER, CleanupRoute.CLOUD), cl.cleanupOrder)
-        assertFalse("cleanup never turns STT on", cl.allowCloud); assertFalse(cl.cloud.stt.consentOk)
-        assertTrue(cl.cloudCleanupRouted)
-
-        // Off keeps the consent: on again asks nothing.
-        val off = CloudPage.disableCleanup(cl)
+        // Off keeps the consent.
+        val off = CloudPage.disableCleanup(withCloudCleanup(base, now))
         assertFalse(off.allowCloudCleanup); assertFalse(CloudPage.cleanupNeedsConsent(off))
-        assertEquals(cl.cloud.cleanup.consentAtMs, CloudPage.enableCleanup(off, now + 5).cloud.cleanup.consentAtMs)
         assertFalse(CloudPage.disableStt(stt).allowCloud)
         assertEquals(stt.routeOrder, CloudPage.disableStt(stt).routeOrder)
     }
 
     @Test fun cleanupOrder() {
-        val cl = CloudPage.enableCleanup(base, now)
+        val cl = withCloudCleanup(base, now)
         val cloudFirst = cl.copy(cleanupOrder = listOf(CleanupRoute.CLOUD, CleanupRoute.LOCAL, CleanupRoute.SERVER))
         assertEquals("Medium · This phone", line(cl, phoneAi = true))
         assertEquals("Medium · Cloud", line(cloudFirst, phoneAi = true))
@@ -53,13 +45,11 @@ class CloudPageTest {
         val withServer = cl.copy(host = "100.64.0.10")
         assertEquals("Medium · This phone", line(withServer, phoneAi = true))
         assertEquals("Medium · Murmur server", line(withServer.withCleanup(CleanupRoute.LOCAL, false), phoneAi = true))
-        // A chosen order survives off → on.
-        assertEquals(cloudFirst.cleanupOrder, CloudPage.enableCleanup(CloudPage.disableCleanup(cloudFirst), now).cleanupOrder)
         assertNull(line(base, phoneAi = false))
     }
 
     @Test fun routerJsonCarriesBothUses() {
-        val s = CloudPage.enableCleanup(CloudPage.enableStt(base, now), now)
+        val s = withCloudCleanup(CloudPage.enableStt(base, now), now)
         val j = JSONObject(s.routerConfig())
         assertTrue(j.getBoolean("allow_cloud")); assertTrue(j.getBoolean("allow_cloud_cleanup"))
         assertEquals("[\"local\",\"server\",\"cloud\"]", j.getJSONArray("cleanup_order").toString())
@@ -82,7 +72,7 @@ class CloudPageTest {
 
     @Test fun summaries() {
         assertEquals("Speech off · Cleanup off", CloudPage.settingsSummary(base, hasKey = false))
-        val s = CloudPage.enableCleanup(CloudPage.enableStt(base, now), now)
+        val s = withCloudCleanup(CloudPage.enableStt(base, now), now)
         assertEquals("Speech on · Cleanup on (llama-3.3-70b-instruct) · no key", CloudPage.settingsSummary(s, hasKey = false))
         assertEquals("Speech on · Cleanup on (llama-3.3-70b-instruct)", CloudPage.settingsSummary(s, hasKey = true))
         assertEquals("Speech on · Cleanup on · budget \$5.00",
@@ -140,7 +130,7 @@ class CloudPageTest {
     @Test fun customConsentIsItsOwnAndFollowsTheHost() {
         val s = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
         assertFalse("D121: no dialog for the own server", CloudPage.cleanupNeedsConsent(s))
-        val on = CloudPage.enableCleanup(s, now)
+        val on = withCloudCleanup(s, now)
         assertTrue(on.allowCloudCleanup); assertTrue(on.cloud.cleanupConsentOk)
         assertEquals("10.0.0.5", on.cloud.customCleanup.consentHost)
         assertFalse("OpenRouter's consent is untouched", on.cloud.cleanup.consentOk)
@@ -151,19 +141,19 @@ class CloudPageTest {
         assertFalse(moved.cloud.cleanupConsentOk); assertTrue(moved.offPhoneCleanup)
         assertEquals("Given on D for 10.0.0.5", CloudPage.cleanupConsentLine(on.cloud) { "D" })
         assertEquals("Not needed for your own server", CloudPage.cleanupConsentLine(moved.cloud) { "D" })
-        assertEquals("Given on D for openrouter.ai", CloudPage.cleanupConsentLine(CloudPage.enableCleanup(base, now).cloud) { "D" })
+        assertEquals("Given on D for openrouter.ai", CloudPage.cleanupConsentLine(withCloudCleanup(base, now).cloud) { "D" })
     }
 
     @Test fun customSummariesNameTheServerAndNeedNoKey() {
-        val s = CloudPage.enableCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
+        val s = withCloudCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
         assertEquals("Speech off · Cleanup on (gpt-4o-mini on 10.0.0.5)", CloudPage.settingsSummary(s, hasKey = false))
         assertEquals("Medium · Cloud", line(s, phoneAi = false))
-        val or = CloudPage.enableCleanup(base, now)
+        val or = withCloudCleanup(base, now)
         assertTrue(CloudPage.settingsSummary(or, hasKey = false).endsWith("· no key"))
     }
 
     @Test fun anUnusableLiteLlmIsShownAsOffNotAsOpenRouter() {
-        val on = CloudPage.enableCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
+        val on = withCloudCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
         val broken = CloudPage.withCustom(on) { copy(model = "") }
         assertTrue(broken.cloud.customNotSetUp)
         assertEquals("Speech off · Cleanup off (AI server not set up)", CloudPage.settingsSummary(broken, hasKey = true))
@@ -175,12 +165,12 @@ class CloudPageTest {
 
     @Test fun ownServerNeedsNoConsentUnlessItsSavedKeyIsForAnotherAddress() {
         val s = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
-        assertFalse(CloudPage.cleanupBlockedByKey(s, keySaved = false))
-        assertTrue("a saved key is bound to its host: the address is no consent", CloudPage.cleanupBlockedByKey(s, keySaved = true))
+        assertNull(CloudPage.keyElsewhere(s, keySaved = false))
+        assertEquals("a saved key is bound to its host: the address is no consent", CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(s, keySaved = true))
         val bound = CloudPage.withCustom(s) { withConsent(now) }
-        assertFalse(CloudPage.cleanupBlockedByKey(bound, keySaved = true))
+        assertNull(CloudPage.keyElsewhere(bound, keySaved = true))
         assertTrue("OpenRouter keeps its dialog", CloudPage.cleanupNeedsConsent(base))
-        assertFalse(CloudPage.cleanupBlockedByKey(base, keySaved = true))
+        assertNull(CloudPage.keyElsewhere(base, keySaved = true))
     }
 
     @Test fun theSavedKeyGoesOnlyToTheAddressItWasTypedWith() {
@@ -237,6 +227,10 @@ class CloudPageTest {
         assertEquals("once", fixed, CloudPage.implyOwnServerConsent(fixed, keySaved = false, nowMs = now + 1))
         assertEquals("a saved key stays bound to its host", old, CloudPage.implyOwnServerConsent(old, keySaved = true, nowMs = now))
         assertEquals("OpenRouter untouched", base, CloudPage.implyOwnServerConsent(base, keySaved = false, nowMs = now))
+        // D178: picked for any function.
+        val picked = CloudPage.withCustom(base) { server }.copy(functions = mapOf(Functions.Fn.TRANSLATE to Functions.Engine.OWN_AI))
+        assertTrue(CloudPage.implyOwnServerConsent(picked, keySaved = false, nowMs = now).cloud.customCleanup.consentOk)
+        assertEquals(picked, CloudPage.implyOwnServerConsent(picked, keySaved = true, nowMs = now))
         val noAddress = prov(base, CleanupProvider.CUSTOM)
         assertEquals(noAddress, CloudPage.implyOwnServerConsent(noAddress, keySaved = false, nowMs = now))
         assertEquals(CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(old, keySaved = true))

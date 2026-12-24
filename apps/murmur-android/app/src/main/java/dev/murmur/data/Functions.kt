@@ -269,7 +269,7 @@ object Functions {
 
     /**
      * [pl] said yes to: its consents recorded, the provider [p] set, [f] on [e] stored
-     * ([withOwnAiConsent] for the own AI server). The phone's AI model loads only while a text function uses it.
+     * ([CloudPage.implyOwnServerConsent] for the own AI server). The phone's AI model loads only while a text function uses it.
      */
     private fun apply(d: DevSettings, s: Settings, setup: Setup, pl: Plan, p: CleanupProvider?, f: Fn, e: Engine, nowMs: Long): Change {
         var c = d.cloud
@@ -281,19 +281,8 @@ object Functions {
         // A function newly on OpenRouter was asked: its own consent, kept only while it stays there.
         val asked = setOfNotNull(f.takeIf { e == Engine.OPENROUTER })
         n = n.copy(functions = fns, openRouterConsent = (n.openRouterConsent + asked).filter { fns[it] == Engine.OPENROUTER }.toSet())
-        n = withOwnAiConsent(n, setup, nowMs)
+        n = CloudPage.implyOwnServerConsent(n, setup.ownAiKey, nowMs)
         return Change(n, s.copy(llmEnabled = phoneAiUsed(n.functions)))
-    }
-
-    /**
-     * The own AI server never asks (consent only for third parties, D121): while a function uses it,
-     * its consent is recorded for the router's gate. Not over a saved key: that one belongs to the
-     * host it was typed for, and the consent would lend it to this one ([CloudPage.implyOwnServerConsent]).
-     */
-    fun withOwnAiConsent(d: DevSettings, setup: Setup, nowMs: Long): DevSettings {
-        val c = d.cloud.customCleanup
-        return if (setup.ownAiKey || !d.functions.containsValue(Engine.OWN_AI) || !c.ready || c.consentOk) d
-        else CloudPage.withCustom(d) { withConsent(nowMs) }
     }
 
     /** The one dialog before a pick whose [Plan.ask] is true: title, body, button. */

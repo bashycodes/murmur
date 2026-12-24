@@ -246,7 +246,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** No key was typed for the AI server at [url]: a saved one stays with the host it was typed for (D121). */
     private fun movedAi(d: DevSettings, url: String): DevSettings {
         val custom = CustomCleanupSettings.fromJson(ask("move_ai", "custom" to d.cloud.customCleanup.toJson(), "url" to url))
-        return Functions.withOwnAiConsent(CloudPage.withCustom(d) { custom }, app.functionsSetup(), System.currentTimeMillis())
+        return CloudPage.implyOwnServerConsent(CloudPage.withCustom(d) { custom }, app.cloudKeys.has(LiteLLM.ID), System.currentTimeMillis())
     }
 
     // ---- 2 ----

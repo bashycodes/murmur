@@ -58,7 +58,7 @@ object OrgSettings {
         for ((f, e) in engines.toSortedMap()) if (!(f == Fn.CLEANUP && level == CleanupLevel.NONE)) pick(f, e)
         // No strength "none" here: AI cleanup is off instead.
         if (level == CleanupLevel.NONE) pick(Fn.CLEANUP, Engine.OFF) else if (level != null) s = s.copy(cleanup = level)
-        d = Functions.withOwnAiConsent(d, setup, nowMs)
+        d = CloudPage.implyOwnServerConsent(d, setup.ownAiKey, nowMs)
 
         val notes = ArrayList<String>()
         missing[Engine.OPENROUTER]?.let { notes += "Add an OpenRouter key in Settings › Engines for: ${titles(it)}." }
