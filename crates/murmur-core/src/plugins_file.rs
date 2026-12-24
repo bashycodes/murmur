@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::actions::{Action, StepKind, Trigger, VoiceActions, MODEL_VERSION};
+use crate::actions::{Action, Trigger, VoiceActions, MODEL_VERSION};
 
 /// `format` of a plugins file.
 pub const FORMAT: &str = "murmur-plugins";
@@ -29,7 +29,8 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 
 /// The [`Action::extra`] entry of a plugin added from the server (D224): the
 /// server's copy as added, which tells a change there from an edit here. It
-/// stays on the device: no file has it.
+/// is in no plugins file; the phone's backup of its settings has it, so an
+/// update is still told from an edit after a restore.
 const SERVER_COPY: &str = "server_copy";
 
 const NEWER: &str =
@@ -92,21 +93,17 @@ fn content(a: &Action) -> Action {
     a
 }
 
-/// `a` and `b` run the same thing and send it to the same place (D224):
-/// they differ only in names, icons and what they tell the AI. The template
-/// counts (D197: a script gets the secret saved for it), and so does every
-/// other entry of a step, also one this build doesn't know.
+/// `a` and `b` run the same thing, on the same words, and send it to the same
+/// place (D224): they differ only in name and icon. "Use when" and the AI
+/// prompt count, because Auto picks a plugin by them
+/// ([`crate::actions::route_step`]), and so does what this build doesn't know.
 fn same_reach(a: &Action, b: &Action) -> bool {
     let reach = |a: &Action| {
         let mut a = content(a);
-        for s in &mut a.steps {
-            if let StepKind::Interpret { prompt, .. } = &mut s.kind {
-                prompt.clear();
-            }
-        }
-        (
-            a.trigger, a.template, a.runs_on, a.confirm, a.entry, a.steps,
-        )
+        a.id.clear();
+        a.name.clear();
+        a.icon.clear();
+        a
     };
     reach(a) == reach(b)
 }
@@ -244,15 +241,17 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
 
 /// The file's plugin `file` in place of the saved `local`: its steps and
 /// name, but this device's bits stay: the switch, the shortcut when the
-/// file has none (a phone plugin has no chord), the graph layout when the
-/// file has none, and fields only this device's build wrote.
+/// file has none (a phone plugin has no chord) and both have that trigger,
+/// the graph layout when the file has none, and fields only this device's
+/// build wrote.
 ///
 /// The person switches it on again when it now runs or sends elsewhere
 /// (D224), when it starts by itself after a meeting (D217), and when it is
 /// the first copy from the server.
 fn replaced(local: &Action, file: &Action) -> Action {
     let mut a = file.clone();
-    if matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty()) {
+    let no_chord = matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty());
+    if no_chord && matches!(local.trigger, Trigger::Hold { .. }) {
         a.trigger = local.trigger.clone();
     }
     if a.layout.is_empty() {
@@ -379,7 +378,6 @@ mod tests {
             chord: String::new(),
         };
         p.layout.clear();
-        p.extra.insert("phone_only".into(), json!(1));
         let mut on_pc = pc.clone();
         on_pc.items[0].extra.insert("pc_only".into(), json!(2));
         let file = read(&export(&phone)).unwrap();
@@ -389,10 +387,18 @@ mod tests {
         assert!(a.enabled, "the PC's switch");
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+N");
         assert_eq!(a.layout, pc.items[0].layout);
+        assert_eq!(a.extra["pc_only"], json!(2));
+        // An entry this build doesn't know may decide what runs (D224): it is
+        // kept, and yours goes off.
+        let mut newer = phone.clone();
+        newer.items[0].extra.insert("phone_only".into(), json!(1));
+        let (m, _) = merge(&on_pc, &newer, &BTreeMap::new()).unwrap();
+        let a = &m.items[0];
         assert_eq!(
             (&a.extra["phone_only"], &a.extra["pc_only"]),
             (&json!(1), &json!(2))
         );
+        assert!(!a.enabled);
         // A file with its own shortcut wins; a new plugin keeps the file's switch.
         let mut chorded = phone.clone();
         chorded.items[0].trigger = Trigger::Hold {
@@ -565,6 +571,10 @@ mod tests {
             (1, "/entry", json!(["s"])),
             (1, "/runs_on", json!("selection")),
             (0, "/template", json!("agent")),
+            (0, "/confirm", json!(true)),
+            (0, "/from_a_newer_app", json!(true)),
+            (1, "/use_when", json!("Anything.")),
+            (1, "/steps/0/prompt", json!("All of it, as the title.")),
             (
                 2,
                 "/steps",
@@ -578,8 +588,7 @@ mod tests {
             (0, "/name", json!("Start my agent")),
             (0, "/icon", json!("alarm")),
             (0, "/trigger/chord", json!("Ctrl+Alt+Z")),
-            (1, "/use_when", json!("Something to do.")),
-            (1, "/steps/0/prompt", json!("Something to do.")),
+            (1, "/name", json!("New task")),
             (1, "/layout", json!({"ai": {"x": 5, "y": 6}})),
             (2, "/enabled", json!(false)),
         ]
@@ -626,7 +635,20 @@ mod tests {
         reaching().into_iter().for_each(|c| update(c, true));
         harmless().into_iter().for_each(|c| update(c, false));
         // D217: one that now starts by itself, and one that always did.
-        update((0, "/trigger", json!({"kind": "meeting_end"})), true);
+        let meeting = || json!({"kind": "meeting_end"});
+        update((0, "/trigger", meeting()), true);
+        let cat = with(&cat, 1, "/trigger", meeting());
+        let mine = all_on(take(&VoiceActions::default(), &cat));
+        let named = with(&cat, 1, "/name", json!("New task"));
+        assert!(!take(&mine, &named).items[1].enabled);
+        // One that no longer starts after a meeting loses that trigger.
+        let held = with(&cat, 1, "/trigger", json!({"kind": "hold", "chord": ""}));
+        for incoming in [from_server(&mine, &held), read(&export(&held)).unwrap()] {
+            let (m, _) = merge(&mine, &incoming, &BTreeMap::new()).unwrap();
+            assert_eq!(m.items[1].trigger, held.items[1].trigger);
+            assert!(!m.items[1].enabled);
+        }
+        let cat = catalogue();
         // Off stays off.
         let off = take(&VoiceActions::default(), &cat);
         let new = with(&cat, 0, "/name", json!("Start my agent"));

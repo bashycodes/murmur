@@ -310,6 +310,10 @@ pub fn steps_payload(
 /// Why a Tasker (D165) or phone-app (D169) output doesn't run here: it is the phone's.
 pub const PHONE_ONLY: &str = "Runs on the phone only";
 
+/// The import preview's note on one with a trigger or step of a newer build,
+/// as on the phone.
+pub const NEWER: &str = "Needs a newer version";
+
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
 /// Bar text of a pop-up sink shown in its own window.

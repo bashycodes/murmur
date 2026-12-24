@@ -769,76 +769,64 @@ impl Prefs {
         all
     }
 
-    /// Per plugin of a plugins file (D155), in file order, what importing it
-    /// here does beyond the preview's choice: `"Can't import: …"` (it is
-    /// skipped), or why it arrives switched off; `""` = as in the file.
-    pub fn import_notes(&self, incoming: &VoiceActions) -> Vec<String> {
-        let rows = murmur_core::plugins_file::preview(&self.voice_actions, incoming);
-        let note = |a: &Action, r: &Row| {
-            if let Some(e) = crate::voice_actions::refused(a) {
-                return format!("Can't import: {e}");
+    /// The import preview's note on plugin `a` of a file, whose row is `r`:
+    /// why it can't be imported (`Can't import: …`; [`Self::import_plugins`]
+    /// skips it) or never runs here, or why it arrives switched off; `""` =
+    /// as in the file.
+    fn import_note(&self, a: &Action, r: &Row) -> String {
+        if let Some(e) = crate::voice_actions::refused(a) {
+            return format!("Can't import: {e}");
+        }
+        if !a.runnable() {
+            return crate::voice_actions::NEWER.into();
+        }
+        let mut taken = self.clone();
+        taken.voice_actions.items.retain(|s| s.id != r.existing_id);
+        let all = taken.all_shortcuts();
+        if crate::voice_actions::chord(a).is_some_and(|c| all.contains(&c)) {
+            return format!(
+                "Its shortcut {} is taken here: arrives off, with no shortcut",
+                a.trigger.chord().trim()
+            );
+        }
+        if crate::voice_actions::phone_only(a) {
+            return crate::voice_actions::PHONE_ONLY.into();
+        }
+        match (a.trigger == Trigger::MeetingEnd, r.switches_off) {
+            (true, true) => return format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}"),
+            (true, false) => return RUNS_AFTER_MEETINGS.into(),
+            (false, true) => return CHECK_IT.into(),
+            (false, false) => {}
+        }
+        if crate::voice_actions::runs_program(a) && a.enabled {
+            return RUNS_PROGRAM.into();
+        }
+        if a.enabled {
+            let one = VoiceActions {
+                items: vec![a.clone()],
+                ..Default::default()
+            };
+            if let Err(e) = crate::voice_actions::validate(&one) {
+                return format!("Arrives off: {e}");
             }
-            let mut taken = self.clone();
-            taken.voice_actions.items.retain(|s| s.id != r.existing_id);
-            let all = taken.all_shortcuts();
-            if crate::voice_actions::chord(a).is_some_and(|c| all.contains(&c)) {
-                return format!(
-                    "Its shortcut {} is taken here: arrives off, with no shortcut",
-                    a.trigger.chord().trim()
-                );
-            }
-            if crate::voice_actions::phone_only(a) {
-                return crate::voice_actions::PHONE_ONLY.into();
-            }
-            // A replace keeps a saved shortcut or trigger the file has
-            // none for, and switches off what runs after meetings.
-            let meeting = a.trigger == Trigger::MeetingEnd;
-            let saved = &self.voice_actions.items;
-            let stays = saved.iter().any(|s| {
-                s.id == r.existing_id
-                    && s.trigger == Trigger::MeetingEnd
-                    && matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty())
-            });
-            match (meeting, r.switches_off) {
-                (true, true) => return format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}"),
-                (true, false) => return RUNS_AFTER_MEETINGS.into(),
-                (false, true) if stays => {
-                    return format!("Runs after your meetings: {REPLACING_IS_OFF}")
-                }
-                (false, true) => return CHECK_IT.into(),
-                (false, false) => {}
-            }
-            if crate::voice_actions::runs_program(a) && a.enabled {
-                return RUNS_PROGRAM.into();
-            }
-            if a.enabled {
-                let one = VoiceActions {
-                    items: vec![a.clone()],
-                    ..Default::default()
-                };
-                if let Err(e) = crate::voice_actions::validate(&one) {
-                    return format!("Arrives off: {e}");
-                }
-            }
-            String::new()
-        };
-        let with_edits = |(a, r): (&Action, Row)| match (r.undoes_edits, note(a, &r)) {
-            (true, n) if n.is_empty() => UNDOES_EDITS.into(),
-            (true, n) => format!("{UNDOES_EDITS}. {n}"),
-            (false, n) => n,
-        };
-        incoming.items.iter().zip(rows).map(with_edits).collect()
+        }
+        String::new()
     }
 
     /// The import preview's rows (`murmur_core::plugins_file::Row`), each with
-    /// its `note` ([`Self::import_notes`]), `targets` (the addresses,
-    /// programs and files its steps use) and the `plugin`; one that can't be
-    /// imported offers only Skip.
+    /// its `note` ([`Self::import_note`]), `targets` (the addresses,
+    /// programs and files its steps use), the `plugin` and whether it needs a
+    /// `newer` app; one that can't be imported offers only Skip.
     pub fn import_rows(&self, incoming: &VoiceActions) -> Vec<serde_json::Value> {
         let rows = murmur_core::plugins_file::preview(&self.voice_actions, incoming);
-        let rows = rows.into_iter().zip(self.import_notes(incoming));
-        rows.zip(&incoming.items)
-            .map(|((mut r, note), a)| {
+        rows.into_iter()
+            .zip(&incoming.items)
+            .map(|(mut r, a)| {
+                let note = match (r.undoes_edits, self.import_note(a, &r)) {
+                    (true, n) if n.is_empty() => UNDOES_EDITS.into(),
+                    (true, n) => format!("{UNDOES_EDITS}. {n}"),
+                    (false, n) => n,
+                };
                 let mut targets = Vec::new();
                 for s in &a.steps {
                     match &s.kind {
@@ -856,6 +844,7 @@ impl Prefs {
                 v["note"] = note.into();
                 v["targets"] = targets.into();
                 v["plugin"] = serde_json::to_value(a).unwrap_or_default();
+                v["newer"] = (!a.runnable()).into();
                 v
             })
             .collect()
@@ -896,7 +885,7 @@ impl Prefs {
 
     /// Import a plugins file (D155): merge `incoming` by `choices`
     /// (`murmur_core::plugins_file::merge`), so the result always saves. A
-    /// plugin that can't be saved here is skipped ([`Self::import_notes`]);
+    /// plugin that can't be saved here is skipped ([`Self::import_note`]);
     /// an added one that runs a program arrives off; one whose shortcut is
     /// taken arrives off with none; one that is on but can't run yet (a
     /// phone plugin has no shortcut) arrives off, as a save would (D139). A
@@ -1152,6 +1141,13 @@ mod tests {
         d
     }
 
+    /// The notes of the import preview's rows.
+    fn import_notes(p: &Prefs, file: &VoiceActions) -> Vec<String> {
+        let rows = p.import_rows(file).into_iter();
+        rows.map(|r| r["note"].as_str().unwrap().to_string())
+            .collect()
+    }
+
     #[test]
     fn concurrent_write_json_leaves_valid_json() {
         let d = tmpdir("concurrent-json");
@@ -1211,10 +1207,12 @@ mod tests {
                 plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
                 plugin("va_tasker", "", r#""kind":"tasker""#),
                 plugin("va_cal", "", r#""kind":"system","action":"calendar""#),
+                plugin("va_step", "", r#""kind":"beam""#),
+                plugin("va_trigger", "", r#""kind":"paste""#).replace("hold", "wake_word"),
             ]
             .join(","),
         );
-        let notes = p.import_notes(&file);
+        let notes = import_notes(&p, &file);
         // D170: on with no shortcut: Auto runs it.
         assert_eq!(notes[0], "");
         assert!(
@@ -1227,6 +1225,7 @@ mod tests {
         assert_eq!(notes[4], "");
         assert_eq!(notes[5], crate::voice_actions::PHONE_ONLY);
         assert_eq!(notes[6], crate::voice_actions::PHONE_ONLY);
+        assert_eq!(notes[7..], [crate::voice_actions::NEWER; 2]);
         p.import_plugins(&file, &Default::default()).unwrap();
         let by = |id: &str| p.voice_actions.items.iter().find(|a| a.id == id).cloned();
         assert!(
@@ -1257,7 +1256,7 @@ mod tests {
         let step = format!(r#""kind":"script","path":"{path}""#);
         let mut p = Prefs::default();
         let file = plugins_file(&plugin("va_s", "Ctrl+Alt+S", &step));
-        assert_eq!(p.import_notes(&file), [RUNS_PROGRAM]);
+        assert_eq!(import_notes(&p, &file), [RUNS_PROGRAM]);
         p.import_plugins(&file, &Default::default()).unwrap();
         assert!(!p.voice_actions.items[0].enabled);
         p.voice_actions.items[0].enabled = true;
@@ -1281,7 +1280,8 @@ mod tests {
         let cat = |hook: String| {
             let tasker = plugin("va_t", "", r#""kind":"tasker""#);
             let bad = plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#);
-            plugins_file(&[hook, tasker, bad].join(","))
+            let newer = plugin("va_new", "", r#""kind":"beam""#);
+            plugins_file(&[hook, tasker, bad, newer].join(","))
         };
         let first = cat(hook("in?token=abc123"));
         let mut p = Prefs::default();
@@ -1294,6 +1294,7 @@ mod tests {
             .unwrap()
             .starts_with("Can't import"));
         assert_eq!(rows[2]["choices"], serde_json::json!(["skip"]));
+        assert_eq!(rows[3]["note"], crate::voice_actions::NEWER);
         let take = |p: &mut Prefs, cat: &VoiceActions| {
             let row = p.server_rows(cat).remove(0);
             let a = serde_json::from_value(row["plugin"].clone()).unwrap();
@@ -1311,7 +1312,7 @@ mod tests {
             let mut p = p.clone();
             p.voice_actions.items[0].enabled = true;
             assert_eq!(p.server_rows(new)[0]["note"], note);
-            assert_eq!(p.import_notes(new)[0], note, "a file says the same");
+            assert_eq!(import_notes(&p, new)[0], note, "a file says the same");
             let mut by_file = p.clone();
             let skip = [("va_t".into(), Choice::Skip)].into();
             by_file.import_plugins(new, &skip).unwrap();
@@ -1341,27 +1342,25 @@ mod tests {
         let (hook, meeting) = (plugins_file(&hook), plugins_file(&meeting));
         assert_eq!(meeting.items[0].trigger, Trigger::MeetingEnd);
         let mut p = Prefs::default();
-        assert_eq!(p.import_notes(&meeting), [RUNS_AFTER_MEETINGS]);
+        assert_eq!(import_notes(&p, &meeting), [RUNS_AFTER_MEETINGS]);
         p.import_plugins(&meeting, &Default::default()).unwrap();
         assert!(!p.voice_actions.items[0].enabled);
-        // Also over one that is on: a held plugin, or this one.
-        // The preview says that yours goes off, also when the file's has no
-        // shortcut and so keeps this PC's trigger.
+        // Also over one that is on: a held plugin, or this one. The preview
+        // says that yours goes off. A held one takes the trigger away (D224).
         let both = format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}");
-        let keeps = format!("Runs after your meetings: {REPLACING_IS_OFF}");
         for (saved, file, note) in [
             (&hook, &meeting, &both),
             (&meeting, &meeting, &both),
-            (&meeting, &hook, &keeps),
+            (&meeting, &hook, &CHECK_IT.to_string()),
         ] {
             p.voice_actions = saved.clone();
             assert!(p.voice_actions.items[0].enabled);
-            assert_eq!(p.import_notes(file), [note.as_str()]);
+            assert_eq!(import_notes(&p, file), [note.as_str()]);
             p.import_plugins(file, &Default::default()).unwrap();
             let a = &p.voice_actions.items[0];
-            assert!(a.trigger == Trigger::MeetingEnd && !a.enabled, "{a:?}");
+            assert!(a.trigger == file.items[0].trigger && !a.enabled, "{a:?}");
             // Off already: nothing of yours changes.
-            assert!(!p.import_notes(file)[0].contains(REPLACING_IS_OFF));
+            assert!(!import_notes(&p, file)[0].contains(REPLACING_IS_OFF));
         }
     }
 
