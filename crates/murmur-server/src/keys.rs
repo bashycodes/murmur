@@ -254,7 +254,8 @@ impl KeyStore {
         };
         if changed {
             let mut g = s.lock();
-            s.save_keys(&mut g)?;
+            let keys = g.keys.clone();
+            s.save_keys(&mut g, keys)?;
         }
         Ok(s)
     }
@@ -288,27 +289,23 @@ impl KeyStore {
 
     /// Run a read-modify-write of `keys.json`: under the writers' file
     /// lock, re-read the file (whatever its stamp says), apply `f`, save
-    /// when `f` succeeds. In memory there is no file and no lock.
+    /// when `f` succeeds. This store changes only once the file has. In
+    /// memory there is no file and no lock.
     fn write_locked<T>(
         &self,
         f: impl FnOnce(&mut KeysFile) -> Result<T, KeyError>,
     ) -> Result<T, KeyError> {
         let mut g = self.lock();
-        let _lock = match &self.dir {
+        let (_lock, mut keys) = match &self.dir {
             Some(d) => {
                 let l = lock_file(d).map_err(KeyError::Io)?;
-                let path = d.join(KEYS_FILE);
-                let st = stamp(&path);
-                g.keys = read_json::<KeysFile>(&path)
-                    .map_err(KeyError::Io)?
-                    .unwrap_or_default();
-                g.stamp = st;
-                Some(l)
+                let keys = read_json::<KeysFile>(&d.join(KEYS_FILE)).map_err(KeyError::Io)?;
+                (Some(l), keys.unwrap_or_default())
             }
-            None => None,
+            None => (None, g.keys.clone()),
         };
-        let r = f(&mut g.keys)?;
-        self.save_keys(&mut g).map_err(KeyError::Io)?;
+        let r = f(&mut keys)?;
+        self.save_keys(&mut g, keys).map_err(KeyError::Io)?;
         Ok(r)
     }
 
@@ -540,13 +537,13 @@ impl KeyStore {
         Ok(())
     }
 
-    fn save_keys(&self, g: &mut Inner) -> Result<(), String> {
-        let Some(path) = self.keys_path() else {
-            return Ok(());
-        };
-        g.keys.version = FORMAT_VERSION;
-        write_json(&path, &g.keys)?;
-        g.stamp = stamp(&path);
+    fn save_keys(&self, g: &mut Inner, mut keys: KeysFile) -> Result<(), String> {
+        keys.version = FORMAT_VERSION;
+        if let Some(path) = self.keys_path() {
+            write_json(&path, &keys)?;
+            g.stamp = stamp(&path);
+        }
+        g.keys = keys;
         Ok(())
     }
 }

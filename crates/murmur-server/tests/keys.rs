@@ -10,7 +10,7 @@ use std::process::Command;
 use common::*;
 use murmur_core::config::SessionConfig;
 use murmur_protocol::{ClientMsg, ServerMsg};
-use murmur_server::keys::{KeyStore, KEYS_FILE, OWNER, USAGE_FILE};
+use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, OWNER, USAGE_FILE};
 use murmur_server::Config;
 
 /// A config as an upgraded install has it: `token_file` + a state dir.
@@ -205,4 +205,42 @@ fn keys_cli_add_list_revoke() {
         &["gen-token", "--out", d.path().join("t2").to_str().unwrap()],
     );
     assert!(ok, "{err}");
+}
+
+/// A full or read-only disk: the change fails, and the server goes on with
+/// what `keys.json` still says.
+#[cfg(unix)]
+#[test]
+fn a_change_that_cannot_be_saved_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let store = KeyStore::open(d.path(), Some("owner-token-0123456789")).unwrap();
+    let device = "synthetic-device-id-0001";
+    let (key, secret) = store.sign_in(device, "phone").unwrap();
+    let writable = |yes: bool| {
+        let mode = if yes { 0o700 } else { 0o500 };
+        std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    writable(false);
+    if std::fs::write(d.path().join("probe"), "").is_ok() {
+        eprintln!("skipped: root may write anywhere");
+        return;
+    }
+    let before = store.list();
+    assert!(matches!(
+        store.sign_in(device, "phone"),
+        Err(KeyError::Io(_))
+    ));
+    assert!(matches!(store.add("laptop", false), Err(KeyError::Io(_))));
+    assert!(matches!(
+        store.revoke(&key.name, false),
+        Err(KeyError::Io(_))
+    ));
+    assert_eq!(store.list(), before);
+    assert!(store.authenticate(&secret).is_some(), "still in keys.json");
+    writable(true);
+    let (again, new) = store.sign_in(device, "phone").unwrap();
+    assert_eq!(again.id, key.id);
+    assert!(store.authenticate(&secret).is_none());
+    assert!(store.authenticate(&new).is_some());
 }
