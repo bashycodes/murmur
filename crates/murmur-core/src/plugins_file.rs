@@ -7,13 +7,16 @@
 //! import never deletes: each plugin in the file is new, matches a saved
 //! one by id (an update) or by name (keep both, replace or skip). A plugin
 //! this device can't run is imported all the same; the shell labels it.
+//!
+//! A Murmur server's plugins (D224) are such a file too: [`from_server`]
+//! readies them for the same [`preview`] and [`merge`].
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::actions::{Action, Trigger, VoiceActions, MODEL_VERSION};
+use crate::actions::{Action, StepKind, Trigger, VoiceActions, MODEL_VERSION};
 
 /// `format` of a plugins file.
 pub const FORMAT: &str = "murmur-plugins";
@@ -24,11 +27,24 @@ pub const VERSION: u32 = 1;
 /// Larger than any real plugins file; a bigger one is refused unread.
 pub const MAX_BYTES: usize = 1024 * 1024;
 
+/// The [`Action::extra`] entry of a plugin added from the server (D224): the
+/// server's copy as added, which tells a change there from an edit here. It
+/// stays on the device: no file has it.
+const SERVER_COPY: &str = "server_copy";
+
 const NEWER: &str =
     "This plugins file was made by a newer version of Murmur. Update Murmur to import it.";
 
+fn forget_server(mut va: VoiceActions) -> VoiceActions {
+    for a in &mut va.items {
+        a.extra.remove(SERVER_COPY);
+    }
+    va
+}
+
 /// `voice_actions` as a plugins file (pretty JSON).
 pub fn export(va: &VoiceActions) -> String {
+    let va = forget_server(va.clone());
     let file = json!({"format": FORMAT, "version": VERSION, "voice_actions": va});
     serde_json::to_string_pretty(&file).unwrap_or_default()
 }
@@ -60,7 +76,66 @@ pub fn read(text: &str) -> Result<VoiceActions, String> {
     va.split_sinks();
     va.validate()
         .map_err(|e| format!("The plugins in this file can't be imported: {e}"))?;
-    Ok(va)
+    Ok(forget_server(va))
+}
+
+/// `a` without what is this device's: its switch, shortcut and layout, and
+/// the server's copy.
+fn content(a: &Action) -> Action {
+    let mut a = a.clone();
+    a.enabled = false;
+    a.layout.clear();
+    a.extra.remove(SERVER_COPY);
+    if let Trigger::Hold { chord } = &mut a.trigger {
+        chord.clear();
+    }
+    a
+}
+
+/// `a` and `b` run the same thing and send it to the same place (D224):
+/// they differ only in names, icons and what they tell the AI. The template
+/// counts (D197: a script gets the secret saved for it), and so does every
+/// other entry of a step, also one this build doesn't know.
+fn same_reach(a: &Action, b: &Action) -> bool {
+    let reach = |a: &Action| {
+        let mut a = content(a);
+        for s in &mut a.steps {
+            if let StepKind::Interpret { prompt, .. } = &mut s.kind {
+                prompt.clear();
+            }
+        }
+        (
+            a.trigger, a.template, a.runs_on, a.confirm, a.entry, a.steps,
+        )
+    };
+    reach(a) == reach(b)
+}
+
+/// The server's copy `a` was added as; `None` = not from a server.
+fn server_copy(a: &Action) -> Option<Action> {
+    serde_json::from_value(a.extra.get(SERVER_COPY)?.clone()).ok()
+}
+
+/// The server's plugins (D224) ready to [`preview`] and [`merge`] into
+/// `saved`: off, whatever the file says, each with the server's copy, and one
+/// that is saved here with this device's shortcut and layout.
+pub fn from_server(saved: &VoiceActions, catalogue: &VoiceActions) -> VoiceActions {
+    let mut va = forget_server(catalogue.clone());
+    for a in &mut va.items {
+        let copy = serde_json::to_value(&*a).unwrap_or_default();
+        a.enabled = false;
+        a.extra.insert(SERVER_COPY.into(), copy);
+        let Some(s) = saved.items.iter().find(|s| s.id == a.id) else {
+            continue;
+        };
+        if let (Trigger::Hold { .. }, Trigger::Hold { .. }) = (&a.trigger, &s.trigger) {
+            a.trigger = s.trigger.clone();
+        }
+        if !s.layout.is_empty() {
+            a.layout.clear();
+        }
+    }
+    va
 }
 
 /// How a plugin in the file relates to the saved ones.
@@ -101,7 +176,13 @@ pub struct Row {
     pub existing_name: String,
     /// The default; the first of `choices`.
     pub choice: Choice,
+    /// Only [`Choice::Skip`] for one from the server that is saved here and
+    /// has no update.
     pub choices: Vec<Choice>,
+    /// Replace switches off the saved one, which is on.
+    pub switches_off: bool,
+    /// Replace undoes what was changed here in one from the server.
+    pub undoes_edits: bool,
 }
 
 fn same_name(a: &str, b: &str) -> bool {
@@ -133,7 +214,19 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
         .iter()
         .map(|a| {
             let (m, s) = matching(saved, a);
-            let cs = choices(m);
+            let mut cs = choices(m);
+            let mut undoes_edits = false;
+            let from_server = a.extra.contains_key(SERVER_COPY);
+            if let Some(s) = s.filter(|_| from_server && m == Match::SameId) {
+                let (new, mine) = (content(a), content(s));
+                let added = server_copy(s).map(|c| content(&c));
+                if mine == new || added.as_ref() == Some(&new) {
+                    cs = vec![Choice::Skip];
+                } else {
+                    undoes_edits = added != Some(mine);
+                }
+            }
+            let replace = cs.contains(&Choice::Replace);
             Row {
                 id: a.id.clone(),
                 name: a.name.clone(),
@@ -142,6 +235,8 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
                 existing_name: s.map(|s| s.name.clone()).unwrap_or_default(),
                 choice: cs[0],
                 choices: cs,
+                switches_off: replace && s.is_some_and(|s| s.enabled && !replaced(s, a).enabled),
+                undoes_edits,
             }
         })
         .collect()
@@ -151,9 +246,12 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
 /// name, but this device's bits stay: the switch, the shortcut when the
 /// file has none (a phone plugin has no chord), the graph layout when the
 /// file has none, and fields only this device's build wrote.
+///
+/// The person switches it on again when it now runs or sends elsewhere
+/// (D224), when it starts by itself after a meeting (D217), and when it is
+/// the first copy from the server.
 fn replaced(local: &Action, file: &Action) -> Action {
     let mut a = file.clone();
-    a.enabled = local.enabled;
     if matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty()) {
         a.trigger = local.trigger.clone();
     }
@@ -164,15 +262,20 @@ fn replaced(local: &Action, file: &Action) -> Action {
     for (k, v) in &local.extra {
         a.extra.entry(k.clone()).or_insert_with(|| v.clone());
     }
+    let first = file.extra.contains_key(SERVER_COPY)
+        && (local.id != file.id || !local.extra.contains_key(SERVER_COPY));
+    a.enabled =
+        local.enabled && !first && a.trigger != Trigger::MeetingEnd && same_reach(local, &a);
     a
 }
 
 /// `saved` with `incoming` merged in: each plugin by its choice in `chosen`
 /// (by file id; missing = the preview's default). Nothing saved is dropped
 /// except one a Replace puts the file's plugin in place of. One that starts
-/// when a meeting ends always arrives off (D217). Returns the new
-/// block and the ids it took from the file, each with what was done
-/// (`Replace` only when a saved plugin was replaced).
+/// when a meeting ends always arrives off (D217), and a replaced one goes off
+/// when it now runs or sends elsewhere (D224). Returns the new block and the
+/// ids it took from the file, each with what was done (`Replace` only when a
+/// saved plugin was replaced).
 pub fn merge(
     saved: &VoiceActions,
     incoming: &VoiceActions,
@@ -199,18 +302,14 @@ pub fn merge(
             }
             // Add, keep both, or a replace whose saved plugin an earlier one already took.
             _ => {
-                out.items.push(a.clone());
+                let mut a = a.clone();
+                // D217: it runs by itself and gets whole meetings, so the
+                // user switches it on here.
+                a.enabled &= a.trigger != Trigger::MeetingEnd;
+                out.items.push(a);
                 Choice::Add
             }
         };
-        // D217: it runs by itself and gets whole meetings, so the user
-        // switches it on here, also when it replaces one that was on.
-        let i = at
-            .filter(|_| done == Choice::Replace)
-            .unwrap_or(out.items.len() - 1);
-        if out.items[i].trigger == Trigger::MeetingEnd {
-            out.items[i].enabled = false;
-        }
         taken.push((a.id.clone(), done));
     }
     out.validate()?;
@@ -402,6 +501,186 @@ mod tests {
         assert!(merge(&newer, &incoming, &BTreeMap::new())
             .unwrap_err()
             .contains("newer version"));
+    }
+
+    /// D224: a script, a webhook behind the AI, and a paste, all on.
+    fn catalogue() -> VoiceActions {
+        let file = r#"{"format": "murmur-plugins", "version": 1, "voice_actions": {"v": 1, "items": [
+      {"id": "va_c1", "name": "Agent", "enabled": true, "icon": "bolt",
+       "trigger": {"kind": "hold", "chord": "Ctrl+Alt+A"}, "entry": ["s"],
+       "steps": [{"id": "s", "kind": "script", "path": "C:\\Tools\\a.py", "env": {"MURMUR_MODE": "a"}, "next": []}]},
+      {"id": "va_c2", "name": "Add a task", "enabled": true, "use_when": "A task.",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["ai"], "layout": {"ai": {"x": 1, "y": 2}},
+       "steps": [{"id": "ai", "kind": "interpret", "prompt": "A task.", "fields": [{"name": "title"}], "next": ["s"]},
+         {"id": "s", "kind": "webhook", "url": "https://hooks.example.com/in?token=abc123", "body": "{\"t\":\"{{fields.title}}\"}", "next": []}]},
+      {"id": "va_c3", "name": "Type it", "enabled": true,
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["s"],
+       "steps": [{"id": "s", "kind": "paste", "next": []}]}]}}"#;
+        read(file).unwrap()
+    }
+
+    /// `saved` with every plugin of `cat` added or updated from the server.
+    fn take(saved: &VoiceActions, cat: &VoiceActions) -> VoiceActions {
+        let incoming = from_server(saved, cat);
+        merge(saved, &incoming, &BTreeMap::new()).unwrap().0
+    }
+
+    fn switches(va: &VoiceActions) -> Vec<bool> {
+        va.items.iter().map(|a| a.enabled).collect()
+    }
+
+    /// `va` with one entry of a plugin changed, by JSON pointer.
+    fn with(va: &VoiceActions, i: usize, at: &str, v: Value) -> VoiceActions {
+        let mut va = va.clone();
+        let mut a = serde_json::to_value(&va.items[i]).unwrap();
+        let (parent, key) = at.rsplit_once('/').unwrap();
+        a.pointer_mut(parent).unwrap()[key] = v;
+        va.items[i] = serde_json::from_value(a).unwrap();
+        va
+    }
+
+    fn all_on(mut va: VoiceActions) -> VoiceActions {
+        va.items.iter_mut().for_each(|a| a.enabled = true);
+        va
+    }
+
+    /// The changes that decide what runs or where text goes, and those that
+    /// don't: (plugin, entry, value).
+    fn reaching() -> Vec<(usize, &'static str, Value)> {
+        vec![
+            (0, "/steps/0/path", json!("C:\\Tools\\b.py")),
+            (0, "/steps/0/env", json!({"MURMUR_MODE": "b"})),
+            (
+                1,
+                "/steps/1/url",
+                json!("https://hooks.example.com/in?token=other"),
+            ),
+            (1, "/steps/1/body", json!(r#"{"t":"{{text}}"}"#)),
+            (1, "/steps/1/headers", json!({"X-To": "other"})),
+            (
+                1,
+                "/steps/0/fields",
+                json!([{"name": "title", "contact": true}]),
+            ),
+            (1, "/entry", json!(["s"])),
+            (1, "/runs_on", json!("selection")),
+            (0, "/template", json!("agent")),
+            (
+                2,
+                "/steps",
+                json!([{"id": "s", "kind": "popup", "next": []}]),
+            ),
+        ]
+    }
+
+    fn harmless() -> Vec<(usize, &'static str, Value)> {
+        vec![
+            (0, "/name", json!("Start my agent")),
+            (0, "/icon", json!("alarm")),
+            (0, "/trigger/chord", json!("Ctrl+Alt+Z")),
+            (1, "/use_when", json!("Something to do.")),
+            (1, "/steps/0/prompt", json!("Something to do.")),
+            (1, "/layout", json!({"ai": {"x": 5, "y": 6}})),
+            (2, "/enabled", json!(false)),
+        ]
+    }
+
+    #[test]
+    fn plugins_from_the_server_arrive_off() {
+        let added = take(&VoiceActions::default(), &catalogue());
+        assert_eq!(switches(&added), [false; 3]);
+        assert_eq!(added.items[1].name, "Add a task");
+        // Also over one of the same name, and over one that came by a file.
+        let mut mine = all_on(catalogue());
+        mine.items[0].id = "va_mine".into();
+        let cat = catalogue();
+        let incoming = from_server(&mine, &cat);
+        let rows = preview(&mine, &incoming);
+        assert_eq!(rows[0].matches, Match::SameName);
+        assert!(rows.iter().all(|r| r.switches_off || r.choices.len() == 1));
+        let (m, _) = merge(
+            &mine,
+            &incoming,
+            &[("va_c1".into(), Choice::Replace)].into(),
+        )
+        .unwrap();
+        assert!(!m.items[0].enabled);
+    }
+
+    #[test]
+    fn an_update_that_runs_or_sends_elsewhere_goes_off() {
+        let cat = catalogue();
+        let mine = all_on(take(&VoiceActions::default(), &cat));
+        let update = |(i, at, v): (usize, &str, Value), off: bool| {
+            let new = with(&cat, i, at, v);
+            for incoming in [from_server(&mine, &new), read(&export(&new)).unwrap()] {
+                let row = &preview(&mine, &incoming)[i];
+                assert_eq!(row.switches_off, off, "{at}");
+                assert!(!row.undoes_edits, "{at}");
+                let (m, _) = merge(&mine, &incoming, &BTreeMap::new()).unwrap();
+                assert_eq!(m.items[i].enabled, !off, "{at}");
+                let others = m.items.iter().enumerate().filter(|(n, _)| *n != i);
+                assert!(others.into_iter().all(|(_, a)| a.enabled), "{at}");
+            }
+        };
+        reaching().into_iter().for_each(|c| update(c, true));
+        harmless().into_iter().for_each(|c| update(c, false));
+        // D217: one that now starts by itself, and one that always did.
+        update((0, "/trigger", json!({"kind": "meeting_end"})), true);
+        // Off stays off.
+        let off = take(&VoiceActions::default(), &cat);
+        let new = with(&cat, 0, "/name", json!("Start my agent"));
+        assert_eq!(switches(&take(&off, &new)), [false; 3]);
+    }
+
+    #[test]
+    fn an_update_is_offered_only_for_a_change_on_the_server() {
+        let cat = catalogue();
+        let mut mine = all_on(take(&VoiceActions::default(), &cat));
+        let row = |mine: &VoiceActions, cat: &VoiceActions| {
+            let r = preview(mine, &from_server(mine, cat)).remove(1);
+            (r.choice, r.undoes_edits)
+        };
+        assert_eq!(row(&mine, &cat), (Choice::Skip, false), "as added");
+        // This device's shortcut and layout are no edit, and the update keeps them.
+        mine.items[1].trigger = Trigger::Hold {
+            chord: "Ctrl+Alt+T".into(),
+        };
+        mine = with(&mine, 1, "/layout", json!({"ai": {"x": 9, "y": 9}}));
+        let new = with(&cat, 1, "/name", json!("New task"));
+        assert_eq!(row(&mine, &cat), (Choice::Skip, false));
+        assert_eq!(row(&mine, &new), (Choice::Replace, false));
+        let updated = take(&mine, &new);
+        assert_eq!(updated.items[1].name, "New task");
+        assert_eq!(updated.items[1].trigger.chord(), "Ctrl+Alt+T");
+        assert_eq!(updated.items[1].layout, mine.items[1].layout);
+        assert_eq!(row(&updated, &new), (Choice::Skip, false), "taken");
+        // An edit here: nothing to offer until the server's copy changes,
+        // and then the preview says it goes.
+        mine.items[1].name = "My tasks".into();
+        assert_eq!(row(&mine, &cat), (Choice::Skip, false));
+        assert_eq!(take(&mine, &cat).items[1].name, "My tasks");
+        assert_eq!(row(&mine, &new), (Choice::Replace, true));
+        // The same edit on both sides is no update.
+        mine.items[1].name = "New task".into();
+        assert_eq!(row(&mine, &new), (Choice::Skip, false));
+    }
+
+    #[test]
+    fn the_servers_copy_stays_on_the_device() {
+        let mine = take(&VoiceActions::default(), &catalogue());
+        let saved = serde_json::to_string(&mine).unwrap();
+        assert!(saved.contains(SERVER_COPY));
+        let again: VoiceActions = serde_json::from_str(&saved).unwrap();
+        assert_eq!(again, mine, "saved with the settings");
+        assert!(!export(&mine).contains(SERVER_COPY));
+        // Nor does a file bring one in, or hide an update with it.
+        let mut file: Value = serde_json::from_str(&export(&mine)).unwrap();
+        file["voice_actions"]["items"][0][SERVER_COPY] = json!({"id": "x"});
+        assert!(!export(&read(&file.to_string()).unwrap()).contains(SERVER_COPY));
+        assert!(!read(&file.to_string()).unwrap().items[0]
+            .extra
+            .contains_key(SERVER_COPY));
     }
 
     /// D181: 2.0 keeps format version 1, so a file a 1.16 phone exported
