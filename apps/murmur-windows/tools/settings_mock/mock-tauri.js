@@ -625,6 +625,13 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       m.title = title.trim() || undefined;
       window.__emit("meetings:changed", meetingView);
     },
+    // D221: the Context box.
+    meeting_set_context: ({ id, context }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      m.context = context.trim() || undefined;
+      window.__emit("meetings:changed", meetingView);
+    },
     meeting_copy: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "this meeting no longer exists";
@@ -660,10 +667,11 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (!m) throw "this meeting no longer exists";
       if (m.status !== "done") throw "this meeting has no transcript yet";
       m.summary = { ...(m.summary ?? { v: 1, text: "", action_items: [], made_ms: 0 }), status: "pending" };
+      const context = m.context;
       meetingView = { ...meetingView, summarising: id };
       window.__emit("meetings:changed", meetingView);
       setTimeout(() => {
-        m.summary = { ...m.summary, status: "done", text: m.summary.text || "A mock summary.", made_ms: Date.now() };
+        m.summary = { ...m.summary, status: "done", text: m.summary.text || "A mock summary.", context, made_ms: Date.now() };
         meetingView = { ...meetingView, summarising: null };
         window.__emit("meetings:changed", meetingView);
       }, 800);

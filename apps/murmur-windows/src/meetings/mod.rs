@@ -97,8 +97,8 @@ pub type SummaryPrompt = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct Summaries {
     pub engine: SummaryEngine,
     pub prompt: SummaryPrompt,
-    /// Call timeout and the dictation flag to yield to; `cancel` and
-    /// `prompt` are replaced per job.
+    /// Call timeout and the dictation flag to yield to; `cancel`, `prompt`
+    /// and `context` are replaced per job.
     pub options: murmur_core::summary::Options,
 }
 
@@ -609,6 +609,7 @@ impl Inner {
         let opts = murmur_core::summary::Options {
             cancel,
             prompt: (summaries.prompt)(),
+            context: m.context.clone(),
             ..summaries.options.clone()
         };
         let result = murmur_core::summary::summarise((summaries.engine)(), &input, &opts);
@@ -629,6 +630,9 @@ impl Inner {
                             engine: Some(r.engine.clone()),
                             model: r.model.clone(),
                             prompt_ignored: r.prompt_ignored,
+                            // As sent: the box may have been edited since.
+                            context: m.context.clone().filter(|_| !r.context_ignored),
+                            context_ignored: r.context_ignored,
                             error: None,
                             made_ms: (self.wall)(),
                         };
@@ -661,23 +665,19 @@ impl Inner {
     }
 
     fn run_job(&self, id: &str) {
-        let Some(mut m) = self.store.get(id) else {
-            return;
-        };
-        if m.status == Status::Done {
-            return;
-        }
-        {
+        let m = {
+            // Read under the lock too: the page may be saving the context.
             let _io = self.io.lock().unwrap();
-            if self.store.get(id).is_none() {
+            let Some(mut m) = self.store.get(id).filter(|m| m.status != Status::Done) else {
                 return;
-            }
+            };
             m.status = Status::Transcribing;
             m.error = None;
             if let Err(e) = self.store.save(&m) {
                 self.log(&format!("save {id}: {e}"));
             }
-        }
+            m
+        };
         *self.job.lock().unwrap() = Some(Progress {
             id: id.to_string(),
             percent: 0.0,
@@ -954,6 +954,8 @@ impl Meetings {
             .ok_or("no meeting is being recorded")?;
         drop(a.capture);
         let rec = a.recorder.stop();
+        // The page may be saving the context: the click on Stop leaves its box.
+        let io = i.io.lock().unwrap();
         let mut m = i.store.get(&a.id).unwrap_or(Meeting {
             id: a.id.clone(),
             started_ms: a.started_ms,
@@ -976,6 +978,7 @@ impl Meetings {
             }
         }
         i.store.save(&m)?;
+        drop(io);
         if m.status == Status::Transcribing {
             i.enqueue(a.id.clone());
         } else {
@@ -1018,6 +1021,22 @@ impl Meetings {
             let mut m = i.store.get(id).ok_or("no such meeting")?;
             let t: String = title.trim().chars().take(store::TITLE_MAX).collect();
             m.title = (!t.is_empty()).then_some(t);
+            i.store.save(&m)?;
+        }
+        i.notify();
+        Ok(())
+    }
+
+    /// D221: what the user wrote about the meeting, for its next summary;
+    /// blank = nothing. Any time, also while it records or is summarised;
+    /// the summary there is stays.
+    pub fn set_context(&self, id: &str, text: &str) -> Result<(), String> {
+        murmur_core::summary::check_context(text)?;
+        let i = &self.inner;
+        {
+            let _io = i.io.lock().unwrap();
+            let mut m = i.store.get(id).ok_or("no such meeting")?;
+            m.context = Some(text.trim().to_string()).filter(|t| !t.is_empty());
             i.store.save(&m)?;
         }
         i.notify();

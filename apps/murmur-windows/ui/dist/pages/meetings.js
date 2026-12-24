@@ -10,8 +10,10 @@
 // tabs, Transcript (first) and Summary, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
 // language, while its audio is kept. The search box filters the list
-// (`meeting_list`) and marks its matches in the open meeting.
+// (`meeting_list`) and marks its matches in the open meeting. The Summary
+// tab's Context box (D221) saves while typing; the next summary uses it.
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
+import { Drafts } from "../lib/drafts.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { languageNames } from "../lib/model-pages.js";
@@ -94,6 +96,8 @@ const TEMPLATE = `
       <div class="lw-mt-turns" id="mt_turns"></div>
     </div>
     <div class="lw-mt-panel lw-mt-summary" role="tabpanel" id="mt_panel_summary" aria-labelledby="mt_tab_summary" tabindex="0" hidden>
+      <label for="mt_context" class="lw-mt-summary-sub">Context</label>
+      <textarea id="mt_context" class="fl-input lw-mt-context" rows="2" maxlength="1000" dir="auto" placeholder="What it was about and who was there"></textarea>
       <div class="lw-mt-summary-head">
         <span class="lw-mt-summary-by" id="mt_summary_by"></span>
         <span class="lw-mt-grow"></span>
@@ -407,6 +411,32 @@ export function summaryCopyText(s) {
     const items = s.action_items.map((t) => `- ${t}`).join("\n");
     return [s.text.trim(), items && `Action items:\n${items}`].filter(Boolean).join("\n\n");
 }
+/** Who wrote the summary, and what of the user's it was written without: an
+ *  older server's own prompt (D216), or the text now in the Context box. */
+export function summaryByText(by, s, context) {
+    const other = (s.context ?? "") !== (context ?? "");
+    const missed = [s.prompt_ignored && "with its own prompt", other && s.context_ignored && "without your context"].filter(Boolean);
+    const before = other && !s.context_ignored ? ", before the context changed" : "";
+    return `by ${by}${before}${missed.length ? `, ${missed.join(" and ")}. Update it to use yours.` : ""}`;
+}
+/** What was typed in the Context box, by meeting. Nothing else writes a
+ *  context, so it wins over any read of the file. `false` = not saved. */
+const contexts = new Drafts(async (id, context) => {
+    try {
+        await invoke("meeting_set_context", { id, context });
+        return true;
+    }
+    catch (e) {
+        say(String(e), false);
+        return false;
+    }
+});
+function showContext(m) {
+    const box = $("mt_context");
+    const text = contexts.typed(m.id) ?? m.context ?? "";
+    if (box.value !== text)
+        box.value = text;
+}
 let shownSummary;
 function showSummary(m) {
     const s = m.summary;
@@ -419,10 +449,7 @@ function showSummary(m) {
     st.textContent = state;
     st.hidden = !state;
     st.classList.toggle("is-err", s?.status === "failed" && !running);
-    $("mt_summary_by").textContent =
-        s?.status === "done" && s.engine
-            ? `by ${summaryBy(s.engine)}${s.prompt_ignored ? ", with its own prompt. Update it to use yours." : ""}`
-            : "";
+    $("mt_summary_by").textContent = s?.status === "done" && s.engine ? summaryByText(summaryBy(s.engine), s, contexts.typed(m.id)?.trim() ?? m.context) : "";
     showMarked($("mt_summary_text"), s?.text ?? "");
     const items = (s?.action_items ?? []).map((t) => {
         const li = el("li");
@@ -518,6 +545,7 @@ function showDetail(m) {
         turns.push(el("p", "lw-mt-note", "Nothing was said in this meeting."));
     }
     $("mt_turns").replaceChildren(...turns);
+    showContext(m);
     showSummary(m);
     showMatches();
 }
@@ -649,6 +677,8 @@ async function setLanguage(id, language) {
     await refresh();
 }
 async function regenerate(id) {
+    if (!(await contexts.save(id)))
+        return;
     $("mt_regen").disabled = true;
     try {
         await invoke("meeting_summarise", { id });
@@ -757,6 +787,9 @@ export const meetingsPage = {
             if (e.key === "Enter")
                 title.blur();
         });
+        const context = $("mt_context");
+        context.addEventListener("input", () => openId && contexts.type(openId, context.value));
+        context.addEventListener("change", () => openId && void contexts.save(openId));
         wireTabs();
         let searchTimer = 0;
         const runSearch = () => {

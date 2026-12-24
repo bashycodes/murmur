@@ -322,6 +322,16 @@ pub(super) fn meeting_rename(
     meetings_of(&state)?.rename(&id, &title)
 }
 
+/// D221: the text of the meeting's Context box ("" = none).
+#[tauri::command]
+pub(super) fn meeting_set_context(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    context: String,
+) -> Result<(), String> {
+    meetings_of(&state)?.set_context(&id, &context)
+}
+
 /// The transcript as "[m:ss] Me: …" lines, on the clipboard.
 #[tauri::command]
 pub(super) fn meeting_copy(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {

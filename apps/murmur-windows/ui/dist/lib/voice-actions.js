@@ -282,7 +282,7 @@ export function actionStatus(a) {
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
     if (meeting) {
-        const what = s.kind === "script" ? `gives everything, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
+        const what = s.kind === "script" ? `gives everything but its Context, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
         return { ready: true, text: `On: starts once after each meeting. ${ai ? `Asks AI, then ${what}` : cap(what)}.` };
     }
     // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.

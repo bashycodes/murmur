@@ -183,7 +183,7 @@ test("a webhook after a meeting says what it sends: what its Body names, the tra
   assert.equal(says(undefined, ai), "Asks AI, then sends the title, start time, summary, action items, AI fields and send time");
   assert.equal(says('{"t": "{{fields.topic}}"}', ai), "Asks AI, then sends the AI fields");
   const script = says(undefined, { primary: { kind: "script", url: "", path: "C:\\x\\note.py" } });
-  assert.equal(script, "Gives everything, the transcript too, to note.py.");
+  assert.equal(script, "Gives everything but its Context, the transcript too, to note.py.");
 });
 
 test("a webhook's body goes with its URL when the output changes kind (D217)", () => {
