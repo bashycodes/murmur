@@ -321,8 +321,9 @@ pub fn json_capped(resp: Response, cap: usize) -> Result<serde_json::Value, Clou
     }
     let mut b = Vec::new();
     resp.take(cap as u64 + 1).read_to_end(&mut b).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::TimedOut
-            || e.to_string().to_ascii_lowercase().contains("timed out")
+        // The request's own timer: only the error inside says so.
+        let inner = e.get_ref().and_then(|e| e.downcast_ref());
+        if e.kind() == std::io::ErrorKind::TimedOut || inner.is_some_and(reqwest::Error::is_timeout)
         {
             CloudError::Timeout
         } else {

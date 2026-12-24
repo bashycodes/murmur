@@ -1,6 +1,6 @@
 //! A call the app stops itself (a dictation needs the engine, Esc, a deleted
 //! meeting) is no failure of the provider: the router's circuit stays closed
-//! and the next call goes out. Over the real router gates and cleaners, on a
+//! and the next call goes out. A refusal that still arrives is one. Over the real router gates and cleaners, on a
 //! mock OpenRouter and the user's own AI server.
 
 mod common;
@@ -135,6 +135,30 @@ fn a_stopped_call_leaves_the_circuit_closed() {
                 assert_eq!(usage.cost_usd, None, "{what}: nothing was sent");
             }
             assert_eq!(ask(&c).as_deref(), Ok("x"), "{what}: the next call");
+        }
+    }
+}
+
+/// The provider's own answer counts, also when it comes after the stop.
+#[test]
+fn a_refusal_after_a_stop_still_opens_it() {
+    for (provider, commands) in ENGINES {
+        for status in [401, 402, 429] {
+            let what = format!("{provider:?}, commands {commands}, {status}");
+            let refused = Reply::json(status, serde_json::json!({"error": {"message": "no"}}));
+            let (k, c) = engine(provider, commands, refused.delayed(TIME / 2));
+            let flag = Arc::new(AtomicBool::new(false));
+            let (c2, abort) = (c.clone(), AbortFlag(Some(flag.clone())));
+            let call = std::thread::spawn(move || {
+                c2.clean_metered(&prompt(), Instant::now() + 5 * TIME, &abort)
+                    .0
+            });
+            std::thread::sleep(TIME / 4);
+            flag.store(true, Ordering::SeqCst);
+            let e = call.join().unwrap().unwrap_err();
+            assert_ne!(e.code(), "timeout", "{what}");
+            assert!(ask(&c).is_err(), "{what}");
+            assert_eq!(k.srv.count(), 1, "{what}: nothing more was sent");
         }
     }
 }

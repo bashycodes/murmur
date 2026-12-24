@@ -173,8 +173,8 @@ engine that produced the transcript. On the client and cloud-STT routes, the rou
 `RoutedCleaner(OpenRouter gate, on-device LLM)` per `cleanup_order`. The server route keeps
 its own pipeline and never calls cloud cleanup (no egress, D17 I6). The gate re-checks C1 for
 cleanup on every call (toggle, order, cleanup consent, key, circuit, budget). It refuses fast,
-so the on-device LLM or the deterministic text is used. A call its caller stopped before the
-deadline (D217) never opens the circuit. The cloud call has a hard
+so the on-device LLM or the deterministic text is used. The timeout of a call its caller
+stopped before the deadline (D217) never opens the circuit. The cloud call has a hard
 `cleanup.timeout_ms` (2500 ms) and its stream is cancelled at the deadline. Details: "Changelog
 for shells", D28 entry.
 

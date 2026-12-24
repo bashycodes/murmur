@@ -11,9 +11,9 @@
 //! owner's own and never budget-gated) — and refuses *fast* (`CleanError::Unavailable`) so a
 //! `RoutedCleaner` can use the on-device LLM or the deterministic text.
 //! After the call it records the exact `usage.cost` (or the estimate, when
-//! a generation exists but reported no cost) and feeds the circuit. A call
-//! its caller stopped ([`watched`]) is no failure of the provider: only its
-//! cost counts.
+//! a generation exists but reported no cost) and feeds the circuit. The
+//! timeout of a call its caller stopped ([`watched`]) is no failure of the
+//! provider: only its cost counts.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -69,7 +69,7 @@ const CANCEL_POLL: Duration = Duration::from_millis(20);
 /// so: a caller that gives up at `deadline` raises it too, and that is a real
 /// timeout. So it is watched while the call runs, as a call that is still
 /// waiting for the provider may only end at its deadline.
-pub(crate) fn watched<T: Send>(
+fn watched<T: Send>(
     deadline: Instant,
     cancel: &AbortFlag,
     call: impl FnOnce() -> T + Send,
@@ -226,7 +226,8 @@ impl Gate {
                         st.circuit = Circuit::new(true);
                     }
                 }
-                Err(_) if stopped => {}
+                // The stop's own timeout; any other error is the provider's.
+                Err(e) if stopped && e.code() == Failure::Timeout.as_str() => {}
                 Err(e) => {
                     if let Some(f) = failure_from_str(e.code()) {
                         st.circuit.record_failure(f, now);

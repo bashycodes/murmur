@@ -130,10 +130,11 @@ The step's text (`{{text}}`) is the summary. A webhook's Body can also use:
 
 For example `{"title": "{{fields.meeting.title}}", "notes": "{{text}}"}`; keep
 each value inside quotes. With no Body a webhook gets the title, start,
-summary and action items, in the JSON's `fields` (`"meeting.title": …`). The
-transcript is sent only when the Body names it. A script runs on your PC and
-gets all of them, the transcript too, on stdin. An Ask AI step reads the
-title, start, summary and action items, not the transcript.
+summary and action items, in the JSON's `fields` (`"meeting.title": …`), and
+the send time (`"time"`). The transcript is sent only when the Body names it.
+A script runs on your PC and gets all of them, the transcript too, on stdin.
+An Ask AI step reads the title, start, summary and action items, not the
+transcript.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it
 shorter", "turn this into bullet points". The selection is replaced with
