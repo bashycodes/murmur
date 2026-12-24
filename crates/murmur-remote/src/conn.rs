@@ -331,6 +331,8 @@ impl Conn {
         let close_reason = st.close_reason.take();
         let last_busy = st.last_busy;
         let cleaned = std::mem::take(&mut st.cleaned);
+        // The server is closing: its reason counts for this session too.
+        let error = st.error.take().filter(|e| e.fatal);
         *st = State {
             sid: Some(sid),
             started_at: Some(Instant::now()),
@@ -338,6 +340,7 @@ impl Conn {
             close_reason,
             last_busy,
             cleaned,
+            error,
             ..Default::default()
         };
         drop(st);
@@ -390,6 +393,16 @@ impl Conn {
         self.st.lock().unwrap().last_busy
     }
 
+    /// Why a closed connection ended: what the server said last (a revoked
+    /// key, D227), else a lost connection.
+    fn closed_error(st: &State) -> BackendError {
+        if let Some(e) = st.error.as_ref().filter(|e| e.fatal) {
+            return BackendError::new(failure_for_code(&e.code), e.message.clone());
+        }
+        let why = st.close_reason.as_deref().unwrap_or("connection closed");
+        BackendError::new(Failure::Disconnected, why)
+    }
+
     /// Errors that end the current session.
     fn session_error(st: &State) -> Option<BackendError> {
         let e = st.error.as_ref()?;
@@ -416,11 +429,7 @@ impl Conn {
             return None;
         }
         if self.is_closed() {
-            let why = st
-                .close_reason
-                .clone()
-                .unwrap_or_else(|| "connection closed".into());
-            return Some(BackendError::new(Failure::Disconnected, why));
+            return Some(Self::closed_error(&st));
         }
         if let Some(e) = Self::session_error(&st) {
             return Some(e);
@@ -452,11 +461,7 @@ impl Conn {
                 return Ok(r);
             }
             if self.is_closed() {
-                let why = st
-                    .close_reason
-                    .clone()
-                    .unwrap_or_else(|| "connection closed".into());
-                return Err(BackendError::new(Failure::Disconnected, why));
+                return Err(Self::closed_error(&st));
             }
             if let Some(e) = Self::session_error(&st) {
                 return Err(e);
@@ -497,11 +502,7 @@ impl Conn {
                 break Ok(c);
             }
             if self.is_closed() {
-                let why = st
-                    .close_reason
-                    .clone()
-                    .unwrap_or_else(|| "connection closed".into());
-                break Err(BackendError::new(Failure::Disconnected, why));
+                break Err(Self::closed_error(&st));
             }
             let now = Instant::now();
             if now >= deadline {

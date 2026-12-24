@@ -222,12 +222,11 @@ impl Backend for RemoteBackend {
         }
         for chunk in pcm.chunks(MAX_FRAME_BYTES / 2) {
             if !s.conn.try_send(Outgoing::Audio(encode_pcm(chunk))) {
-                let why = if s.conn.is_closed() {
-                    "connection closed"
-                } else {
-                    "writer queue full"
-                };
-                s.failed = Some(BackendError::new(Failure::Disconnected, why));
+                // A closed connection says itself why (`session_failure`).
+                if !s.conn.is_closed() {
+                    let why = "writer queue full";
+                    s.failed = Some(BackendError::new(Failure::Disconnected, why));
+                }
                 return false;
             }
         }

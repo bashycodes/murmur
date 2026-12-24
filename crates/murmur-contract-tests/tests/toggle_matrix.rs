@@ -202,6 +202,50 @@ fn matrix_on_on_bad_token_auth_failed_not_retried() {
     remote_ok(&dictate(&k.router).1);
 }
 
+/// D227: the key is revoked while the app keeps its connection open. The
+/// next dictation says the key was refused, and nothing reconnects after it.
+#[test]
+fn matrix_on_on_key_revoked_between_dictations_is_auth_failed() {
+    let k = rig(true, true);
+    remote_ok(&dictate(&k.router).1);
+    k.server.keys().revoke("owner", true).unwrap();
+    std::thread::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500));
+    assert_eq!(k.server.connections(), 1, "nobody reconnected by itself");
+    let (_, r) = dictate(&k.router);
+    assert_eq!(engine(&r), ("remote".into(), Some("auth_failed".into())));
+    failed_naming(&k.asr, &r, "the Murmur server, which refused the key");
+    assert!(dictate(&k.router).0.is_err() && !k.router.prewarm());
+    assert_eq!(k.server.connections(), 2, "asked once, then not again");
+}
+
+/// D227: revoked in the middle of a dictation: that one still comes out. One
+/// that runs into the server's limit says why it stopped.
+#[test]
+fn matrix_on_on_key_revoked_mid_dictation() {
+    let revoke = |k: &Rig| {
+        k.server.keys().revoke("owner", true).unwrap();
+        std::thread::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500));
+    };
+    let k = rig(true, true);
+    remote_ok(&dictate_with(&k.router, || revoke(&k)).1);
+    let (_, r) = dictate(&k.router);
+    assert_eq!(engine(&r).1.as_deref(), Some("auth_failed"));
+
+    let mut cfg = server_cfg(mock_model(TEXT));
+    cfg.max_session_s = 1;
+    let server = spawn_server(cfg);
+    let (asr, core) = local();
+    let router = hybrid_router(router_config(server.addr(), true, true), Some(core));
+    let k = Rig {
+        server,
+        asr,
+        router,
+    };
+    let (_, r) = dictate_with(&k.router, || revoke(&k));
+    assert_eq!(engine(&r).1.as_deref(), Some("auth_failed"), "{r:?}");
+    failed_naming(&k.asr, &r, "the Murmur server, which refused the key");
+}
+
 #[test]
 fn matrix_on_on_prefer_client_uses_local() {
     let k = rig_cfg(true, true, |c| c.prefer = Prefer::Client);
