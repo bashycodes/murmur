@@ -186,6 +186,18 @@ test("a webhook after a meeting says what it sends: what its Body names, the tra
   assert.equal(script, "Gives everything but its Context, the transcript too, to note.py.");
 });
 
+test("the import preview says what a plugin for after meetings sends, also when it is off (D224)", async () => {
+  const { meetingDoes } = await import("../dist/lib/voice-actions.js");
+  const held = fromLinear(linear({ enabled: false }), { id: "va_1" });
+  const a = { ...held, trigger: { kind: MEETING_END } };
+  assert.equal(meetingDoes(a), "Sends the title, start time, summary, action items and send time to https://hooks.example.com/in");
+  assert.equal(statusOf({ ...a, enabled: true }).text, `On: starts once after each meeting. ${meetingDoes(a)}.`);
+  assert.equal(meetingDoes(held), "", "one that is held");
+  const bare = (primary) => meetingDoes({ ...fromLinear(linear({ primary }), { id: "va_1" }), trigger: { kind: MEETING_END } });
+  assert.match(bare(hook("")), / to a webhook$/);
+  assert.equal(bare(PASTE), "", "it can't run after a meeting");
+});
+
 test("a webhook's body goes with its URL when the output changes kind (D217)", () => {
   const a = addStep({ ...fromLinear(linear(), { id: "va_1" }), entry: [], steps: [] }, "webhook");
   const b = editStep(a, "send", { url: "https://hooks.example.com/in", body: '{"t": "{{text}}"}' });

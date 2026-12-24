@@ -722,7 +722,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     plugins_export: ({ name }) => (window.__pickResult === null ? null : `C:\\Users\\u\\Documents\\${name}`),
     plugins_import_preview: () => {
       const saved = prefs.voice_actions?.items ?? [];
-      const row = (id, name, match, ex, choices) => ({ id, name, match, existing_id: ex?.id ?? "", existing_name: ex?.name ?? "", choice: choices[0], choices });
+      const paste = { id: "va_ph01", name: "Morning notes", enabled: true, trigger: { kind: "hold", chord: "" }, entry: ["send"], steps: [{ id: "send", kind: "paste", next: [] }] };
+      const row = (id, name, match, ex, choices) => ({ id, name, match, existing_id: ex?.id ?? "", existing_name: ex?.name ?? "", choice: choices[0], choices, note: "", targets: [], plugin: ex ?? paste, newer: false });
       return [
         row("va_ph01", "Morning notes", "new", null, ["add", "skip"]),
         ...(saved[0] ? [row(saved[0].id, saved[0].name, "same_id", saved[0], ["replace", "skip"])] : []),
@@ -736,7 +737,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       return structuredClone(prefs);
     },
     // D224: ?serverplugins gives the server a new plugin, a phone one, an
-    // update that switches the first saved one off and one this PC can't take
+    // update that switches the first saved one off, one this PC can't take,
+    // one that starts after meetings and one of a newer app
     // (check_server_plugins.py); without it there is no entry.
     server_plugins: () => {
       if (!new URLSearchParams(location.search).has("serverplugins")) return [];
@@ -746,7 +748,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         { id: "ai", kind: "interpret", prompt: "A call to log.", fields: [{ name: "who" }], next: ["send"] },
         { id: "send", kind: "webhook", url: "https://hooks.example.com/calls?token=abc123", next: [] },
       ]);
-      const row = (p, note, targets, choices, match = "new") => ({ id: p.id, name: p.name, match, existing_id: match === "new" ? "" : p.id, existing_name: match === "new" ? "" : p.name, choice: choices[0], choices, note, targets, plugin: p });
+      const row = (p, note, targets, choices, match = "new") => ({ id: p.id, name: p.name, match, existing_id: match === "new" ? "" : p.id, existing_name: match === "new" ? "" : p.name, choice: choices[0], choices, note, targets, plugin: p, newer: note === "Needs a newer version" });
       const added = saved.some((a) => a.id === hook.id);
       const old = saved[0] && { ...saved[0], steps: [{ id: "send", kind: "webhook", url: "https://hooks.example.com/v2", next: [] }], entry: ["send"] };
       return [
@@ -754,6 +756,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         ...(old && !window.__serverUpdated ? [row(old, "Replaces your changes. Replacing switches yours off: check it first", ["https://hooks.example.com/v2"], ["replace", "skip"], "same_id")] : []),
         row(plugin("va_sp03", "<b>Do</b> not disturb", [{ id: "send", kind: "tasker", next: [] }]), "Runs on the phone only", [], ["add", "skip"]),
         row(plugin("va_sp04", "Nightly report", [{ id: "send", kind: "script", path: "tools\\report.py", next: [] }]), "Can't import: the script needs its full path", ["tools\\report.py"], ["skip"]),
+        row({ ...plugin("va_sp05", "Share the notes", [{ id: "send", kind: "webhook", url: "https://hooks.example.com/notes", next: [] }]), trigger: { kind: "meeting_end" } }, "Runs by itself after your meetings: arrives off", ["https://hooks.example.com/notes"], ["add", "skip"]),
+        row(plugin("va_sp06", "Turn on the lamp", [{ id: "send", kind: "lamp", next: [] }]), "Needs a newer version", [], ["add", "skip"]),
       ];
     },
     server_plugin_add: ({ plugin, choice }) => {

@@ -22,8 +22,8 @@ import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
-import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { arrowKeys, initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingDoes, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -189,7 +189,7 @@ print("Got", len(d["text"].split()), "words")</pre></div>
 
 <dialog id="va_server_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_server_title">
   <h3 id="va_server_title">From your Murmur server</h3>
-  <div class="lw-import-rows" id="va_server_rows"></div>
+  <div class="lw-import-rows" id="va_server_rows" role="group" aria-labelledby="va_server_title"></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_server_cancel">Cancel</button>
   </div>
@@ -528,11 +528,11 @@ function importRow(r, chosen, changed) {
     const row = el("div", "lw-import-row");
     const text = el("div", "lw-import-text");
     text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
-    if (r.plugin)
-        text.append(el("span", "fl-help", pluginDoes(r.plugin)));
+    // Its switch on the page is the consent for what it sends of a meeting (D217).
+    text.append(el("span", "fl-help", meetingDoes(r.plugin) || pluginDoes(r.plugin)));
     if (r.note)
         text.append(el("span", "fl-help lw-import-note", r.note));
-    for (const t of r.targets ?? [])
+    for (const t of r.targets)
         text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
     const pick = el("select", "fl-select");
     pick.setAttribute("aria-label", r.name);
@@ -604,9 +604,9 @@ async function openServer() {
             const b = el("button", "fl-card lw-pick-card");
             b.type = "button";
             b.disabled = r.choice === "skip";
-            // Added, or why this PC can't take it; the preview says the rest.
-            const state = r.choice === "replace" ? "Update" : b.disabled ? r.note : "";
-            b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [r.plugin && pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
+            // Added, or why this PC can't take or run it; the preview says the rest.
+            const state = r.choice === "replace" ? "Update" : b.disabled || r.newer ? r.note : "";
+            b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
             b.addEventListener("click", () => {
                 dlg.close();
                 void addFromServer(r);
@@ -1385,6 +1385,7 @@ export const pluginsPage = {
         listen("va_export", "click", () => void exportPlugins());
         listen("va_import", "click", () => void importPlugins());
         listen("va_server", "click", () => void openServer());
+        arrowKeys($("va_server_rows"));
         listen("va_save", "click", () => void saveEditor());
         listen("va_test_copy", "click", (b) => {
             invoke("clipboard_copy", { text: copyText }).then(() => (b.textContent = "Copied"), (e) => announce(String(e), true));

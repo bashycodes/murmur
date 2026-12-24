@@ -281,10 +281,8 @@ export function actionStatus(a) {
     const k = (a.trigger.chord ?? "").trim();
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
-    if (meeting) {
-        const what = s.kind === "script" ? `gives everything but its Context, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
-        return { ready: true, text: `On: starts once after each meeting. ${ai ? `Asks AI, then ${what}` : cap(what)}.` };
-    }
+    if (meeting)
+        return { ready: true, text: `On: starts once after each meeting. ${meetingDoes(a)}.` };
     // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
     // D190: with text selected, a tap (or a hold) runs it on that text.
     const on = k ? `On: hold ${k} and speak, or select text and tap it.` : "On, with no shortcut: the Auto plugin shortcut picks it.";
@@ -303,6 +301,20 @@ export function actionStatus(a) {
         ready: true,
         text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${not}.`,
     };
+}
+/** What `a` gives of a meeting, and to what (D217), on or off; "" = it doesn't
+ *  start after one, or can't. */
+export function meetingDoes(a) {
+    const out = a.steps.find((x) => isSinkKind(x.kind));
+    if (!afterMeeting(a) || !out)
+        return "";
+    const s = sinkOf(out);
+    if (s.kind !== "webhook" && s.kind !== "script")
+        return "";
+    const what = s.kind === "script"
+        ? `gives everything but its Context, the transcript too, to ${fileName(s.path ?? "") || "a script"}`
+        : `sends ${meetingSends(a, out)} to ${redactUrl(s.url) || "a webhook"}`;
+    return a.steps.some((x) => x.kind === "interpret") ? `Asks AI, then ${what}` : cap(what);
 }
 /** What a webhook's Body can name (`murmur_core::actions::placeholder`). */
 const BODY_VALUES = {

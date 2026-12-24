@@ -35,7 +35,7 @@ import { sampleFor, setupFor, useWhenHint, type Setup } from "../lib/voice-actio
 import type { KeyState } from "../lib/types.js";
 import type { MeetingMeta } from "./meetings.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
-import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
+import { arrowKeys, initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
 import {
   actionStatus,
   afterMeeting,
@@ -71,6 +71,7 @@ import {
   MAX_NAME,
   MAX_USE_WHEN,
   MEETING_END,
+  meetingDoes,
   meetingSends,
   moveTo,
   newActionId,
@@ -273,7 +274,7 @@ print("Got", len(d["text"].split()), "words")</pre></div>
 
 <dialog id="va_server_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_server_title">
   <h3 id="va_server_title">From your Murmur server</h3>
-  <div class="lw-import-rows" id="va_server_rows"></div>
+  <div class="lw-import-rows" id="va_server_rows" role="group" aria-labelledby="va_server_title"></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_server_cancel">Cancel</button>
   </div>
@@ -646,9 +647,10 @@ function importRow(r: ImportRow, chosen: Record<string, ImportChoice>, changed: 
   const row = el("div", "lw-import-row");
   const text = el("div", "lw-import-text");
   text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
-  if (r.plugin) text.append(el("span", "fl-help", pluginDoes(r.plugin)));
+  // Its switch on the page is the consent for what it sends of a meeting (D217).
+  text.append(el("span", "fl-help", meetingDoes(r.plugin) || pluginDoes(r.plugin)));
   if (r.note) text.append(el("span", "fl-help lw-import-note", r.note));
-  for (const t of r.targets ?? []) text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
+  for (const t of r.targets) text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
   const pick = el("select", "fl-select");
   pick.setAttribute("aria-label", r.name);
   for (const c of r.choices) pick.append(new Option(IMPORT_LABEL[c], c, false, c === r.choice));
@@ -719,9 +721,9 @@ async function openServer(): Promise<void> {
         const b = el("button", "fl-card lw-pick-card");
         b.type = "button";
         b.disabled = r.choice === "skip";
-        // Added, or why this PC can't take it; the preview says the rest.
-        const state = r.choice === "replace" ? "Update" : b.disabled ? r.note : "";
-        b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [r.plugin && pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
+        // Added, or why this PC can't take or run it; the preview says the rest.
+        const state = r.choice === "replace" ? "Update" : b.disabled || r.newer ? r.note : "";
+        b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
         b.addEventListener("click", () => {
           dlg.close();
           void addFromServer(r);
@@ -1528,6 +1530,7 @@ export const pluginsPage: Page = {
     listen("va_export", "click", () => void exportPlugins());
     listen("va_import", "click", () => void importPlugins());
     listen("va_server", "click", () => void openServer());
+    arrowKeys($<HTMLElement>("va_server_rows"));
     listen("va_save", "click", () => void saveEditor());
     listen<HTMLButtonElement>("va_test_copy", "click", (b) => {
       invoke("clipboard_copy", { text: copyText }).then(

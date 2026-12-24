@@ -15,6 +15,18 @@ export const PICKER = `
     <button type="button" class="fl-btn fl-btn-secondary" id="va_pick_cancel">Cancel</button>
   </div>
 </dialog>`;
+/** The arrow keys move between `list`'s buttons, round and round. */
+export function arrowKeys(list) {
+    list.addEventListener("keydown", (e) => {
+        const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        if (!d)
+            return;
+        e.preventDefault();
+        const bs = [...list.querySelectorAll("button:enabled")];
+        const i = bs.indexOf(document.activeElement);
+        bs[(i + d + bs.length) % bs.length].focus();
+    });
+}
 /** Draw the templates; picking one calls `pick` with its graph for the
  *  new plugin id `fresh()`. */
 export function initPicker(pick) {
@@ -36,15 +48,7 @@ export function initPicker(pick) {
         });
         return b;
     }));
-    list.addEventListener("keydown", (e) => {
-        const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-        if (!d)
-            return;
-        e.preventDefault();
-        const bs = [...list.querySelectorAll("button")];
-        const i = bs.indexOf(document.activeElement);
-        bs[(i + d + bs.length) % bs.length].focus();
-    });
+    arrowKeys(list);
     $("va_pick_cancel").addEventListener("click", () => dlg.close());
 }
 export function openPicker() {

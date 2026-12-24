@@ -19,6 +19,18 @@ export const PICKER = `
   </div>
 </dialog>`;
 
+/** The arrow keys move between `list`'s buttons, round and round. */
+export function arrowKeys(list: HTMLElement): void {
+  list.addEventListener("keydown", (e) => {
+    const d = (<Record<string, number>>{ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 })[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const bs = [...list.querySelectorAll<HTMLButtonElement>("button:enabled")];
+    const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+    bs[(i + d + bs.length) % bs.length].focus();
+  });
+}
+
 /** Draw the templates; picking one calls `pick` with its graph for the
  *  new plugin id `fresh()`. */
 export function initPicker(pick: (fresh: (id: string) => VoiceAction) => void): void {
@@ -41,14 +53,7 @@ export function initPicker(pick: (fresh: (id: string) => VoiceAction) => void): 
       return b;
     }),
   );
-  list.addEventListener("keydown", (e) => {
-    const d = (<Record<string, number>>{ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 })[e.key];
-    if (!d) return;
-    e.preventDefault();
-    const bs = [...list.querySelectorAll<HTMLButtonElement>("button")];
-    const i = bs.indexOf(document.activeElement as HTMLButtonElement);
-    bs[(i + d + bs.length) % bs.length].focus();
-  });
+  arrowKeys(list);
   $<HTMLElement>("va_pick_cancel").addEventListener("click", () => dlg.close());
 }
 

@@ -390,10 +390,7 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   }
   const k = (a.trigger.chord ?? "").trim();
   if (!a.enabled) return { ready: false, text: "Switched off." };
-  if (meeting) {
-    const what = s.kind === "script" ? `gives everything but its Context, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
-    return { ready: true, text: `On: starts once after each meeting. ${ai ? `Asks AI, then ${what}` : cap(what)}.` };
-  }
+  if (meeting) return { ready: true, text: `On: starts once after each meeting. ${meetingDoes(a)}.` };
   // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
   // D190: with text selected, a tap (or a hold) runs it on that text.
   const on = k ? `On: hold ${k} and speak, or select text and tap it.` : "On, with no shortcut: the Auto plugin shortcut picks it.";
@@ -413,6 +410,20 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
     ready: true,
     text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${not}.`,
   };
+}
+
+/** What `a` gives of a meeting, and to what (D217), on or off; "" = it doesn't
+ *  start after one, or can't. */
+export function meetingDoes(a: VoiceAction): string {
+  const out = a.steps.find((x) => isSinkKind(x.kind));
+  if (!afterMeeting(a) || !out) return "";
+  const s = sinkOf(out);
+  if (s.kind !== "webhook" && s.kind !== "script") return "";
+  const what =
+    s.kind === "script"
+      ? `gives everything but its Context, the transcript too, to ${fileName(s.path ?? "") || "a script"}`
+      : `sends ${meetingSends(a, out)} to ${redactUrl(s.url) || "a webhook"}`;
+  return a.steps.some((x) => x.kind === "interpret") ? `Asks AI, then ${what}` : cap(what);
 }
 
 /** What a webhook's Body can name (`murmur_core::actions::placeholder`). */
@@ -863,11 +874,13 @@ export interface ImportRow {
   choice: ImportChoice;
   choices: ImportChoice[];
   /** Why it arrives off or can't be imported here (only Skip then); "" = as in the file. */
-  note?: string;
+  note: string;
   /** The addresses (no query string), programs and files its steps use. */
-  targets?: string[];
+  targets: string[];
   /** The plugin itself, for what it does. */
-  plugin?: VoiceAction;
+  plugin: VoiceAction;
+  /** It has a trigger or step of a newer app: never runs here, as `note` says. */
+  newer: boolean;
 }
 
 /** The Plugins page's button for the server's plugins (D224), with the
