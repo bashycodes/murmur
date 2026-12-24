@@ -46,9 +46,10 @@ test("a named speaker reads as the name, everyone else as before (D226)", () => 
   assert.deepEqual(turns.map((t) => who(t, names)), ["Me", "Others", "Speaker 1", "דנה לוי"]);
 });
 
-test("transcribing again says first that the names go (D226)", () => {
+// That it is asked: tools/settings_mock/check_meeting_speakers.py.
+test("the question before transcribing again says that the names go (D226)", () => {
   const dlg = meetingsPage.template.match(/<dialog id="mt_again_dlg"[\s\S]*?<\/dialog>/)[0];
-  assert.match(dlg, /names you gave are removed/);
+  assert.match(dlg, /without the names you gave/);
 });
 
 test("the name box holds what the app keeps", () => {

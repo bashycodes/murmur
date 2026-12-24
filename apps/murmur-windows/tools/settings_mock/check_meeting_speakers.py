@@ -4,9 +4,9 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_meeting_speakers.py [port] [shots dir]
 Meetings › a call of four (?meetings=speakers): a click on a label, or Enter on
-it, opens a box; Enter and leaving the box save, Esc doesn't; every turn of that
-speaker changes; the same name twice, an emptied one, a long and a Hebrew one; a
-refused one says why; another meeting's progress leaves the box and the focus
+it, opens a box; Enter and leaving the box or the window save, Esc brings the old
+name back; every turn of that speaker changes; the same name twice, an emptied
+one, a long and a Hebrew one; a refused one stays and says why; another meeting's progress leaves the box and the focus
 alone; a label clicked while another's box is open opens too; copy and the
 search use the name; the language menu and Transcribe again ask first.
 Writes meeting-speakers-{names,typing,refused,again}-{light,dark}.png to the
@@ -76,10 +76,21 @@ with sync_playwright() as p:
         progress()
         check("another meeting's progress leaves the box alone", box.count() == 1 and box.input_value() == "Dana" and pg.evaluate("document.activeElement.className") == "lw-mt-name")
         shoot("typing")
+        # What a screen reader reads when the focus is back, with a slow app.
+        pg.evaluate("""() => {
+          const core = window.__TAURI__.core, invoke = core.invoke;
+          core.invoke = async (cmd, args) => {
+            if (cmd === "meeting_get") await new Promise((r) => setTimeout(r, 50));
+            return invoke(cmd, args);
+          };
+          document.addEventListener("focusin", (e) => { window.__read = e.target.textContent; core.invoke = invoke; }, { once: true });
+        }""")
         pg.keyboard.press("Enter")
+        settle()
         settle()
         check("every turn of the speaker", who() == [w.replace("Speaker 1", "Dana") for w in NUMBERS], who())
         check("the focus is back on the label", pg.evaluate("document.activeElement.textContent") == "Dana")
+        check("which had the new name by then", pg.evaluate("window.__read") == "Dana", pg.evaluate("window.__read"))
         progress()
         check("and stays there", pg.evaluate("document.activeElement.textContent") == "Dana")
 
@@ -96,13 +107,34 @@ with sync_playwright() as p:
         settle()
         check("Esc keeps the old one", who()[3] == "Speaker 3" and box.count() == 0 and pg.evaluate("document.activeElement.textContent") == "Speaker 3")
 
-        # Refused: the box stays, with the reason on it.
+        # Refused: the box stays, with the reason under it.
+        why = pg.locator(".lw-mt-why")
+        tops = lambda: pg.eval_on_selector_all("#mt_turns .lw-mt-turn", "els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+        before = tops()
         pg.keyboard.press("Enter")
         pg.keyboard.type("me")
         pg.keyboard.press("Enter")
         settle()
-        check("a label is refused, and says why", box.input_value() == "me" and box.evaluate("e => e.validationMessage") == '"me" is a label, not a name')
+        REASON = '"me" is a label, not a name'
+        check("a label is refused, and says why", box.input_value() == "me" and why.all_inner_texts() == [REASON], why.all_inner_texts())
+        pg.click("#mt_title")
+        settle()
+        check("also after a click elsewhere", box.count() == 1 and box.input_value() == "me" and why.all_inner_texts() == [REASON], why.all_inner_texts())
+        check("which has the focus", pg.evaluate("document.activeElement.id") == "mt_title")
+        check("the box tells a screen reader", box.count() == 1 and box.get_attribute("aria-invalid") == "true" and box.get_attribute("aria-description") == REASON)
+        check("no line moved", tops() == before, tops())
         shoot("refused")
+        if not box.count():  # so that the rest runs
+            speaker("Speaker 3").click()
+        box.press("x")
+        check("typing on takes the reason away", why.all_inner_texts() == [""] and box.get_attribute("aria-invalid") == "false", why.all_inner_texts())
+        box.fill("Others")
+        pg.keyboard.press("Enter")
+        settle()
+        pg.keyboard.press("Escape")
+        settle()
+        check("Esc leaves a refused one", box.count() == 0 and who()[3] == "Speaker 3" and pg.evaluate("document.activeElement.textContent") == "Speaker 3")
+        pg.keyboard.press("Enter")
 
         # Leaving the box saves; the label clicked meanwhile opens too.
         box.fill("דנה לוי")
@@ -122,12 +154,17 @@ with sync_playwright() as p:
         check("no name runs into the text", apart)
         shoot("names")
 
-        # Another window in front: still typing.
+        # Another window in front, or this one closed: saved, and still typing.
+        stored = lambda: pg.evaluate("window.__TAURI__.core.invoke('meeting_get', { id: 'm6' }).then((m) => m.speaker_names[1])")
         speaker("Dana").click()
+        box.fill("Dana L")
         box.evaluate("e => e.dispatchEvent(new FocusEvent('blur'))")
         settle()
-        check("looking a name up elsewhere keeps the box", box.count() == 1)
+        check("the window goes: what was typed is saved", stored() == "Dana L", stored())
+        check("and the box stays", box.count() == 1 and box.input_value() == "Dana L" and pg.evaluate("document.activeElement.className") == "lw-mt-name")
         pg.keyboard.press("Escape")
+        settle()
+        check("Esc still brings the old name back", stored() == "Dana" and box.count() == 0 and who()[1] == "Dana", stored())
 
         # The same name twice, then the number back.
         speaker(LONG).click()

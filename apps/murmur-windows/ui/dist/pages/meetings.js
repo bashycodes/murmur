@@ -125,7 +125,7 @@ const TEMPLATE = `
 
 <dialog id="mt_again_dlg" class="fl-dialog">
   <h3>Transcribe again?</h3>
-  <p>The speakers are numbered again, and the names you gave are removed.</p>
+  <p>The new transcript starts without the names you gave.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="mt_again_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="mt_again_ok">Transcribe again</button>
@@ -602,11 +602,13 @@ function nameButton(id, voice, first) {
     b.addEventListener("click", () => typeName(id, voice, b));
     return b;
 }
-/** `label` becomes a box: Enter or leaving it saves the name, Esc doesn't, and
- *  an empty one brings the number back. A name that is refused stays in the
- *  box after Enter, which says why. */
+/** `label` becomes a box: Enter or leaving it saves the name, Esc brings the
+ *  old one back, and an empty one the number. The box closes once the name is
+ *  saved; a refused one stays in it, with the reason under it. */
 function typeName(id, voice, label) {
     const old = shown?.speaker_names?.[voice] ?? "";
+    let kept = old;
+    const cell = el("span", "lw-mt-naming");
     const box = el("input", "lw-mt-name");
     box.type = "text";
     box.value = old;
@@ -615,44 +617,60 @@ function typeName(id, voice, label) {
     box.spellcheck = false;
     box.dir = "auto";
     box.setAttribute("aria-label", `Name of Speaker ${voice}`);
-    let open = true;
-    const close = (focus) => {
-        if (!open)
-            return;
-        open = false; // first: taking the box away can blur it
-        box.replaceWith(label);
-        if (focus)
-            label.focus();
+    const why = el("span", "lw-mt-why");
+    why.setAttribute("role", "alert");
+    cell.append(box, why);
+    const refused = (reason) => {
+        why.textContent = reason;
+        box.setAttribute("aria-invalid", String(reason !== ""));
+        box.setAttribute("aria-description", reason);
     };
     const save = async () => {
-        if (box.value.trim() !== old)
-            await invoke("meeting_name_speaker", { id, voice, name: box.value });
+        const name = box.value.trim();
+        if (name === kept)
+            return true;
+        try {
+            await invoke("meeting_name_speaker", { id, voice, name });
+        }
+        catch (e) {
+            if (cell.isConnected)
+                refused(String(e));
+            else
+                say(String(e), false);
+            return false;
+        }
+        kept = name;
+        await refresh();
+        return true;
     };
-    box.addEventListener("input", () => box.setCustomValidity(""));
+    const close = () => {
+        const focused = document.activeElement === box;
+        cell.replaceWith(label);
+        if (focused)
+            label.focus();
+    };
+    const leave = async () => {
+        if (await save())
+            close();
+    };
+    box.addEventListener("input", () => refused(""));
     box.addEventListener("keydown", (e) => {
         if (e.isComposing || e.repeat)
             return;
-        if (e.key === "Escape")
-            close(true);
+        if (e.key === "Escape") {
+            box.value = old;
+            void save();
+            close();
+        }
         if (e.key !== "Enter")
             return;
         e.preventDefault(); // else the same press clicks the label it goes back to
-        save().then(() => {
-            close(true);
-            void refresh();
-        }, (err) => {
-            box.setCustomValidity(String(err));
-            box.reportValidity();
-        });
+        void leave();
     });
-    box.addEventListener("blur", () => {
-        // Another window in front, say to look the name up: still typing.
-        if (!open || document.activeElement === box)
-            return;
-        close(false);
-        save().then(refresh, (err) => say(String(err), false));
-    });
-    label.replaceWith(box);
+    // The window was left or closed (Murmur may quit before it opens again):
+    // saved, and still typing.
+    box.addEventListener("blur", () => void (document.activeElement === box ? save() : leave()));
+    label.replaceWith(cell);
     box.select();
     box.focus();
 }
