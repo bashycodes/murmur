@@ -27,8 +27,9 @@ class PluginsTest {
 
     @Test fun importRowsAndErrorsParse() {
         fake.preview = """{"ok":true,"rows":[{"id":"va_a7q2","name":"Start agent","match":"same_name","existing_id":"va_x","existing_name":"Start agent",
-            "choice":"keep_both","choices":["keep_both","replace","skip"],"problem":"Windows only"}]}"""
-        assertEquals(listOf(ImportRow("va_a7q2", "Start agent", "same_name", "Start agent", listOf("keep_both", "replace", "skip"), "Windows only")), Plugins.importPreview("", "f").getOrThrow())
+            "choice":"keep_both","choices":["keep_both","replace","skip"],"enabled":true,"sink_kind":"script","problem":"Windows only"}]}"""
+        val agent = PluginRow("va_a7q2", "Start agent", true, "script", runnable = false, editable = false, problem = "Windows only")
+        assertEquals(listOf(ImportRow("va_a7q2", "Start agent", "same_name", "Start agent", listOf("keep_both", "replace", "skip"), agent, "Windows only")), Plugins.importPreview("", "f").getOrThrow())
         fake.preview = """{"ok":false,"error":"This plugins file was made by a newer version of Murmur. Update Murmur to import it."}"""
         assertTrue(Plugins.importPreview("", "f").exceptionOrNull()!!.message!!.contains("Update Murmur"))
         assertEquals("imported" to 2, Plugins.importApply("saved", "f", mapOf("va_a7q2" to "skip")).getOrThrow())

@@ -91,11 +91,10 @@ class PluginsActivity : Activity() {
     private fun pickFromServer(rows: List<ImportRow>) = with(ui) {
         pick(FROM_SERVER) { d ->
             for (r in rows) {
-                val p = r.plugin ?: continue
                 val state = when (r.choices.first()) { "skip" -> "Added"; "replace" -> "Update"; else -> r.problem }
-                val sub = listOf(Plugins.does(p), state).filter { it.isNotEmpty() }.joinToString(" · ")
+                val sub = listOf(Plugins.does(r.plugin), state).filter { it.isNotEmpty() }.joinToString(" · ")
                 val open = r.choices.first() != "skip"
-                navRow(iconFor(p), r.name, sub, chevron = open) {
+                navRow(iconFor(r.plugin), r.name, sub, chevron = open) {
                     d.dismiss()
                     startActivity(PluginImportActivity.openServer(this@PluginsActivity, r.id))
                 }.view.isEnabled = open

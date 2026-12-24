@@ -88,7 +88,7 @@ class PluginImportActivity : Activity() {
                         LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
                 }
                 addView(head)
-                for (line in listOf(why(r), r.plugin?.let(Plugins::does).orEmpty(), effect(r, server != null)).filter { it.isNotEmpty() })
+                for (line in listOf(why(r), Plugins.does(r.plugin), effect(r, server != null)).filter { it.isNotEmpty() })
                     addView(tv(line, TypeScale.SUB, p.muted).apply { setPadding(dp(20), dp(2), dp(16), 0) })
                 if (r.choices.size == 1) {
                     setPadding(0, 0, 0, dp(14))

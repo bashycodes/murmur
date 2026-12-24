@@ -77,10 +77,10 @@ data class ImportRow(
     val match: String,
     val existingName: String,
     val choices: List<String>,
+    val plugin: PluginRow,
     val problem: String = "",
     val switchesOff: Boolean = false,
     val undoesEdits: Boolean = false,
-    val plugin: PluginRow? = null,
 )
 
 /** What a plugin's output did ([Plugins.run]). */
@@ -353,8 +353,8 @@ object Plugins {
             val r = a.getJSONObject(i)
             val cs = r.getJSONArray("choices")
             ImportRow(
-                r.getString("id"), r.getString("name"), r.getString("match"), r.optString("existing_name"), List(cs.length()) { cs.getString(it) }, r.optString("problem"),
-                r.optBoolean("switches_off"), r.optBoolean("undoes_edits"), if (r.has("sink_kind")) row(r) else null,
+                r.getString("id"), r.getString("name"), r.getString("match"), r.optString("existing_name"), List(cs.length()) { cs.getString(it) }, row(r),
+                r.optString("problem"), r.optBoolean("switches_off"), r.optBoolean("undoes_edits"),
             )
         }
     }

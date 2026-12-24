@@ -181,10 +181,10 @@ class PluginsUiTest {
     }
 
     private val importRows = """{"ok":true,"rows":[
-        {"id":"va_new1","name":"Morning notes","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":""},
-        {"id":"va_k3m9","name":"Add a task","match":"same_id","existing_id":"va_k3m9","existing_name":"Add a task","choice":"replace","choices":["replace","skip"],"problem":""},
-        {"id":"va_a7q2","name":"Start coding agent","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":"Windows only"},
-        {"id":"va_twin","name":"Home lights","match":"same_name","existing_id":"va_q1w2","existing_name":"Home lights","choice":"keep_both","choices":["keep_both","replace","skip"],"problem":""}]}"""
+        {"id":"va_new1","name":"Morning notes","enabled":true,"sink_kind":"popup","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":""},
+        {"id":"va_k3m9","name":"Add a task","enabled":true,"sink_kind":"webhook","match":"same_id","existing_id":"va_k3m9","existing_name":"Add a task","choice":"replace","choices":["replace","skip"],"problem":""},
+        {"id":"va_a7q2","name":"Start coding agent","enabled":true,"sink_kind":"script","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":"Windows only"},
+        {"id":"va_twin","name":"Home lights","enabled":true,"sink_kind":"webhook","match":"same_name","existing_id":"va_q1w2","existing_name":"Home lights","choice":"keep_both","choices":["keep_both","replace","skip"],"problem":""}]}"""
 
     /** The screen reads the file on a thread, then draws. */
     private fun settle(a: android.app.Activity) {
