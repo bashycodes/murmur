@@ -95,7 +95,15 @@ class EnginesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        draft = draft.rebase(app.dev.load())
+        val was = draft.saved
+        val stored = app.dev.load()
+        draft = draft.rebase(stored)
+        // Another server was saved meanwhile (the organization's): show it, or leaving would save the old one over it.
+        if (fieldRows.isNotEmpty() && draft.saved.run { listOf(host, port, pin, token) } != was.run { listOf(host, port, pin, token) }) {
+            draft.saved.run { restoreFields(arrayOf(host, port, pin, connectTimeoutMs, commitTimeoutBaseMs)) }
+            token.text = stored.token
+            draft = DevDraft.of(stored, DevPages.Page.SERVER)
+        }
         validate()
         refresh()
         quietCheck()
@@ -293,6 +301,7 @@ class EnginesActivity : Activity() {
             connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
             commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
         }
+        refreshers += OrgSetupActivity.entry(this@EnginesActivity, ui, this@serverCard)
         // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
         usersKeys = UsersKeysActivity.entry(this@EnginesActivity, ui, this@serverCard)
         fieldRows += mapOf(

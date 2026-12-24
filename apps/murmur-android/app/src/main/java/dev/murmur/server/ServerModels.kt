@@ -47,28 +47,42 @@ internal object ServerDownloads {
     fun unlisten(l: () -> Unit) { listeners -= l }
     private fun notifyMain() = main.post { listeners.forEach { it() } }
 
+    /** Replaced in JVM tests. */
+    @Volatile var transport: (String) -> LibraryTransport = ::NativeLibraryTransport
+
+    /** Why [plan]'s missing bytes don't fit on the phone, or null when they do. */
+    fun noSpace(plan: Plan): String? {
+        val left = plan.bytes - plan.bytesOnDisk
+        val dir = plan.target.parentFile ?: plan.target
+        dir.mkdirs()
+        return if (dir.usableSpace < left + 100_000_000) ServerModelPages.noSpace(left, dir.usableSpace) else null
+    }
+
+    /** [onEnd]: whoever started it takes the result there, on the download's thread, and there is no [last]. */
     @Synchronized
-    fun start(app: MurmurApp, model: LibraryModel, plan: Plan, screen: ModelPages.Screen, serverJson: String): Boolean {
+    fun start(
+        app: MurmurApp, model: LibraryModel, plan: Plan, screen: ModelPages.Screen, serverJson: String,
+        onEnd: ((ServerInstaller.Outcome) -> Unit)? = null,
+    ): Boolean {
         if (job != null) return false
         val j = Job(model.id, model.title, screen)
         job = j
         last = null
         thread(name = "server-model-download") {
             var lastShown = 0L
-            val outcome = ServerInstaller(NativeLibraryTransport(serverJson)).install(model, plan, { done, total ->
+            val outcome = ServerInstaller(transport(serverJson)).install(model, plan, { done, total ->
                 j.done = done; j.total = total
                 val now = System.currentTimeMillis()
                 if (now - lastShown >= 500) { lastShown = now; notifyMain() }
             }, { j.cancel.get() })
-            last = when (outcome) {
+            if (outcome is ServerInstaller.Outcome.Failed) app.debugLog.event("model_download", "${model.id}: ${outcome.failure.kind}: ${outcome.failure.message}")
+            if (onEnd == null) last = when (outcome) {
                 is ServerInstaller.Outcome.Done -> Last(screen, model.id, "${model.title} is ready.", Tone.OK, outcome.plan.target)
                 ServerInstaller.Outcome.Cancelled -> Last(screen, model.id, "Download cancelled; nothing of the unfinished file was kept.", Tone.NEUTRAL, null)
-                is ServerInstaller.Outcome.Failed -> {
-                    app.debugLog.event("model_download", "${model.id}: ${outcome.failure.kind}: ${outcome.failure.message}")
-                    Last(screen, model.id, ServerModelPages.failed(outcome.failure, outcome.resumable), Tone.BAD, null)
-                }
+                is ServerInstaller.Outcome.Failed -> Last(screen, model.id, ServerModelPages.failed(outcome.failure, outcome.resumable), Tone.BAD, null)
             }
             job = null
+            onEnd?.invoke(outcome)
             notifyMain()
         }
         return true
@@ -89,7 +103,6 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
 
     override fun detach() = ServerDownloads.unlisten(listener)
 
-    private fun dirs() = ModelDirs(app.engine.modelsDir(), app.engine.parakeetDir(), app.engine.hebrewDir(), app.engine.llmDir())
     private fun server() = app.dev.load().effective()
 
     private fun onJobChange() {
@@ -137,7 +150,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     }
 
     private fun LinearLayout.row(m: LibraryModel, job: ServerDownloads.Job?) = with(ui) {
-        val planned = ServerSlots.plan(m, dirs(), models.orEmpty())
+        val planned = ServerSlots.plan(m, app.engine.modelDirs(), models.orEmpty())
         val plan = planned.getOrNull()
         val inUse = plan != null && plan.installed && plan.target.absolutePath == host.activePath()
         val downloading = job?.modelId == m.id
@@ -190,11 +203,8 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         if (ServerDownloads.job != null) return
         // Use: re-verify what is on disk (no bytes when intact) and point the slot at it.
         if (plan.installed) return start(m, plan)
-        val left = plan.bytes - plan.bytesOnDisk
-        val dir = plan.target.parentFile ?: plan.target
-        dir.mkdirs()
-        if (dir.usableSpace < left + 100_000_000) {
-            message = ServerModelPages.noSpace(left, dir.usableSpace) to Tone.BAD
+        ServerDownloads.noSpace(plan)?.let {
+            message = it to Tone.BAD
             return host.refresh()
         }
         ui.confirm(ServerModelPages.confirmTitle(m), ServerModelPages.confirmMessage(m, plan, server().host), "Download", onYes = { start(m, plan) })

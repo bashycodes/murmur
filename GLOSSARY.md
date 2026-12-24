@@ -77,7 +77,7 @@ Getting a device's key for the **Murmur server** by typing the person's own **AI
 _Avoid_: login, single sign-on, account
 
 **Organization setup**:
-The one file on a **Murmur server** that offers default settings to the apps signed in to it: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is for setting up an app without typing them in: an app applies it once, or again on "Reset to organization defaults" (D222). Nothing in it is enforced, and it never carries keys, addresses or consent.
+The one file on a **Murmur server** that offers default settings to the apps signed in to it: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is for setting up an app without typing them in: an app applies it once, or again on "Reset to organization defaults" (D222, D225). Nothing in it is enforced, and it never carries keys, addresses or consent.
 _Avoid_: policy, managed settings, profile
 
 **Plugin catalogue**:

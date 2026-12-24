@@ -88,7 +88,12 @@ need the other participants' consent where you are; ask them.
    service, battery optimisation. If the accessibility switch is greyed
    out ("restricted setting"): Android Settings → Apps → Murmur → ⋮
    → *Allow restricted settings*, then try again.
-3. Import a speech model: Murmur → **Speech model** → *Import
+3. **Were you given a server address?** On Home, tap **Set up with my
+   organization**, type the address and your AI key (or the Murmur key you
+   were given), and press **Connect**, then **Download** for the speech
+   model. The next step is not needed. Later it is under Settings → Engines
+   → Murmur server → *Organization*.
+4. Import a speech model: Murmur → **Speech model** → *Import
    model folder…* (Parakeet) or *Import model file…* (whisper),
    and pick the files from the unzipped models. For Hebrew: Settings →
    Speech to text → **Hebrew model** → *Import model folder…*. With a

@@ -33,6 +33,9 @@ object NativeAdmin {
     /** D220: swap the person's AI key for this device's Murmur key, `{key, secret}`; [deviceId] = random, made once, kept private. */
     @JvmStatic external fun nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String
 
+    /** D225 "Set up with my organization": one call of `org_api`, `{"do":…}` ([OrgSetup]). Most block. */
+    @JvmStatic external fun nativeOrg(request: String): String
+
     /** D137 Read aloud, blocking: murmur-server's WAV, or null (nothing saved, or any failure). Not the JSON envelope. */
     @JvmStatic external fun nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?
 
