@@ -214,3 +214,30 @@ fn text_from_the_wrong_model_skips_ai_cleanup() {
         assert_eq!(cleaner.0.load(Ordering::SeqCst), cleans, "{heard}: {out:?}");
     }
 }
+
+/// D219: the loaded model wrote nothing and another language was heard in
+/// part of the dictation: worth its model, which the vote alone was not.
+#[test]
+fn a_blank_result_wants_the_other_language_heard() {
+    for (loaded, text, heard, wanted) in [
+        (None, "", vec!["en", "en", "he", "en"], Some("he")),
+        (Some("he"), "", vec!["he", "he", "en", "he"], Some("en")),
+        (None, "", vec!["en"], None),
+        (None, "hello", vec!["en", "en", "he", "en"], None),
+    ] {
+        let asr = Arc::new(MockAsr::new(text));
+        let lid = Arc::new(MockLid::sequence(&heard));
+        let core = MurmurCore::from_resident_engine_with_lid(
+            asr.clone(),
+            loaded.map(String::from),
+            vec!["he".into()],
+            lid.clone(),
+            None,
+        );
+        let out = dictate_ms(&core, SessionConfig::default(), 12_000);
+        assert_eq!(out.language_wanted.as_deref(), wanted, "{heard:?} {out:?}");
+        assert_eq!(asr.calls(), 1, "the one model held is not run again");
+        // Every window scored is timed (at least 1 ms each).
+        assert!(out.timings.lid_ms >= lid.calls() as u64, "{out:?}");
+    }
+}

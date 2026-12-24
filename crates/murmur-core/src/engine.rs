@@ -1454,7 +1454,18 @@ impl Worker {
                                 identify_language(&self.routes, &mut s, true);
                             }
                             identify_at_commit(&self.routes, &mut s, &abort);
-                            let r = self.finalize(s, &ctx, &abort);
+                            let mut r = self.finalize(&mut s, &ctx, &abort);
+                            if r.empty_reason.as_deref() == Some("blank_asr") {
+                                let other = try_other_language(&self.routes, &mut s, &abort);
+                                // D119: a one-model core can only ask for it.
+                                if other && s.lid.wanted.is_none() {
+                                    let blank_ms = r.timings.asr_ms;
+                                    r = self.finalize(&mut s, &ctx, &abort);
+                                    r.timings.asr_ms += blank_ms;
+                                }
+                                r.language_wanted = s.lid.wanted.take();
+                                r.timings.lid_ms = s.lid.ms;
+                            }
                             if abort.load(Ordering::SeqCst) {
                                 CommitResult::error("cancelled")
                             } else {
@@ -1715,7 +1726,7 @@ impl Worker {
 
     fn finalize(
         &self,
-        mut s: Session,
+        s: &mut Session,
         ctx: &FieldContext,
         abort: &Arc<AtomicBool>,
     ) -> CommitResult {
@@ -1798,7 +1809,7 @@ impl Worker {
     /// and run the rest of the pipeline on the joined text.
     fn finalize_segmented(
         &self,
-        mut s: Session,
+        s: &mut Session,
         ctx: &FieldContext,
         abort: &Arc<AtomicBool>,
         mut r: CommitResult,
@@ -1956,7 +1967,7 @@ impl Worker {
     /// Guard, spoken cleanup, LLM and post-processing on `r.asr_text`.
     fn finish(
         &self,
-        s: Session,
+        s: &Session,
         ctx: &FieldContext,
         abort: &Arc<AtomicBool>,
         r: CommitResult,
