@@ -5,7 +5,7 @@
 mod common;
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use common::*;
 use murmur_core::config::SessionConfig;
@@ -130,12 +130,28 @@ async fn keys_file_without_token_file_is_enough() {
     s.kill();
 }
 
+/// `config.toml` for the CLI, on the files of [`file_cfg`].
+fn write_config(dir: &Path) {
+    let (token, state) = (dir.join("token"), dir.join("state"));
+    std::fs::write(&token, format!("{TOKEN}\n")).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        format!("bind = [\"127.0.0.1:0\"]\ntoken_file = {token:?}\nstate_dir = {state:?}\n"),
+    )
+    .unwrap();
+}
+
 fn run(dir: &Path, args: &[&str]) -> (bool, String, String) {
+    run_with(dir, args, Stdio::null())
+}
+
+fn run_with(dir: &Path, args: &[&str], stdin: Stdio) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_murmur-server"))
         .args(["--config"])
         .arg(dir.join("config.toml"))
         .args(args)
         .env_remove("STATE_DIRECTORY")
+        .stdin(stdin)
         .output()
         .unwrap();
     (
@@ -148,14 +164,8 @@ fn run(dir: &Path, args: &[&str]) -> (bool, String, String) {
 #[test]
 fn keys_cli_add_list_revoke() {
     let d = tempfile::tempdir().unwrap();
-    let token = d.path().join("token");
-    std::fs::write(&token, format!("{TOKEN}\n")).unwrap();
+    write_config(d.path());
     let state = d.path().join("state");
-    std::fs::write(
-        d.path().join("config.toml"),
-        format!("bind = [\"127.0.0.1:0\"]\ntoken_file = {token:?}\nstate_dir = {state:?}\n"),
-    )
-    .unwrap();
 
     let (ok, secret, err) = run(d.path(), &["keys", "add", "phone"]);
     assert!(ok, "{err}");
@@ -205,6 +215,110 @@ fn keys_cli_add_list_revoke() {
         &["gen-token", "--out", d.path().join("t2").to_str().unwrap()],
     );
     assert!(ok, "{err}");
+}
+
+fn sign_in(dir: &Path, n: usize) -> String {
+    let device = format!("synthetic-device-id-{n:08}");
+    cli(dir).sign_in(&device, "phone").unwrap().1
+}
+
+const REVOKE_SIGNED_IN: [&str; 3] = ["keys", "revoke", "--sign-in-keys"];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revoking_the_sign_in_keys_leaves_every_other_key() {
+    let d = tempfile::tempdir().unwrap();
+    write_config(d.path());
+    let s = start(file_cfg(d.path())).await;
+    let yes = [&REVOKE_SIGNED_IN[..], &["--yes"]].concat();
+    let (ok, _, err) = run(d.path(), &yes);
+    assert!(ok && err.contains("nothing to revoke"), "{err}");
+    let file = d.path().join("state").join(KEYS_FILE);
+    assert!(err.contains(file.to_str().unwrap()), "which file: {err}");
+
+    let (_, named) = cli(d.path()).add("signin-x", false).unwrap();
+    let (_, admin) = cli(d.path()).add("signin-admin", true).unwrap();
+    let signed_in = [1, 2, 3].map(|n| sign_in(d.path(), n));
+    cli(d.path()).revoke("signin-phone-3", false).unwrap();
+    let mut open = connect(s.addr(), Some(&signed_in[0])).await.unwrap();
+    hello(&mut open).await;
+
+    // Not both a name and all of them.
+    let (ok, _, err) = run(d.path(), &[&yes[..], &["signin-x"]].concat());
+    assert!(!ok && err.contains("expected"), "{err}");
+    // No terminal and no --yes: no stdin at all, and one that says yes.
+    let y = d.path().join("y");
+    std::fs::write(&y, "y\n").unwrap();
+    for stdin in [Stdio::null(), std::fs::File::open(&y).unwrap().into()] {
+        let (ok, _, err) = run_with(d.path(), &REVOKE_SIGNED_IN, stdin);
+        assert!(!ok && err.contains("--yes"), "{err}");
+    }
+    assert_eq!(cli(d.path()).active(), 5);
+
+    let (ok, _, err) = run(d.path(), &yes);
+    assert!(ok && err.contains("active sign-in keys: 2 "), "{err}");
+    assert!(err.contains("revoked sign-in keys: 2 "), "{err}");
+    for k in &signed_in {
+        assert!(connect(s.addr(), Some(k)).await.is_err());
+        assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 401);
+    }
+    for k in [&named, &admin, TOKEN] {
+        assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 200);
+    }
+    // As with one key: a connection that is already open goes on.
+    dictate(&mut open, 1, 300).await;
+    dictate(&mut open, 2, 300).await;
+    s.kill();
+}
+
+/// `keys revoke --sign-in-keys` on a terminal, which `script` makes. Types
+/// `reply` once the question is there and `meanwhile` is done.
+#[cfg(target_os = "linux")]
+fn on_a_terminal(dir: &Path, reply: &str, meanwhile: impl FnOnce()) -> (bool, String) {
+    use std::io::{Read, Write};
+    let bin = env!("CARGO_BIN_EXE_murmur-server");
+    let config = dir.join("config.toml");
+    let line = format!("{bin:?} --config {config:?} {}", REVOKE_SIGNED_IN.join(" "));
+    let mut child = Command::new("timeout")
+        .args(["30", "script", "-qec", &line, "/dev/null"])
+        .env("SHELL", "/bin/sh")
+        .env_remove("STATE_DIRECTORY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = child.stdout.take().unwrap();
+    let mut seen = String::new();
+    while !seen.contains("[y/N]") {
+        let mut b = [0; 256];
+        let n = out.read(&mut b).unwrap();
+        assert!(n > 0, "it never asked: {seen}");
+        seen += &String::from_utf8_lossy(&b[..n]);
+    }
+    meanwhile();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(reply.as_bytes()).unwrap();
+    out.read_to_string(&mut seen).unwrap();
+    (child.wait().unwrap().success(), seen)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_a_terminal_it_asks_first_and_counts_at_the_write() {
+    let d = tempfile::tempdir().unwrap();
+    write_config(d.path());
+    let first = sign_in(d.path(), 1);
+    for no in ["\n", "n\n", "yep\n"] {
+        let (ok, out) = on_a_terminal(d.path(), no, || {});
+        assert!(!ok && out.contains("nothing revoked"), "{out}");
+    }
+    assert!(cli(d.path()).authenticate(&first).is_some());
+    let mut late = String::new();
+    let (ok, out) = on_a_terminal(d.path(), "y\n", || late = sign_in(d.path(), 2));
+    assert!(ok && out.contains("active sign-in keys: 1 "), "{out}");
+    assert!(out.contains("revoked sign-in keys: 2 "), "{out}");
+    let keys = cli(d.path());
+    assert!(keys.authenticate(&first).is_none() && keys.authenticate(&late).is_none());
+    assert!(keys.authenticate(TOKEN).is_some());
 }
 
 /// A full or read-only disk: the change fails, and the server goes on with
