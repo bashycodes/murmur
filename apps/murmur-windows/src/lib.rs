@@ -37,6 +37,8 @@ pub mod model_download;
 pub mod model_import;
 pub mod notes;
 pub mod openrouter;
+#[cfg(feature = "remote")]
+pub mod org_setup;
 pub mod overlay;
 pub mod paste;
 pub mod prefs;
