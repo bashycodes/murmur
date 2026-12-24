@@ -112,12 +112,12 @@ pub const NAME_MAX: usize = 40;
 pub fn name_for(n: u8, typed: &str) -> Result<Option<String>, String> {
     static UNSEEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\p{Default_Ignorable_Code_Point}").unwrap());
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let seen = typed.replace(hides_text, "");
     let plain = seen.replace(|c: char| ":<>".contains(c) || c.is_control(), " ");
-    let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let cut: String = line.chars().take(NAME_MAX).collect();
+    let cut: String = one_line(&plain).chars().take(NAME_MAX).collect();
     let name = cut.trim_end().to_string();
-    let label = UNSEEN.replace_all(&name, "").trim().to_lowercase();
+    let label = one_line(&UNSEEN.replace_all(&name, "")).to_lowercase();
     if label.is_empty() || label == format!("speaker {n}") {
         return Ok(None);
     }
@@ -782,6 +782,9 @@ mod tests {
             assert_eq!(ok(unseen), None, "{unseen:?}");
             assert_eq!(ok(&format!("{unseen} {unseen}")), None, "{unseen:?}");
             assert_eq!(ok(&format!("Speaker{unseen} 2")), None, "{unseen:?}");
+            assert_eq!(ok(&format!("Speaker {unseen} 2")), None, "{unseen:?}");
+            let apart = format!("Speaker {unseen} 1");
+            assert!(name_for(2, &apart).is_err(), "{apart:?}");
             for label in ["Me", "Others", "Speaker 1"] {
                 let (a, b) = label.split_at(1);
                 let typed = format!("{a}{unseen}{b}{unseen}");
