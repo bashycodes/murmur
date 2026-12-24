@@ -209,6 +209,11 @@ pub const FEATURE_SUMMARY: &str = "summary";
 /// with [`FEATURE_SUMMARY`]. An older server ignores the field and uses its
 /// own prompt; the client then says so next to the summary.
 pub const FEATURE_SUMMARY_PROMPT: &str = "summary_prompt";
+/// [`HelloOk::features`] value: the server's meeting summary tasks use what
+/// the user wrote about the meeting, `CleanRequest::summary_context` (D221).
+/// Advertised with [`FEATURE_SUMMARY`]. An older server ignores the field;
+/// the client then says so next to the summary.
+pub const FEATURE_SUMMARY_CONTEXT: &str = "summary_context";
 /// [`HelloOk::features`] value: the server's `clean` also runs the
 /// translate task (`CleanRequest::task` = `translate` with
 /// `target_language`, D90). Advertised with [`FEATURE_CLEAN`]. An older

@@ -53,6 +53,8 @@
 .lw-mt-detect > .fl-select { width: 240px; flex: none; }
 /* AI summary + action items (D53). */
 .lw-mt-summary { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; outline: 1px solid var(--border); }
+/* The Context box (D221) grows with its text, up to a few lines. */
+.lw-mt-summary .lw-mt-context { width: 100%; field-sizing: content; min-height: 54px; max-height: 174px; }
 .lw-mt-summary-head { display: flex; align-items: center; gap: 8px; }
 .lw-mt-summary-by { color: var(--foreground-tertiary); }
 .lw-mt-summary-state { margin: 0; color: var(--foreground-tertiary); }

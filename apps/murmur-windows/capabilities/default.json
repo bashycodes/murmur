@@ -120,6 +120,7 @@
     "allow-meeting-rename",
     "allow-meeting-retry",
     "allow-meeting-set-language",
+    "allow-meeting-set-context",
     "allow-meeting-summarise",
     "allow-summary-prompt-default",
     "allow-local-api-get",

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MAIN_NAV } from "../dist/nav.js";
-import { findText, languageRows, meetingsPage } from "../dist/pages/meetings.js";
+import { findText, languageRows, meetingsPage, summaryByText } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -46,6 +46,33 @@ test("the search marks what the list finds", () => {
   }
   assert.deepEqual(findText("Plan the plan", "plan"), [[0, 4], [9, 13]]);
   for (const q of ["", "  ", "\u05b8"]) assert.deepEqual(findText("a text", q), []);
+});
+
+test("the summary says what of the user's it was written without (D216, D221)", () => {
+  const by = (summary, context) => summaryByText("the Murmur server", summary, context);
+  const plain = "by the Murmur server";
+  assert.equal(by({}, undefined), plain);
+  assert.equal(by({ context: "Dana was there" }, "Dana was there"), plain);
+  // Edited, added or emptied since.
+  for (const [used, now] of [["Dana", "Omer"], [undefined, "Omer"], ["Dana", undefined]]) {
+    assert.equal(by({ context: used }, now), `${plain}, before the context changed`);
+  }
+  // An older server.
+  assert.equal(by({ prompt_ignored: true }, undefined), `${plain}, with its own prompt. Update it to use yours.`);
+  assert.equal(by({ context_ignored: true }, "Dana"), `${plain}, without your context. Update it to use yours.`);
+  assert.equal(by({ prompt_ignored: true, context_ignored: true }, "Dana"), `${plain}, with its own prompt and without your context. Update it to use yours.`);
+  assert.equal(by({ context_ignored: true }, undefined), plain, "emptied since: nothing missed");
+});
+
+test("the Context box is named, with one short line of copy and the core's limit", () => {
+  assert.match(meetingsPage.template, /<label for="mt_context"[^>]*>Context<\/label>/);
+  const box = meetingsPage.template.match(/<textarea id="mt_context"[^>]*>/)[0];
+  const hint = box.match(/placeholder="([^"]*)"/)[1];
+  assert.ok(hint.length <= 60, hint);
+  // UTF-16 units, never fewer than the core's characters: no text is refused.
+  const core = readFileSync(new URL("../../../../crates/murmur-core/src/summary.rs", import.meta.url), "utf8");
+  const limit = core.match(/MAX_CONTEXT_CHARS: usize = ([\d_]+)/)[1].replace("_", "");
+  assert.equal(box.match(/maxlength="(\d+)"/)[1], limit);
 });
 
 test("the search box is named for screen readers", () => {

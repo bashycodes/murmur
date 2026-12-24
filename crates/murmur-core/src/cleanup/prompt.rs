@@ -574,6 +574,7 @@ pub fn build_prompt_versioned(
             task: CleanTask::Cleanup,
             target_language: None,
             summary_prompt: None,
+            summary_context: None,
             scope,
         })),
     }

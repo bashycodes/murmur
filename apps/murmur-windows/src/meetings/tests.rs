@@ -764,6 +764,12 @@ struct FakeLlm {
     seen: Mutex<Vec<String>>,
     /// The user's prompt each call carried (D216).
     prompts: Mutex<Vec<Option<String>>>,
+    /// The meeting's context each call carried (D221).
+    contexts: Mutex<Vec<Option<String>>>,
+    /// As a server from before D221: it ignores the context.
+    no_context: AtomicBool,
+    /// While set, a call waits, until it is cancelled.
+    hold: AtomicBool,
 }
 
 impl Cleaner for FakeLlm {
@@ -776,28 +782,39 @@ impl Cleaner for FakeLlm {
             .lock()
             .unwrap()
             .push(p.source.as_ref().unwrap().summary_prompt.clone());
+        self.contexts
+            .lock()
+            .unwrap()
+            .push(p.source.as_ref().unwrap().summary_context.clone());
         Ok(self.answer.lock().unwrap().clone())
     }
     fn clean_cancellable(
         &self,
         p: &CleanPrompt,
         d: Instant,
-        _c: &AbortFlag,
+        c: &AbortFlag,
     ) -> Result<String, CleanError> {
-        self.clean(p, d)
+        let answer = self.clean(p, d);
+        while self.hold.load(Ordering::SeqCst) && !c.is_set() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        answer
     }
     /// As a server from before D216: it uses its own prompt.
     fn clean_metered(
         &self,
         p: &CleanPrompt,
         d: Instant,
-        _c: &AbortFlag,
+        c: &AbortFlag,
     ) -> (Result<String, CleanError>, CleanUsage) {
+        let src = p.source.as_ref().unwrap();
         let usage = CleanUsage {
-            prompt_ignored: p.source.as_ref().unwrap().summary_prompt.is_some(),
+            prompt_ignored: src.summary_prompt.is_some(),
+            context_ignored: src.summary_context.is_some()
+                && self.no_context.load(Ordering::SeqCst),
             ..Default::default()
         };
-        (self.clean(p, d), usage)
+        (self.clean_cancellable(p, d, c), usage)
     }
     fn engine(&self) -> &'static str {
         "server"
@@ -809,6 +826,9 @@ fn fake_llm(answer: &str) -> Arc<FakeLlm> {
         answer: Mutex::new(answer.into()),
         seen: Mutex::default(),
         prompts: Mutex::default(),
+        contexts: Mutex::default(),
+        no_context: AtomicBool::new(false),
+        hold: AtomicBool::new(false),
     })
 }
 
@@ -971,6 +991,170 @@ fn a_summary_left_pending_is_made_at_the_next_start() {
         llm.seen.lock().unwrap().as_slice(),
         ["Others: a made-up update on the schedule"]
     );
+}
+
+// ---- D221: the meeting's context --------------------------------------------
+
+const NOTE: &str = "Planning the garden fair. Dana Levi, Omer Katz";
+
+/// Wait until the AI engine has been asked `n` times.
+fn asked(llm: &FakeLlm, n: usize) {
+    let t0 = Instant::now();
+    while llm.contexts.lock().unwrap().len() < n {
+        assert!(t0.elapsed() < Duration::from_secs(20), "not asked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Written while the meeting records, it is in the first summary.
+#[test]
+fn a_context_typed_while_recording_reaches_the_first_summary() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("context-first", false, summaries_on(Some(llm.clone())));
+    let id = r.m.start(None).unwrap();
+    r.m.set_context(&id, &format!(" {NOTE}\n")).unwrap();
+    let (mic, sys) = two_party();
+    r.play(&mic, &sys, |ms| (4_800..10_200).contains(&ms));
+    r.m.stop().unwrap();
+    let s = r.wait_summary(&id);
+    assert_eq!(
+        (s.context.as_deref(), s.context_ignored),
+        (Some(NOTE), false)
+    );
+    assert_eq!(*llm.contexts.lock().unwrap(), [Some(NOTE.to_string())]);
+    let m = r.m.get(&id).unwrap();
+    assert_eq!(m.context.as_deref(), Some(NOTE));
+    // Not a turn, so neither in the transcript nor in what the AI summarises.
+    assert!(!r.m.text(&id).unwrap().contains("Dana"));
+    assert!(!llm.seen.lock().unwrap()[0].contains("Dana"));
+}
+
+/// The box's text is saved whatever the meeting is doing, and the page can
+/// tell which text the summary it shows was written with.
+#[test]
+fn an_edit_while_a_summary_is_made_is_kept_and_changes_no_summary() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("context-edit", false, summaries_on(Some(llm.clone())));
+    llm.hold.store(true, Ordering::SeqCst);
+    let id = r.record_two_party();
+    asked(&llm, 1);
+    r.m.set_context(&id, NOTE).unwrap();
+    llm.hold.store(false, Ordering::SeqCst);
+    let first = r.wait_summary(&id);
+    assert_eq!(first.text, "A made-up planning call.");
+    assert_eq!(first.context, None, "written before the edit");
+    assert_eq!(r.m.get(&id).unwrap().context.as_deref(), Some(NOTE));
+    assert_eq!(llm.contexts.lock().unwrap().len(), 1, "an edit makes none");
+
+    // Regenerate: the old summary stays with its own text until the new one.
+    llm.hold.store(true, Ordering::SeqCst);
+    *llm.answer.lock().unwrap() = "SUMMARY:\nSecond take.".into();
+    r.m.summarise(&id).unwrap();
+    asked(&llm, 2);
+    r.m.set_context(&id, "Only Dana").unwrap();
+    let m = r.m.get(&id).unwrap();
+    let shown = m.summary.unwrap();
+    assert_eq!((&shown.text, &shown.context), (&first.text, &None));
+    llm.hold.store(false, Ordering::SeqCst);
+    let second = r.wait_summary(&id);
+    assert_eq!(
+        (second.text.as_str(), second.context.as_deref()),
+        ("Second take.", Some(NOTE))
+    );
+    assert_eq!(r.m.get(&id).unwrap().context.as_deref(), Some("Only Dana"));
+
+    // Too long: refused, and nothing changes. Blank: none.
+    let e = r.m.set_context(&id, &"x".repeat(1_001)).unwrap_err();
+    assert_eq!(
+        e,
+        "The context is too long: 1001 characters, the limit is 1000"
+    );
+    let before = r.m.get(&id).unwrap();
+    assert_eq!(before.context.as_deref(), Some("Only Dana"));
+    r.m.set_context(&id, " \n").unwrap();
+    let after = r.m.get(&id).unwrap();
+    assert_eq!((after.context, after.summary), (None, before.summary));
+    assert!(r.m.set_context("m404", NOTE).is_err());
+}
+
+/// A server from before D221 still writes the summary, and it says so.
+#[test]
+fn a_summary_by_an_older_server_says_it_had_no_context() {
+    let llm = fake_llm(ANSWER);
+    llm.no_context.store(true, Ordering::SeqCst);
+    let r = rig_with("context-older", false, summaries_on(Some(llm.clone())));
+    let id = r.record_two_party();
+    assert!(!r.wait_summary(&id).context_ignored, "nothing to ignore");
+    r.m.set_context(&id, NOTE).unwrap();
+    r.m.summarise(&id).unwrap();
+    let s = r.wait_summary(&id);
+    assert_eq!((s.context, s.context_ignored), (None, true));
+}
+
+/// The app dies while the meeting records, then quits while its summary is
+/// made: the text is still there, and the summary made after uses it.
+#[test]
+fn the_context_survives_a_restart_in_the_middle() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("context-restart", false, summaries_on(Some(llm.clone())));
+    llm.hold.store(true, Ordering::SeqCst);
+    let id = r.m.start(None).unwrap();
+    r.m.set_context(&id, NOTE).unwrap();
+    let (mic, sys) = two_party();
+    r.play(&mic, &sys, |ms| (4_800..10_200).contains(&ms));
+    let mut a = r.m.inner.active.lock().unwrap().take().unwrap();
+    drop(std::mem::replace(&mut a.capture, Box::new(())));
+    a.recorder.stop().unwrap();
+    assert_eq!(r.m.get(&id).unwrap().status, Status::Recording);
+    r.m.recover();
+    asked(&llm, 1);
+    r.m.shutdown();
+    let t0 = Instant::now();
+    while r.m.view().summarising.is_some() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "still running");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let m = r.m.get(&id).unwrap();
+    assert_eq!(m.context.as_deref(), Some(NOTE));
+    assert_eq!(m.summary.unwrap().status, SummaryStatus::Pending);
+    llm.hold.store(false, Ordering::SeqCst);
+    r.m.recover();
+    assert_eq!(r.wait_summary(&id).context.as_deref(), Some(NOTE));
+}
+
+/// Stop and a starting job rewrite the meeting's file: each waits for a
+/// context being saved, and keeps it.
+#[test]
+fn stop_and_a_starting_job_keep_a_context_saved_at_that_moment() {
+    let r = rig("context-lock", false);
+    let inner = &r.m.inner;
+    // `set_context`, with `job` started between its read and its write.
+    let save_during = |id: &str, note: &str, job: &(dyn Fn() + Sync)| {
+        std::thread::scope(|s| {
+            let io = inner.io.lock().unwrap();
+            let mut m = inner.store.get(id).unwrap();
+            s.spawn(job);
+            std::thread::sleep(Duration::from_millis(300));
+            m.context = Some(note.into());
+            inner.store.save(&m).unwrap();
+            drop(io);
+        });
+    };
+    let id = r.m.start(None).unwrap();
+    let (mic, sys) = two_party();
+    r.play(&mic, &sys, |ms| (4_800..10_200).contains(&ms));
+    save_during(&id, "at Stop", &|| {
+        r.m.stop().unwrap();
+    });
+    let mut m = r.wait_done(&id);
+    assert_eq!(m.context.as_deref(), Some("at Stop"));
+    assert!(m.duration_ms > 0, "what Stop wrote is kept too");
+
+    m.status = Status::Transcribing;
+    inner.store.save(&m).unwrap();
+    save_during(&id, "at its start", &|| inner.enqueue(id.clone()));
+    let m = r.wait_done(&id);
+    assert_eq!(m.context.as_deref(), Some("at its start"));
 }
 
 #[test]

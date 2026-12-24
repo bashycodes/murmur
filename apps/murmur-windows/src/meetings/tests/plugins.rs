@@ -2,7 +2,7 @@
 //! the real step runner; the webhook, the AI and the meetings are made up.
 
 use super::*;
-use crate::action_run::{Runner, Sending};
+use crate::action_run::{Dictated, Runner, Sending};
 use crate::core_api::{CoreApi, StubCore};
 use crate::credentials::MemoryStore;
 use crate::meetings::plugins::{
@@ -876,7 +876,7 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
     let (body, _) = post(r#"{"t": "{{ fields.meeting.transcript }}"}"#, false);
     let v: Value = serde_json::from_str(&body.unwrap()).unwrap();
     assert_eq!(v["t"], transcript);
-    // A script runs on this PC and gets everything.
+    // A script runs on this PC and always gets it.
     let got = Arc::new(Mutex::new(String::new()));
     let g = got.clone();
     let r = Runner {
@@ -896,6 +896,28 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
     let v: Value = serde_json::from_str(&got.lock().unwrap()).unwrap();
     assert_eq!(v["fields"][TRANSCRIPT], transcript);
     assert_eq!(v["app"], "calls.exe");
+}
+
+/// D221: the context is for the summary's engine only: every step works from
+/// this value, and it is the same with a context as without.
+#[test]
+fn no_plugin_gets_the_meetings_context() {
+    let all = |d: &Dictated| format!("{:?}", (&d.raw, &d.text, &d.app, &d.ai_text, &d.fields));
+    let mut m = sample();
+    let without = all(&dictated(&m, 1));
+    m.context = Some(NOTE.into());
+    m.summary.as_mut().unwrap().context = Some(NOTE.into());
+    let d = dictated(&m, 1);
+    assert_eq!(all(&d), without);
+    // A Body that asks for it anyway gets nothing.
+    let mut a = hook("va_t", "t");
+    a.steps[0].kind = murmur_core::actions::StepKind::Webhook {
+        url: "https://hooks.example.com/t".into(),
+        body: r#"{"c": "{{fields.meeting.context}}"}"#.into(),
+    };
+    let sent = Sent::default();
+    runner(sent.clone(), None).run(&a, &d, None, false, None);
+    assert_eq!(sent.lock().unwrap()[0].1, r#"{"c": ""}"#);
 }
 
 #[test]

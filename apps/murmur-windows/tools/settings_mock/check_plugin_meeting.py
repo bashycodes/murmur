@@ -88,7 +88,7 @@ with sync_playwright() as p:
         shot("webhook-no-body")
         pg.fill("#va_body", body)
         pg.select_option("#va_kind", "script")
-        check(f"{scheme}: a script gets everything", "Gives everything, the transcript too, to " in line() or "Off until you choose a script." == line())
+        check(f"{scheme}: a script gets everything", "Gives everything but its Context, the transcript too, to " in line() or "Off until you choose a script." == line())
         pg.select_option("#va_kind", "webhook")
         check(f"{scheme}: the body comes back after a kind switch", "fields.meeting.title" in pg.input_value("#va_body"))
         pg.click("#va_test")

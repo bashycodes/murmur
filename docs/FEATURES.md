@@ -134,7 +134,7 @@ summary and action items, in the JSON's `fields` (`"meeting.title": …`), and
 the send time (`"time"`). The transcript is sent only when the Body names it.
 A script runs on your PC and gets all of them, the transcript too, on stdin.
 An Ask AI step reads the title, start, summary and action items, not the
-transcript.
+transcript. What you write in the meeting's Context box goes to no plugin.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it
 shorter", "turn this into bullet points". The selection is replaced with

@@ -792,6 +792,7 @@ pub fn run() {
             meeting_rename,
             meeting_retry,
             meeting_set_language,
+            meeting_set_context,
             meeting_summarise,
             summary_prompt_default,
             meeting_prompt_answer,

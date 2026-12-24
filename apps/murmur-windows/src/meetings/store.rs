@@ -80,6 +80,13 @@ pub struct MeetingSummary {
     /// D216: an older server wrote it with its own prompt, not the user's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prompt_ignored: bool,
+    /// D221: the context `text` was written with; absent = none. The page
+    /// compares it with [`Meeting::context`], which may be newer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// D221: an older server wrote it without the context there was.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub context_ignored: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Wall clock (ms since the Unix epoch) when it was last finished.
@@ -137,6 +144,10 @@ pub struct Meeting {
     /// The name the user gave it (W25); absent = [`title_of`] picks one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// D221: what the user wrote about it (its topic, who was there), for
+    /// its summary only: no plugin gets it and no search reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
     /// D217: the plugins that were on for "When a meeting ends" when it
     /// ended, waiting or run. Set once; then only each one's state changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -507,6 +518,8 @@ mod tests {
         let s = MeetingStore::new(d.clone());
         let mut m = meeting(&s, 1_000, Status::Done);
         m.title = Some("Garden Party".into());
+        // D221: the context is not searched: its box can't mark a match.
+        m.context = Some("Planning with zebra".into());
         m.turns = vec![said("Hello"), said("Is 50% <b>off</b> & (a+b)* [x] ok?")];
         s.save(&m).unwrap();
         let mut m = meeting(&s, 2_000, Status::Done);
@@ -658,7 +671,9 @@ mod tests {
         std::fs::write(d.join("m9.json"), old).unwrap();
         let m = s.get("m9").unwrap();
         assert_eq!((m.status, m.summary.as_ref()), (Status::Done, None));
-        assert!(!serde_json::to_string(&m).unwrap().contains("summary"));
+        assert_eq!(m.context, None);
+        let same = serde_json::to_string(&m).unwrap();
+        assert!(!same.contains("summary") && !same.contains("context"));
         // With one, and a field from a later version that this build skips.
         let new = r#"{"id":"m10","started_ms":10,"status":"done","turns":[],
             "summary":{"v":2,"status":"done","text":"A short sync.","action_items":["Me: book it"],
@@ -668,6 +683,8 @@ mod tests {
         assert_eq!(summary.status, SummaryStatus::Done);
         assert_eq!(summary.action_items, ["Me: book it"]);
         assert_eq!(summary.engine.as_deref(), Some("server"));
+        assert_eq!((&summary.context, summary.context_ignored), (&None, false));
+        assert!(!serde_json::to_string(&summary).unwrap().contains("context"));
         // Regenerate keeps the old text while pending.
         let p = MeetingSummary::pending(Some(&summary));
         assert_eq!(

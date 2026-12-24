@@ -14,7 +14,7 @@ use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
     Cleaned, HelloOk, ServerModel, ServerModels, FEATURE_CLEAN, FEATURE_SUMMARY,
-    FEATURE_SUMMARY_PROMPT, FEATURE_TRANSLATE, FEATURE_TTS,
+    FEATURE_SUMMARY_CONTEXT, FEATURE_SUMMARY_PROMPT, FEATURE_TRANSLATE, FEATURE_TTS,
 };
 use murmur_router::*;
 
@@ -89,6 +89,8 @@ struct Server {
     summary: Mutex<bool>,
     /// Advertises D216's `summary_prompt` (a newer server).
     summary_prompt: Mutex<bool>,
+    /// Advertises D221's `summary_context` (a newer server).
+    summary_context: Mutex<bool>,
     /// Advertises D90's `translate` with `clean` (a newer server).
     translate: Mutex<bool>,
     /// D98: the models its hello names (empty: an older server).
@@ -116,6 +118,7 @@ impl Server {
             llm: Mutex::new(true),
             summary: Mutex::new(true),
             summary_prompt: Mutex::new(true),
+            summary_context: Mutex::new(true),
             translate: Mutex::new(true),
             models: Mutex::new(ServerModels::default()),
             ai_server: Mutex::new(String::new()),
@@ -219,6 +222,7 @@ impl Backend for Server {
             .into_iter()
             .chain((llm && *self.translate.lock().unwrap()).then(|| FEATURE_TRANSLATE.into()))
             .chain((*self.summary_prompt.lock().unwrap()).then(|| FEATURE_SUMMARY_PROMPT.into()))
+            .chain((*self.summary_context.lock().unwrap()).then(|| FEATURE_SUMMARY_CONTEXT.into()))
             .chain(self.tts.lock().unwrap().then(|| FEATURE_TTS.into()))
             .collect(),
             models: Box::new(self.models.lock().unwrap().clone()),
@@ -979,12 +983,15 @@ fn summaries_follow_the_cleanup_order_server_included() {
 }
 
 const RISKS: &str = "List only the risks.";
+const NOTE: &str = "Budget review. Dana Levi, Omer Katz";
 
-/// A summary by `RISKS` with Summaries set to `engine`; the own AI server
-/// answers through its own fake.
+/// A summary of `transcript` by `RISKS` and with `NOTE` as its context, with
+/// Summaries set to `engine`; the own AI server answers through its own fake.
+/// `server_reads` = whether the Murmur server knows the prompt and the context.
 fn summarise_on(
     engine: Engine,
-    server_reads_it: bool,
+    transcript: &str,
+    server_reads: (bool, bool),
 ) -> (murmur_core::summary::Summary, Rig, Arc<Cloud>) {
     let mut c = cfg(&[L]);
     c.functions = Functions([(Function::Summaries, engine)].into());
@@ -996,7 +1003,8 @@ fn summarise_on(
         ..Default::default()
     };
     let mut k = rig(c);
-    *k.server.summary_prompt.lock().unwrap() = server_reads_it;
+    *k.server.summary_prompt.lock().unwrap() = server_reads.0;
+    *k.server.summary_context.lock().unwrap() = server_reads.1;
     let own = Arc::new(Cloud {
         calls: AtomicUsize::new(0),
         seen: Mutex::default(),
@@ -1008,9 +1016,10 @@ fn summarise_on(
     let base = Some(k.local.clone() as Arc<dyn Cleaner>);
     let s = murmur_core::summary::summarise(
         k.router.function_cleaner(Function::Summaries, base),
-        SUMMARY_IN,
+        transcript,
         &murmur_core::summary::Options {
             prompt: Some(RISKS.into()),
+            context: Some(NOTE.into()),
             ..Default::default()
         },
     )
@@ -1018,47 +1027,70 @@ fn summarise_on(
     (s, k, own)
 }
 
-/// D216: the user's prompt reaches this PC, the Murmur server, the own AI
-/// server and OpenRouter, and only the engine picked.
+/// D216, D221: the user's prompt and the meeting's context reach this PC, the
+/// Murmur server, the own AI server and OpenRouter, and only the engine
+/// picked: in the one call of a short meeting, and in every call of a long
+/// one, the parts and the final one.
 #[test]
-fn the_users_summary_prompt_reaches_every_engine() {
+fn the_users_prompt_and_context_reach_every_engine_in_every_request() {
+    let long = format!("{SUMMARY_IN}\n").repeat(500);
     for (engine, want) in [
         (Engine::Device, [1, 0, 0, 0]),
         (Engine::Server, [0, 1, 0, 0]),
         (Engine::OwnAi, [0, 0, 1, 0]),
         (Engine::OpenRouter, [0, 0, 0, 1]),
     ] {
-        let (s, k, own) = summarise_on(engine, true);
-        assert!(!s.prompt_ignored, "{engine:?}");
-        let asked = |seen: &Mutex<Vec<CleanPrompt>>| {
-            let seen = seen.lock().unwrap();
-            assert!(seen.iter().all(|p| p.messages()[0].1.contains(RISKS)));
-            seen.len()
-        };
-        let server = k.server.cleans.lock().unwrap();
-        assert!(server
-            .iter()
-            .all(|r| r.summary_prompt.as_deref() == Some(RISKS)));
-        let calls = [
-            asked(&k.local.seen),
-            server.len(),
-            asked(&own.seen),
-            asked(&k.cloud.seen),
-        ];
-        assert_eq!(calls, want, "{engine:?}");
+        for transcript in [SUMMARY_IN, &long] {
+            let (s, k, own) = summarise_on(engine, transcript, (true, true));
+            assert!(!s.prompt_ignored && !s.context_ignored, "{engine:?}");
+            let asked = |seen: &Mutex<Vec<CleanPrompt>>| {
+                let seen = seen.lock().unwrap();
+                for p in seen.iter() {
+                    let m = p.messages();
+                    assert!(m[0].1.contains(RISKS) && m.last().unwrap().1.contains(NOTE));
+                }
+                seen.iter()
+                    .map(|p| p.source.as_ref().unwrap().task)
+                    .collect::<Vec<_>>()
+            };
+            let server = k.server.cleans.lock().unwrap();
+            assert!(server.iter().all(|r| {
+                r.summary_prompt.as_deref() == Some(RISKS)
+                    && r.summary_context.as_deref() == Some(NOTE)
+            }));
+            let tasks = [
+                asked(&k.local.seen),
+                server.iter().map(|r| r.task).collect(),
+                asked(&own.seen),
+                asked(&k.cloud.seen),
+            ];
+            for (tasks, want) in tasks.iter().zip(want) {
+                use murmur_core::cleanup::CleanTask::{MeetingNotes, MeetingSummary};
+                let count = |t| tasks.iter().filter(|x| **x == t).count();
+                assert_eq!(count(MeetingSummary), want, "{engine:?}");
+                let parts = count(MeetingNotes);
+                assert_eq!(parts > 0, want == 1 && transcript == long, "{engine:?}");
+            }
+        }
     }
 }
 
-/// D216: a server from before the setting still writes the summary, and
-/// the result says it used its own prompt.
+/// D216, D221: a server from before the setting still writes the summary, and
+/// the result says it used its own prompt, or no context.
 #[test]
-fn an_older_server_says_it_used_its_own_summary_prompt() {
-    let (s, _, _) = summarise_on(Engine::Server, false);
-    assert_eq!((s.engine.as_str(), s.prompt_ignored), ("server", true));
+fn an_older_server_says_what_it_ignored() {
+    for reads in [(false, false), (true, false), (false, true)] {
+        let (s, _, _) = summarise_on(Engine::Server, SUMMARY_IN, reads);
+        assert_eq!(s.engine, "server");
+        let ignored = (s.prompt_ignored, s.context_ignored);
+        assert_eq!(ignored, (!reads.0, !reads.1), "each says so by itself");
+    }
     // Murmur's own prompt is no swap: nothing to say.
     let k = rig(cfg(&[S]));
     *k.server.summary_prompt.lock().unwrap() = false;
-    assert!(!summarise(&k).unwrap().prompt_ignored);
+    *k.server.summary_context.lock().unwrap() = false;
+    let s = summarise(&k).unwrap();
+    assert!(!s.prompt_ignored && !s.context_ignored);
 }
 
 #[test]

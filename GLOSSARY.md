@@ -143,6 +143,10 @@ _Avoid_: dominant language, detected language (one part's)
 A short AI summary plus action items of one meeting transcript, written by the AI cleanup engines in the meeting's language and kept with the meeting; Regenerate writes it again.
 _Avoid_: minutes, recap, notes (the per-chunk notes a long meeting is first condensed into)
 
+**Meeting context**:
+What the user wrote about one meeting in the Context box of its Summary tab: what it was about and who was there. Only the engine that writes the meeting's summary gets it (D221).
+_Avoid_: field context (the text around the cursor, for AI cleanup), attendee list, meeting notes
+
 **Meeting detection**:
 The Notetaker's watch for a Zoom, Webex or Jabber call (a meeting window, the app's microphone and speaker together, or its microphone alone for longer; not the app merely running) that asks to record it or records it, and stops that recording when the call ends.
 _Avoid_: auto-record (one of its two modes), call detection on Android (no such feature)

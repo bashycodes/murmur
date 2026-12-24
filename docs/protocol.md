@@ -99,6 +99,14 @@ additive core fields need no protocol change. The server never sets
   `"summary_prompt"` in `hello_ok.features` next to `"summary"`; an older
   server ignores the field and writes with its own prompt, which the client
   then says next to the summary (fixture `client_clean_summary_prompt.json`).
+* The meeting's context (D221, additive): both meeting tasks may carry
+  `summary_context` (text, at most 1 000 characters), what the user wrote
+  about the meeting and who was there. The server puts it in the prompt as
+  data next to `text`, to spell names and tell people apart, never as
+  something that was said. Absent = none, so requests without one are
+  unchanged. The server lists `"summary_context"` in `hello_ok.features` next
+  to `"summary"`; an older server ignores the field, which the client then
+  says next to the summary (fixture `client_clean_summary_context.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server
   builds `murmur_core::translate::build_prompt` (clean and translate in one
@@ -157,6 +165,7 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 | `llm_timeout_ms` | ≤ 120 000, else `too_large` |
 | `clean.req.text` | ≤ 32 KiB (`MAX_CLEAN_TEXT_BYTES`), else `cleaned{error:"too_large"}` |
 | `clean.req.summary_prompt` | ≤ 1 500 characters (`murmur_core::summary::MAX_PROMPT_CHARS`), else `too_large` |
+| `clean.req.summary_context` | ≤ 1 000 characters (`murmur_core::summary::MAX_CONTEXT_CHARS`), else `too_large` |
 | `clean.req.timeout_ms` | ≤ 120 000, else `too_large`; `0` = the session default |
 | `partial_interval_ms` | raised to at least 100 |
 | `context` | `before`/`selected`/`after`/`app_id`/`url_host` ≤ 8 KiB each; `screen_words` + `file_names` ≤ 1 000 entries, else `too_large` |
