@@ -8,7 +8,7 @@ import { $, askDialog, button, el } from "../lib/dom.js";
 import { urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { asFailure, failureLine, isError, orgView } from "../lib/setup-org.js";
+import { asFailure, failureLine, isError, leftLine, orgView } from "../lib/setup-org.js";
 import { views } from "../lib/views.js";
 import { chooseFunction, has, nextBtn, panel, status } from "./state.js";
 let host;
@@ -44,17 +44,15 @@ function render() {
         row.querySelector("[data-ob-org-mark]").textContent = v.marks[i] ?? "";
     });
     $("ob_org_dl").hidden = !(s.running && s.step === 2);
-    const p = prefsStore.get();
+    const left = leftLine(applied?.notes ?? [], applied?.ask.length ?? 0);
     if (s.failed)
         status("ob_org_status", failureLine(s.failed), isError(s.failed) ? false : undefined);
     else if (s.step < 3)
         status("ob_org_status", "");
-    else if (applied?.ask.length)
-        status("ob_org_status", "Your organization uses OpenRouter. Allow it, or finish without it.");
-    else if (applied?.notes.length)
-        status("ob_org_status", applied.notes.join(" "));
+    else if (left)
+        status("ob_org_status", left);
     else
-        status("ob_org_status", `Ready. Hold ${p?.shortcuts.ptt || "Right Alt"}, talk, let go.`, true);
+        status("ob_org_status", `Ready. Hold ${prefsStore.get()?.shortcuts.ptt || "Right Alt"}, talk, let go.`, true);
     renderAsk();
 }
 /** D111's note, once the address is typed. */

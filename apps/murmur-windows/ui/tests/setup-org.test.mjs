@@ -3,7 +3,7 @@
 // counted in tools/settings_mock/check_org_setup.py.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { asFailure, failureLine, isError, orgView } from "../dist/lib/setup-org.js";
+import { asFailure, failureLine, isError, leftLine, orgView } from "../dist/lib/setup-org.js";
 
 const at = (step, more = {}) => ({ step, running: false, failed: null, model: true, onboarded: false, ...more });
 const failed = (step, code, more = {}) => at(step, { failed: { code, text: "x" }, ...more });
@@ -51,6 +51,13 @@ test("the folder is named before it is opened, and is not an error", () => {
   assert.ok(failureLine(f).includes(f.text));
   assert.ok(!isError(f));
   assert.ok(isError({ code: "unauthorized", text: "x" }));
+});
+
+test("a question about OpenRouter hides no note", () => {
+  const note = "No speech model yet.";
+  assert.equal(leftLine([], 0), "");
+  assert.equal(leftLine([note], 0), note);
+  assert.ok(leftLine([note], 1).startsWith(`${note} Your organization uses OpenRouter.`));
 });
 
 test("a plain text error is a failure too", () => {

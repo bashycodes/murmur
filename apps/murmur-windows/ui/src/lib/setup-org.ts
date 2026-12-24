@@ -65,6 +65,11 @@ export function orgView(s: OrgState): OrgView {
   };
 }
 
+/** What is left to do after the last step, all of it; empty = ready. */
+export function leftLine(notes: string[], ask: number): string {
+  return [...notes, ...(ask ? ["Your organization uses OpenRouter. Allow it, or finish without it."] : [])].join(" ");
+}
+
 /** Red, or only the next question or what the person asked for. */
 export function isError(f: OrgFailure): boolean {
   return !["folder", "no_setup", "cancelled"].includes(f.code);

@@ -40,6 +40,10 @@ export function orgView(s) {
         marks: [0, 1, 2].map(mark),
     };
 }
+/** What is left to do after the last step, all of it; empty = ready. */
+export function leftLine(notes, ask) {
+    return [...notes, ...(ask ? ["Your organization uses OpenRouter. Allow it, or finish without it."] : [])].join(" ");
+}
 /** Red, or only the next question or what the person asked for. */
 export function isError(f) {
     return !["folder", "no_setup", "cancelled"].includes(f.code);
