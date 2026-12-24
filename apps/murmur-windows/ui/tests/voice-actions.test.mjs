@@ -204,7 +204,7 @@ test("a step or trigger core can't read is a newer app's, whatever its kind (D22
   const odd = (i, over) => ({ ...a, steps: a.steps.map((s, k) => (k === i ? { ...s, ...over } : s)) });
   const text = "A step needs a newer version of the app.";
   const meeting = { trigger: { kind: MEETING_END } };
-  const ai = [{ fields: "topic" }, { fields: [null] }, { fields: [{ name: 5 }] }, { fields: [{ name: "a", hint: {} }] }, { prompt: {} }];
+  const ai = [{ fields: "topic" }, { fields: [null] }, { fields: [{ name: 5 }] }, { fields: [{ name: "a", hint: {} }] }, { fields: [{ name: "a", contact: "yes" }] }, { prompt: {} }];
   for (const b of [...ai.map((o) => odd(0, o)), ...[{ body: { a: 1 } }, { url: {} }, { kind: "script", path: 5 }].map((o) => odd(1, o))]) {
     for (const x of [b, { ...b, ...meeting }]) {
       const at = JSON.stringify(x);
@@ -338,6 +338,44 @@ test("the fields box reads one field per line with an optional hint", () => {
   assert.deepEqual(parseFields(fieldsText(f)), f);
   // A hint may hold `;`.
   assert.deepEqual(parseFields("until: HH:mm; null if a length was said"), [{ name: "until", hint: "HH:mm; null if a length was said" }]);
+});
+
+test("open and save without a change keeps what the editor doesn't show", () => {
+  const plugin = (...fields) => ({
+    id: "va_1",
+    name: "Message",
+    enabled: true,
+    confirm: true,
+    from_a_newer_app: { a: 1 },
+    trigger: { kind: "hold", chord: "Ctrl+Alt+M" },
+    entry: ["ai"],
+    layout: { ai: { x: 222, y: 80 }, send: { x: 444, y: 80 } },
+    steps: [
+      { id: "ai", kind: "interpret", prompt: "A message.", fields, retries: 2, next: ["send"] },
+      { id: "send", kind: "webhook", url: "https://hooks.example.com/in", headers: { "X-Example": "1" }, next: [] },
+    ],
+  });
+  for (const f of [
+    { name: "to", contact: true },
+    { name: "to", hint: "a first name", contact: true },
+    { name: "to", from_a_newer_app: [1] },
+  ]) {
+    const a = plugin(f, { name: "message" });
+    assert.deepEqual(forSave(ensureLayout(tidyAction(ensureLayout(structuredClone(a))))), { action: a, note: "" });
+  }
+});
+
+test("the fields box keeps a field's other entries by its name, never another's", () => {
+  const old = [{ name: "to", contact: true }, { name: "when", hint: "HH:mm", from_a_newer_app: 1 }, { name: "message" }];
+  const [to, when, message] = old;
+  assert.deepEqual(parseFields(fieldsText(old), old), old);
+  // A hint edited, added or cleared; the lines in another order; one deleted.
+  assert.deepEqual(parseFields("to: a first name\nwhen\nmessage", old), [{ ...to, hint: "a first name" }, { name: "when", from_a_newer_app: 1 }, message]);
+  assert.deepEqual(parseFields("message\nwhen: HH:mm\nto", old), [message, when, to]);
+  assert.deepEqual(parseFields("when: HH:mm\nmessage", old), [when, message]);
+  // Another name is another field, also in the same line.
+  assert.deepEqual(parseFields("recipient\nwhen: HH:mm\nmessage", old), [{ name: "recipient" }, when, message]);
+  assert.deepEqual(parseFields("message\nto", old), [message, to]);
 });
 
 test("every template's fields survive the fields box", async () => {
