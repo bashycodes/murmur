@@ -31,6 +31,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: a meeting no longer opens again by itself just after you go back to the list.
 - AI on OpenRouter or your own AI server: a call Murmur stops itself, such as a meeting summary that makes way for a dictation, no longer turns AI cleanup off for the next 5 to 60 seconds.
 - AI on OpenRouter or your own AI server: an answer cut off by the time limit is no longer taken for a complete one, or reported as unreadable.
+- Windows: a meeting summary on your Murmur server that takes longer than a minute no longer fails with a lost connection.
 
 ## [2.6.3] - 2026-12-20
 

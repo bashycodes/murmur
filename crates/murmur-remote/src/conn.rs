@@ -2,7 +2,7 @@
 //! shared state the sync `Backend` methods wait on.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -56,6 +56,8 @@ pub struct Conn {
     hello: HelloOk,
     rtt_ms: u32,
     last_used: Mutex<Instant>,
+    /// `clean` calls waiting for their answer: the connection is in use.
+    cleaning: AtomicUsize,
 }
 
 fn connect_failed(m: impl std::fmt::Display) -> BackendError {
@@ -193,6 +195,7 @@ where
         hello: hello_ok,
         rtt_ms,
         last_used: Mutex::new(Instant::now()),
+        cleaning: AtomicUsize::new(0),
     });
     let (sink, stream) = ws.split();
     tokio::spawn(reader(conn.clone(), stream));
@@ -281,6 +284,7 @@ impl Conn {
 
     fn idle_expired(&self) -> bool {
         self.st.lock().unwrap().sid.is_none()
+            && self.cleaning.load(Ordering::SeqCst) == 0
             && self.last_used.lock().unwrap().elapsed() >= Duration::from_secs(IDLE_KEEPALIVE_S)
     }
 
@@ -470,6 +474,7 @@ impl Conn {
                 "connection closed at clean",
             ));
         }
+        self.cleaning.fetch_add(1, Ordering::SeqCst);
         let mut st = self.st.lock().unwrap();
         let out = loop {
             if let Some(c) = st.cleaned.remove(&id) {
@@ -493,6 +498,7 @@ impl Conn {
         };
         drop(st);
         self.touch();
+        self.cleaning.fetch_sub(1, Ordering::SeqCst);
         out
     }
 
@@ -513,7 +519,7 @@ impl Conn {
 
 #[cfg(test)]
 mod tests {
-    use super::retry_after_s;
+    use super::*;
 
     #[test]
     fn retry_after_is_whole_seconds_capped_at_an_hour() {
@@ -531,5 +537,44 @@ mod tests {
             assert_eq!(retry_after_s(Some(v)), None, "{v}");
         }
         assert_eq!(retry_after_s(None), None);
+    }
+
+    /// A long meeting summary: neither the next ping nor a dictation that
+    /// starts meanwhile closes the connection as idle.
+    #[test]
+    fn a_clean_longer_than_the_keep_alive_keeps_its_connection() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let conn = Conn {
+            tx,
+            st: Mutex::default(),
+            cv: Condvar::new(),
+            closed: AtomicBool::new(false),
+            hello: HelloOk::default(),
+            rtt_ms: 0,
+            last_used: Mutex::new(Instant::now()),
+            cleaning: AtomicUsize::new(0),
+        };
+        let long_ago = || {
+            let ago = Duration::from_secs(IDLE_KEEPALIVE_S + 1);
+            *conn.last_used.lock().unwrap() = Instant::now() - ago;
+        };
+        let later = Instant::now() + Duration::from_secs(5);
+        std::thread::scope(|s| {
+            let call = s.spawn(|| conn.clean(1, &Default::default(), later));
+            rx.blocking_recv().unwrap();
+            while conn.cleaning.load(Ordering::SeqCst) == 0 {
+                std::thread::yield_now();
+            }
+            long_ago();
+            assert!(conn.usable());
+            conn.on_message(ServerMsg::Cleaned(Cleaned {
+                id: 1,
+                ..Default::default()
+            }));
+            assert!(call.join().unwrap().is_ok());
+        });
+        assert!(conn.usable());
+        long_ago();
+        assert!(!conn.usable(), "idle again");
     }
 }
