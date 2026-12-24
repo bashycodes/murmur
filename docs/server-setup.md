@@ -255,9 +255,9 @@ Murmur server → *Organization*.
   server itself; the page then says so. An AI key someone saved for another AI
   server isn't sent to yours: they type the one for yours.
 * The setup is applied once. A later edit reaches new people, and those who
-  press *Reset to organization defaults*; nobody else's settings change. An
-  entry you removed from the file stays as it is in their app, also after a
-  Reset.
+  set up again or press *Reset to organization defaults*; nobody else's
+  settings change. An entry you removed from the file stays as it is in their
+  app, also after a Reset.
 * If the speech model can't be fetched, correct the file: *Try again* asks for
   it anew.
 * Someone who types an AI key on a PC that has an admin key for this server

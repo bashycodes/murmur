@@ -72,9 +72,10 @@ object OrgSettings {
         return Applied(d, s, notes, ask)
     }
 
-    /** The models this phone still lacks, once setup has installed what it can: for speech, and for what [org] puts on this phone. */
-    fun phoneNotes(d: DevSettings, setup: Functions.Setup, org: JSONObject): List<String> {
-        val here = Functions.fromJson(org.optJSONObject("engines")).filterValues { it == Engine.DEVICE }.keys + Fn.SPEECH
+    /** The models this phone lacks for what [org] puts on it, and for speech once setup has installed what it can ([done]). */
+    fun phoneNotes(d: DevSettings, setup: Functions.Setup, org: JSONObject, done: Boolean): List<String> {
+        val named = Functions.fromJson(org.optJSONObject("engines")).filterValues { it == Engine.DEVICE }.keys
+        val here = if (done) named + Fn.SPEECH else named - Fn.SPEECH
         val lacking = here.filter { d.functions[it] == Engine.DEVICE && Functions.missing(d, setup, it, Engine.DEVICE) != null }.sorted()
         return if (lacking.isEmpty()) emptyList() else listOf("Add a model in Settings › Engines › This phone for: ${titles(lacking)}.")
     }

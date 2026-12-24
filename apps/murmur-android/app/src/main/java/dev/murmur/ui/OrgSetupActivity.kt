@@ -13,7 +13,9 @@ import dev.murmur.R
 import dev.murmur.admin.AdminCode
 import dev.murmur.admin.OrgSetup
 import dev.murmur.admin.OrgSetup.Step
+import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.Functions
+import dev.murmur.data.HostRules
 import dev.murmur.server.ServerDownloads
 import dev.murmur.server.ServerModelPages
 
@@ -34,6 +36,8 @@ class OrgSetupActivity : Activity() {
     private lateinit var anyway: Button
     private lateinit var stop: Button
     private lateinit var status: DevUi.Result
+    /** The model to download: its size, and that it can use mobile data (D41). */
+    private lateinit var size: DevUi.Result
     private lateinit var progress: DevUi.Progress
     private lateinit var steps: LinearLayout
     private lateinit var todo: LinearLayout
@@ -50,7 +54,7 @@ class OrgSetupActivity : Activity() {
         ui = DevUi(this)
         val b = savedInstanceState
         if (b == null) org.open(reset)
-        else org.restore(Step.entries.getOrElse(b.getInt(STEP)) { Step.CONNECT }, b.getBoolean(AGAIN))
+        else org.restore(Step.entries.getOrElse(b.getInt(STEP)) { Step.CONNECT }, b.getBoolean(AGAIN), b.getString(SERVER).orEmpty())
         agreed = b?.getBoolean(AGREED) ?: false
         render()
         fill {
@@ -81,6 +85,7 @@ class OrgSetupActivity : Activity() {
         outState.putBoolean(AGREED, agreed)
         outState.putInt(STEP, org.step.ordinal)
         outState.putBoolean(AGAIN, org.again)
+        outState.putString(SERVER, org.at)
     }
 
     private fun fields() = listOf(address, key, fingerprint)
@@ -91,12 +96,20 @@ class OrgSetupActivity : Activity() {
         val was = typed ?: return
         typed = fields().map { it.text }
         if (typed != was && (org.step != Step.CONNECT || org.error != null)) org.startOver()
+        showPlain()
+    }
+
+    /** D111's note for an address without https://, not while that is being typed or when the question about it is open. */
+    private fun showPlain() {
+        val a = address.text.trim()
+        show(address.help, a.isNotEmpty() && !HostRules.tls(a) && !"https://".startsWith(a, ignoreCase = true) && org.error?.code != OrgSetup.PLAINTEXT)
     }
 
     private fun render() = with(ui) {
         screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::finish) }) {
             card {
-                address = fieldRow("Server address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, hint = "https://murmur.example.com", onEdit = ::edited)
+                address = fieldRow("Server address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, DevSettingsForm.PLAINTEXT, "https://murmur.example.com", onEdit = ::edited)
+                    .apply { help.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
                 key = secretRow("Your key", "", "Your AI key, or a Murmur key.", "key", onEdit = ::edited)
                 fingerprint = fieldRow("Certificate fingerprint", "", InputType.TYPE_CLASS_TEXT, help = "SHA-256, from your admin", onEdit = ::edited)
             }
@@ -106,6 +119,7 @@ class OrgSetupActivity : Activity() {
             go = action("Connect", DevUi.Style.PRIMARY, ::next)
             anyway = action("Connect anyway") { connect(plainOk = address.text) }
             status = result()
+            size = result()
             progress = progress(0f)
             stop = action("Stop") { ServerDownloads.job?.cancel?.set(true) }
             steps = card {}
@@ -125,7 +139,7 @@ class OrgSetupActivity : Activity() {
             org.busy -> when (at) { Step.CONNECT -> "Connecting…"; Step.SETTINGS -> "Setting up…"; else -> "Getting the model…" }
             at == Step.DONE -> "Finish"
             e?.code == OrgSetup.NO_SETUP -> "Close"
-            o != null -> ServerModelPages.action(o.plan, inUse = false)
+            o != null -> if (o.left < o.plan.bytes) "Resume" else "Download"
             e != null && e.code != OrgSetup.PLAINTEXT -> "Try again"
             at == Step.CONNECT -> "Connect"
             else -> "Continue"
@@ -134,6 +148,7 @@ class OrgSetupActivity : Activity() {
         go.alpha = if (org.busy) 0.5f else 1f
         for (f in fields()) f.edit.isEnabled = !org.busy
         show(fingerprint.edit.parent as View, fingerprint.text.isNotEmpty() || e?.code == AdminCode.CERT_UNTRUSTED || e?.code == AdminCode.CERT_MISMATCH)
+        showPlain()
         show(anyway, e?.code == OrgSetup.PLAINTEXT)
         show(progress.view, job != null)
         show(stop, job != null)
@@ -141,10 +156,10 @@ class OrgSetupActivity : Activity() {
         when {
             org.busy -> status.show("")
             e != null -> status.show(e.message, if (e.code == OrgSetup.PLAINTEXT) Tone.WARN else Tone.BAD)
-            o != null -> status.show("${ServerModelPages.confirmTitle(o.model)} ${ServerModelPages.confirmMessage(o.model, o.plan, app.dev.load().host)}")
             at == Step.DONE -> status.show("Setup is done.", Tone.OK)
             else -> status.show("")
         }
+        size.show(if (o != null && !org.busy) ServerModelPages.offer(o.left, o.plan.bytes) else "")
         // Rebuilt only when it changed: a download's progress must not take TalkBack's place on the page.
         val now = listOf(at, org.busy, org.aiLine, org.name, o?.model?.title, org.notes, org.asking)
         if (now != drawn) { drawn = now; drawSteps(); drawLeft() }
@@ -198,7 +213,7 @@ class OrgSetupActivity : Activity() {
             )
             return
         }
-        org.run(OrgSetup.Form(address.text.trim(), key.text, fingerprint.text, plainOk.trim()), again = agreed)
+        org.run(OrgSetup.Form(address.text.trim(), key.text, fingerprint.text, plainOk.trim()))
     }
 
     companion object {
@@ -211,6 +226,7 @@ class OrgSetupActivity : Activity() {
         private const val AGREED = "agreed"
         private const val STEP = "step"
         private const val AGAIN = "again"
+        private const val SERVER = "server"
 
         fun intent(c: Context, reset: Boolean = false) = Intent(c, OrgSetupActivity::class.java).putExtra(EXTRA_RESET, reset)
 

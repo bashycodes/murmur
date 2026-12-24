@@ -13,8 +13,10 @@ import dev.murmur.admin.OrgNative
 import dev.murmur.admin.OrgSetup
 import dev.murmur.admin.OrgSetup.Step
 import dev.murmur.core.AsrEngine
+import dev.murmur.core.CustomModels
 import dev.murmur.data.CloudKeyStore
 import dev.murmur.data.CloudPage
+import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevStore
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FakeCustomAddress
@@ -50,6 +52,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -72,7 +75,8 @@ class OrgSetupUiTest {
         val asked = CopyOnWriteArrayList<JSONObject>()
         var setup = JSONObject("""{"name":"Example Org","languages":["he"],"cleanup_level":"high","engines":{"cleanup":"own_ai"},"ai":{"chat_model":"example-chat"},"speech_model_source":{"library":"synthetic"}}""")
         var aiUrl: String? = "https://ai.example.com/v1"
-        var applied = false
+        /** The host whose setup was applied. */
+        var applied: String? = null
         var pending = false
         /** `do` → the failure of its next call. */
         val failOnce = HashMap<String, Pair<String, String>>()
@@ -89,15 +93,18 @@ class OrgSetupUiTest {
                     val port = a.substringAfterLast(':').toIntOrNull()
                     JSONObject().put("host", if (port == null) a else a.substringBeforeLast(':')).put("port", port ?: if (a.startsWith("https")) 443 else 7313)
                 }
-                "view" -> JSONObject().put("address", r.getString("host")).put("applied", applied && server!!.getString("token").isNotEmpty())
-                    .put("name", if (applied) setup.optString("name") else "").put("model_pending", pending)
+                "view" -> (applied == server!!.getString("host") && server.getString("token").isNotEmpty()).let { here ->
+                    JSONObject().put("address", r.getString("host")).put("applied", here)
+                        .put("name", if (applied != null) setup.optString("name") else "").put("model_pending", here && pending)
+                }
+                "forget" -> { applied = null; pending = false; JSONObject() }
                 "connect" -> JSONObject().put("token", TOKEN).put("tls_pin_sha256", JSONObject.NULL)
                     .put("ai_key", r.getJSONObject("form").getString("key").startsWith("sk-"))
                     .put("ai_line", "AI server: ai.example.com").put("ai_url", aiUrl ?: JSONObject.NULL)
                 "move_ai" -> r.getJSONObject("custom").put("base_url", r.getString("url"))
-                "next" -> JSONObject().put("applies", r.getBoolean("again") || !applied).put("setup", setup)
-                    .put("engines", setup.optJSONObject("engines") ?: JSONObject()).put("model", true)
-                "applied" -> { applied = true; pending = setup.has("speech_model_source"); JSONObject() }
+                "next" -> JSONObject().put("applies", r.getBoolean("again") || applied != server!!.getString("host")).put("setup", setup)
+                    .put("engines", setup.optJSONObject("engines") ?: JSONObject())
+                "applied" -> { applied = server!!.getString("host"); pending = setup.has("speech_model_source"); JSONObject() }
                 "model" -> if (!pending) JSONObject() else JSONObject()
                     .put("id", setup.getJSONObject("speech_model_source").opt("library") ?: JSONObject.NULL).put("models", JSONArray().put(MODEL))
                 "installed" -> { pending = false; JSONObject() }
@@ -107,14 +114,15 @@ class OrgSetupUiTest {
         }
     }
 
-    /** The server's library: [WEIGHTS], after [fail] is used up. */
+    /** The server's library: [WEIGHTS], after [fail] is used up, which keeps [kept] bytes. */
     private class Library : LibraryTransport {
         @Volatile var fail: LibraryFailure? = null
+        @Volatile var kept = 3L
         @Volatile var downloads = 0
         override fun list(): ListResult = error("the native library lists it")
         override fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure? {
             downloads++
-            fail?.let { part.writeText("wei"); fail = null; return it }
+            fail?.let { f -> RandomAccessFile(part, "rw").use { it.setLength(kept) }; fail = null; return f }
             dest.writeText(WEIGHTS)
             return null
         }
@@ -123,6 +131,9 @@ class OrgSetupUiTest {
     private val native = Native()
     private val library = Library()
     private val check = LiteLLM.check
+    private val linked = OrgNative.linked
+    private val call = OrgNative.call
+    private val transport = ServerDownloads.transport
 
     @Before fun setUp() {
         FakeAndroidKeystore.install()
@@ -136,7 +147,9 @@ class OrgSetupUiTest {
         waitFor("the run") { !app.org.busy }
         FakeAndroidKeystore.remove()
         LiteLLM.check = check
-        OrgNative.linked = { false }
+        OrgNative.linked = linked
+        OrgNative.call = call
+        ServerDownloads.transport = transport
     }
 
     private fun waitFor(what: String, cond: () -> Boolean) {
@@ -164,6 +177,9 @@ class OrgSetupUiTest {
 
     private fun rested() = waitFor("the step") { !app.org.busy }
 
+    /** Connect, and yes to the question when there is one. */
+    private fun connect(a: Activity) { tap(a, "Connect"); if (dialog() != null) answer(AlertDialog.BUTTON_POSITIVE); rested() }
+
     /** Two fields and the taps up to the end. */
     private fun setUpFully(): Activity = open().get().also { type(it); tap(it, "Connect"); rested(); tap(it, "Download"); rested() }
 
@@ -183,7 +199,7 @@ class OrgSetupUiTest {
         tap(a, "Connect"); rested()
         // Steps 1 and 2 are done; the model asks first, with its size and that it can use mobile data (D41).
         assertEquals(Step.MODEL, app.org.step)
-        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Download Synthetic?") && "uses mobile data when off Wi-Fi" in it })
+        assertTrue(texts(a).toString(), texts(a).any { it.endsWith("from your Murmur server.\n$MOBILE") })
         assertEquals("nothing is fetched before the tap", 0, library.downloads)
         assertEquals("the key field is empty again", "", field(a, "Your key").text.toString())
         val d = app.dev.load()
@@ -208,17 +224,30 @@ class OrgSetupUiTest {
         assertTrue(native.did("connect").single().getString("new_id").matches(Regex("[0-9a-f]{32}")))
     }
 
-    @Test fun appliedOnce() {
-        setUpFully()
-        app.settings.save(app.settings.load().copy(language = "en"))
-        native.setup.put("languages", JSONArray(listOf("de")))
-        // Again with the same server: signed in, and nothing of the person's is touched.
+    /** Reset to defaults took the setup's settings away: the same server gives them again, though nothing here is left to replace. */
+    @Test fun afterResetToDefaultsTheSameServerIsSetUpAgain() {
+        native.setup.remove("speech_model_source")
         val a = open().get()
-        app.org.run(OrgSetup.Form(address, "", "", ""), again = false); rested()
+        type(a); tap(a, "Connect"); rested()
         assertEquals(Step.DONE, app.org.step)
-        assertEquals("en", app.settings.load().language)
-        assertEquals(1, native.did("applied").size)
-        a.finish()
+        val d = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible().get()
+        rowTitled(d, "Reset to defaults").performClick(); idle()
+        answer(AlertDialog.BUTTON_POSITIVE)
+        assertEquals("the file agrees", 1, native.did("forget").size)
+        app.settings.save(app.settings.load().copy(language = "en"))
+        val b = open().get()
+        type(b); tap(b, "Connect")
+        assertEquals("nothing here to ask about", null, dialog())
+        rested()
+        assertEquals(address to Engine.OWN_AI, app.dev.load().run { host to functions[Fn.CLEANUP] })
+        assertEquals("he", app.settings.load().language)
+        // Also when that file still named the server.
+        app.dev.reset(); app.settings.save(app.settings.load().copy(language = "en"))
+        app.cloudKeys.remove(LiteLLM.ID)
+        native.applied = HERE
+        val c = open().get()
+        type(c); tap(c, "Connect"); rested()
+        assertEquals("he", app.settings.load().language)
     }
 
     @Test fun resetAsksAndThenAppliesAgain() {
@@ -255,13 +284,111 @@ class OrgSetupUiTest {
         assertEquals(address, app.dev.load().host)
     }
 
+    /** Any engine that is set up here is something the setup would replace. */
+    @Test fun aPhoneWithOnlyAnAiServerOrAKeyIsAskedToo() {
+        val fresh = app.dev.load()
+        for (setUp in listOf<Pair<String, () -> Unit>>(
+            "an AI server" to { app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1") }) },
+            "an AI key" to { app.cloudKeys.set(LiteLLM.ID, "sk-own-key") },
+            "OpenRouter" to { app.cloudKeys.set(OpenRouter.ID, "sk-or-0123456789") },
+        )) {
+            setUp.second()
+            val a = open().get()
+            type(a); tap(a, "Connect")
+            assertNotNull(setUp.first, dialog())
+            answer(AlertDialog.BUTTON_NEGATIVE)
+            assertTrue(setUp.first, native.did("connect").isEmpty())
+            a.finish()
+            app.dev.save(fresh); app.cloudKeys.remove(LiteLLM.ID); app.cloudKeys.remove(OpenRouter.ID)
+        }
+    }
+
+    /** Back while it signs in: it ends behind the Murmur server page, which must not save its old settings over the new. */
+    @Test fun aPageOpenBehindTheSetupSavesNoOldSettingsBack() {
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.dev.save(CloudPage.withCustom(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789")) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
+        val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
+        app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
+        assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
+        field(c.get(), "Commit timeout base (ms)").setText("7000"); idle()
+        c.pause()
+        val d = app.dev.load()
+        assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
+        assertEquals(listOf(address, 443, TOKEN), listOf(d.host, d.port, d.token))
+        assertEquals("this page's own edit", 7_000L, d.commitTimeoutBaseMs)
+        assertEquals(address, field(c.get(), "Host or IP").text.toString())
+    }
+
+    /** Android ended that page with an unfinished edit: it comes back over the server it was typed for only. */
+    @Test fun anUnfinishedEditOfTheOldServerNeverMeetsTheNewKey() {
+        app.dev.save(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789"))
+        val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
+        field(c.get(), "Port").setText("0"); idle()
+        val out = Bundle(); c.pause().saveInstanceState(out).stop().destroy()
+        fun back() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(out).visible().get()
+        assertEquals("0", field(back(), "Port").text.toString())
+        app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
+        assertEquals(listOf(address, "443"), back().let { a -> listOf("Host or IP", "Port").map { field(a, it).text.toString() } })
+    }
+
+    /** The AI server page's test of the old address answers after the setup saved the new key. */
+    @Test fun aTestThatEndsAfterTheSetupLendsNoKey() {
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OWN_AI)).setup().visible().get()
+        app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
+        a.ownServerTested("https://own.example.com/v1", null, CustomModels(models = listOf("example-chat"))); idle()
+        assertEquals("https://ai.example.com/v1" to "ai.example.com", app.dev.load().cloud.customCleanup.run { baseUrl to consentHost })
+        assertTrue(CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(a))
+    }
+
+    /** A step left open belongs to the server it signed in to: with another one saved by hand, nothing goes on unasked. */
+    @Test fun anotherServerTypedByHandStartsOver() {
+        native.failOnce["next"] = "server_error" to "The server has a problem. Try again."
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals(Step.SETTINGS, app.org.step)
+        app.dev.save(app.dev.load().copy(host = "192.0.2.9"))
+        tap(a, "Try again"); rested()
+        assertEquals(Step.CONNECT, app.org.step)
+        assertEquals("nothing was asked of the other server", 1, native.did("next").size)
+        val b = open().get()
+        tap(b, "Connect")
+        assertNotNull("replacing it asks", dialog())
+        assertTrue(native.applied == null)
+    }
+
+    /** What the setup moved to this phone and can't run yet is said right after the settings, not only at the end. */
+    @Test fun functionsWithoutTheirModelAreNamedBeforeTheDownload() {
+        native.setup.put("engines", JSONObject("""{"hebrew_speech":"device","translate":"device"}"""))
+        val lacks = "Add a model in Settings › Engines › This phone for: Hebrew speech, Translate."
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals(Step.MODEL, app.org.step)
+        assertTrue(texts(a).toString(), lacks in texts(a))
+        tap(a, "Download"); rested()
+        assertEquals("said once", 1, texts(a).count { it.startsWith("Add a model") })
+    }
+
+    /** D111: an address without encryption just works, and the page says what it is. */
+    @Test fun aPlainAddressIsMarked() {
+        val a = open().get()
+        fun note(address: String): Boolean { field(a, "Server address").setText(address); idle(); return DevSettingsForm.PLAINTEXT in texts(a) }
+        for (plain in listOf("http://192.0.2.7:7313", "192.0.2.7", "murmur.example.com")) assertTrue(plain, note(plain))
+        for (quiet in listOf("", "https://murmur.example.com", "https:/", "ht")) assertFalse(quiet, note(quiet))
+        type(a, address = "http://192.0.2.7:7313")
+        native.failOnce["connect"] = "plaintext" to "This address has no encryption."
+        tap(a, "Connect"); rested()
+        assertFalse("said by the question already", DevSettingsForm.PLAINTEXT in texts(a))
+    }
+
     @Test fun aStepThatFailsIsTriedAgainAlone() {
         native.failOnce["next"] = "server_error" to "The server has a problem. Try again."
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.SETTINGS, app.org.step)
         assertTrue("The server has a problem. Try again." in texts(a))
-        assertFalse("not applied", native.applied)
+        assertEquals("not applied", null, native.applied)
         tap(a, "Try again"); rested()
         assertEquals(Step.MODEL, app.org.step)
         assertEquals("signed in once", 1, native.did("connect").size)
@@ -270,12 +397,34 @@ class OrgSetupUiTest {
         library.fail = LibraryFailure("network", "connection reset")
         tap(a, "Download"); rested()
         assertTrue(texts(a).any { it.startsWith("Download stopped: connection reset") })
+        assertTrue("the rest is downloaded by the next tap", texts(a).any { MOBILE in it })
         assertTrue(native.pending)
         tap(a, "Resume"); rested()
         assertEquals(Step.DONE, app.org.step)
         assertEquals(listOf(1, 2, 1), listOf("connect", "next", "applied").map { native.did(it).size })
         assertEquals("en", app.settings.load().language)
         assertEquals(2, library.downloads)
+    }
+
+    private fun here(content: String) = app.engine.modelDirs().models.run { mkdirs(); File(this, "synthetic-ggml-x.bin").apply { writeText(content) } }
+
+    /** A file of the same name and size that isn't the server's: it is downloaded, so it is asked first. */
+    @Test fun aFileThatIsNotTheServersIsAskedAbout() {
+        here("another")
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals("nothing is fetched before the tap", 0, library.downloads)
+        assertTrue(texts(a).toString(), texts(a).any { MOBILE in it })
+        tap(a, "Download"); rested()
+        assertEquals(1 to Step.DONE, library.downloads to app.org.step)
+    }
+
+    @Test fun aModelThatIsAlreadyHereNeedsNoTap() {
+        here(WEIGHTS)
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertTrue(app.engine.phoneSpeechReady())
     }
 
     @Test fun aModelThatChangedOnTheServerIsLookedUpAgain() {
@@ -326,7 +475,7 @@ class OrgSetupUiTest {
         native.failOnce["next"] = OrgSetup.NO_SETUP to "The server has no setup yet."
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
-        assertFalse(native.applied)
+        assertEquals(null, native.applied)
         assertEquals("the server is saved", TOKEN, app.dev.load().token)
         tap(a, "Close")
         assertTrue(a.isFinishing)
@@ -359,9 +508,9 @@ class OrgSetupUiTest {
         for ((saved, again) in listOf(Step.SETTINGS to true, Step.MODEL to false)) {
             native.asked.clear()
             native.pending = saved == Step.MODEL
-            native.applied = saved == Step.MODEL
+            native.applied = HERE.takeIf { saved == Step.MODEL }
             val org = OrgSetup(app)
-            org.restore(saved, again)
+            org.restore(saved, again, "$address:443")
             assertEquals(saved, org.step)
             org.run()
             waitFor("$saved") { !org.busy }
@@ -375,7 +524,7 @@ class OrgSetupUiTest {
     /** Setup stopped before its model was here: Home and the page go on there. */
     @Test fun aMissingModelIsFinishedLater() {
         setUpServerOnly()
-        native.applied = true; native.pending = true
+        native.applied = HERE; native.pending = true
         val home = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
         waitFor("the card") { texts(home).any { it.startsWith(MainActivity.FINISH_ORG) } }
         val a = open().get()
@@ -401,7 +550,7 @@ class OrgSetupUiTest {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val a = open().get()
-        type(a, key = "murmur-key-0123456789"); tap(a, "Connect"); rested()
+        type(a, key = "murmur-key-0123456789"); connect(a)
         val c = app.dev.load().cloud.customCleanup
         assertEquals("https://ai.example.com/v1", c.baseUrl)
         assertFalse(c.consentOk)
@@ -415,7 +564,7 @@ class OrgSetupUiTest {
         val sealed = ctx.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE).getString(CloudKeyStore.PREFIX + LiteLLM.ID, null)
         FakeAndroidKeystore.broken = true
         val a = open().get()
-        type(a); tap(a, "Connect"); rested()
+        type(a); connect(a)
         assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Could not store the key on this phone") })
         assertEquals(Step.CONNECT, app.org.step)
         assertEquals(sealed, ctx.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE).getString(CloudKeyStore.PREFIX + LiteLLM.ID, null))
@@ -432,7 +581,7 @@ class OrgSetupUiTest {
         app.cloudKeys.set(OpenRouter.ID, "sk-or-0123456789")
         native.setup.put("engines", JSONObject("""{"translate":"openrouter"}"""))
         val a = open().get()
-        type(a); tap(a, "Connect"); rested()
+        type(a); connect(a)
         assertFalse(Engine.OPENROUTER in app.dev.load().functions.values)
         rowTitled(a, "Translate").performClick(); idle()
         assertTrue(shadowOf(dialog()).message.toString(), OpenRouter.HOST in shadowOf(dialog()).message.toString() || OpenRouter.NAME in shadowOf(dialog()).message.toString())
@@ -448,10 +597,10 @@ class OrgSetupUiTest {
         native.setup.put("languages", JSONArray(listOf("en")))
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
-        assertTrue(texts(a).any { it.startsWith("Download Synthetic?") })
+        assertNotNull(button(a, "Download"))
         MODEL.put("kind", "llm").put("engine", "gguf")
         try {
-            app.org.startOver(); type(a); tap(a, "Connect"); rested()
+            app.org.startOver(); type(a); connect(a)
             assertTrue(OrgSetup.NO_MODEL in texts(a))
             assertTrue("still to do", native.pending)
         } finally { MODEL.put("kind", "stt").put("engine", "whisper") }
@@ -473,17 +622,29 @@ class OrgSetupUiTest {
     }
 
     private fun draw(name: String) {
+        val file = MODEL.getJSONArray("files").getJSONObject(0)
+        file.put("size", 188_000_000)
+        try { drawSteps(name) } finally { file.put("size", 7) }
+    }
+
+    private fun drawSteps(name: String) {
         val a = open().get()
         UiTestKit.shot(a, "org-setup", "1-empty-$name.png")
+        type(a, address = "http://192.0.2.7:7313")
+        UiTestKit.shot(a, "org-setup", "2-lan-$name.png")
         native.failOnce["connect"] = "plaintext" to "This address isn't encrypted: others could read your key. Ask for an https:// address."
         type(a, address = "http://murmur.example.com"); tap(a, "Connect"); rested()
-        UiTestKit.shot(a, "org-setup", "2-unencrypted-$name.png")
-        tap(a, "Connect anyway"); rested()
-        UiTestKit.shot(a, "org-setup", "3-model-$name.png")
+        UiTestKit.shot(a, "org-setup", "3-unencrypted-$name.png")
+        native.setup.put("engines", JSONObject("""{"translate":"openrouter","hebrew_speech":"device"}"""))
         app.cloudKeys.set(OpenRouter.ID, "sk-or-0123456789")
-        native.setup.put("engines", JSONObject("""{"translate":"openrouter"}"""))
-        app.org.startOver(); type(a); tap(a, "Connect"); rested(); tap(a, "Download"); rested()
-        UiTestKit.shot(a, "org-setup", "4-done-$name.png")
+        tap(a, "Connect anyway"); rested()
+        UiTestKit.shot(a, "org-setup", "4-model-$name.png")
+        library.fail = LibraryFailure("network", "connection reset"); library.kept = 61_000_000
+        tap(a, "Download"); rested()
+        UiTestKit.shot(a, "org-setup", "5-stopped-$name.png")
+        UiTestKit.assertTouchTargets(a, name)
+        tap(a, "Resume"); rested()
+        UiTestKit.shot(a, "org-setup", "6-done-$name.png")
         UiTestKit.assertTouchTargets(a, name)
     }
 
@@ -494,7 +655,11 @@ class OrgSetupUiTest {
 
     private companion object {
         const val TOKEN = "murmur-token-0123456789abcdef"
+        const val HERE = "murmur.example.com"
+        const val MOBILE = "Uses mobile data when off Wi-Fi."
         const val WEIGHTS = "weights"
-        val MODEL: JSONObject = JSONObject("""{"id":"synthetic","title":"Synthetic","kind":"stt","engine":"whisper","files":[{"name":"ggml-x.bin","size":7,"sha256":"${"9a".repeat(32)}"}]}""")
+        /** SHA-256 of [WEIGHTS]. */
+        const val SHA = "9a129038d9a00aed0cf6a7ea059ca50a813449061ab87848cf1a13eafdf33b2c"
+        val MODEL: JSONObject = JSONObject("""{"id":"synthetic","title":"Synthetic","kind":"stt","engine":"whisper","files":[{"name":"ggml-x.bin","size":7,"sha256":"$SHA"}]}""")
     }
 }

@@ -28,6 +28,8 @@ import dev.murmur.server.Slot
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
 /** `murmur_ffi::org_api` (JNI_CONTRACT.md "Set up with my organization"): the decisions both apps share. */
@@ -38,7 +40,7 @@ object OrgNative {
     /** Whether [call] can answer (the library is there). */
     @Volatile var linked: () -> Boolean = NativeAdmin::loaded
 
-    /** `{"do": what, …}`; the answer's `value`. Everything but `split`, `view` and `move_ai` blocks. */
+    /** `{"do": what, …}`; the answer's `value`. The [BLOCKING] ones wait for the server, the others touch at most one small file. */
     fun ask(what: String, vararg fields: Pair<String, Any?>): AdminResult<JSONObject> {
         if (what in BLOCKING) BlockingCalls.check("nativeOrg $what")
         if (!linked()) return AdminResult.Err(AdminCode.NOT_IN_BUILD, "The speech engine library is missing.")
@@ -59,13 +61,13 @@ object OrgNative {
  * is tried again alone:
  *
  *  1. sign in and save the server, with an AI key the AI server too;
- *  2. the organization setup's settings ([OrgSettings]), once: later changes on the server reach
- *     nobody by themselves;
+ *  2. the organization setup's settings ([OrgSettings]), once each time the person connects: later
+ *     changes on the server reach nobody by themselves;
  *  3. its speech model, from the server's library ([offer]: asked first with its size, D41).
  *
- * One run for the whole app: it goes on while the page is turned or closed. It never holds the
- * typed key ([Form] goes to the worker and is gone), and no consent is given for the person:
- * OpenRouter still asks ([asking]).
+ * One run for the whole app: it goes on while the page is turned or closed, so other pages may be
+ * open when it saves ([onMain]). It never holds the typed key ([Form] goes to the worker and is
+ * gone), and no consent is given for the person: OpenRouter still asks ([asking]).
  */
 class OrgSetup internal constructor(private val app: MurmurApp) {
     enum class Step { CONNECT, SETTINGS, MODEL, DONE }
@@ -73,8 +75,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** What the person typed. Not a data class: no key in `toString`. [plainOk] = the address they said yes to without encryption. */
     class Form(val address: String, val key: String, val fingerprint: String, val plainOk: String)
 
-    /** The speech model to download. */
-    class Offer(val model: LibraryModel, val plan: Plan)
+    /** The speech model to download: [left] bytes of it aren't on this phone. */
+    class Offer(val model: LibraryModel, val plan: Plan, val left: Long)
 
     /** What is saved: the server's address in one field, whether its setup was applied, the organization's name, a model still to install. */
     data class View(val address: String, val applied: Boolean, val name: String, val modelPending: Boolean)
@@ -86,14 +88,16 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     @Volatile var step = Step.CONNECT; private set
     @Volatile var busy = false; private set
     @Volatile var error: AdminResult.Err? = null; private set
-    /** Step 2 also replaces settings that were applied before: the person said yes to that. */
+    /** Step 2 applies the settings, also if they were before: the person typed and connected, and it isn't done yet. */
     @Volatile var again = false; private set
-    /** Murmur already worked here when this run began: replacing its settings asks first. */
+    /** Something is set up here already: replacing it asks first. */
     @Volatile var replaces = false; private set
+    /** The server this run goes on with after step 1. */
+    @Volatile var at = ""; private set
     @Volatile var aiLine = ""; private set
     @Volatile var offer: Offer? = null; private set
-    /** Step 2's outcome; null until this process has looked at the setup. */
-    @Volatile private var applied: OrgSettings.Applied? = null
+    /** Step 2's own [notes]; null until this process has looked at the setup. */
+    @Volatile private var setupNotes: List<String>? = null
     @Volatile private var org = JSONObject()
     @Volatile var asking: List<Functions.Fn> = emptyList(); private set
     @Volatile var notes: List<String> = emptyList(); private set
@@ -105,8 +109,16 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     var listener: (() -> Unit)? = null
     private fun changed() { main.post { listener?.invoke() } }
 
+    /** The pages read, change and save the settings on the main thread: [f] does so there too, so that neither writes over the other. */
+    private fun <T> onMain(f: () -> T): T {
+        val task = FutureTask(f)
+        main.post(task)
+        return try { task.get() } catch (e: ExecutionException) { throw e.cause ?: e }
+    }
+
     private val state: String get() = File(app.filesDir, "organization.json").path
     private fun server(d: DevSettings = app.dev.load()) = d.toServerConfigJson()
+    private fun address() = app.dev.load().run { "$host:$port" }
 
     /** Reads one small file; null without the native library. */
     fun view(): View? {
@@ -117,52 +129,57 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     /** The page opened: a run that is going on, or stopped halfway, goes on; else a new one. [reset]: always a new one. */
     fun open(reset: Boolean) {
-        if (busy || (!reset && begun && step != Step.CONNECT && step != Step.DONE)) return
-        begin()
+        if (busy || (!reset && begun && step != Step.CONNECT && step != Step.DONE && at == address())) return
+        startOver()
         // Setup ended before its model was here.
         if (!reset && view()?.modelPending == true) step = Step.MODEL
     }
 
-    /** After Android ended the app with the page open: go on at [saved]. */
-    fun restore(saved: Step, again: Boolean) {
+    /** After Android ended the app with the page open: go on at [saved] with the server [at]. */
+    fun restore(saved: Step, again: Boolean, at: String) {
         if (begun) return
-        begin()
+        startOver()
         // DONE too: what is left to do is worked out again.
         step = minOf(saved, Step.MODEL)
         this.again = again && saved == Step.SETTINGS
+        this.at = at
     }
 
-    private fun begin() {
-        begun = true
-        replaces = app.dev.load().serverConfigured || app.engine.phoneSpeechReady()
-        startOver()
-    }
-
-    /** Another address or key was typed: from the first step. */
+    /** From the first step, also when another address or key was typed. */
     fun startOver() {
         if (busy) return
+        begun = true
+        val d = app.dev.load()
+        replaces = d.serverConfigured || d.cloud.customCleanup.baseUrl.isNotBlank() ||
+            app.functionsSetup().run { ownAiKey || openRouterKey || phoneSpeech || hebrewModel || phoneAi }
+        at = address()
         step = Step.CONNECT
-        error = null; again = false; aiLine = ""; offer = null; applied = null; org = JSONObject(); asking = emptyList(); notes = emptyList()
+        error = null; again = false; aiLine = ""; offer = null; setupNotes = null; org = JSONObject(); asking = emptyList(); notes = emptyList()
         changed()
     }
 
+    /** The app's settings went back to their defaults: no setup is applied in them any more. */
+    fun forget() { OrgNative.ask("forget", "state" to state) }
+
     /**
-     * Go on from [step], the steps before it stay done. [form] is needed for the first one;
-     * [again]: the person agreed that their settings are replaced.
+     * Go on from [step], the steps before it stay done. [form] is needed for the first one: the
+     * person typed it and, where something is replaced, agreed to that.
      */
-    fun run(form: Form? = null, again: Boolean = false) {
+    fun run(form: Form? = null) {
         if (busy) return
-        if (form != null) this.again = again
+        if (form != null) again = true
+        // Another server was saved by hand since: nothing of this run goes on there.
+        else if (at != address()) return startOver()
         busy = true; error = null
         changed()
         thread(name = "org-setup") {
             var going = false
             try {
                 if (step == Step.CONNECT) { signIn(form ?: return@thread); step = Step.SETTINGS; changed() }
-                if (step == Step.SETTINGS || applied == null) {
+                if (step == Step.SETTINGS || setupNotes == null) {
                     settings()
                     // Applied: from now on a retry changes nothing.
-                    this.again = false
+                    again = false
                     step = Step.MODEL
                     changed()
                 }
@@ -196,10 +213,10 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     private fun signIn(form: Form) {
         val saved = app.dev.load()
-        val at = ask("split", "address" to form.address)
-        if (at.optString("host").isBlank()) fail("Type your organization's server address.")
+        val typed = ask("split", "address" to form.address)
+        if (typed.optString("host").isBlank()) fail("Type your organization's server address.")
         val checked = DevSettingsForm.validate(
-            DevSettingsForm.Input.of(saved).copy(host = at.getString("host"), port = at.getInt("port").toString(), pin = form.fingerprint, token = ""),
+            DevSettingsForm.Input.of(saved).copy(host = typed.getString("host"), port = typed.getInt("port").toString(), pin = form.fingerprint, token = ""),
         )
         val to = checked.settings ?: fail(checked.errors.values.first())
         val c = ask(
@@ -209,23 +226,26 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
             "new_id" to UUID.randomUUID().toString().replace("-", ""),
             "name" to listOf(Build.MANUFACTURER, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" ").ifEmpty { "Android" },
         )
-        // Read again: the server took its time.
-        val d = app.dev.load().copy(
-            host = to.host, port = to.port, token = c.getString("token"),
-            tlsPinSha256 = if (c.isNull("tls_pin_sha256")) "" else c.getString("tls_pin_sha256"),
-        )
         val url = if (c.isNull("ai_url")) null else c.getString("ai_url")
-        try {
-            if (url != null && c.getBoolean("ai_key")) saveWithKey(d, LiteLLM.normalizeBaseUrl(url) ?: fail("The server's AI address can't be used here. Ask your admin."), form.key.trim())
-            else app.dev.save(if (url == null) d else movedAi(d, url))
-        } catch (e: java.security.GeneralSecurityException) {
-            fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
-        } catch (e: java.security.ProviderException) {
-            fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
-        } finally {
-            app.engine.applyDevSettings(app.dev.load())
-            app.cloudKeys.get(LiteLLM.ID)?.let { app.engine.setCloudKey(it, LiteLLM.ID) }
+        onMain {
+            // Read again: the server took its time.
+            val d = app.dev.load().copy(
+                host = to.host, port = to.port, token = c.getString("token"),
+                tlsPinSha256 = if (c.isNull("tls_pin_sha256")) "" else c.getString("tls_pin_sha256"),
+            )
+            try {
+                if (url != null && c.getBoolean("ai_key")) saveWithKey(d, url, form.key.trim())
+                else app.dev.save(if (url == null) d else movedAi(d, url))
+            } catch (e: java.security.GeneralSecurityException) {
+                fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
+            } catch (e: java.security.ProviderException) {
+                fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
+            } finally {
+                app.engine.applyDevSettings(app.dev.load())
+                app.cloudKeys.get(LiteLLM.ID)?.let { app.engine.setCloudKey(it, LiteLLM.ID) }
+            }
         }
+        at = address()
         // Another server has another team dictionary.
         app.team.refresh()
         aiLine = c.optString("ai_line")
@@ -255,16 +275,21 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         val now = Functions.migrate(app.dev.load(), app.settings.load(), app.functionsSetup())
         val r = ask("next", "server" to server(), "state" to state, "again" to again, "now" to Functions.toJson(now), "runs" to OrgSettings.runs())
         org = r.getJSONObject("setup")
-        val s = app.settings.load()
-        val done = OrgSettings.apply(app.dev.load(), s, app.functionsSetup(s), org, Functions.fromJson(r.optJSONObject("engines")), System.currentTimeMillis())
-        if (r.getBoolean("applies")) {
-            save(done.dev, done.settings)
-            ask("applied", "server" to server(), "state" to state, "setup" to org)
+        onMain {
+            val s = app.settings.load()
+            val done = OrgSettings.apply(app.dev.load(), s, app.functionsSetup(s), org, Functions.fromJson(r.optJSONObject("engines")), System.currentTimeMillis())
+            if (r.getBoolean("applies")) {
+                save(done.dev, done.settings)
+                ask("applied", "server" to server(), "state" to state, "setup" to org)
+            }
+            setupNotes = done.notes
+            asking = done.ask
+            sayWhatIsLeft(done = false)
         }
-        applied = done
-        notes = done.notes
-        asking = done.ask
     }
+
+    /** What is left for the person: step 2's lines and the models this phone lacks, said as soon as they are known. */
+    private fun sayWhatIsLeft(done: Boolean) { notes = setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, done) }
 
     private fun save(d: DevSettings, s: Settings) {
         app.dev.save(d)
@@ -297,13 +322,14 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
             if (app.engine.phoneSpeechReady()) { installed(); return false }
             pick(all) ?: fail(NO_MODEL)
         }
-        val plan = plan(m, all).getOrElse { fail("Ask your admin for another model: ${it.message}.") }
-        val o = Offer(m, plan)
+        val o = offered(m, plan(m, all).getOrElse { fail("Ask your admin for another model: ${it.message}.") })
         // Already here: only checked, as Use does.
-        if (plan.installed) return download(o)
+        if (o.left == 0L) return download(o)
         offer = o
         return false
     }
+
+    private fun offered(m: LibraryModel, plan: Plan) = Offer(m, plan, plan.fetches.sumOf { it.left() })
 
     private fun plan(m: LibraryModel, all: List<LibraryModel>) = ServerSlots.plan(m, app.engine.modelDirs(), all)
 
@@ -323,7 +349,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     private fun download(o: Offer): Boolean {
-        if (!o.plan.installed) ServerDownloads.noSpace(o.plan)?.let { fail(it) }
+        if (o.left > 0) ServerDownloads.noSpace(o.plan)?.let { fail(it) }
         offer = o
         if (!ServerDownloads.start(app, o.model, o.plan, o.plan.slot.screen, server().toString()) { ended(o, it) }) fail("Another model is downloading.")
         return true
@@ -333,16 +359,18 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         try {
             when (r) {
                 is ServerInstaller.Outcome.Done -> {
-                    if (o.plan.slot == Slot.STT_WHISPER) app.settings.load().let { if (it.asrEngine != AsrEngine.WHISPER) app.settings.save(it.copy(asrEngine = AsrEngine.WHISPER)) }
-                    app.engine.use(o.plan.slot, r.plan.target)
+                    onMain {
+                        if (o.plan.slot == Slot.STT_WHISPER) app.settings.load().let { if (it.asrEngine != AsrEngine.WHISPER) app.settings.save(it.copy(asrEngine = AsrEngine.WHISPER)) }
+                        app.engine.use(o.plan.slot, r.plan.target)
+                    }
                     installed()
                 }
                 is ServerInstaller.Outcome.Failed -> {
                     // Unless it only stopped, the next try asks the server again: an admin may have corrected it.
-                    if (!r.resumable) offer = null
+                    offer = if (r.resumable) offered(o.model, o.plan) else null
                     error = AdminResult.Err(r.failure.kind, ServerModelPages.failed(r.failure, r.resumable))
                 }
-                ServerInstaller.Outcome.Cancelled -> Unit
+                ServerInstaller.Outcome.Cancelled -> offer = offered(o.model, o.plan)
             }
         } catch (e: Failed) {
             failed(e.err)
@@ -359,7 +387,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     private fun finish() {
         offer = null
-        notes = notes + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org)
+        sayWhatIsLeft(done = true)
         step = Step.DONE
     }
 

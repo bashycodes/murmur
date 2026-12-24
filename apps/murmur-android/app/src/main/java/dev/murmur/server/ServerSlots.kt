@@ -3,6 +3,7 @@ package dev.murmur.server
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * D41: where a library model goes on the phone. Mirrors the Windows rules
@@ -126,6 +127,16 @@ data class ModelDirs(val models: File, val parakeet: File, val hebrew: File, val
  */
 data class Fetch(val file: LibraryFile, val dest: File, val modelId: String? = null) {
     val part: File get() = File(dest.parentFile, dest.name + ".part")
+
+    /** The bytes a download still brings. Blocking: a file that has its size already is hashed, because another file can have it too. */
+    fun left(): Long {
+        fun same(): Boolean {
+            val md = MessageDigest.getInstance("SHA-256")
+            dest.forEachBlock(1 shl 20) { b, n -> md.update(b, 0, n) }
+            return md.digest().joinToString("") { "%02x".format(it) }.equals(file.sha256, ignoreCase = true)
+        }
+        return if (dest.length() == file.size && same()) 0 else (file.size - part.length()).coerceAtLeast(0)
+    }
 }
 
 /** How a library model installs here: [target] is what the settings point at (a file or a folder). */

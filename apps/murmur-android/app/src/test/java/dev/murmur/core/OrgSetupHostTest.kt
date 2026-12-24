@@ -99,12 +99,12 @@ class OrgSetupHostTest {
         println("ORG-SETUP dictation: ${r.pastePlan()} via ${r.route!!.engine}")
         assertTrue(r.pastePlan().toString(), "hello btw" in r.pastePlan().toString())
 
-        // The setup is this phone's now: signing in again changes nothing of the person's.
+        // Typed and connected again: the organization's settings are back, with the same device's key.
         app.settings.save(s.copy(language = "he"))
         app.org.open(reset = false)
         app.org.run(dev.murmur.admin.OrgSetup.Form(address, "", "", ""))
         waitFor("again") { !app.org.busy }
         assertEquals(Step.DONE, app.org.step)
-        assertEquals("he", app.settings.load().language)
+        assertEquals("en", app.settings.load().language)
     }
 }

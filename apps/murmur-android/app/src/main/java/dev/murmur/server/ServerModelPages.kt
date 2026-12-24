@@ -37,12 +37,15 @@ object ServerModelPages {
 
     fun confirmTitle(m: LibraryModel) = "Download ${m.title}?"
 
+    private fun amount(left: Long, total: Long) = if (left < total) "${mb(left)} left of ${mb(total)}" else mb(total)
+
+    /** The same, short, on the organization setup's page (D225): [left] of [total] bytes and from where, then the mobile data. */
+    fun offer(left: Long, total: Long) = "${amount(left, total)} from your Murmur server.\nUses mobile data when off Wi-Fi."
+
     /** The confirm dialog: what is fetched, how much (the user may be on mobile data), from where, and how it is checked. */
     fun confirmMessage(m: LibraryModel, plan: Plan, host: String): String {
-        val left = plan.bytes - plan.bytesOnDisk
-        val amount = if (plan.bytesOnDisk > 0) "${mb(left)} left of ${mb(plan.bytes)}" else mb(plan.bytes)
         val check = if (plan.catalogue != null) "the fingerprints built into this app" else "the fingerprints the Murmur server lists"
-        return "$amount from the Murmur server ($host); uses mobile data when off Wi-Fi. Checked against $check."
+        return "${amount(plan.bytes - plan.bytesOnDisk, plan.bytes)} from the Murmur server ($host); uses mobile data when off Wi-Fi. Checked against $check."
     }
 
     fun progress(title: String, done: Long, total: Long): String {
