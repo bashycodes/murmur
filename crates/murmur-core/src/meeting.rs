@@ -23,7 +23,9 @@
 //!   which the engines refuse as key taps) is not made: a scrap goes with
 //!   the speech after it, when that follows within [`SCRAP_JOIN`];
 //! * [`MeetingTranscriber::cut_at`] adds the caller's own cuts (the changes
-//!   of speaker, D223), wherever the pauses are;
+//!   of speaker, D223), wherever the pauses are. Between two of them one
+//!   person speaks, so a pause is cut only when the chunk would pass
+//!   `soft_max_ms`, or when it is over [`JOIN_GAP`];
 //! * audio with no speech is never transcribed: once `max_ms` is buffered,
 //!   all but the last second before the speech is dropped.
 //!
@@ -51,6 +53,11 @@ use crate::{CommitResult, CommitStatus, MurmurCore};
 /// the way is longer. Measured on a quiet Hebrew sentence that was all
 /// scraps: 2.9 s between two of them, 4.1 s from the last to clear speech.
 const SCRAP_JOIN: usize = 5 * SAMPLE_RATE;
+
+/// D223: one speaker's sentences are one chunk across pauses up to this. In a
+/// longer one someone on another track (the user) may have answered, and the
+/// answer must not come after both.
+const JOIN_GAP: usize = 2 * SAMPLE_RATE;
 
 /// Chunking settings. Defaults: 800 ms pauses, chunks of 8-30 s (Whisper's
 /// window is 30 s; longer chunks keep more context than dictation's 4 s).
@@ -244,6 +251,13 @@ pub struct MeetingTranscriber<E: ChunkTranscriber> {
     cuts_seen: usize,
     /// The caller's cuts still ahead ([`Self::cut_at`]).
     own_cuts: VecDeque<usize>,
+    /// The caller cuts, so pauses are cut only where they must be.
+    joins: bool,
+    /// With `joins`: the last pause that can end the open chunk, should it
+    /// get too long.
+    held: Option<usize>,
+    /// With `joins`: end of the speech before the last pause looked at.
+    long_pause: usize,
     total: Option<usize>,
     segments: usize,
     errors_in_row: u32,
@@ -270,6 +284,9 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
             buf_start: 0,
             cuts_seen: 0,
             own_cuts: VecDeque::new(),
+            joins: false,
+            held: None,
+            long_pause: 0,
             total: None,
             segments: 0,
             errors_in_row: 0,
@@ -287,9 +304,11 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
 }
 
 impl<E: ChunkTranscriber> MeetingTranscriber<E> {
-    /// Cut at these samples too (from the start, ascending). Like any other
-    /// cut, one that would leave only scraps of speech is not made.
+    /// Cut at these samples too (from the start, ascending), and at a pause
+    /// only where the module docs say. Like any other cut, one that would
+    /// leave only scraps of speech is not made.
     pub fn cut_at(&mut self, samples: Vec<usize>) {
+        self.joins = !samples.is_empty();
         self.own_cuts = samples.into();
     }
 
@@ -354,13 +373,54 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
     /// The next cut in the audio received so far, of both kinds.
     fn next_cut(&mut self) -> Option<usize> {
         let end = self.buf_start + self.buf.len();
-        let pause = self.seg.cuts().get(self.cuts_seen).copied();
-        let own = self.own_cuts.front().copied().filter(|&at| at <= end);
-        if own.is_some_and(|at| pause.is_none_or(|p| at <= p)) {
-            return self.own_cuts.pop_front();
+        loop {
+            let pause = self.seg.cuts().get(self.cuts_seen).copied();
+            let own = self.own_cuts.front().copied().filter(|&at| at <= end);
+            let own_first = own.is_some_and(|at| pause.is_none_or(|p| at <= p));
+            if self.joins {
+                let next = if own_first { own } else { pause };
+                if let Some(at) = self.cut_in_turn(next, end) {
+                    return Some(at);
+                }
+            }
+            if own_first {
+                return self.own_cuts.pop_front();
+            }
+            self.cuts_seen += pause.is_some() as usize;
+            if !self.joins {
+                return pause;
+            }
+            self.held = Some(pause?).filter(|&p| self.long_enough(p)).or(self.held);
         }
-        self.cuts_seen += pause.is_some() as usize;
-        pause
+    }
+
+    /// A chunk that ends at `at` has the shortest length. Sooner after a
+    /// change of speaker a pause would leave a scrap.
+    fn long_enough(&self, at: usize) -> bool {
+        at >= self.buf_start + self.params.min_ms as usize * SAMPLE_RATE / 1000
+    }
+
+    /// Between two changes of speaker: the pause to cut at now. `next` = the
+    /// next cut there is, if any.
+    fn cut_in_turn(&mut self, next: Option<usize>, end: usize) -> Option<usize> {
+        let samples = |ms: u32| ms as usize * SAMPLE_RATE / 1000;
+        let change = self.own_cuts.front().copied().unwrap_or(usize::MAX);
+        let quiet = self.seg.speech_end_sample();
+        // Right before a change of speaker only a word would be left.
+        if end >= quiet + JOIN_GAP && change > end + JOIN_GAP && quiet > self.long_pause {
+            self.long_pause = quiet;
+            let at = quiet + samples(self.params.pause_ms) / 2;
+            if self.long_enough(at) {
+                return Some(at);
+            }
+        }
+        let limit = self.buf_start + samples(self.params.soft_max_ms.min(self.params.max_ms));
+        // A second later, all pauses up to the limit are known.
+        let over = next.map_or(end >= limit + SAMPLE_RATE, |at| at > limit);
+        if over && change > self.buf_start + self.max_samples {
+            return self.held.take();
+        }
+        None
     }
 
     fn drain(&mut self, out: &mut Vec<Segment>) -> Result<(), MeetingError> {
@@ -773,27 +833,97 @@ mod tests {
         assert!(sent.abs_diff(17_135 * S / 1000) <= 2 * FRAME, "{sent}");
     }
 
+    /// The pieces of `pcm` with the caller's `cuts` (ms), as `(from, to)` ms.
+    fn pieces(pcm: &[i16], cuts: &[u64], block: usize) -> Vec<(u64, u64)> {
+        let m = Arc::new(Mock::default());
+        let cfg = SessionConfig::default();
+        let mut t = MeetingTranscriber::new(m.clone(), &cfg, MeetingParams::default());
+        t.cut_at(cuts.iter().map(|ms| *ms as usize * S / 1000).collect());
+        let tr = transcribe_stream(&mut t, pcm.chunks(block), None, |_| {}, |_| {}).unwrap();
+        let calls = m.calls.lock().unwrap();
+        assert_eq!(calls.len(), tr.segments.len());
+        let sent = tr.segments.iter().zip(calls.iter());
+        sent.map(|(s, c)| (s.from_ms, s.from_ms + (c.0 * 1000 / S) as u64))
+            .collect()
+    }
+
     #[test]
     fn the_callers_cuts_are_made_wherever_the_pauses_are() {
         // 12 s, a pause, 12 s, cut in the middle of each.
         let (spans, pcm) = recording(&[(1000, 12_000), (1500, 12_000)]);
-        let cut = |cuts: &[u64], block: usize| {
-            let m = Arc::new(Mock::default());
-            let cfg = SessionConfig::default();
-            let mut t = MeetingTranscriber::new(m, &cfg, MeetingParams::default());
-            t.cut_at(cuts.iter().map(|ms| *ms as usize * S / 1000).collect());
-            transcribe_stream(&mut t, pcm.chunks(block), None, |_| {}, |_| {}).unwrap()
-        };
         let (a, b) = (spans[0].0 + 3_010, spans[1].0 + 5_000);
-        let tr = cut(&[a, b], 640);
-        let starts: Vec<u64> = tr.segments.iter().map(|s| s.from_ms).collect();
-        assert_eq!(starts.len(), 4, "{tr:?}");
-        assert_eq!((starts[1], starts[3]), (a, b));
-        assert!(tr.segments[0].end_ms.abs_diff(a) <= 60, "{tr:?}");
-        assert_eq!(tr, cut(&[a, b], 160_000), "push sizes move no cut");
+        let end = (pcm.len() * 1000 / S) as u64;
+        let got = pieces(&pcm, &[a, b], 640);
+        assert_eq!(got, [(0, a), (a, b), (b, end)]);
+        assert_eq!(got, pieces(&pcm, &[a, b], 160_000), "push sizes");
         // None in the silence before the speech or inside its first 60 ms.
-        let tr = cut(&[500, spans[0].0 + 60], 640);
-        assert_eq!(tr.segments, run(&pcm, 640).1.segments, "no scrap alone");
+        let starts = |cuts: &[u64]| -> Vec<u64> {
+            let all = pieces(&pcm, cuts, 640);
+            all.into_iter().map(|p| p.0).collect()
+        };
+        let odd = starts(&[500, spans[0].0 + 60]);
+        assert_eq!(odd, starts(&[]), "no scrap alone");
+    }
+
+    /// D223: a pause's 8 s count from the change of speaker, not from the
+    /// pause cut before it.
+    #[test]
+    fn a_pause_right_after_a_change_of_speaker_is_not_cut() {
+        // Another speaks for 1 s at 15 s; then one goes on for a minute.
+        let (spans, pcm) = recording(&[(500, 14_500), (0, 1_000), (900, 9_000), (900, 50_000)]);
+        let change = spans[1].0;
+        let got = pieces(&pcm, &[change], 640);
+        assert_eq!(got[0], (0, change));
+        assert!(got.iter().all(|p| p.1 - p.0 >= 8_000), "{got:?}");
+    }
+
+    #[test]
+    fn one_speakers_sentences_are_joined_up_to_the_soft_max() {
+        // Two people, 9 s sentences 1 s apart: 5 of the first, 2 of the other.
+        let (spans, pcm) = recording(&[(1000, 9_000)].repeat(7));
+        let middle = |k: usize| spans[k].1 + 400;
+        let change = spans[4].1 + 300;
+        let end = (pcm.len() * 1000 / S) as u64;
+        let got = pieces(&pcm, &[change], 640);
+        let near = |a: u64, b: u64| a.abs_diff(b) <= 60;
+        // 2 sentences are 20 s, a third would pass 25 s. The last one stays
+        // with its two: the change of speaker comes within the 30 s.
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(near(got[0].1, middle(1)), "{got:?} {spans:?}");
+        assert_eq!((got[1].1, got[2]), (change, (change, end)));
+        assert_eq!(got, pieces(&pcm, &[change], 160_000), "push sizes");
+    }
+
+    #[test]
+    fn a_long_pause_ends_a_speakers_piece() {
+        // The user may have spoken in the 5 s.
+        let (spans, pcm) = recording(&[(500, 9_000), (5000, 9_000), (500, 9_000)]);
+        let got = pieces(&pcm, &[spans[1].1 + 250], 640);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(got[0].1.abs_diff(spans[0].1 + 400) <= 60, "{got:?}");
+        // Not when only a word is left before the change of speaker.
+        let (spans, pcm) = recording(&[(500, 9_000), (3000, 500), (500, 9_000)]);
+        let change = spans[1].1 + 250;
+        assert_eq!(pieces(&pcm, &[change], 640)[0], (0, change));
+    }
+
+    #[test]
+    fn a_long_turn_is_capped_at_max_ms_and_nothing_is_lost() {
+        let mut pcm = quiet(500);
+        pcm.extend(voiced(100_000));
+        pcm.extend(quiet(1000));
+        let changes = [40_000, 41_500, 75_000];
+        let got = pieces(&pcm, &changes, S);
+        assert!(got.iter().all(|p| p.1 - p.0 <= 30_000), "{got:?}");
+        for c in changes {
+            assert!(got.iter().any(|p| p.0 == c), "{c}: {got:?}");
+        }
+        assert!(
+            got.windows(2).all(|w| w[0].1.abs_diff(w[1].0) <= 1),
+            "{got:?}"
+        );
+        // The silence at the end holds nothing to lose.
+        assert!(got[0].0 == 0 && got.last().unwrap().1 >= 100_500, "{got:?}");
     }
 
     #[test]
