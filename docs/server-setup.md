@@ -102,7 +102,8 @@ If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
 example), the server can name it to the apps: Windows' setup and Settings →
 Engines then fill its address into "AI server" for you. Only
 the address travels; each user still types their own key in the app, and
-the key never passes through murmur-server (D121).
+the app calls the AI server directly, never through murmur-server (D121).
+The key itself reaches murmur-server only if you turn on sign-in (below).
 
 ```sh
 docker run … -e MURMUR_AI_URL=http://ai.example.lan:4000 …
@@ -113,6 +114,39 @@ Docker, put `ai_url = "http://ai.example.lan:4000"` at the top of
 `config.toml` (it wins over the environment). The address must start with
 `http://` or `https://` and must not carry a user name or password. An
 address the user already typed or saved is never replaced.
+
+## Sign in with an AI key
+
+Off by default. With it on, a new person needs no key from you: their app
+sends their AI key once, murmur-server asks the AI server above whether the
+key is good, and hands that device its own Murmur key (D220). The apps' side
+is being built; until an app supports it, nothing changes there.
+
+```sh
+docker run … -e MURMUR_AI_URL=https://ai.example.com -e MURMUR_AI_SIGN_IN=1 …
+docker exec murmur-server murmur-server check-config     # "AI key sign-in: on, …", or why it can't work
+```
+
+With Compose, set `MURMUR_AI_SIGN_IN=1` in the environment or `.env`. Without
+Docker, put `ai_sign_in = true` next to `ai_url` in `config.toml` (it wins
+over the environment).
+
+* **Whoever has a working AI key gets in.** The new key can dictate and
+  download models; it is never an admin key.
+* The AI server must check keys on `GET /v1/models`, as LiteLLM with a master
+  key does. One that lists its models to anybody (Ollama, OpenRouter) can't
+  be used: sign-in then refuses everyone, and the log says why.
+* A plain `http://` address works only if the AI server is on this machine,
+  your LAN or your VPN. Over the internet it must be `https://`.
+* People's AI keys travel to murmur-server, so set up `[tls]`
+  ([server-advanced.md](server-advanced.md) §5) or use a VPN.
+* **To shut someone out, remove their AI key and revoke their Murmur keys.**
+  Removing only the AI key leaves their Murmur key working; revoking only the
+  Murmur key lets them sign in again.
+
+`murmur-server keys list` and *Users & keys* show these keys as
+`signin-<device>`. More: [server-advanced.md](server-advanced.md) §4; what it
+protects against and what it doesn't: [security.md](security.md).
 
 ## Hand new apps their settings
 

@@ -1,4 +1,41 @@
-# Repo security
+# Security
+
+What AI key sign-in guards against, then how the repo is kept clean of
+secrets.
+
+## AI key sign-in (D220)
+
+Off by default. On, `POST /v1/sign-in` is the one murmur-server route that
+works without a Murmur key, so anyone who reaches the port may call it. How to
+set it up: `docs/server-setup.md`.
+
+| Abuse | What stops it |
+|---|---|
+| Guessing AI keys | A refused key counts towards the lockout for wrong keys (D112: 10 in a minute lock the address out of every route, longer each time), and in a second count that locks only sign-in. A good key of your own resets neither while you guess. Hanging up early still counts. At most 30 sign-ins a minute from everybody together |
+| Flooding the AI server | The same 30 a minute, at most 3 calls each, 8 s per sign-in. A bad key costs one call; a locked out address and a malformed request cost none |
+| An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later: LiteLLM's `allow_requests_on_db_unavailable` does while its database is down |
+| A hostile or broken AI server | Redirects are not followed, so a key goes to the configured address only. The answer's body is never read and nothing from it is logged or passed on. An AI server that is down is not a failed sign-in, so it locks nobody out |
+| Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
+| Leaking the AI key | It is in the request body and in the `Authorization` header to the AI server, never in an address. It is not stored, logged or repeated in an answer, also not when the request can't be read |
+| A hostile app | The new key is never an admin key. The device name is cut to letters, digits, dots and dashes behind `signin-`, so it can't pass for a key an admin made. At most 1000 devices |
+| A web page in someone's browser | The request must be `application/json`, which a page may not send to another server without its permission, and murmur-server never gives it |
+| Two sign-ins, the CLI and the admin page at once | Every change to `keys.json` takes the same file lock and reads the file again under it (D39) |
+
+Known limits:
+
+- Removing the AI key does not remove the Murmur key, and revoking the Murmur
+  key does not stop the person signing in again. To shut someone out, do both.
+- Whoever controls the AI server, or a plain `http://` path to it, decides who
+  gets a key.
+- An AI server that checks only what a key looks like is not detected.
+- Someone with one working AI key can invent devices until the 1000 are used
+  up, and anybody can use up the 30 a minute. Both stop only new sign-ins.
+- Addresses are all the lockout sees: behind a reverse proxy everyone shares
+  the proxy's, and one on the same machine is never locked out (D112). Then,
+  or with `max_failures = 0`, only the 30 a minute limits guessing. Tries sent
+  at the same moment may pass the 10 before the lockout starts.
+- Whoever knows a device's random id and has a working AI key can replace that
+  device's key.
 
 ## Leak scan
 

@@ -72,6 +72,10 @@ _Avoid_: input language, IME language, start language (as the result's language)
 The self-hosted murmur-server: speech to text, AI cleanup and voices on the user's own machine, reached with a key. In sentences "the Murmur server".
 _Avoid_: your server, home server, server (alone, in UI copy)
 
+**AI key sign-in**:
+Getting a device's key for the **Murmur server** by typing the person's own **AI server** key: the app sends it once, the Murmur server asks the AI server whether it is good and hands out the device's own key (D220). Off unless the admin turns it on.
+_Avoid_: login, single sign-on, account
+
 **Organization setup**:
 The one file on a **Murmur server** that offers default settings to the apps signed in to it: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is for setting up an app without typing them in; nothing in it is enforced, and it never carries keys, addresses or consent.
 _Avoid_: policy, managed settings, profile

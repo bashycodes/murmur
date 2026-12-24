@@ -126,7 +126,8 @@ unzipped folder checks them.
 
 One Linux machine (x86_64; 4 cores and 8 GB RAM are plenty) does the
 dictation for everyone and hands the models to the apps. It only listens
-on your network; it never connects anywhere.
+on your network; it connects nowhere, unless you turn on sign-in with an
+AI key, which asks your AI server.
 
 ### With Docker (recommended)
 
