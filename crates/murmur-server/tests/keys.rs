@@ -93,11 +93,6 @@ async fn cli_added_key_works_without_restart_and_revoke_ends_every_connection() 
     s.kill();
 }
 
-/// Long enough for every open connection to have asked about its key.
-async fn after_the_check() {
-    tokio::time::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500)).await;
-}
-
 /// D227: a dictation that is running when its key is revoked gets its
 /// result, and nothing new starts on that connection.
 #[tokio::test(flavor = "multi_thread")]

@@ -209,7 +209,7 @@ fn matrix_on_on_key_revoked_between_dictations_is_auth_failed() {
     let k = rig(true, true);
     remote_ok(&dictate(&k.router).1);
     k.server.keys().revoke("owner", true).unwrap();
-    std::thread::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500));
+    std::thread::sleep(murmur_server::keys::RECHECK * 2);
     assert_eq!(k.server.connections(), 1, "nobody reconnected by itself");
     let (_, r) = dictate(&k.router);
     assert_eq!(engine(&r), ("remote".into(), Some("auth_failed".into())));
@@ -224,7 +224,7 @@ fn matrix_on_on_key_revoked_between_dictations_is_auth_failed() {
 fn matrix_on_on_key_revoked_mid_dictation() {
     let revoke = |k: &Rig| {
         k.server.keys().revoke("owner", true).unwrap();
-        std::thread::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500));
+        std::thread::sleep(murmur_server::keys::RECHECK * 2);
     };
     let k = rig(true, true);
     remote_ok(&dictate_with(&k.router, || revoke(&k)).1);

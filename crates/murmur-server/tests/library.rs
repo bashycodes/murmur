@@ -386,7 +386,7 @@ async fn revoking_the_key_stops_a_running_download() {
         got.push(c);
     }
     keys.revoke_id(&phone.id, false).unwrap();
-    tokio::time::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500)).await;
+    after_the_check().await;
     let mut len = [0; 2];
     for (c, len) in got.iter_mut().zip(&mut len) {
         let mut rest = Vec::new();
