@@ -28,12 +28,19 @@ fn config(server_json: &str) -> Result<ServerConfig, AdminError> {
         .map_err(|e| AdminError::new(code::BAD_REQUEST, format!("bad server config: {e}")))
 }
 
+pub(crate) fn client_name() -> String {
+    format!("murmur-android {}", murmur_build_info::FULL)
+}
+
 fn admin_client(cfg: ServerConfig) -> AdminClient {
-    AdminClient::new(cfg, &format!("murmur-android {}", murmur_build_info::FULL))
+    AdminClient::new(cfg, &client_name())
 }
 
 fn client(server_json: &str) -> Result<AdminClient, AdminError> {
-    let cfg = config(server_json)?;
+    saved_client(config(server_json)?)
+}
+
+pub(crate) fn saved_client(cfg: ServerConfig) -> Result<AdminClient, AdminError> {
     if cfg.host.is_empty() || cfg.token.is_empty() {
         return Err(AdminError::new(
             code::BAD_REQUEST,
@@ -65,7 +72,7 @@ fn err(e: &AdminError) -> String {
     j.to_string()
 }
 
-fn answer<T: Serialize>(r: Result<T, AdminError>) -> String {
+pub(crate) fn answer<T: Serialize>(r: Result<T, AdminError>) -> String {
     match r {
         Ok(v) => ok(&v),
         Err(e) => err(&e),

@@ -235,6 +235,23 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeServerPlugins(
     })
 }
 
+/// "Set up with my organization" (D225): one [`crate::org_api::call`].
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrg(
+    mut env: JNIEnv,
+    _c: JClass,
+    request: JString,
+) -> jstring {
+    reply(&mut env, |env| match arg(env, &request) {
+        Some(mut r) => {
+            let answer = crate::org_api::call(&r);
+            admin_api::wipe(&mut r);
+            answer
+        }
+        None => bad_arg("request"),
+    })
+}
+
 /// Sign in with the person's AI key (D220): this device's new Murmur key.
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeSignIn(

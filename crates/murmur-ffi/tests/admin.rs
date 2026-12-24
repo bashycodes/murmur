@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use murmur_ffi::admin_api;
+use murmur_ffi::{admin_api, org_api};
 
 const TOKEN: &str = "admin-test-token-0123456789abcdef";
 
@@ -40,6 +40,8 @@ impl InProcessServer {
             ..Default::default()
         };
         let mut cfg = cfg;
+        // The default is this machine's own library, and the server reads every byte of it.
+        cfg.library.dir = Some("/nonexistent".into());
         tweak(&mut cfg);
         let handle = rt.block_on(async {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -277,6 +279,156 @@ fn sign_in_swaps_the_ai_key() {
     }
 }
 
+/// D225 through the JSON layer: the calls of "Set up with my organization" in
+/// the app's order, and nothing of the typed key in any answer or error.
+#[test]
+fn org_calls_set_a_phone_up() {
+    use serde_json::{json as j, Value};
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("org-setup.toml");
+    let state = d.path().join("organization.json");
+    let s = InProcessServer::start_with(|c| c.org_setup = Some(file.clone()));
+    let call = |v: Value| {
+        let r = org_api::call(&v.to_string());
+        assert!(!r.contains("LEAKCHECK"), "{r}");
+        json(&r)
+    };
+    let cfg = |token: &str| json(&s.cfg(token));
+    let id = |n: u8| format!("synthetic-device-id-000{n}");
+    let connect = |key: &str, saved: &str, n: u8| {
+        call(j!({
+            "do": "connect", "to": cfg(""), "saved": cfg(saved), "state": state, "new_id": id(n),
+            "name": "Test Phone", "form": {"address": "x", "key": key},
+        }))
+    };
+    let next = |again: bool| {
+        call(j!({
+            "do": "next", "server": cfg(TOKEN), "state": state, "again": again,
+            "now": {"speech": "device", "cleanup": "off"},
+            "runs": {"speech": ["device", "server"], "cleanup": ["own_ai"]},
+        }))
+    };
+    let view = || {
+        let v = j!({"do": "view", "server": cfg(TOKEN), "host": "https://h", "state": state});
+        call(v)["value"].clone()
+    };
+
+    let r = call(j!({"do": "split", "address": " https://murmur.example.lan:8080/ "}));
+    assert_eq!(
+        r["value"],
+        j!({"host": "https://murmur.example.lan", "port": 8080})
+    );
+    assert_eq!(connect("", "", 1)["message"], "Type your key.");
+    assert!(!state.exists(), "no key, no device id");
+    assert_eq!(
+        connect("sk-LEAKCHECK-bad-key", "", 1)["code"],
+        "unauthorized"
+    );
+    let r = connect(TOKEN, "", 2);
+    assert_eq!(r["value"]["token"], TOKEN, "{r}");
+    assert_eq!(
+        (&r["value"]["ai_key"], &r["value"]["ai_line"]),
+        (&j!(false), &j!(""))
+    );
+    let saved = || json(&std::fs::read_to_string(&state).unwrap());
+    assert_eq!(saved()["device_id"], id(1), "made once");
+    assert_eq!(connect("", TOKEN, 3)["ok"], true, "the saved key is enough");
+
+    // No setup is no setup, never "applied".
+    assert_eq!(next(false)["code"], "no_setup");
+    assert_eq!(view()["applied"], false);
+    std::fs::write(
+        &file,
+        "name = \"Example Org\"\n[engines]\nspeech = \"own_ai\"\ncleanup = \"own_ai\"\n\
+         meetings = \"server\"\n[speech_model_source]\nlibrary = \"m\"\n",
+    )
+    .unwrap();
+    let r = next(false);
+    let v = &r["value"];
+    assert_eq!((&v["applies"], &v["model"]), (&j!(true), &j!(true)), "{r}");
+    // The engines this app has, and only what changes.
+    assert_eq!(v["engines"], j!({"cleanup": "own_ai"}));
+    assert_eq!(view()["applied"], false, "not before the app saved it");
+    let applied = j!({"do": "applied", "server": cfg(TOKEN), "state": state, "setup": v["setup"]});
+    assert_eq!(call(applied)["ok"], true);
+    assert_eq!(
+        view(),
+        j!({
+            "address": format!("https://h:{}", s.addr.port()), "applied": true,
+            "name": "Example Org", "model_pending": true,
+        })
+    );
+    assert_eq!(next(false)["value"]["applies"], false, "once");
+    assert_eq!(next(true)["value"]["applies"], true, "again when asked");
+    assert_eq!(call(j!({"do": "installed", "state": state}))["ok"], true);
+    assert_eq!(next(false)["value"]["model"], false);
+    assert_eq!(saved()["device_id"], id(1));
+
+    // A key for one address: not for the same host without its https://.
+    let ai =
+        j!({"base_url": "https://10.0.0.5/v1", "consent_host": "10.0.0.5", "consent_at_ms": 1});
+    let r = call(j!({"do": "move_ai", "custom": ai, "url": "http://10.0.0.5:4000"}));
+    assert_eq!(r["value"]["consent_host"], "", "{r}");
+    for bad in [
+        "not json",
+        r#"{"do":"connect","form":"sk-LEAKCHECK"}"#,
+        r#"{"do":"sk-LEAKCHECK"}"#,
+    ] {
+        let r = org_api::call(bad);
+        assert_eq!(json(&r)["code"], "bad_request");
+        assert!(!r.contains("LEAKCHECK"), "{r}");
+    }
+}
+
+/// D225: step 3 looks the model up in the server's library.
+#[cfg(feature = "library")]
+#[test]
+fn org_model_comes_from_the_library() {
+    let d = tempfile::tempdir().unwrap();
+    let (file, lib) = (d.path().join("org-setup.toml"), d.path().join("lib"));
+    let state = d.path().join("organization.json");
+    std::fs::create_dir_all(lib.join("synthetic")).unwrap();
+    std::fs::write(lib.join("synthetic/ggml-x.bin"), b"weights").unwrap();
+    let tag = "kind = \"stt\"\ntitle = \"Synthetic\"\nengine = \"whisper\"\n";
+    std::fs::write(lib.join("synthetic/model.toml"), tag).unwrap();
+    let s = InProcessServer::start_with(|c| {
+        c.org_setup = Some(file.clone());
+        c.library.dir = Some(lib);
+        // The library's hash cache goes here, not in this user's own.
+        c.state_dir = Some(d.path().join("state"));
+    });
+    let ask = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        std::fs::write(&state, r#"{"model_pending": true}"#).unwrap();
+        let r = serde_json::json!({"do": "model", "server": json(&s.cfg(TOKEN)), "state": state});
+        json(&org_api::call(&r.to_string()))
+    };
+    let library = "[speech_model_source]\nlibrary = \"synthetic\"\n";
+    // The server reads its library on its own, after it has started.
+    let t0 = std::time::Instant::now();
+    while ask(library)["ok"] != true {
+        assert!(t0.elapsed().as_secs() < 20, "{}", ask(library));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let r = ask(library);
+    assert_eq!(r["value"]["id"], "synthetic", "{r}");
+    assert_eq!(r["value"]["models"][0]["title"], "Synthetic");
+    let gone = ask("[speech_model_source]\nlibrary = \"synthetik\"\n");
+    assert_eq!(gone["message"], murmur_remote::org_connect::MODEL_GONE);
+    // A folder is for PCs: the list, for the app to pick from.
+    let r = ask("[speech_model_source]\nfolder = 'C:\\Models'\n");
+    assert_eq!(r["value"]["id"], serde_json::Value::Null, "{r}");
+    assert_eq!(r["value"]["models"].as_array().unwrap().len(), 1);
+    // No longer named: nothing left to do.
+    assert_eq!(
+        ask("name = \"Example Org\"\n")["value"],
+        serde_json::json!({})
+    );
+    assert!(std::fs::read_to_string(&state)
+        .unwrap()
+        .contains("\"model_pending\":false"));
+}
+
 /// D112: after a wrong key locks this address out, every admin call answers
 /// `throttled` with the server's wait, even with the right key.
 #[test]
@@ -308,7 +460,7 @@ fn contract_lists_every_admin_symbol() {
         .split('`')
         .filter(|w| w.starts_with("Java_dev_murmur_admin_NativeAdmin_native"))
         .collect();
-    assert_eq!(want.len(), 12, "{want:?}");
+    assert_eq!(want.len(), 13, "{want:?}");
     let src = include_str!("../src/jni_admin.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -363,7 +515,7 @@ fn jvm_admin_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     let l: Vec<&str> = stdout.lines().collect();
-    assert_eq!(l.len(), 19, "{stdout}");
+    assert_eq!(l.len(), 20, "{stdout}");
     assert_eq!(json(l[0])["value"]["admin"], true, "{}", l[0]);
     assert_eq!(json(l[1])["value"]["keys"].as_array().unwrap().len(), 1);
     let (created, len) = l[2].rsplit_once(" LEN ").unwrap();
@@ -395,4 +547,5 @@ fn jvm_admin_round_trip() {
     assert_eq!(json(l[16])["value"]["file"], file.as_str(), "cached");
     assert_eq!(json(l[17])["code"], "not_found", "{}", l[17]);
     assert_eq!(json(l[18])["code"], "bad_request", "{}", l[18]);
+    assert_eq!(json(l[19])["value"]["port"], 8080, "{}", l[19]);
 }

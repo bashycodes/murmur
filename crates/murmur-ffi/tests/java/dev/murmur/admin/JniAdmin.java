@@ -37,6 +37,7 @@ public class JniAdmin {
         String device = "synthetic-device-id-0001";
         System.out.println(NativeAdmin.nativeSignIn(cfg, "sk-LEAKCHECK-a", device, null));
         System.out.println(NativeAdmin.nativeSignIn(cfg, null, device, "phone"));
+        System.out.println(NativeAdmin.nativeOrg("{\"do\":\"split\",\"address\":\"murmur.example.lan:8080\"}"));
     }
 
     /** First `"name":"value"` in a JSON string (enough for this test). */
@@ -61,4 +62,5 @@ class NativeAdmin {
     static native String nativeOrgSetupRefresh(String serverConfigJson, String cachePath);
     static native String nativeServerPlugins(String serverConfigJson, String cachePath, boolean fetch);
     static native String nativeSignIn(String serverConfigJson, String aiKey, String deviceId, String deviceName);
+    static native String nativeOrg(String request);
 }
