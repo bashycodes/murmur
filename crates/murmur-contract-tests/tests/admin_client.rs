@@ -70,7 +70,7 @@ fn admin_client_over_pinned_tls() {
     let mut c = server_config(s.addr(), TOKEN);
     c.tls = true;
     c.tls_pin_sha256 = Some("00".repeat(32));
-    assert_eq!(client(c).whoami().unwrap_err().code, code::CONNECT_FAILED);
+    assert_eq!(client(c).whoami().unwrap_err().code, code::CERT_MISMATCH);
 }
 
 /// D137: Read aloud through the admin client: a WAV from a server with a

@@ -100,7 +100,7 @@ impl AiSetup {
 }
 
 /// Where the device's own speech model comes from: one of the two.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeechModelSource {
     /// A folder on the PC (`C:\…` or a `\\server\share`).
@@ -181,6 +181,22 @@ impl OrgSetup {
             }
         }
         (s, refused)
+    }
+
+    /// The engine choices to change in an app that runs on `now` (D222),
+    /// without the functions and engines this build doesn't have (`runs`).
+    ///
+    /// Make these changes in the app's own complete list; never save them as
+    /// the list. A file may name only one function, and once any function has
+    /// a choice, one without counts as off (D178), speech included.
+    pub fn engine_changes(
+        &self,
+        now: &Functions,
+        runs: impl Fn(Function, Engine) -> bool,
+    ) -> Vec<(Function, Engine)> {
+        let all = self.engines.0.iter().map(|(f, e)| (*f, *e));
+        all.filter(|(f, e)| now.get(*f) != Some(*e) && runs(*f, *e))
+            .collect()
     }
 
     /// Set one entry, or say what it takes.
@@ -389,6 +405,24 @@ mod tests {
         assert_eq!(strict(&doc), doc);
         let shown = format!("{:?}", OrgSetup::read(&doc));
         assert!(!shown.contains("LEAKCHECK"), "{shown}");
+    }
+
+    #[test]
+    fn engine_changes_are_the_named_ones_this_app_runs() {
+        let doc = json!({"engines": {
+            "speech": "device", "hebrew_speech": "device", "cleanup": "own_ai", "summaries": "off"
+        }});
+        let s = OrgSetup::read(&doc).0;
+        let now = Functions([(Function::Speech, Engine::Device)].into());
+        let runs = |f, _| f != Function::HebrewSpeech;
+        assert_eq!(
+            s.engine_changes(&now, runs),
+            [
+                (Function::Cleanup, Engine::OwnAi),
+                (Function::Summaries, Engine::Off)
+            ]
+        );
+        assert!(OrgSetup::default().engine_changes(&now, runs).is_empty());
     }
 
     #[test]

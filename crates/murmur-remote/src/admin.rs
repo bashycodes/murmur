@@ -116,15 +116,8 @@ impl AdminClient {
     pub fn sign_in(&self, req: &SignIn) -> Result<CreatedKey, AdminError> {
         req.check()
             .map_err(|m| AdminError::new(code::BAD_REQUEST, m))?;
-        let anonymous = Self {
-            cfg: ServerConfig {
-                token: String::new(),
-                ..self.cfg.clone()
-            },
-            client: self.client.clone(),
-        };
         let body = serde_json::to_vec(req).expect("SignIn serialises");
-        anonymous
+        self.anonymous()
             .call("POST", PATH_SIGN_IN, Some(body), 201)
             .map_err(|e| match e.code.as_str() {
                 code::UNSUPPORTED => AdminError::new(
@@ -133,6 +126,51 @@ impl AdminClient {
                 ),
                 _ => e,
             })
+    }
+
+    /// Whether this server signs people in with their AI key (D220): `false`
+    /// = a Murmur server where that is off. `unsupported` = no Murmur server
+    /// answers here, or one from before D220.
+    ///
+    /// Asked with an empty request and no key, so after a typo in the address
+    /// a stranger's server gets nothing worth having (D222).
+    pub fn offers_sign_in(&self) -> Result<bool, AdminError> {
+        let empty = Some(b"{}".to_vec());
+        let r = self
+            .anonymous()
+            .call::<CreatedKey>("POST", PATH_SIGN_IN, empty, 201);
+        let e = match r {
+            Err(e) => e,
+            Ok(_) => bad("signed in without a key"),
+        };
+        match e.code.as_str() {
+            code::BAD_REQUEST => Ok(true),
+            code::NOT_FOUND => Ok(false),
+            code::THROTTLED | code::CONNECT_FAILED | code::CERT_UNTRUSTED | code::CERT_MISMATCH => {
+                Err(e)
+            }
+            _ => Err(AdminError::new(
+                code::UNSUPPORTED,
+                "no Murmur server that can sign people in answers at this address",
+            )),
+        }
+    }
+
+    /// What the server says about itself (any active key), the address of the
+    /// organization's AI server included.
+    pub fn health(&self) -> Result<murmur_protocol::HelloOk, AdminError> {
+        self.call("GET", murmur_protocol::PATH_HEALTH, None, 200)
+    }
+
+    /// This client without its key.
+    fn anonymous(&self) -> Self {
+        Self {
+            cfg: ServerConfig {
+                token: String::new(),
+                ..self.cfg.clone()
+            },
+            client: self.client.clone(),
+        }
     }
 
     /// `GET path`, conditional with `etag`: `Ok(None)` = 304.
@@ -305,7 +343,13 @@ impl AdminClient {
 }
 
 fn connect_err(e: murmur_router::BackendError) -> AdminError {
-    AdminError::new(code::CONNECT_FAILED, e.to_string())
+    if e.kind == murmur_router::Failure::CertUntrusted {
+        AdminError::new(code::CERT_UNTRUSTED, e.message)
+    } else if e.message.contains(crate::PIN_MISMATCH) {
+        AdminError::new(code::CERT_MISMATCH, crate::PIN_MISMATCH)
+    } else {
+        AdminError::new(code::CONNECT_FAILED, e.to_string())
+    }
 }
 
 /// The request head and body. Refuses any header name or value with a CR

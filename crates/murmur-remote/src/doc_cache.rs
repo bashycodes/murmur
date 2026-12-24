@@ -6,7 +6,7 @@
 //! The cache file is one JSON object: `server` (`host:port`, never the key),
 //! `etag` and the document's own fields. Another server's file is ignored.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::dictionary::valid_etag;
@@ -20,6 +20,28 @@ struct CacheFile<T> {
     etag: Option<String>,
     #[serde(flatten)]
     doc: T,
+}
+
+/// Replace the file at `path`, creating its folder.
+pub(crate) fn write_json<T: Serialize>(path: &Path, v: &T) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    // A tmp name of its own (two writers never share one), synced
+    // before the rename so a crash leaves the old file or the new one.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec(v).expect("serialises"))?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// The on-disk copy of one kind of document.
@@ -49,7 +71,7 @@ impl DocCache {
         (c.server == server).then(|| (c.doc, c.etag.filter(|t| valid_etag(t))))
     }
 
-    /// Replace the cache file, creating its folder.
+    /// Replace the cache file.
     pub fn store<T: Serialize>(
         &self,
         server: &str,
@@ -61,26 +83,7 @@ impl DocCache {
             etag: etag.filter(|t| valid_etag(t)),
             doc,
         };
-        if let Some(d) = self.path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        // A tmp name of its own (two writers never share one), synced
-        // before the rename so a crash leaves the old file or the new one.
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = self
-            .path
-            .with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec(&c).expect("cache serialises"))?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, &self.path)
-        };
-        write().inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
-        })
+        write_json(&self.path, &c)
     }
 
     pub fn clear(&self) {
