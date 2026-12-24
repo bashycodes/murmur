@@ -26,11 +26,14 @@ export interface ActionStep {
   [k: string]: unknown;
 }
 
-/** One field an AI step reads (`murmur_core::actions::Field`). */
+/** One field an AI step reads (`murmur_core::actions::Field`); unknown keys are kept. */
 export interface Field {
   name: string;
   /** What the value looks like (`YYYY-MM-DD or null`). */
   hint?: string;
+  /** D211: the phone looks the name up in its contacts; not shown here. */
+  contact?: boolean;
+  [k: string]: unknown;
 }
 
 /** The AI step the editor draws. */
@@ -91,7 +94,7 @@ export function newerStep(s: ActionStep): boolean {
   if (s.kind !== "interpret" && !isSinkKind(s.kind)) return true;
   if (TEXTS[s.kind]?.some((k) => !isText(s[k]))) return true;
   const { fields = [] }: { fields?: unknown } = s;
-  return s.kind === "interpret" && !(Array.isArray(fields) && fields.every((f) => typeof f?.name === "string" && isText(f.hint)));
+  return s.kind === "interpret" && !(Array.isArray(fields) && fields.every((f) => typeof f?.name === "string" && isText(f.hint) && ["undefined", "boolean"].includes(typeof f.contact)));
 }
 
 /** What the steps work on: the fixed node after the trigger. */
@@ -147,15 +150,24 @@ export function fieldsText(fields: Field[]): string {
   return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");
 }
 
-/** The fields typed in the box (one per line, `name: hint`; a hint may hold `;`). */
-export function parseFields(text: string): Field[] {
+/** `f` as saved: name and hint trimmed, no empty hint; its other keys stay.
+ *  Keys in core's order: the page compares a plugin's JSON (`staleEdit`). */
+function tidyField({ name, hint, ...rest }: Field): Field {
+  const h = hint?.trim();
+  return { name: name.trim(), ...(h ? { hint: h } : {}), ...rest };
+}
+
+/** The fields typed in the box (one per line, `name: hint`; a hint may hold `;`).
+ *  A field gets the keys the box doesn't show from the one of `old` with its
+ *  name; a renamed field is a new one, so it never gets another's. */
+export function parseFields(text: string, old: Field[] = []): Field[] {
   return text
     .split(/\r?\n/)
     .map((line) => {
       const at = line.indexOf(":");
       const name = (at < 0 ? line : line.slice(0, at)).trim();
       const hint = at < 0 ? "" : line.slice(at + 1).trim();
-      return hint ? { name, hint } : { name };
+      return tidyField({ ...old.find((f) => f.name.trim() === name), name, hint });
     })
     .filter((f) => f.name);
 }
@@ -191,7 +203,7 @@ export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<Vo
       id: oldAi?.id ?? fresh("ai"),
       kind: "interpret",
       prompt: l.ai.prompt.trim(),
-      fields: l.ai.fields.map((f) => (f.hint?.trim() ? { name: f.name.trim(), hint: f.hint.trim() } : { name: f.name.trim() })),
+      fields: l.ai.fields.map(tidyField),
       next: entry,
     };
     return {
@@ -867,7 +879,7 @@ export function tidyAction(a: VoiceAction): VoiceAction {
       if (newerStep(s)) return s;
       const out: ActionStep = { ...s };
       for (const k of ["url", "path", "prompt"]) if (k in out) out[k] = t(out[k]);
-      if (s.fields) out.fields = s.fields.map((f) => (f.hint?.trim() ? { name: f.name.trim(), hint: f.hint.trim() } : { name: f.name.trim() }));
+      if (s.fields) out.fields = s.fields.map(tidyField);
       return out;
     }),
   };

@@ -684,6 +684,9 @@ let nameChecked = false;
 const kindStash = new Map();
 /** Steps that had a Body while the editor is open: clearing it keeps the box. */
 const hadBody = new Set();
+/** Each AI step's fields as the box first showed them: a line cut and put
+ *  back, or a name typed again, keeps what the box doesn't show. */
+const shownFields = new Map();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger = null;
 function selStep() {
@@ -800,6 +803,8 @@ function showInspector(openOutput = false) {
     if (kind === "interpret") {
         $("va_ai_prompt").value = s?.prompt ?? "";
         $("va_ai_fields").value = fieldsText(s?.fields ?? []);
+        if (!shownFields.has(sel))
+            shownFields.set(sel, s?.fields ?? []);
         $("va_ai_out").hidden = true;
     }
     $("va_url").value = s?.url ?? "";
@@ -1063,6 +1068,7 @@ function open(id, start = blankAction) {
     showInspector();
     kindStash.clear();
     hadBody.clear();
+    shownFields.clear();
     showEditor(true);
     $("va_name").focus();
 }
@@ -1523,7 +1529,7 @@ export const pluginsPage = {
             drawGraph();
         });
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
+        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, shownFields.get(sel)) }));
         listen("va_url", "input", (t) => edit({ url: t.value }));
         listen("va_body", "input", (t) => {
             // Not saved when empty, as the backend writes it.
@@ -1536,6 +1542,7 @@ export const pluginsPage = {
         listen("va_trigger", "change", (t) => switchTrigger(t.value));
         listen("va_step_del", "click", () => {
             kindStash.delete(sel);
+            shownFields.delete(sel);
             draft = removeStep(draft, sel);
             select(TRIGGER_NODE);
             $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();

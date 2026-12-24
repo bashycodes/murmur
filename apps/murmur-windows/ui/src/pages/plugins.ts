@@ -101,6 +101,7 @@ import {
   TRIGGER_NODE,
   triggerLabel,
   type ActionStep,
+  type Field,
   type NewStep,
   type Point,
   type VoiceAction,
@@ -805,6 +806,9 @@ let nameChecked = false;
 const kindStash = new Map<string, { url?: string; body?: string; path?: string }>();
 /** Steps that had a Body while the editor is open: clearing it keeps the box. */
 const hadBody = new Set<string>();
+/** Each AI step's fields as the box first showed them: a line cut and put
+ *  back, or a name typed again, keeps what the box doesn't show. */
+const shownFields = new Map<string, Field[]>();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger: VoiceAction["trigger"] | null = null;
 
@@ -928,6 +932,7 @@ function showInspector(openOutput = false): void {
   if (kind === "interpret") {
     $<HTMLTextAreaElement>("va_ai_prompt").value = s?.prompt ?? "";
     $<HTMLTextAreaElement>("va_ai_fields").value = fieldsText(s?.fields ?? []);
+    if (!shownFields.has(sel)) shownFields.set(sel, s?.fields ?? []);
     $<HTMLElement>("va_ai_out").hidden = true;
   }
   $<HTMLInputElement>("va_url").value = s?.url ?? "";
@@ -1203,6 +1208,7 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   showInspector();
   kindStash.clear();
   hadBody.clear();
+  shownFields.clear();
   showEditor(true);
   $<HTMLInputElement>("va_name").focus();
 }
@@ -1653,7 +1659,7 @@ export const pluginsPage: Page = {
       drawGraph();
     });
     listen<HTMLTextAreaElement>("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-    listen<HTMLTextAreaElement>("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
+    listen<HTMLTextAreaElement>("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, shownFields.get(sel)) }));
     listen<HTMLInputElement>("va_url", "input", (t) => edit({ url: t.value }));
     listen<HTMLTextAreaElement>("va_body", "input", (t) => {
       // Not saved when empty, as the backend writes it.
@@ -1666,6 +1672,7 @@ export const pluginsPage: Page = {
     listen<HTMLSelectElement>("va_trigger", "change", (t) => switchTrigger(t.value));
     listen("va_step_del", "click", () => {
       kindStash.delete(sel);
+      shownFields.delete(sel);
       draft = removeStep(draft, sel);
       select(TRIGGER_NODE);
       $<HTMLElement>("va_graph").querySelector<HTMLElement>(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();
