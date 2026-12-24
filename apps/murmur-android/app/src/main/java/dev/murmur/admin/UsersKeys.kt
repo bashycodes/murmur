@@ -67,6 +67,8 @@ object AdminCode {
     const val BAD_REQUEST = "bad_request"
     const val SERVER_ERROR = "server_error"
     const val CONNECT_FAILED = "connect_failed"
+    const val CERT_UNTRUSTED = "cert_untrusted"
+    const val CERT_MISMATCH = "cert_mismatch"
     const val BAD_RESPONSE = "bad_response"
     const val UNSUPPORTED = "unsupported"
     /** The native library has no admin symbols (local flavour, or an old library). */
@@ -170,6 +172,8 @@ object UsersKeys {
             AdminCode.UNSUPPORTED -> "This server is too old for key management: update murmur-server."
             AdminCode.AUTH_OFF -> "This server runs without keys."
             AdminCode.CONNECT_FAILED -> "Can't reach the server."
+            AdminCode.CERT_UNTRUSTED -> "This phone doesn't trust the server's certificate."
+            AdminCode.CERT_MISMATCH -> "The server's certificate has another fingerprint than the saved one."
             AdminCode.NOT_IN_BUILD -> "This build has no key management."
             else -> ""
         }
