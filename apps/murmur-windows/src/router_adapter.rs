@@ -32,6 +32,7 @@ use murmur_router::{
     StartInfo,
 };
 use serde::Serialize;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -1080,6 +1081,7 @@ impl CoreApi for RouterAdapter {
         fields: &[murmur_core::actions::Field],
         text: &str,
         timeout: std::time::Duration,
+        abort: &Arc<AtomicBool>,
     ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
     {
         use murmur_core::actions::InterpretError;
@@ -1087,7 +1089,15 @@ impl CoreApi for RouterAdapter {
             .command_cleaner_for(text)
             .map_err(InterpretError::Unavailable)?;
         let today = crate::core_api::today();
-        murmur_core::actions::run_interpret(cleaner, instruction, fields, today, text, timeout)
+        murmur_core::actions::run_interpret_until(
+            cleaner,
+            instruction,
+            fields,
+            today,
+            text,
+            timeout,
+            abort,
+        )
     }
 
     /// D90: on the AI cleanup route (this PC's LLM, the server, OpenRouter
@@ -1144,7 +1154,7 @@ impl RouterAdapter {
     }
 
     /// This PC's LLM is still loading (the app just started).
-    fn local_llm_loading(&self) -> bool {
+    pub fn local_llm_loading(&self) -> bool {
         self.local.as_ref().is_some_and(|a| {
             matches!(
                 a.llm_status(),
@@ -1328,7 +1338,7 @@ mod tests {
     use super::*;
     use crate::core_adapter::ModelSpec;
     use crate::dev_settings::{Route, ServerSettings};
-    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     const BOTH: BuildCaps = BuildCaps {
         local: true,

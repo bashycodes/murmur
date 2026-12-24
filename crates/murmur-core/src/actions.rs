@@ -12,6 +12,7 @@
 //! The shells own the shortcut syntax, the URL check and running the
 //! sink; [`VoiceActions::validate`] checks only the graph's shape.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -139,6 +140,10 @@ pub enum Trigger {
     /// Hold `chord` (the shell's shortcut syntax, `""` = none), speak, let
     /// go.
     Hold { chord: String },
+    /// A recorded meeting's summary is ready (D217): Windows only, runs by
+    /// itself. Stored as `{"kind":"meeting_end"}`; one with more keys is a
+    /// newer build's (it may narrow which meetings) and so unknown here.
+    MeetingEnd,
     /// A trigger this build does not know (a newer build's), kept as saved:
     /// the action loads but never runs here, and the other settings load.
     Unknown(Map<String, Value>),
@@ -149,7 +154,7 @@ impl Trigger {
     pub fn chord(&self) -> &str {
         match self {
             Trigger::Hold { chord } => chord,
-            Trigger::Unknown(_) => "",
+            Trigger::MeetingEnd | Trigger::Unknown(_) => "",
         }
     }
 }
@@ -160,6 +165,7 @@ impl Serialize for Trigger {
             Trigger::Hold { chord } => {
                 serde_json::json!({"kind": "hold", "chord": chord}).serialize(s)
             }
+            Trigger::MeetingEnd => serde_json::json!({"kind": "meeting_end"}).serialize(s),
             Trigger::Unknown(raw) => raw.serialize(s),
         }
     }
@@ -168,7 +174,11 @@ impl Serialize for Trigger {
 impl<'de> Deserialize<'de> for Trigger {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raw = Map::deserialize(d)?;
-        let is_hold = raw.get("kind").and_then(Value::as_str) == Some("hold");
+        let kind = raw.get("kind").and_then(Value::as_str);
+        let is_hold = kind == Some("hold");
+        if kind == Some("meeting_end") && raw.len() == 1 {
+            return Ok(Trigger::MeetingEnd);
+        }
         Ok(match raw.get("chord") {
             Some(Value::String(c)) if is_hold => Trigger::Hold { chord: c.clone() },
             None if is_hold => Trigger::Hold {
@@ -395,8 +405,8 @@ impl Action {
         self.steps.iter().find(|s| s.id == id)
     }
 
-    /// This build can run it: a known trigger, a known [`Action::runs_on`]
-    /// and no [`StepKind::Unknown`].
+    /// This build knows all of it: its trigger, its [`Action::runs_on`] and
+    /// every step. The shell decides which triggers it runs.
     pub fn runnable(&self) -> bool {
         !matches!(self.trigger, Trigger::Unknown(_))
             && (self.runs_on.is_empty() || self.runs_on == RUNS_ON_SELECTION)
@@ -977,6 +987,21 @@ pub fn run_interpret(
     text: &str,
     timeout: Duration,
 ) -> Result<Map<String, Value>, InterpretError> {
+    let never = Arc::default();
+    run_interpret_until(cleaner, instruction, fields, today, text, timeout, &never)
+}
+
+/// [`run_interpret`], and setting `abort` stops the engine early (D217: a
+/// dictation needs it), which ends the call with its error.
+pub fn run_interpret_until(
+    cleaner: Option<Arc<dyn Cleaner>>,
+    instruction: &str,
+    fields: &[Field],
+    today: LocalDate,
+    text: &str,
+    timeout: Duration,
+    abort: &Arc<AtomicBool>,
+) -> Result<Map<String, Value>, InterpretError> {
     if text.trim().is_empty() {
         return Err(InterpretError::NoText);
     }
@@ -985,7 +1010,7 @@ pub fn run_interpret(
     let cl = cleaner.ok_or(InterpretError::Command(CommandError::NoLlm))?;
     let prompt = build_interpret_prompt(instruction, fields, today, text);
     let deadline = std::time::Instant::now() + timeout;
-    let raw = crate::command::ask_once(&cl, prompt, deadline, timeout)
+    let raw = crate::command::ask_once(&cl, prompt, deadline, timeout, abort)
         .map_err(InterpretError::Command)?;
     parse_interpret(&raw, fields).ok_or(InterpretError::NotJson { raw })
 }
@@ -1341,6 +1366,24 @@ mod tests {
         assert_eq!(a.extra["colour"], "teal");
         assert!(!a.runnable());
         same_json(&serde_json::to_string(&v).unwrap(), saved);
+    }
+
+    #[test]
+    fn the_meeting_trigger_round_trips_and_a_newer_one_stays_unknown() {
+        let json = r#"{"id":"va_1","name":"Minutes","enabled":true,"trigger":{"kind":"meeting_end"},"entry":["h"],"steps":[{"id":"h","next":[],"kind":"webhook","url":"https://hooks.example.com/m"}]}"#;
+        let a: Action = serde_json::from_str(json).unwrap();
+        assert_eq!(a.trigger, Trigger::MeetingEnd);
+        assert!(a.runnable() && a.trigger.chord().is_empty());
+        assert_eq!(serde_json::to_string(&a).unwrap(), json);
+        // One a newer build narrowed must not run on every meeting here.
+        let newer = json.replace(
+            r#""kind":"meeting_end""#,
+            r#""kind":"meeting_end","app":"zoom.exe""#,
+        );
+        let a: Action = serde_json::from_str(&newer).unwrap();
+        assert!(matches!(a.trigger, Trigger::Unknown(_)) && !a.runnable());
+        let back = serde_json::to_value(&a).unwrap();
+        assert_eq!(back, serde_json::from_str::<Value>(&newer).unwrap());
     }
 
     #[test]
@@ -1776,6 +1819,56 @@ mod tests {
 
     fn llm(reply: &'static str, delay: Duration) -> Option<Arc<dyn Cleaner>> {
         Some(Arc::new(Llm { reply, delay }))
+    }
+
+    #[test]
+    fn an_abort_reaches_the_engine_and_ends_the_call() {
+        /// Decodes until it is told to stop.
+        struct Slow;
+        impl Cleaner for Slow {
+            fn clean(
+                &self,
+                _: &CleanPrompt,
+                _: std::time::Instant,
+            ) -> Result<String, crate::cleanup::CleanError> {
+                unreachable!()
+            }
+            fn clean_cancellable(
+                &self,
+                _: &CleanPrompt,
+                _: std::time::Instant,
+                cancel: &crate::asr::AbortFlag,
+            ) -> Result<String, crate::cleanup::CleanError> {
+                while !cancel.is_set() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(crate::cleanup::CleanError::Backend("aborted".into()))
+            }
+        }
+        let abort = Arc::<AtomicBool>::default();
+        let set = abort.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            set.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let t0 = std::time::Instant::now();
+        let r = run_interpret_until(
+            Some(Arc::new(Slow)),
+            "",
+            &fields(&[("title", "")]),
+            LocalDate::from_ymd(2026, 12, 1),
+            "buy milk",
+            Duration::from_secs(30),
+            &abort,
+        );
+        assert!(
+            matches!(
+                r,
+                Err(InterpretError::Command(CommandError::Unavailable(_)))
+            ),
+            "{r:?}"
+        );
+        assert!(t0.elapsed() < Duration::from_secs(10), "not the timeout");
     }
 
     #[test]

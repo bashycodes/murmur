@@ -9,6 +9,23 @@
 // accepts; its commands refuse what validate would: a second output
 // (D133), a second AI step (D127), a loop, or an edge out of the output.
 import { PLUGIN_ICONS } from "./plugin-icons.js";
+/** D217: the trigger that starts a plugin by itself once a meeting's summary
+ *  is ready. Stored with no other key: core reads one as a newer build's. */
+export const MEETING_END = "meeting_end";
+/** `a` starts when a meeting ends. */
+export const afterMeeting = (a) => a.trigger.kind === MEETING_END && Object.keys(a.trigger).length === 1;
+const newerTrigger = (a) => a.trigger.kind !== "hold" && !afterMeeting(a);
+/** What the steps work on: the fixed node after the trigger. */
+export const sourceName = (a) => (afterMeeting(a) ? "Meeting summary" : "Speech to text");
+/** Each plugin's newest run, from the meetings list (`meeting_list`). */
+export function lastRuns(meetings) {
+    const out = new Map();
+    for (const r of meetings.flatMap((m) => m.plugins ?? [])) {
+        if (r.at_ms > (out.get(r.id)?.at_ms ?? 0))
+            out.set(r.id, r);
+    }
+    return out;
+}
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
@@ -231,7 +248,7 @@ export function pluginChip(a) {
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(a) {
-    if (a.trigger.kind !== "hold")
+    if (newerTrigger(a))
         return { ready: false, text: "Its trigger needs a newer version of the app." };
     const phone = phoneOnly(a);
     if (phone) {
@@ -242,6 +259,10 @@ export function actionStatus(a) {
     if (!out)
         return { ready: false, text: "Off until you add an output: + Add step." };
     const s = sinkOf(out);
+    const meeting = afterMeeting(a);
+    // Nobody is at the keyboard for these.
+    if (meeting && (s.kind === "paste" || s.kind === "popup"))
+        return { ready: false, text: "Off until the output is a webhook or a script." };
     if (s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url))
         return { ready: false, text: "The URL must start with https:// or http://." };
     if (s.kind === "webhook" && !s.url.trim())
@@ -260,14 +281,15 @@ export function actionStatus(a) {
     const k = (a.trigger.chord ?? "").trim();
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
+    if (meeting) {
+        const what = s.kind === "script" ? `gives everything, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
+        return { ready: true, text: `On: starts once after each meeting. ${ai ? `Asks AI, then ${what}` : cap(what)}.` };
+    }
     // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
     // D190: with text selected, a tap (or a hold) runs it on that text.
-    const on = k
-        ? `On: hold ${k} and speak, or select text and tap it.`
-        : "On, with no shortcut: the Auto plugin shortcut picks it.";
-    const text = "the text";
+    const on = k ? `On: hold ${k} and speak, or select text and tap it.` : "On, with no shortcut: the Auto plugin shortcut picks it.";
     if (s.kind === "popup") {
-        const what = ai ? "Ask AI; its fields are" : `${cap(text)} is`;
+        const what = ai ? "Ask AI; its fields are" : "The text is";
         return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
     }
     const where = s.kind === "paste"
@@ -276,10 +298,38 @@ export function actionStatus(a) {
             ? `given to ${fileName(s.path ?? "")}`
             : `sent to ${redactUrl(s.url)}`;
     const pasted = s.kind === "paste";
+    const not = pasted ? "" : " and not pasted";
     return {
         ready: true,
-        text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
+        text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${not}.`,
     };
+}
+/** What a webhook's Body can name (`murmur_core::actions::placeholder`). */
+const BODY_VALUES = {
+    "fields.meeting.title": "title",
+    "fields.meeting.start": "start time",
+    "fields.meeting.summary": "summary",
+    text: "summary",
+    raw: "summary",
+    "fields.meeting.action_items": "action items",
+    "fields.meeting.transcript": "transcript",
+    app: "app",
+    time: "send time",
+};
+/** What webhook step `s` of `a` sends after a meeting (D217): what its Body
+ *  names, or without one everything but the transcript and app (`Runner::run`). */
+export function meetingSends(a, s) {
+    const ai = (a.steps.find((x) => x.kind === "interpret")?.fields ?? []).map((f) => `fields.${f.name}`);
+    const body = s.body?.trim();
+    const named = [...(body ?? "").matchAll(/\{\{(.*?)\}\}/gs)].map((m) => m[1].trim());
+    const parts = body
+        ? named.map((n) => (ai.includes(n) ? "AI fields" : BODY_VALUES[n])).filter(Boolean)
+        : ["title", "start time", "summary", "action items", ...(ai.length ? ["AI fields"] : []), "send time"];
+    const said = [...new Set(parts)];
+    if (!said.length)
+        return "only the Body's own text";
+    const last = said.pop();
+    return `the ${said.length ? `${said.join(", ")} and ${last}` : last}`;
 }
 // ------------------------------------------------------------ graph view
 // The Plugins page draws each action as a graph (pages/plugins.ts). Two
@@ -462,6 +512,8 @@ export function stepLabel(s) {
 }
 /** The trigger node's text. */
 export function triggerLabel(a) {
+    if (afterMeeting(a))
+        return "When a meeting ends";
     if (a.trigger.kind !== "hold")
         return `Trigger “${a.trigger.kind}” (newer app)`;
     return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
@@ -562,7 +614,7 @@ export function removeStep(a, id) {
     return out;
 }
 /** `a` with step `id`'s fields set from `patch`. An output that changes
- *  kind (paste / webhook / script) drops the old kind's URL or path. */
+ *  kind (paste / webhook / script) drops the old kind's URL, body or path. */
 export function editStep(a, id, patch) {
     return {
         ...a,
@@ -572,6 +624,7 @@ export function editStep(a, id, patch) {
             const base = { ...s };
             if (patch.kind && patch.kind !== s.kind) {
                 delete base.url;
+                delete base.body;
                 delete base.path;
                 delete base.env;
             }
@@ -591,15 +644,15 @@ const chars = (s) => [...s].length;
 export function forSave(a) {
     const st = actionStatus({ ...a, enabled: true });
     // A newer app's trigger or step: never run here, kept as the user set it.
-    const newer = a.trigger.kind !== "hold" || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
+    const newer = newerTrigger(a) || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
     if (!a.enabled || st.ready || newer)
         return { action: a, note: "" };
     return { action: { ...a, enabled: false }, note: st.text };
 }
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
  *  in a few words; null when it would save. Mirrors every rule there, in
- *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
- *  `newActionId`.) The editor lets a draft break these mid-way and keeps
+ *  its order, but a webhook body's JSON, which the backend refuses on Save.
+ *  (Unique plugin ids, the one list-wide rule, is the page's: `newActionId`.) The editor lets a draft break these mid-way and keeps
  *  Save off until this is null. `checkName` false skips an empty name: a
  *  new plugin says so only on Save, or when its name field is left empty. */
 export function draftProblem(a, checkName = true) {
@@ -618,7 +671,7 @@ export function draftProblem(a, checkName = true) {
     if (!a.steps.length)
         return "Add an output: + Add step.";
     if (!a.entry.length)
-        return "Speech to text needs a step to go to: select it and tick one under Goes to.";
+        return `${sourceName(a)} needs a step to go to: select it and tick one under Goes to.`;
     if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id)))
         return "A step leads to a step that is gone.";
     if (a.steps.some((s) => isSinkKind(s.kind) && (s.next ?? []).length))

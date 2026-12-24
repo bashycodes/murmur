@@ -94,6 +94,8 @@ fn problem(a: &Action) -> &'static str {
     match sink_kind(a) {
         _ if !a.runnable() => NEWER,
         "system" if !SYSTEM_ACTIONS.contains(&system_of(a)) => NEWER,
+        // D217: only the PC records meetings.
+        _ if a.trigger == Trigger::MeetingEnd => "Windows only",
         "script" => "Windows only",
         _ if no_fields(a) => NO_FIELDS,
         "" => "No output yet",
@@ -116,6 +118,7 @@ fn editable(a: &Action) -> bool {
         _ => false,
     };
     problem(a) != NEWER
+        && a.trigger != Trigger::MeetingEnd
         && matches!(
             sink_kind(a),
             "paste" | "webhook" | "popup" | "tasker" | "system"
@@ -700,6 +703,33 @@ mod tests {
         assert_eq!(by("From the future")["problem"], "Needs a newer version");
         assert_eq!(by("Show it")["sink_kind"], "popup");
         assert_eq!(by("Show it")["runnable_here"], true);
+    }
+
+    #[test]
+    fn a_meeting_plugin_is_kept_but_never_runs_or_changes_here() {
+        let saved = r#"{"v":1,"items":[{"id":"va_m1","name":"Minutes","enabled":true,"trigger":{"kind":"meeting_end"},"entry":["send"],"steps":[{"id":"send","next":[],"body":"{\"t\":\"{{fields.meeting.title}}\"}","kind":"webhook","url":"https://hooks.example.com/in"}]}]}"#;
+        let row = items(saved)[0].clone();
+        assert_eq!(row["problem"], "Windows only");
+        assert_eq!(row["runnable_here"], false);
+        assert_eq!(row["editable_here"], false);
+        let r = v(&run(row["json"].as_str().unwrap(), "hi", "hi", "", 1, ""));
+        assert_eq!(r["outcome"], "failed", "{r}");
+        // Auto doesn't offer it: no engine call.
+        let today = LocalDate::from_ymd(2026, 12, 1);
+        let picked = v(&route(
+            saved,
+            "hi",
+            today,
+            Box::new(|_, _, _, _| unreachable!()),
+        ));
+        assert_eq!(picked["id"], Value::Null);
+        // Another plugin's save leaves it as the PC wrote it.
+        let r = v(&save(saved, r#"{"op":"put","name":"P","sink":"paste"}"#));
+        let out = v(r["json"].as_str().unwrap());
+        assert_eq!(out["items"][0], v(saved)["items"][0]);
+        assert_eq!(out["items"].as_array().unwrap().len(), 2);
+        let put = json!({"op":"put","id":"va_m1","name":"P","sink":"paste"});
+        assert_eq!(v(&save(saved, &put.to_string()))["ok"], false);
     }
 
     #[test]

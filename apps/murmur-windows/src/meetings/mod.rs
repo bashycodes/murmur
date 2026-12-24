@@ -11,6 +11,8 @@
 //!   same queue asks the user's AI cleanup order for a summary and action
 //!   items (`murmur_core::summary`), stored with the meeting; Regenerate
 //!   ([`Meetings::summarise`]) runs it again.
+//! * [`plugins`]: plugins that start when a meeting ends (D217), each once
+//!   per meeting, on its first summary that works.
 //!
 //! [`Meetings`] is the service the shell drives (tray item, shortcut,
 //! Meetings page). It is platform independent: the OS captures come in
@@ -40,6 +42,7 @@ pub const NOTETAKER_OFF_MSG: &str = "The Notetaker is not available in this vers
 pub const SUMMARIES_OFF_MSG: &str = "Meeting summaries are off";
 
 pub mod detect;
+pub mod plugins;
 pub mod record;
 pub mod store;
 pub mod transcript;
@@ -56,6 +59,8 @@ use murmur_core::engines::{Engine, Function};
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
+use crate::action_run::Sending;
+use plugins::PluginRun;
 use record::{Clock, Recorder, Sink, Source};
 use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
 use transcript::{CancelSlot, AUTO, CANCELLED, MIXED};
@@ -306,17 +311,20 @@ pub struct Progress {
 
 pub type Listener = Box<dyn Fn(&View) + Send + Sync>;
 
-/// A queued piece of work: a meeting's transcription or its summary.
+/// A queued piece of work: a meeting's transcription, its summary, or only
+/// the plugins an earlier run of the app left waiting (D217; they follow
+/// the other two too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Transcribe(String),
     Summarise(String),
+    Plugins(String),
 }
 
 impl Job {
     fn id(&self) -> &str {
         match self {
-            Job::Transcribe(id) | Job::Summarise(id) => id,
+            Job::Transcribe(id) | Job::Summarise(id) | Job::Plugins(id) => id,
         }
     }
 }
@@ -339,11 +347,14 @@ struct Inner {
     params: MeetingParams,
     keep_audio: usize,
     summaries: Option<Summaries>,
+    plugins: Option<Arc<dyn plugins::Plugins>>,
     listener: Mutex<Option<Listener>>,
     active: Mutex<Option<Active>>,
     job: Mutex<Option<Progress>>,
     /// The meeting being summarised and its job's cancel flag.
     summary_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    /// The same for the meeting whose plugins wait or run (D217).
+    plugin_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
     queue: Mutex<VecDeque<Job>>,
     warning: Mutex<String>,
     cancel: CancelSlot,
@@ -403,15 +414,159 @@ impl Inner {
         log_line(what);
     }
 
-    fn run_next(&self) -> bool {
+    fn run_next(self: &Arc<Self>) -> bool {
         let Some(job) = self.queue.lock().unwrap().pop_front() else {
             return false;
         };
-        match job {
-            Job::Transcribe(id) => self.run_job(&id),
-            Job::Summarise(id) => self.run_summary(&id),
+        match &job {
+            Job::Transcribe(id) => self.run_job(id),
+            Job::Summarise(id) => self.run_summary(id),
+            Job::Plugins(_) => {}
         }
+        self.run_plugins(job.id());
         true
+    }
+
+    /// D217: `m` ends now (the caller saves): the plugins on at this moment
+    /// are the only ones that will ever run for it.
+    fn note_plugins(&self, m: &mut Meeting) {
+        let on = self.plugins.as_ref().map(|p| p.on_now());
+        let run = |id| PluginRun {
+            id,
+            ..PluginRun::default()
+        };
+        m.plugins = on.unwrap_or_default().into_iter().map(run).collect();
+    }
+
+    /// Run the plugins still waiting for meeting `id`, one after another,
+    /// once it has a summary.
+    fn run_plugins(self: &Arc<Self>, id: &str) {
+        let Some(p) = self.plugins.clone() else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.plugin_job.lock().unwrap() = Some((id.to_string(), cancel.clone()));
+        while self.run_plugin(id, &*p, &cancel) {}
+        *self.plugin_job.lock().unwrap() = None;
+    }
+
+    /// Run the next plugin waiting for `id`; `false` = none can start now.
+    /// Its start is saved before its first step, and that it sends right
+    /// before it does ([`Self::mark_sent`]); one whose mark can't be saved
+    /// doesn't go on. So it sends at most once, whatever happens after, and
+    /// one the app closed on before that runs again, once.
+    fn run_plugin(
+        self: &Arc<Self>,
+        id: &str,
+        p: &dyn plugins::Plugins,
+        cancel: &Arc<AtomicBool>,
+    ) -> bool {
+        let Some(m) = self.store.get(id) else {
+            return false;
+        };
+        let Some(at) = m.plugins.iter().position(PluginRun::due) else {
+            return false;
+        };
+        match summary_ready(&m) {
+            // Queued: they run after that job.
+            None => return false,
+            Some(Err(why)) => {
+                self.say_not_run(id, &why);
+                return false;
+            }
+            Some(Ok(())) => {}
+        }
+        let plugin = m.plugins[at].id.clone();
+        p.wait(&plugin, cancel);
+        let m = {
+            let _io = self.io.lock().unwrap();
+            // Deleted, the app quits, or a Regenerate was asked for meanwhile.
+            let ready = |m: &Meeting| {
+                !cancel.load(Ordering::SeqCst) && summary_ready(m).is_some_and(|r| r.is_ok())
+            };
+            let Some(mut m) = self.store.get(id).filter(ready) else {
+                return false;
+            };
+            let Some(r) = m.plugins.get_mut(at) else {
+                return false;
+            };
+            r.tries += 1;
+            r.at_ms = (self.wall)();
+            r.text = plugins::STOPPED.into();
+            if let Err(e) = self.store.save(&m) {
+                self.log(&format!("save {id}: {e}"));
+                return false;
+            }
+            m
+        };
+        let (me, meeting, stop) = (self.clone(), id.to_string(), cancel.clone());
+        let sending: Sending = Arc::new(move || me.mark_sent(&meeting, at, &stop));
+        // Its own thread, so a panic doesn't end the meetings' jobs.
+        let ran = std::thread::scope(|s| s.spawn(|| p.run(&plugin, &m, cancel, sending)).join())
+            .unwrap_or_else(|_| Some((false, crate::controller::ACTION_FAILED.into())));
+        // Never the result's text: it can quote the meeting.
+        let how = match &ran {
+            Some((true, _)) => "worked",
+            Some((false, _)) => "failed",
+            None => "stopped before it sent anything",
+        };
+        let more = ran.is_some() && !cancel.load(Ordering::SeqCst);
+        if let Some((ok, text)) = ran {
+            let _io = self.io.lock().unwrap();
+            if let Some(mut cur) = self.store.get(id) {
+                if let Some(r) = cur.plugins.get_mut(at) {
+                    (r.ran, r.ok, r.text) = (true, ok, text);
+                }
+                if let Err(e) = self.store.save(&cur) {
+                    self.log(&format!("save {id}: {e}"));
+                }
+            }
+        }
+        self.log(&format!("plugin {plugin} for {id} {how}"));
+        self.notify();
+        more
+    }
+
+    /// Save that the plugin at `at` of meeting `id` sends now, so it never
+    /// runs again. `false` = it must not: the meeting was deleted, the app
+    /// quits, or this can't be saved.
+    fn mark_sent(&self, id: &str, at: usize, cancel: &AtomicBool) -> bool {
+        let _io = self.io.lock().unwrap();
+        let Some(mut m) = self
+            .store
+            .get(id)
+            .filter(|_| !cancel.load(Ordering::SeqCst))
+        else {
+            return false;
+        };
+        let Some(r) = m.plugins.get_mut(at) else {
+            return false;
+        };
+        r.ran = true;
+        let saved = self.store.save(&m);
+        if let Err(e) = &saved {
+            self.log(&format!("save {id}: {e}"));
+        }
+        saved.is_ok()
+    }
+
+    /// Say on the plugins still waiting for `id` why they didn't run.
+    fn say_not_run(&self, id: &str, why: &str) {
+        {
+            let _io = self.io.lock().unwrap();
+            let Some(mut m) = self.store.get(id) else {
+                return;
+            };
+            for r in m.plugins.iter_mut().filter(|r| r.due()) {
+                r.at_ms = (self.wall)();
+                r.text = format!("Didn't run: {why}");
+            }
+            if let Err(e) = self.store.save(&m) {
+                return self.log(&format!("save {id}: {e}"));
+            }
+        }
+        self.log(&format!("plugins for {id} not run: no summary"));
+        self.notify();
     }
 
     /// D53: queue a summary of `m` (a done meeting) and mark it pending in
@@ -618,6 +773,22 @@ impl Inner {
     }
 }
 
+/// D217: `m`'s plugins can start, as it has a summary, or why it has none.
+/// `None` = it is still being made.
+fn summary_ready(m: &Meeting) -> Option<Result<(), String>> {
+    let why = |e: &Option<String>| Some(Err(e.clone().unwrap_or_default()));
+    match (m.status, &m.summary) {
+        (Status::Failed, _) => why(&m.error),
+        (Status::Done, None) => Some(Err(SUMMARIES_OFF_MSG.into())),
+        (Status::Done, Some(s)) => match s.status {
+            SummaryStatus::Done => Some(Ok(())),
+            SummaryStatus::Failed => why(&s.error),
+            SummaryStatus::Pending => None,
+        },
+        _ => None,
+    }
+}
+
 /// Run the calling thread below normal priority (Windows; elsewhere a
 /// no-op), so the scheduler favours a dictation over a meeting job (D45).
 pub fn lower_thread_priority() {
@@ -660,6 +831,8 @@ pub struct Options {
     pub keep_audio: usize,
     /// D53: summaries after transcription; `None` = none are made.
     pub summaries: Option<Summaries>,
+    /// D217: the plugins to run after a meeting; `None` = none.
+    pub plugins: Option<Arc<dyn plugins::Plugins>>,
 }
 
 impl Meetings {
@@ -678,10 +851,12 @@ impl Meetings {
             params: o.params,
             keep_audio: o.keep_audio,
             summaries: o.summaries,
+            plugins: o.plugins,
             listener: Mutex::new(None),
             active: Mutex::new(None),
             job: Mutex::new(None),
             summary_job: Mutex::new(None),
+            plugin_job: Mutex::new(None),
             queue: Mutex::new(VecDeque::new()),
             warning: Mutex::new(String::new()),
             cancel: Arc::new(Mutex::new(None)),
@@ -784,6 +959,7 @@ impl Meetings {
             started_ms: a.started_ms,
             ..Meeting::default()
         });
+        i.note_plugins(&mut m);
         match rec {
             Ok(r) => {
                 m.duration_ms = r.duration_ms;
@@ -802,6 +978,8 @@ impl Meetings {
         i.store.save(&m)?;
         if m.status == Status::Transcribing {
             i.enqueue(a.id.clone());
+        } else {
+            i.push(Job::Plugins(a.id.clone()));
         }
         i.notify();
         Ok(a.id)
@@ -817,7 +995,15 @@ impl Meetings {
     }
 
     pub fn list(&self, query: &str) -> Vec<MeetingMeta> {
-        self.inner.store.list(query)
+        let mut all = self.inner.store.list(query);
+        // A plugin's mark says the app closed while it ran: not yet true
+        // while it is running.
+        if let Some((id, _)) = self.inner.plugin_job.lock().unwrap().as_ref() {
+            for m in all.iter_mut().filter(|m| m.id == *id) {
+                m.plugins.retain(|r| r.text != plugins::STOPPED);
+            }
+        }
+        all
     }
 
     pub fn get(&self, id: &str) -> Option<Meeting> {
@@ -845,7 +1031,8 @@ impl Meetings {
     }
 
     /// Delete a meeting (transcript and audio). Not while it records; a
-    /// running transcription of it is cancelled.
+    /// running transcription of it is cancelled, and its plugins send
+    /// nothing more.
     pub fn delete(&self, id: &str) -> Result<bool, String> {
         let i = &self.inner;
         if i.active
@@ -859,16 +1046,16 @@ impl Meetings {
         i.queue.lock().unwrap().retain(|q| q.id() != id);
         let deleted = {
             let _io = i.io.lock().unwrap();
-            i.store.delete(id)?
+            let deleted = i.store.delete(id)?;
+            cancel_job(&i.plugin_job, Some(id));
+            deleted
         };
         if i.job.lock().unwrap().as_ref().is_some_and(|j| j.id == id) {
             if let Some(c) = i.cancel.lock().unwrap().as_ref() {
                 c.cancel();
             }
         }
-        if let Some((_, c)) = i.summary_job.lock().unwrap().as_ref().filter(|j| j.0 == id) {
-            c.store(true, Ordering::SeqCst);
-        }
+        cancel_job(&i.summary_job, Some(id));
         i.notify();
         Ok(deleted)
     }
@@ -954,14 +1141,26 @@ impl Meetings {
     pub fn recover(&self) {
         let i = &self.inner;
         for mut m in i.store.all().into_iter().rev() {
+            // D217: plugins the last run had not started, or not yet said
+            // why.
+            let ready = summary_ready(&m).is_some_and(|r| r.is_ok());
+            let due = |r: &PluginRun| r.due() && (ready || r.at_ms == 0);
             if !matches!(m.status, Status::Recording | Status::Transcribing) {
                 i.resume_summary(&m);
+                if m.plugins.iter().any(due) {
+                    i.push(Job::Plugins(m.id.clone()));
+                }
                 continue;
+            }
+            if m.status == Status::Recording {
+                // It ended when the app did.
+                i.note_plugins(&mut m);
             }
             if !i.store.has_audio(&m.id) {
                 m.fail("the recording was interrupted".into());
                 let _ = i.store.save(&m);
                 i.resume_summary(&m);
+                i.push(Job::Plugins(m.id));
                 continue;
             }
             if m.status == Status::Recording {
@@ -990,7 +1189,15 @@ impl Meetings {
         if let Some(c) = i.cancel.lock().unwrap().as_ref() {
             c.cancel();
         }
-        if let Some((_, c)) = i.summary_job.lock().unwrap().as_ref() {
+        cancel_job(&i.summary_job, None);
+        cancel_job(&i.plugin_job, None);
+    }
+}
+
+/// Cancel `job` if it is for meeting `id` (`None` = whichever it is for).
+fn cancel_job(job: &Mutex<Option<(String, Arc<AtomicBool>)>>, id: Option<&str>) {
+    if let Some((of, c)) = job.lock().unwrap().as_ref() {
+        if id.is_none_or(|id| id == of) {
             c.store(true, Ordering::SeqCst);
         }
     }

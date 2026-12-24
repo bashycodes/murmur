@@ -9,7 +9,8 @@
 //! the handle), so they are not trait methods.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// The paste plan (core-p1 CR-2) is plain data, so the shell reuses the
 /// core's type rather than mirroring it: `{"text": ".."}` / `{"key": "Enter"|"Tab"|"Break"}`.
@@ -504,13 +505,15 @@ pub trait CoreApi: Send + Sync {
     }
     /// Voice actions' AI step: read `fields` out of a dictation's `text`
     /// following `instruction`, on Command Mode's route, blocking up to
-    /// `timeout`. Default: no LLM available.
+    /// `timeout`; setting `abort` frees the engine early (D217). Default: no
+    /// LLM available.
     fn interpret(
         &self,
         instruction: &str,
         fields: &[murmur_core::actions::Field],
         text: &str,
         timeout: std::time::Duration,
+        _abort: &Arc<AtomicBool>,
     ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
     {
         murmur_core::actions::run_interpret(None, instruction, fields, today(), text, timeout)
@@ -573,6 +576,7 @@ struct StubState {
     /// and the texts it was asked about.
     interpret_reply: Option<Result<String, murmur_core::actions::InterpretError>>,
     interprets: Vec<String>,
+    interprets_aborted: usize,
     /// How long the scripted AI step takes.
     interpret_delay: std::time::Duration,
     /// Scripted translation answer (text, on-device) and every request.
@@ -670,6 +674,11 @@ impl StubCore {
         self.inner.lock().unwrap().interprets.clone()
     }
 
+    /// How many `interpret()` calls were stopped by their `abort`.
+    pub fn interprets_aborted(&self) -> usize {
+        self.inner.lock().unwrap().interprets_aborted
+    }
+
     /// Script what `translate()` answers: the text, and whether only the
     /// on-device model could (its target is the request's).
     pub fn set_translate_reply(
@@ -736,6 +745,7 @@ impl CoreApi for StubCore {
             transforms: old.transforms,
             interpret_reply: old.interpret_reply,
             interprets: old.interprets,
+            interprets_aborted: old.interprets_aborted,
             interpret_delay: old.interpret_delay,
             translate_reply: old.translate_reply,
             translations: old.translations,
@@ -885,6 +895,7 @@ impl CoreApi for StubCore {
         fields: &[murmur_core::actions::Field],
         text: &str,
         _timeout: std::time::Duration,
+        abort: &Arc<AtomicBool>,
     ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
     {
         use murmur_core::actions::{parse_interpret, InterpretError};
@@ -893,7 +904,14 @@ impl CoreApi for StubCore {
             s.interprets.push(text.to_string());
             (s.interpret_reply.clone(), s.interpret_delay)
         };
-        std::thread::sleep(delay);
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < delay {
+            if abort.load(Ordering::SeqCst) {
+                self.inner.lock().unwrap().interprets_aborted += 1;
+                return Err(InterpretError::Unavailable("aborted".into()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5).min(delay));
+        }
         let raw = reply.unwrap_or(Err(InterpretError::Command(
             murmur_core::command::CommandError::NoLlm,
         )))?;

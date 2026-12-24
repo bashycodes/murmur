@@ -116,6 +116,14 @@ Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings
 only; transcripts stay until deleted on the Meetings page.
 
+A plugin can start when a meeting ends (D217, `src/meetings/plugins.rs`).
+The JSON's `plugins` lists the ones that were on when the recording
+stopped, and nothing is added to it later. `ran` is the once-only mark,
+written right before the plugin sends (or when it failed); until then it
+waits for a summary that works. `tries` counts its starts: one the app
+closed on before it sent anything runs once more. `text` is how it went or why it didn't run, `at_ms` when
+that was written (0 = nothing to say yet).
+
 Meeting detection (D48, off by default; Meetings page → "When a Zoom,
 Webex or Jabber call starts"): every 3 s the app checks whether Zoom,
 Webex or Jabber shows a meeting window or uses the microphone (an app that
@@ -422,7 +430,7 @@ before the paste.
 | `src/learn.rs` | Learn-from-edits, pure: anchor-bounded region, end reasons, watch state machine in injected time, semi-global trim of text typed after the dictation |
 | `src/recent_apps.rs` | Exe names recently dictated into (`recent_apps.json`, names only) and the picker's built-in exe → group rows |
 | `src/suggestions.rs` | Learned words waiting for an explicit accept (`suggestions.json`); dismissed words are never re-suggested |
-| `src/meetings/` | Notetaker (D45): `record.rs` two-stream WAV recorder on one clock, `transcript.rs` D44 per track + Me/Others merge, `store.rs` meetings dir + keep-3 audio, `mod.rs` the service (start/stop, job queue, yield to dictation, recover); `detect.rs` meeting detection (D48: Zoom/Webex/Jabber signals → ask or auto-record, stop at call end; `detect/win.rs` the Win32/WASAPI probe, fixtures in `tests/fixtures/meeting-detect/`) |
+| `src/meetings/` | Notetaker (D45): `record.rs` two-stream WAV recorder on one clock, `transcript.rs` D44 per track + Me/Others merge, `store.rs` meetings dir + keep-3 audio, `mod.rs` the service (start/stop, job queue, yield to dictation, recover); `plugins.rs` the plugins that start when a meeting ends (D217); `detect.rs` meeting detection (D48: Zoom/Webex/Jabber signals → ask or auto-record, stop at call end; `detect/win.rs` the Win32/WASAPI probe, fixtures in `tests/fixtures/meeting-detect/`) |
 | `src/notes.rs` | Notes: one `<id>.txt` per note in `%APPDATA%\Murmur\notes\` + `index.json` (pinned, created/updated), tolerant of missing/stale entries; list/search/pin/delete/export; Scratchpad migration; atomic save, debounced `AutoSave` with injected time, flush on close/quit |
 | `src/dictionary.rs` | Import/export of the shared `[{word, replacement, isSnippet}]` JSON: tolerant parse, validation, case-insensitive merge |
 | `src/overlay.rs` | Pill hit-testing so the hands-free ✕/✓ are clickable while the canvas stays click-through |

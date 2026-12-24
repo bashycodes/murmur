@@ -1039,6 +1039,23 @@ fn an_action_deleted_while_held_runs_nothing_and_says_so() {
     assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
 }
 
+/// D217: a dictation is no meeting.
+#[test]
+fn a_plugin_turned_into_a_meeting_one_while_held_runs_nothing_and_says_so() {
+    let (mut r, sent) = action_rig(two_actions(), Ok(200));
+    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.c.prefs.write().unwrap().voice_actions.items[0].trigger =
+        murmur_core::actions::Trigger::MeetingEnd;
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+    r.pump(); // Committed -> RunAction
+    r.pump(); // ActionFinished
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    assert!(log.iter().any(|l| l.contains(ACTION_GONE)), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+}
+
 #[test]
 fn a_webhook_dictation_is_posted_as_json_and_never_pasted() {
     let (mut r, sent) = webhook_rig(Ok(204));
@@ -1262,6 +1279,23 @@ fn a_dry_run_stops_before_the_sinks() {
     assert!(retry);
     assert_eq!(steps[0]["output"], crate::action_run::DRY_RUN);
     assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_meeting_plugins_test_uses_the_made_up_meeting() {
+    let (mut r, sent, _) = test_tab_rig();
+    let mut a = r.c.prefs.read().unwrap().voice_actions.items[0].clone();
+    a.id = "va_t".into();
+    a.trigger = murmur_core::actions::Trigger::MeetingEnd;
+    test_draft(&mut r, a, true, None, "");
+    let (_, steps) = wait_steps(&r, 1);
+    assert!(steps.iter().all(|s| s["ok"] == true), "{steps:?}");
+    let m = crate::meetings::plugins::sample();
+    let last = steps.last().unwrap()["input"].as_str().unwrap();
+    let body: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(body["text"], m.summary.unwrap().text);
+    assert_eq!(body["fields"]["meeting.title"], m.title.unwrap());
+    assert!(sent.lock().unwrap().is_empty());
 }
 
 /// `steps` (JSON) as plugin `va_t`, with the AI answering a title.

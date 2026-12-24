@@ -22,11 +22,16 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; the apps don't use it yet.
 - Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
 - Windows, Meetings: edit the prompt your meeting summaries are written with (Settings › Functions › Summaries › Summary prompt). The next summary or Regenerate uses it on every engine, and Reset brings Murmur's prompt back. A Murmur server from before this version keeps its own prompt and the summary says so.
+- Windows Plugins: a plugin can start by itself when a meeting ends, once its summary is ready, and send the title, start time, summary, action items and send time to a webhook or a script; its card says how the last meeting's run went.
+- Windows Plugins: a webhook step has a Body box for a custom JSON body (it can add the meeting's transcript) when the plugin starts after a meeting, or already has a Body, such as one made on the phone.
 
 ### Fixed
 
 - Windows: a meeting held mostly in one language no longer comes out with some lines in another; those parts are transcribed again in the meeting's main language.
 - Windows: a meeting no longer opens again by itself just after you go back to the list.
+- AI on OpenRouter or your own AI server: a call Murmur stops itself, such as a meeting summary that makes way for a dictation, no longer turns AI cleanup off for the next 5 to 60 seconds.
+- AI on OpenRouter or your own AI server: an answer cut off by the time limit is no longer taken for a complete one, or reported as unreadable.
+- Windows: a meeting summary on your Murmur server that takes longer than a minute no longer fails with a lost connection.
 
 ## [2.6.3] - 2026-12-20
 

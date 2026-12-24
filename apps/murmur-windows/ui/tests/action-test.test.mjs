@@ -37,6 +37,8 @@ test("a retry reuses the earlier steps' outputs", () => {
   const shown = [step("ai", { input: "water the plants", output: '{"title":"Water"}' }), step("hook", { input: env({ title: "old" }) })];
   assert.equal(retryInput(shown, "ai"), "water the plants");
   assert.deepEqual(JSON.parse(retryInput(shown, "hook")).fields, { title: "Water" }, "the sink gets the AI's latest fields");
+  const meeting = [shown[0], step("hook", { input: env({ title: "old", "meeting.title": "Open day" }) })];
+  assert.deepEqual(JSON.parse(retryInput(meeting, "hook")).fields, { "meeting.title": "Open day", title: "Water" }, "the meeting's values stay (D217)");
   const failed = [step("ai", { ok: false, output: '{"title":"bad"}' }), shown[1]];
   assert.equal(retryInput(failed, "hook"), shown[1].input, "a failed AI step's output is not used");
   const noAi = [step("hook", { input: env(undefined) })];

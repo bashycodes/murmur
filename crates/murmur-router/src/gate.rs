@@ -11,11 +11,14 @@
 //! owner's own and never budget-gated) — and refuses *fast* (`CleanError::Unavailable`) so a
 //! `RoutedCleaner` can use the on-device LLM or the deterministic text.
 //! After the call it records the exact `usage.cost` (or the estimate, when
-//! a generation exists but reported no cost) and feeds the circuit.
+//! a generation exists but reported no cost) and feeds the circuit. The
+//! timeout of a call its caller stopped ([`watched`]) is no failure of the
+//! provider: only its cost counts.
 
 use std::collections::HashMap;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use murmur_core::asr::AbortFlag;
 use murmur_core::cleanup::{CleanError, CleanPrompt, CleanUsage, Cleaner, PromptScope};
@@ -57,6 +60,39 @@ type Admitted = (Arc<dyn Cleaner>, Option<f64>, u64);
 
 fn unavailable(f: Failure) -> CleanError {
     CleanError::Unavailable(f.as_str().into())
+}
+
+/// How often [`watched`] looks at the cancel flag.
+const CANCEL_POLL: Duration = Duration::from_millis(20);
+
+/// Run `call`, and whether its caller stopped it. The flag alone doesn't say
+/// so: a caller that gives up at `deadline` raises it too, and that is a real
+/// timeout. So it is watched while the call runs, as a call that is still
+/// waiting for the provider may only end at its deadline.
+fn watched<T: Send>(
+    deadline: Instant,
+    cancel: &AbortFlag,
+    call: impl FnOnce() -> T + Send,
+) -> (T, bool) {
+    if cancel.0.is_none() {
+        return (call(), false);
+    }
+    // The flag first: one raised at the deadline is then read as late.
+    let stopped = || cancel.is_set() && Instant::now() < deadline;
+    std::thread::scope(|s| {
+        let (running, ended) = mpsc::channel::<()>();
+        let call = s.spawn(move || {
+            let _running = running;
+            call()
+        });
+        let mut early = false;
+        while ended.recv_timeout(CANCEL_POLL) == Err(RecvTimeoutError::Timeout) {
+            early |= stopped();
+        }
+        early |= stopped();
+        let r = call.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
+        (r, early)
+    })
 }
 
 impl Gate {
@@ -152,6 +188,7 @@ impl Gate {
         epoch: u64,
         est: Option<f64>,
         r: &Result<String, CleanError>,
+        stopped: bool,
         u: &mut CleanUsage,
     ) {
         let mut st = self.st.lk();
@@ -189,6 +226,8 @@ impl Gate {
                         st.circuit = Circuit::new(true);
                     }
                 }
+                // The stop's own timeout; any other error is the provider's.
+                Err(e) if stopped && e.code() == Failure::Timeout.as_str() => {}
                 Err(e) => {
                     if let Some(f) = failure_from_str(e.code()) {
                         st.circuit.record_failure(f, now);
@@ -230,12 +269,14 @@ impl Cleaner for Gate {
             Ok(x) => x,
             Err(e) => return (Err(e), base),
         };
-        let (r, mut u) = inner.clean_metered(prompt, deadline, cancel);
+        let ((r, mut u), stopped) = watched(deadline, cancel, || {
+            inner.clean_metered(prompt, deadline, cancel)
+        });
         u.engine = base.engine.take();
         if u.model.is_none() {
             u.model = base.model.take();
         }
-        self.settle(epoch, est, &r, &mut u);
+        self.settle(epoch, est, &r, stopped, &mut u);
         (r, u)
     }
 

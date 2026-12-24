@@ -137,6 +137,10 @@ pub struct Meeting {
     /// The name the user gave it (W25); absent = [`title_of`] picks one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// D217: the plugins that were on for "When a meeting ends" when it
+    /// ended, waiting or run. Set once; then only each one's state changes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<super::plugins::PluginRun>,
 }
 
 impl Meeting {
@@ -208,6 +212,8 @@ pub struct MeetingMeta {
     /// The first turn's text (cut).
     pub preview: String,
     pub has_audio: bool,
+    /// [`Meeting::plugins`], for each plugin's last-run line.
+    pub plugins: Vec<super::plugins::PluginRun>,
 }
 
 const PREVIEW_MAX: usize = 120;
@@ -354,6 +360,7 @@ impl MeetingStore {
                 app: m.app,
                 status: m.status,
                 error: m.error,
+                plugins: m.plugins,
             })
             .collect()
     }

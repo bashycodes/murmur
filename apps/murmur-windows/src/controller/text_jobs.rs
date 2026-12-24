@@ -137,6 +137,7 @@ impl Controller {
                     raw: sel,
                     app: String::new(),
                     now_ms: crate::debug_log::now_unix_ms(),
+                    ..Dictated::default()
                 };
                 let (report, steps) = runner.run(&action, &d, Some(job), false, None);
                 let text = pasted.lock().unwrap().take();
@@ -355,6 +356,7 @@ impl Controller {
                 .collect();
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
+            .filter(|a| matches!(a.trigger, murmur_core::actions::Trigger::Hold { .. }))
             .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
             .cloned();
         if action.is_none() && !auto {
@@ -417,6 +419,7 @@ impl Controller {
                 raw: raw.to_string(),
                 app,
                 now_ms: crate::debug_log::now_unix_ms(),
+                ..Dictated::default()
             }
         };
         let runner = self.action_runner(cancelled);
@@ -471,7 +474,7 @@ impl Controller {
         }
     }
 
-    pub(super) fn action_runner(&self, cancelled: Arc<AtomicBool>) -> Runner {
+    pub fn action_runner(&self, cancelled: Arc<AtomicBool>) -> Runner {
         Runner {
             core: self.core.clone(),
             send: self.webhook_send.clone(),
@@ -484,6 +487,8 @@ impl Controller {
             debug: self.debug.clone(),
             selection: false,
             creds: self.creds.clone(),
+            yield_to: None,
+            sending: None,
         }
     }
 
@@ -537,10 +542,12 @@ impl Controller {
             return refuse(TEST_RUNNING);
         }
         self.shared.test_cancel.store(false, Ordering::SeqCst);
+        // D217: a made-up meeting instead of the typed sample.
+        let meeting = action.trigger == murmur_core::actions::Trigger::MeetingEnd;
         // D190: the sample stands in for a selection (Polish and Prompt
         // Builder get D189's rewrite prompt, as when tapped).
         let runner = Runner {
-            selection: true,
+            selection: !meeting,
             ..self.action_runner(self.shared.test_cancel.clone())
         };
         let (platform, shared) = (self.platform.clone(), self.shared.clone());
@@ -552,11 +559,17 @@ impl Controller {
                 let steps = match &step {
                     Some(s) => vec![runner.retry(&action, s, &text, dry_run)],
                     None => {
-                        let d = Dictated {
-                            text: text.clone(),
-                            raw: text,
-                            app: String::new(),
-                            now_ms: crate::debug_log::now_unix_ms(),
+                        let now_ms = crate::debug_log::now_unix_ms();
+                        let d = if meeting {
+                            use crate::meetings::plugins::{dictated, sample};
+                            dictated(&sample(), now_ms)
+                        } else {
+                            Dictated {
+                                text: text.clone(),
+                                raw: text,
+                                now_ms,
+                                ..Dictated::default()
+                            }
                         };
                         let (report, steps) = runner.run(&action, &d, None, dry_run, None);
                         // A real run shows a pop-up output as a dictation would.

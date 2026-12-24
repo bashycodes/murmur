@@ -43,12 +43,24 @@ pub(super) const MEETING_MAX_YIELD: Duration = Duration::from_secs(600);
 pub(super) fn setup_meetings(
     app: &AppHandle,
     dictating: Arc<std::sync::atomic::AtomicBool>,
+    runner: crate::action_run::Runner,
 ) -> Arc<Meetings> {
     let st = app.state::<AppState>();
     let prefs = st.prefs.clone();
     let appdata = st.appdata.clone();
     let creds = st.creds.clone();
     let summary_busy = dictating.clone();
+    let h = app.clone();
+    let llm_loading: meetings::plugins::Loading = Arc::new(move || {
+        let st = h.state::<AppState>();
+        st.router.get().is_some_and(|r| r.local_llm_loading())
+    });
+    let plugins = meetings::plugins::AppPlugins::new(
+        prefs.clone(),
+        runner,
+        (dictating.clone(), MEETING_MAX_YIELD),
+        (llm_loading, SUMMARY_LLM_WAIT),
+    );
     let p = prefs.clone();
     let h = app.clone();
     let engine: meetings::EngineFactory = Arc::new(move || {
@@ -108,6 +120,7 @@ pub(super) fn setup_meetings(
                 ..Default::default()
             },
         }),
+        plugins: Some(Arc::new(plugins)),
     }));
     let h = app.clone();
     m.on_change(move |v| show_meeting_view(&h, v));
@@ -115,8 +128,9 @@ pub(super) fn setup_meetings(
     m
 }
 
-/// How long a summary job waits for this PC's AI model to finish loading
-/// (right after the app starts) before running without it.
+/// How long a summary job (and a plugin's AI step after it, D217) waits for
+/// this PC's AI model to finish loading (right after the app starts) before
+/// running without it.
 pub(super) const SUMMARY_LLM_WAIT: Duration = Duration::from_secs(120);
 
 /// D53: a meeting summary runs on the dictation's AI cleanup order (this

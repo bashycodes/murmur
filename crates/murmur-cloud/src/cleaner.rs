@@ -328,10 +328,11 @@ pub(crate) fn read_stream(
                     call.ttft_ms = Some(t0.elapsed().as_millis() as u32);
                 }
             }
-            // EOF without [DONE]: take what arrived.
-            Ok(None) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            // The request's own timeout ends the body too: not an answer.
+            _ if Instant::now() >= deadline => {}
+            // EOF without [DONE]: take what arrived.
+            Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
     sse.apply(call);

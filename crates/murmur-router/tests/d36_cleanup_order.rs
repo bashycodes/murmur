@@ -76,6 +76,8 @@ enum Answer {
     Text,
     Error(&'static str),
     Disconnected,
+    /// Locked out, with the server's `Retry-After`.
+    Throttled(u64),
 }
 
 /// Fake murmur-server: records the session configs it got and the text
@@ -260,6 +262,7 @@ impl Backend for Server {
                 ..Default::default()
             }),
             Answer::Disconnected => Err(BackendError::new(Failure::Disconnected, "gone")),
+            Answer::Throttled(s) => Err(BackendError::throttled(Some(s))),
         }
     }
 }
@@ -609,6 +612,32 @@ fn unreachable_server_opens_its_circuit() {
     k.router.reset_circuit();
     *k.server.answer.lock().unwrap() = Answer::Text;
     assert!(has(&dictate(&k.router), SERVER_OUT));
+}
+
+/// The app stopped the call (a dictation needs the engine, Esc). The server
+/// is never told, so an error is its own.
+#[test]
+fn a_server_error_after_a_stop_opens_its_circuit() {
+    for (answer, reason, at_least_ms) in [
+        (Answer::Disconnected, "disconnected", 1),
+        (Answer::Throttled(600), "throttled", 590_000),
+    ] {
+        let k = rig(cfg(&[S]));
+        *k.server.answer.lock().unwrap() = answer;
+        let cl = k.router.cleanup_cleaner(None).unwrap();
+        let req = CleanRequest {
+            text: IN.into(),
+            ..Default::default()
+        };
+        let p = req.prompt_for(cl.prompt_scope());
+        let stopped = AbortFlag(Some(Arc::new(true.into())));
+        let later = Instant::now() + Duration::from_secs(5);
+        assert!(cl.clean_cancellable(&p, later, &stopped).is_err());
+        assert_eq!(k.server.cleans(), 1);
+        let c = k.router.cleanup_status().server_circuit.unwrap();
+        assert_eq!((c.open, c.reason.as_deref()), (true, Some(reason)));
+        assert!(c.retry_in_ms.unwrap() >= at_least_ms, "{c:?}");
+    }
 }
 
 #[test]

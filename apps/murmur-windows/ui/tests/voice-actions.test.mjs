@@ -2,14 +2,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  addStep,
+  afterMeeting,
   chordKeys,
   actionStatus as statusOf,
   draftProblem,
+  editStep,
   ensureLayout,
   fieldsText,
+  forSave,
   fromLinear,
   iconMatches,
+  lastRuns,
   looksLikeUrl,
+  MEETING_END,
   newActionId,
   parseFields,
   redactUrl,
@@ -19,6 +25,7 @@ import {
   pluginIcon,
   pluginSymbol,
   PLUGIN_ACCENTS,
+  sourceName,
   tidyAction,
   triggerLabel,
 } from "../dist/lib/voice-actions.js";
@@ -128,6 +135,74 @@ test("a newer app's step or trigger: on its chip, never 'ready'", () => {
   assert.match(pluginChip(wake).label, /wake_word/);
   assert.equal(statusOf(wake).ready, false);
   assert.equal(statusOf({ ...a, steps: [], entry: [] }).text, "Off until you add an output: + Add step.");
+});
+
+test("a plugin for after meetings: webhook or script only, and it says when it starts (D217)", () => {
+  const meeting = (over) => ({ ...fromLinear(linear(over), { id: "va_1" }), trigger: { kind: MEETING_END } });
+  const a = meeting();
+  assert.ok(afterMeeting(a));
+  assert.equal(triggerLabel(a), "When a meeting ends");
+  assert.equal(sourceName(a), "Meeting summary");
+  assert.deepEqual(statusOf(a), {
+    ready: true,
+    text: "On: starts once after each meeting. Sends the title, start time, summary, action items and send time to https://hooks.example.com/in.",
+  });
+  assert.equal(pluginChip(a).label, "Edit Send: When a meeting ends, output Webhook");
+  assert.deepEqual(forSave(a), { action: a, note: "" });
+  assert.deepEqual(tidyAction(a).trigger, { kind: MEETING_END }, "no other key: core would read a newer build's");
+  assert.equal(draftProblem({ ...a, entry: [] }), "Meeting summary needs a step to go to: select it and tick one under Goes to.");
+  // Nobody is at the keyboard for a paste or a card: saved off, with why.
+  for (const kind of ["paste", "popup"]) {
+    const { action, note } = forSave(meeting({ primary: { kind, url: "" } }));
+    assert.equal(action.enabled, false, kind);
+    assert.equal(note, "Off until the output is a webhook or a script.");
+  }
+  // One a newer build narrowed is that build's: kept as saved, never on here.
+  const newer = { ...a, trigger: { kind: MEETING_END, app: "x.exe" } };
+  assert.equal(afterMeeting(newer), false);
+  assert.equal(statusOf(newer).ready, false);
+  assert.deepEqual(forSave(newer), { action: newer, note: "" });
+});
+
+test("a webhook after a meeting says what it sends: what its Body names, the transcript only then (D217)", () => {
+  const says = (body, over = {}) => {
+    const a = { ...fromLinear(linear(over), { id: "va_1" }), trigger: { kind: MEETING_END } };
+    const steps = a.steps.map((s) => (s.kind === "webhook" && body !== undefined ? { ...s, body } : s));
+    return statusOf({ ...a, steps }).text.replace("On: starts once after each meeting. ", "").replace(" to https://hooks.example.com/in.", "");
+  };
+  const all = "Sends the title, start time, summary, action items and send time";
+  assert.equal(says(), all);
+  assert.equal(says(" \n"), all, "a blank Body is none");
+  assert.equal(says('{"t": "{{fields.meeting.title}}"}'), "Sends the title");
+  // As core reads them: spaces inside, twice the same, and text = the summary.
+  const body = '{"t": "{{ fields.meeting.title }}", "n": "{{text}} {{fields.meeting.summary}}", "all": "{{fields.meeting.transcript}}"}';
+  assert.equal(says(body), "Sends the title, summary and transcript");
+  assert.equal(says('{"at": "{{time}}", "in": "{{app}}", "x": "{{fields.nope}}"}'), "Sends the send time and app", "an unknown field is empty");
+  assert.equal(says('{"done": true}'), "Sends only the Body's own text");
+  const ai = { ai: { prompt: "", fields: [{ name: "topic" }] } };
+  assert.equal(says(undefined, ai), "Asks AI, then sends the title, start time, summary, action items, AI fields and send time");
+  assert.equal(says('{"t": "{{fields.topic}}"}', ai), "Asks AI, then sends the AI fields");
+  const script = says(undefined, { primary: { kind: "script", url: "", path: "C:\\x\\note.py" } });
+  assert.equal(script, "Gives everything, the transcript too, to note.py.");
+});
+
+test("a webhook's body goes with its URL when the output changes kind (D217)", () => {
+  const a = addStep({ ...fromLinear(linear(), { id: "va_1" }), entry: [], steps: [] }, "webhook");
+  const b = editStep(a, "send", { url: "https://hooks.example.com/in", body: '{"t": "{{text}}"}' });
+  assert.equal(b.steps[0].body, '{"t": "{{text}}"}');
+  const s = editStep(b, "send", { kind: "script", path: "" }).steps[0];
+  assert.deepEqual(Object.keys(s).sort(), ["id", "kind", "next", "path"]);
+});
+
+test("each plugin's last run after a meeting is its newest one that ran (D217)", () => {
+  const run = (id, at_ms, text = "") => ({ id, at_ms, ok: true, text });
+  const got = lastRuns([
+    { plugins: [run("va_1", 0), run("va_2", 5, "older")] },
+    {},
+    { plugins: [run("va_2", 9, "newer")] },
+    { plugins: [run("va_2", 7, "between")] },
+  ]);
+  assert.deepEqual([...got], [["va_2", run("va_2", 9, "newer")]], "waiting (0) is no run");
 });
 
 test("a phone-only Tasker output is kept and labelled, never ready", () => {
