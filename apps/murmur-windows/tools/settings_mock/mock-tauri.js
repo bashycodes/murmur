@@ -757,7 +757,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         row(plugin("va_sp03", "<b>Do</b> not disturb", [{ id: "send", kind: "tasker", next: [] }]), "Runs on the phone only", [], ["add", "skip"]),
         row(plugin("va_sp04", "Nightly report", [{ id: "send", kind: "script", path: "tools\\report.py", next: [] }]), "Can't import: the script needs its full path", ["tools\\report.py"], ["skip"]),
         row({ ...plugin("va_sp05", "Share the notes", [{ id: "send", kind: "webhook", url: "https://hooks.example.com/notes", next: [] }]), trigger: { kind: "meeting_end" } }, "Runs by itself after your meetings: arrives off", ["https://hooks.example.com/notes"], ["add", "skip"]),
-        row(plugin("va_sp06", "Turn on the lamp", [{ id: "send", kind: "lamp", next: [] }]), "Needs a newer version", [], ["add", "skip"]),
+        // A Body that isn't text: core reads the step as a newer app's.
+        row({ ...plugin("va_sp06", "Turn on the lamp", [{ id: "send", kind: "webhook", url: "https://hooks.example.com/lamp", body: { on: true }, next: [] }]), trigger: { kind: "meeting_end" } }, "Needs a newer version", [], ["add", "skip"]),
       ];
     },
     server_plugin_add: ({ plugin, choice }) => {

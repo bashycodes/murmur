@@ -74,7 +74,25 @@ export const MEETING_END = "meeting_end";
 export const afterMeeting = (a: Pick<VoiceAction, "trigger">): boolean =>
   a.trigger.kind === MEETING_END && Object.keys(a.trigger).length === 1;
 
-const newerTrigger = (a: VoiceAction): boolean => a.trigger.kind !== "hold" && !afterMeeting(a);
+/** Text, or left out. */
+const isText = (v: unknown): boolean => v === undefined || typeof v === "string";
+
+/** `a` starts with a held shortcut, or only through Auto. */
+export const held = (a: VoiceAction): boolean => a.trigger.kind === "hold" && isText(a.trigger.chord);
+
+const newerTrigger = (a: VoiceAction): boolean => !held(a) && !afterMeeting(a);
+
+/** Each kind's own entries that core takes only as text. */
+const TEXTS: Partial<Record<string, string[]>> = { webhook: ["url", "body"], script: ["path"], interpret: ["prompt"] };
+
+/** Core can't read step `s` (`StepKind::Unknown`), so its plugin never runs
+ *  here: a newer app's kind, or a known one with entries of another shape. */
+export function newerStep(s: ActionStep): boolean {
+  if (s.kind !== "interpret" && !isSinkKind(s.kind)) return true;
+  if (TEXTS[s.kind]?.some((k) => !isText(s[k]))) return true;
+  const { fields = [] }: { fields?: unknown } = s;
+  return s.kind === "interpret" && !(Array.isArray(fields) && fields.every((f) => typeof f?.name === "string" && isText(f.hint)));
+}
 
 /** What the steps work on: the fixed node after the trigger. */
 export const sourceName = (a: VoiceAction): string => (afterMeeting(a) ? "Meeting summary" : "Speech to text");
@@ -354,8 +372,8 @@ export function pluginChip(a: VoiceAction): {
 } {
   const kinds = sinkKinds(a);
   const output = kinds.length ? kinds.map((k) => OUTPUT[k]).join(" and ") : (phoneOnly(a) ?? "No output yet");
-  const chord = a.trigger.kind === "hold" ? (a.trigger.chord ?? "").trim() : "";
-  const shortcut = a.trigger.kind === "hold" ? chord || "no shortcut" : triggerLabel(a);
+  const chord = held(a) ? (a.trigger.chord ?? "").trim() : "";
+  const shortcut = held(a) ? chord || "no shortcut" : triggerLabel(a);
   const st = actionStatus({ ...a, enabled: true });
   const needs = st.ready ? "" : st.text;
   const label = `Edit ${a.name}: ${shortcut}, output ${output}${needs ? `. ${needs}` : ""}`;
@@ -374,6 +392,7 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   }
   const out = a.steps.find((x) => isSinkKind(x.kind));
   if (!out) return { ready: false, text: "Off until you add an output: + Add step." };
+  if (a.steps.some(newerStep)) return { ready: false, text: "A step needs a newer version of the app." };
   const s = sinkOf(out);
   const meeting = afterMeeting(a);
   // Nobody is at the keyboard for these.
@@ -385,9 +404,6 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   if (ai && !(ai.fields ?? []).length) return { ready: false, text: "Off until you list the fields for the AI step." };
   const names = (ai?.fields ?? []).map((f) => f.name);
   if (new Set(names).size < names.length) return { ready: false, text: "Two fields share a name." };
-  if (a.steps.some((x) => x.kind !== "interpret" && !isSinkKind(x.kind))) {
-    return { ready: false, text: "A step needs a newer version of the app." };
-  }
   const k = (a.trigger.chord ?? "").trim();
   if (!a.enabled) return { ready: false, text: "Switched off." };
   if (meeting) return { ready: true, text: `On: starts once after each meeting. ${meetingDoes(a)}.` };
@@ -426,6 +442,16 @@ export function meetingDoes(a: VoiceAction): string {
   return a.steps.some((x) => x.kind === "interpret") ? `Asks AI, then ${what}` : cap(what);
 }
 
+/** `s` without the white space at its ends, as core trims: unlike
+ *  JavaScript's `trim`, U+0085 is white space and U+FEFF isn't. */
+function coreTrim(s: string): string {
+  const space = /[^\S\ufeff]|\x85/;
+  let [i, j] = [0, s.length];
+  while (i < j && space.test(s[i])) i++;
+  while (i < j && space.test(s[j - 1])) j--;
+  return s.slice(i, j);
+}
+
 /** What a webhook's Body can name (`murmur_core::actions::placeholder`). */
 const BODY_VALUES: Record<string, string> = {
   "fields.meeting.title": "title",
@@ -442,9 +468,11 @@ const BODY_VALUES: Record<string, string> = {
 /** What webhook step `s` of `a` sends after a meeting (D217): what its Body
  *  names, or without one everything but the transcript and app (`Runner::run`). */
 export function meetingSends(a: VoiceAction, s: ActionStep): string {
-  const ai = (a.steps.find((x) => x.kind === "interpret")?.fields ?? []).map((f) => `fields.${f.name}`);
-  const body = s.body?.trim();
-  const named = [...(body ?? "").matchAll(/\{\{(.*?)\}\}/gs)].map((m) => m[1].trim());
+  const ai = (a.steps.find((x) => x.kind === "interpret")?.fields ?? []).map((f) => `fields.${coreTrim(f.name)}`);
+  const body = coreTrim(s.body ?? "");
+  // Each `{{` up to the next `}}`; a regex for it takes minutes on a file's 1 MB of `{{`.
+  const open = body.split("}}").slice(0, -1).filter((t) => t.includes("{{"));
+  const named = open.map((t) => coreTrim(t.slice(t.indexOf("{{") + 2)));
   const parts = body
     ? named.map((n) => (ai.includes(n) ? "AI fields" : BODY_VALUES[n])).filter(Boolean)
     : ["title", "start time", "summary", "action items", ...(ai.length ? ["AI fields"] : []), "send time"];
@@ -636,8 +664,8 @@ export function nodeAria(id: string, label: string, selected: boolean): Record<s
 
 /** What a step does, in a few words (an unknown kind says so). */
 export function stepLabel(s: ActionStep): string {
-  if (s.kind === "interpret") return "Ask AI";
-  if (isSinkKind(s.kind)) {
+  if (s.kind === "interpret" && !newerStep(s)) return "Ask AI";
+  if (isSinkKind(s.kind) && !newerStep(s)) {
     return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
   }
   const phone = phoneLabel(s);
@@ -648,7 +676,7 @@ export function stepLabel(s: ActionStep): string {
 /** The trigger node's text. */
 export function triggerLabel(a: VoiceAction): string {
   if (afterMeeting(a)) return "When a meeting ends";
-  if (a.trigger.kind !== "hold") return `Trigger “${a.trigger.kind}” (newer app)`;
+  if (newerTrigger(a)) return `Trigger “${a.trigger.kind}” (newer app)`;
   return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
 }
 
@@ -786,7 +814,7 @@ const chars = (s: string): number => [...s].length;
 export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
   const st = actionStatus({ ...a, enabled: true });
   // A newer app's trigger or step: never run here, kept as the user set it.
-  const newer = newerTrigger(a) || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
+  const newer = newerTrigger(a) || a.steps.some(newerStep);
   if (!a.enabled || st.ready || newer) return { action: a, note: "" };
   return { action: { ...a, enabled: false }, note: st.text };
 }
@@ -809,7 +837,7 @@ export function draftProblem(a: VoiceAction, checkName = true): string | null {
   if (!a.entry.length) return `${sourceName(a)} needs a step to go to: select it and tick one under Goes to.`;
   if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id))) return "A step leads to a step that is gone.";
   if (a.steps.some((s) => isSinkKind(s.kind) && (s.next ?? []).length)) return "The output must be the last step.";
-  const ai = a.steps.filter((s) => s.kind === "interpret");
+  const ai = a.steps.filter((s) => s.kind === "interpret" && !newerStep(s));
   if (ai.length > 1) return "A plugin has at most one AI step.";
   if (ai[0]) {
     const fields = ai[0].fields ?? [];
@@ -834,8 +862,9 @@ export function tidyAction(a: VoiceAction): VoiceAction {
   return {
     ...a,
     name: a.name.trim(),
-    trigger: a.trigger.kind === "hold" ? { ...a.trigger, chord: (a.trigger.chord ?? "").trim() } : a.trigger,
+    trigger: held(a) ? { ...a.trigger, chord: (a.trigger.chord ?? "").trim() } : a.trigger,
     steps: a.steps.map((s) => {
+      if (newerStep(s)) return s;
       const out: ActionStep = { ...s };
       for (const k of ["url", "path", "prompt"]) if (k in out) out[k] = t(out[k]);
       if (s.fields) out.fields = s.fields.map((f) => (f.hint?.trim() ? { name: f.name.trim(), hint: f.hint.trim() } : { name: f.name.trim() }));

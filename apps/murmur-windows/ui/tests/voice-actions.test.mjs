@@ -26,6 +26,7 @@ import {
   pluginSymbol,
   PLUGIN_ACCENTS,
   sourceName,
+  stepLabel,
   tidyAction,
   triggerLabel,
 } from "../dist/lib/voice-actions.js";
@@ -184,6 +185,41 @@ test("a webhook after a meeting says what it sends: what its Body names, the tra
   assert.equal(says('{"t": "{{fields.topic}}"}', ai), "Asks AI, then sends the AI fields");
   const script = says(undefined, { primary: { kind: "script", url: "", path: "C:\\x\\note.py" } });
   assert.equal(script, "Gives everything but its Context, the transcript too, to note.py.");
+  // Core trims what Unicode calls white space (Rust's `trim`), which isn't what JavaScript's does.
+  const SPACES = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
+  for (let i = 0; i < 0x10000; i++) {
+    if (i === 0x7d) continue; // "}" closes the placeholder
+    const [c, space] = [String.fromCharCode(i), SPACES.includes(String.fromCharCode(i))];
+    if (says(`{"t": "{{fields.meeting.transcript${c}}}"}`) !== (space ? "Sends the transcript" : "Sends only the Body's own text")) assert.fail(`U+${i.toString(16)}`);
+  }
+  assert.equal(says(SPACES), all, "a Body core calls blank");
+  assert.equal(says('{"t": "{{fields.topic}}"}', { ai: { prompt: "", fields: [{ name: "topic\u0085" }] } }), "Asks AI, then sends the AI fields");
+  const t = Date.now();
+  assert.equal(says(`{"t": "${"{{".repeat(130_000)}"}`), "Sends only the Body's own text");
+  assert.ok(Date.now() - t < 2000, "a file's Body can't hang the page");
+});
+
+test("a step or trigger core can't read is a newer app's, whatever its kind (D224)", () => {
+  const a = fromLinear(linear({ ai: { prompt: "", fields: [{ name: "topic" }] } }), { id: "va_1" });
+  const odd = (i, over) => ({ ...a, steps: a.steps.map((s, k) => (k === i ? { ...s, ...over } : s)) });
+  const text = "A step needs a newer version of the app.";
+  const meeting = { trigger: { kind: MEETING_END } };
+  const ai = [{ fields: "topic" }, { fields: [null] }, { fields: [{ name: 5 }] }, { fields: [{ name: "a", hint: {} }] }, { prompt: {} }];
+  for (const b of [...ai.map((o) => odd(0, o)), ...[{ body: { a: 1 } }, { url: {} }, { kind: "script", path: 5 }].map((o) => odd(1, o))]) {
+    for (const x of [b, { ...b, ...meeting }]) {
+      const at = JSON.stringify(x);
+      assert.deepEqual(statusOf(x), { ready: false, text }, at);
+      assert.equal(pluginChip(x).needs, text, at);
+      assert.deepEqual(forSave(x), { action: x, note: "" }, at);
+      assert.deepEqual(tidyAction(x), x, at);
+      assert.equal(draftProblem(x), null, at);
+      assert.ok(x.steps.some((s) => stepLabel(s).endsWith("(newer app)")), at);
+    }
+  }
+  const held = { ...a, trigger: { kind: "hold", chord: 5 } };
+  assert.equal(pluginChip(held).needs, "Its trigger needs a newer version of the app.");
+  assert.equal(triggerLabel(held), "Trigger “hold” (newer app)");
+  assert.deepEqual(tidyAction(held), held);
 });
 
 test("the import preview says what a plugin for after meetings sends, also when it is off (D224)", async () => {

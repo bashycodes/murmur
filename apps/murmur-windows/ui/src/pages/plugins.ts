@@ -64,6 +64,7 @@ import {
   fitScale,
   fieldsText,
   graphEdges,
+  held,
   isSinkKind,
   lastRuns,
   layoutPoint,
@@ -73,6 +74,7 @@ import {
   MEETING_END,
   meetingDoes,
   meetingSends,
+  newerStep,
   moveTo,
   newActionId,
   nodeAria,
@@ -461,7 +463,7 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
   };
   const mono = (text: string): HTMLElement => el("div", "lw-pg-mono", text);
   if (id === TRIGGER_NODE) {
-    if (a.trigger.kind !== "hold") return card("Trigger", triggerLabel(a));
+    if (!held(a)) return card("Trigger", triggerLabel(a));
     const k = el("div", "lw-pg-keys");
     const ks = keys(a.trigger.chord ?? "");
     k.append(...(ks.length ? ks : [el("span", "lw-pg-none", "No shortcut yet")]));
@@ -470,6 +472,7 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
   if (id === STT_NODE && afterMeeting(a)) return card(sourceName(a), "Wait until it is ready", row("Engine", "Same as Summaries"));
   if (id === STT_NODE) return card("Speech to text", "Transcribe and clean up", row("Engine", "Same as dictation"));
   if (!s) return [];
+  if (newerStep(s)) return card("Newer app", stepLabel(s));
   if (s.kind === "interpret") {
     const f = el("div", "lw-pg-fields");
     const names = (s.fields ?? []).map((x) => x.name);
@@ -486,18 +489,15 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
     return card("Send to webhook", "", url, row("Method", "POST JSON"), row("Success", "any 2xx, 10 s"));
   }
   // action_script.rs: the runner by extension, stopped after 10 s.
-  if (s.kind === "script") {
-    const path = s.path?.trim() ?? "";
-    const runner = scriptRunner(path);
-    return card(
-      "Run script",
-      path ? fileName(path) : "No file yet",
-      ...(path ? [mono(path)] : []),
-      ...(runner ? [row("Interpreter", runner)] : []),
-      row("Timeout", "10 s"),
-    );
-  }
-  return card("Newer app", stepLabel(s));
+  const path = s.path?.trim() ?? "";
+  const runner = scriptRunner(path);
+  return card(
+    "Run script",
+    path ? fileName(path) : "No file yet",
+    ...(path ? [mono(path)] : []),
+    ...(runner ? [row("Interpreter", runner)] : []),
+    row("Timeout", "10 s"),
+  );
 }
 
 /** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
@@ -648,7 +648,7 @@ function importRow(r: ImportRow, chosen: Record<string, ImportChoice>, changed: 
   const text = el("div", "lw-import-text");
   text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
   // Its switch on the page is the consent for what it sends of a meeting (D217).
-  text.append(el("span", "fl-help", meetingDoes(r.plugin) || pluginDoes(r.plugin)));
+  text.append(el("span", "fl-help", (!r.newer && meetingDoes(r.plugin)) || pluginDoes(r.plugin)));
   if (r.note) text.append(el("span", "fl-help lw-import-note", r.note));
   for (const t of r.targets) text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
   const pick = el("select", "fl-select");
@@ -839,7 +839,7 @@ function drawGraph(): void {
   line.textContent = problem ?? actionStatus(draft).text;
   line.classList.toggle("err", !!problem);
   const hook = selStep();
-  const gets = afterMeeting(draft) && hook ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
+  const gets = afterMeeting(draft) && hook && !draft.steps.some(newerStep) ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
   $<HTMLElement>("va_hook_hint").textContent = `${gets} http:// isn't encrypted.`;
   $<HTMLButtonElement>("va_save").disabled = !!problem;
   setTesting(testing);
@@ -867,7 +867,7 @@ function badges(): Map<string, Badge> {
 /** What the editor offers and says for the draft's trigger. */
 function showTrigger(): void {
   const meeting = afterMeeting(draft);
-  const hold = draft.trigger.kind === "hold";
+  const hold = held(draft);
   // A newer app's trigger can't be changed here: it shows as text.
   $<HTMLElement>("va_trigger_row").hidden = !hold && !meeting;
   $<HTMLSelectElement>("va_trigger").value = meeting ? MEETING_END : "hold";
@@ -906,8 +906,8 @@ function switchTrigger(kind: string): void {
 /** Fill the panel for the selected node (`openOutput`: see showResult). */
 function showInspector(openOutput = false): void {
   const s = selStep();
-  const kind = s?.kind ?? "";
-  const sink = !!s && isSinkKind(kind);
+  const kind = s && !newerStep(s) ? s.kind : "";
+  const sink = isSinkKind(kind);
   $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? sourceName(draft) : s ? stepLabel(s) : "";
   // The trigger or nothing selected: no "Selected step".
   $<HTMLElement>("va_insp_over").hidden = sel === TRIGGER_NODE || !$<HTMLElement>("va_insp_title").textContent;
