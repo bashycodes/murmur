@@ -269,6 +269,49 @@ is already set up finds the same under Settings → Engines → Murmur server �
   OpenRouter key.
 * An app from before this feature is set up by hand as before.
 
+## Offer plugins
+
+One plugins file on the server is a list people can add plugins from: the
+Plugins page of both apps then has "From your Murmur server" (D224). Nobody
+gets a plugin by itself. Each person picks one, sees what it does and where it
+sends, and adds it switched off.
+
+> Everyone with a key can read this file, web addresses included. If an
+> address has a token in it, everyone has that token. Never put an AI key in
+> it.
+
+1. Make the plugins in an app and test them.
+2. Plugins page: Export. The file has all your plugins, so take out the ones
+   you don't want to offer (each is one `{…}` in `items`).
+3. Save it as `plugins.json` in your models folder and name it:
+
+```sh
+docker run … -e MURMUR_PLUGINS=/models/plugins.json …
+docker exec murmur-server murmur-server check-config     # says ok, or what is wrong
+```
+
+With Compose, set `MURMUR_PLUGINS`. Without Docker, put
+`plugins = "/etc/murmur-server/plugins.json"` at the top of `config.toml` (it
+wins over the environment). As with the setup file, mount the folder, not the
+file.
+
+* An edit is served at the next fetch, no restart. To change a plugin people
+  have, keep its `id`: the apps then offer the change as an update. One that
+  changes what runs or where it sends (a script, an address, the body, the AI
+  fields) goes off until the person switches it on again; a new name, icon or
+  AI prompt keeps their switch. An update says so before it replaces a
+  person's own changes.
+* The server refuses the whole edit when the file has an entry a plugin
+  doesn't have (cloud consent, say), something that looks like an AI key,
+  invisible characters, or a plugin that can't be read. The log and
+  `check-config` name the plugin by its place in the file, never what is in
+  it, and apps keep getting the last good version. After a restart there is
+  none until the file is fixed.
+* A script plugin holds only the script's path: put the script on each PC
+  yourself. A plugin that can't run on a device is shown there as such.
+* A plugin somebody added is theirs. It keeps working without the server, and
+  stays when you take it out of the file.
+
 ## Safety
 
 * `-p 0.0.0.0:7313:7313` opens the port on every IPv4 address of the

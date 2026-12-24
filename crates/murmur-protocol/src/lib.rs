@@ -20,6 +20,7 @@ pub mod admin;
 pub mod dictionary;
 pub mod library;
 pub mod org_setup;
+pub mod plugins;
 pub mod sign_in;
 
 pub use murmur_core::cleanup::CleanRequest;
