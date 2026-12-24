@@ -1,8 +1,8 @@
 # Your own server (murmur-server)
 
 One Linux machine does the dictation for your PCs and phones and hands the
-models to the apps. It listens only on your network and accepts only
-loopback, LAN and VPN addresses. It never stores audio or text.
+models to the apps. Anyone who reaches its port and has a key can use it,
+from any address (see Safety). It never stores audio or text.
 
 ## What you need
 
@@ -131,8 +131,11 @@ With Compose, set `MURMUR_AI_SIGN_IN=1` in the environment or `.env`. Without
 Docker, put `ai_sign_in = true` next to `ai_url` in `config.toml` (it wins
 over the environment).
 
-* **Whoever has a working AI key gets in.** The new key can dictate and
-  download models; it is never an admin key.
+* **Whoever has a working AI key gets in**, also one that has spent its LiteLLM
+  budget. The new key can dictate and download models; it is never an admin
+  key.
+* **Use only an AI server whose keys you hand out yourself**, such as your own
+  LiteLLM. With a public provider, anyone who has an account there gets in.
 * The AI server must check keys on `GET /v1/models`, as LiteLLM with a master
   key does. One that lists its models to anybody (Ollama, OpenRouter) can't
   be used: sign-in then refuses everyone, and the log says why.
@@ -140,13 +143,17 @@ over the environment).
   your LAN or your VPN. Over the internet it must be `https://`.
 * People's AI keys travel to murmur-server, so set up `[tls]`
   ([server-advanced.md](server-advanced.md) §5) or use a VPN.
-* **To shut someone out, remove their AI key and revoke their Murmur keys.**
-  Removing only the AI key leaves their Murmur key working; revoking only the
-  Murmur key lets them sign in again.
 
-`murmur-server keys list` and *Users & keys* show these keys as
-`signin-<device>`. More: [server-advanced.md](server-advanced.md) §4; what it
-protects against and what it doesn't: [security.md](security.md).
+**To shut someone out**, remove their AI key first, then revoke their Murmur
+keys: with only one of the two done, they still have a way in. Nothing records
+whose a Murmur key is. `murmur-server keys list` and *Users & keys* show
+`signin-<device>`, a name the device chose itself, and one person can have
+several. The server's log has a line `AI key sign-in: key issued` with the
+address and the key's id for each. If in doubt, revoke every `signin-` key:
+people whose AI key still works just sign in again.
+
+More: [server-advanced.md](server-advanced.md) §4; what it protects against and
+what it doesn't: [security.md](security.md).
 
 ## Hand new apps their settings
 

@@ -12,24 +12,37 @@ set it up: `docs/server-setup.md`.
 | Abuse | What stops it |
 |---|---|
 | Guessing AI keys | A refused key counts towards the lockout for wrong keys (D112: 10 in a minute lock the address out of every route, longer each time), and in a second count that locks only sign-in. A good key of your own resets neither while you guess. Hanging up early still counts. At most 30 sign-ins a minute from everybody together |
-| Flooding the AI server | The same 30 a minute, at most 3 calls each, 8 s per sign-in. A bad key costs one call; a locked out address and a malformed request cost none |
-| An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later: LiteLLM's `allow_requests_on_db_unavailable` does while its database is down |
+| Flooding the AI server | The same 30 a minute, at most 3 calls each, all within 8 s, looking up its name included. A bad key costs one call; a locked out address and a malformed request cost none |
+| An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later. Several copies behind one address can still get past this, see below |
 | A hostile or broken AI server | Redirects are not followed, so a key goes to the configured address only. The answer's body is never read and nothing from it is logged or passed on. An AI server that is down is not a failed sign-in, so it locks nobody out |
 | Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
 | Leaking the AI key | It is in the request body and in the `Authorization` header to the AI server, never in an address. It is not stored, logged or repeated in an answer, also not when the request can't be read |
-| A hostile app | The new key is never an admin key. The device name is cut to letters, digits, dots and dashes behind `signin-`, so it can't pass for a key an admin made. At most 1000 devices |
+| A hostile app | The new key is never an admin key. The device name is cut to letters, digits, dots and dashes behind `signin-`, so it can't pass for a key an admin made. At most 1000 of these keys are kept, revoked ones included, so the admins' key page always loads |
 | A web page in someone's browser | The request must be `application/json`, which a page may not send to another server without its permission, and murmur-server never gives it |
 | Two sign-ins, the CLI and the admin page at once | Every change to `keys.json` takes the same file lock and reads the file again under it (D39) |
 
 Known limits:
 
+- **Turn off LiteLLM's `allow_requests_on_db_unavailable`** (in
+  `general_settings`; it is off unless you set it). With it on, LiteLLM accepts
+  any key while its database is down. One copy of LiteLLM in that state is
+  noticed. With several copies behind a load balancer and only one of them in
+  that state, the three answers can be yes, no, yes, and a wrong key gets in.
 - Removing the AI key does not remove the Murmur key, and revoking the Murmur
   key does not stop the person signing in again. To shut someone out, do both.
+- Nothing links a Murmur key to a person or an AI key, and a device chooses the
+  name in its key, so an admin can miss some of a person's keys. The log line
+  `AI key sign-in: key issued` has the address and the key's id. If in doubt,
+  revoke every `signin-` key: people whose AI key still works sign in again.
+- With a public AI provider, anyone who has an account there gets in. Use only
+  an AI server whose keys you hand out yourself.
 - Whoever controls the AI server, or a plain `http://` path to it, decides who
   gets a key.
 - An AI server that checks only what a key looks like is not detected.
+- A LiteLLM key that is over its budget still signs in.
 - Someone with one working AI key can invent devices until the 1000 are used
-  up, and anybody can use up the 30 a minute. Both stop only new sign-ins.
+  up, in about half an hour, and anybody can use up the 30 a minute. Both stop
+  only new sign-ins.
 - Addresses are all the lockout sees: behind a reverse proxy everyone shares
   the proxy's, and one on the same machine is never locked out (D112). Then,
   or with `max_failures = 0`, only the 30 a minute limits guessing. Tries sent

@@ -278,21 +278,30 @@ and costs nothing.
 
 * Every sign-in also tries a made-up key, which the AI server must refuse,
   and then the person's key again. A bad key stops at the first call.
-* At most 30 sign-ins a minute from everybody together, 8 s each. Redirects
-  are not followed, and no proxy is used. An `https://` AI server with a
+* At most 30 sign-ins a minute from everybody together, and 8 s for each one's
+  check, looking up the AI server's name included. Redirects are not followed, and no proxy is used. An `https://` AI server with a
   private certificate authority: add it to the system's store, or point
   `SSL_CERT_FILE` at a file with your authorities.
 * The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
   admin key. Signing in again on the same device keeps the key's name, id and
   usage and replaces its secret; the old secret stops working. A reinstalled
-  app is a new device, so its old key stays until you revoke it. At most 1000
-  such keys can be active.
+  app is a new device, so its old key stays until you revoke it. The server
+  keeps at most 1000 of these keys, revoked ones included: the oldest revoked
+  one makes room, and with none revoked nobody new can sign in. One person with
+  a working AI key can make up 1000 devices in about half an hour; revoke them
+  to make room.
 * `keys.json` holds a hash of the app's random device id with the key. The AI
   key is not stored or logged anywhere.
 * A person whose AI key is limited to certain routes needs `/v1/models` among
-  them.
-* The log says why a sign-in failed: `the AI server refused the key`, `could
-  not connect to the AI server`, `the AI server accepts any key` …
+  them. A LiteLLM key that is over its budget still signs in: listing models
+  costs nothing, so LiteLLM allows it.
+* The log says why a sign-in failed: `the AI server refused the key (HTTP
+  401)`, `could not connect to the AI server`, `the AI server accepts any key`
+  … HTTP 400 or 403 for keys you know are good means something else answers,
+  such as a proxy in front of the AI server. `check-config` shows the status of
+  a made-up key; it can't see this by itself, because a refusal is what it
+  hopes for. Fix it soon: each of those counts as a wrong key, and 10 in a
+  minute lock the person's address out of every route.
 
 ### Team dictionary
 

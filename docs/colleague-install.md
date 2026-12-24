@@ -232,9 +232,9 @@ docker run -d --name murmur-server --restart unless-stopped --gpus all -p 0.0.0.
 says why and runs on the processor, which works but takes about 13 s per
 dictation with turbo: then drop both lines. More: `docs/container.md` §7.
 
-Ports published by Docker bypass `ufw`: the server itself refuses
-everything except loopback, LAN and VPN addresses. On a machine with a
-public address, publish on its LAN address only
+Ports published by Docker bypass `ufw`, and the server lets in anyone with
+a key, from any address. On a machine with a public address, publish on its
+LAN address only
 (`-p 192.168.1.20:7313:7313`). More: `docs/server-setup.md` and
 `docs/container.md` in the source archive.
 
