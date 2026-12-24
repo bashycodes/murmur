@@ -159,6 +159,9 @@ whose AI key still works just sign in again:
 docker exec -it murmur-server murmur-server keys revoke --sign-in-keys
 ```
 
+Connections those keys have open close within a few seconds, or once a running
+dictation is done.
+
 More: [server-advanced.md](server-advanced.md) §4; what it protects against and
 what it doesn't: [security.md](security.md).
 

@@ -15,20 +15,21 @@
 //!   re-reads the file under it, so two writers never lose each other's
 //!   change. A running server re-reads it when it changes (one `stat` per
 //!   authentication), so `keys add` / `keys revoke` take effect on the
-//!   next connection without a restart.
+//!   next connection without a restart. An open connection asks again every
+//!   [`RECHECK`], so a revoke ends it too (D227).
 //! * `key-usage.json`: per-key counters (last used, last connected,
 //!   client, dictations, audio). Written only by the server, batched ([`KeyStore::flush`]).
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
+//! [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
 //! [`KeyStore::revoke_signed_in`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, TryLockError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -46,6 +47,8 @@ const FORMAT_VERSION: u32 = 1;
 /// someone with one good AI key can make up device ids, and the admins' key
 /// list must still load (clients refuse one over 1 MiB).
 pub const MAX_SIGNED_IN: usize = 1000;
+/// How often an open connection asks whether its key still works (D227).
+pub const RECHECK: Duration = Duration::from_secs(2);
 
 /// One key record as stored in `keys.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -216,6 +219,8 @@ struct Inner {
     stamp: Option<Stamp>,
     usage: BTreeMap<String, Usage>,
     dirty: bool,
+    /// The last read of a changed `keys.json` failed, and the log says so.
+    unreadable: bool,
 }
 
 /// The key store. File-backed ([`KeyStore::open`]) or in memory
@@ -262,6 +267,7 @@ impl KeyStore {
                 stamp: st,
                 usage,
                 dirty: false,
+                unreadable: false,
             }),
         };
         if changed {
@@ -286,6 +292,7 @@ impl KeyStore {
                 stamp: None,
                 usage: BTreeMap::new(),
                 dirty: false,
+                unreadable: false,
             }),
         }
     }
@@ -326,20 +333,27 @@ impl KeyStore {
         let Some(path) = self.keys_path() else { return };
         let st = stamp(&path);
         if st == g.stamp {
+            g.unreadable = false;
             return;
         }
         match read_json::<KeysFile>(&path) {
             Ok(k) => {
                 g.keys = k.unwrap_or_default();
                 g.stamp = st;
+                g.unreadable = false;
                 tracing::info!(
                     keys = g.keys.keys.iter().filter(|k| k.active()).count(),
                     "keys file reloaded"
                 );
             }
             // Atomic writes make a torn file unlikely; keep the last good
-            // set and retry on the next request.
-            Err(e) => tracing::warn!("keys file: {e}"),
+            // set and retry on the next request. Open connections ask every
+            // [`RECHECK`], so one line per breakage, not per try.
+            Err(e) => {
+                if !std::mem::replace(&mut g.unreadable, true) {
+                    tracing::warn!("keys file: {e}; keeping the keys read before");
+                }
+            }
         }
     }
 
@@ -371,6 +385,21 @@ impl KeyStore {
         let ours = g.keys.keys.iter();
         let ours = ours.filter(|k| ct_eq(h.as_bytes(), k.hash.as_bytes()));
         ours.map(Key::active).max()
+    }
+
+    /// Does this key still work? For a connection that is already open
+    /// (D227): not a use of the key. Costs a `stat` and a look through the
+    /// ids; the file is read only when it changed. Never waits: `None` while
+    /// the store is busy (saving, or waiting for another process's lock),
+    /// because every open connection asks on the async threads.
+    pub fn is_active(&self, id: &str) -> Option<bool> {
+        let mut g = match self.inner.try_lock() {
+            Ok(g) => g,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        self.refresh(&mut g);
+        Some(g.keys.keys.iter().any(|k| k.id == id && k.active()))
     }
 
     /// The client string a key's connection sent in `hello`.
@@ -491,9 +520,10 @@ impl KeyStore {
         Ok((key, secret))
     }
 
-    /// Revoke the active key with this name or id. Open connections keep
-    /// running; the next connection with it gets 401. Refuses to revoke
-    /// the last active admin key ([`KeyError::LastAdmin`]) unless `force`.
+    /// Revoke the active key with this name or id. New connections with it
+    /// get 401, open ones close when they next ask ([`RECHECK`]), after the
+    /// dictation they are in (D227). Refuses to revoke the last active admin key
+    /// ([`KeyError::LastAdmin`]) unless `force`.
     pub fn revoke(&self, name_or_id: &str, force: bool) -> Result<KeyRef, KeyError> {
         // A name match wins over an id match (names of active keys are
         // unique; ids always are).
@@ -513,8 +543,7 @@ impl KeyStore {
     }
 
     /// Revoke every key [`Key::active_sign_in`] at the time of the write, and say
-    /// how many that were. Open connections keep running, as in
-    /// [`KeyStore::revoke`].
+    /// how many that were. Open connections close as in [`KeyStore::revoke`].
     pub fn revoke_signed_in(&self) -> Result<usize, KeyError> {
         self.write_locked(|keys| {
             let mut n = 0;
@@ -1035,6 +1064,44 @@ mod tests {
             .unwrap();
         assert!(server.authenticate(&secret).is_none());
         assert!(server.authenticate(TOKEN).is_some());
+    }
+
+    /// D227: a save on a slow disk must not hold up the connections that ask.
+    #[test]
+    fn a_busy_store_answers_at_once_that_it_does_not_know() {
+        let s = KeyStore::in_memory(TOKEN);
+        let id = s.list()[0].key.id.clone();
+        let busy = s.lock();
+        assert_eq!(s.is_active(&id), None);
+        drop(busy);
+        assert_eq!(s.is_active(&id), Some(true));
+        assert_eq!(s.is_active("k-gone"), Some(false));
+    }
+
+    /// Open connections ask every [`RECHECK`]: one line per breakage.
+    #[test]
+    fn a_broken_keys_file_is_logged_once_until_it_is_whole_again() {
+        let d = tempfile::tempdir().unwrap();
+        let s = KeyStore::open(d.path(), Some(TOKEN)).unwrap();
+        let id = s.list()[0].key.id.clone();
+        let (file, aside) = (d.path().join(KEYS_FILE), d.path().join("aside"));
+        let log = crate::ws::tests::logged(|| {
+            for _ in 0..2 {
+                std::fs::rename(&file, &aside).unwrap();
+                std::fs::write(&file, "{").unwrap();
+                for _ in 0..3 {
+                    assert_eq!(s.is_active(&id), Some(true));
+                }
+                // The very file read before, so there is nothing to reload.
+                std::fs::rename(&aside, &file).unwrap();
+                assert_eq!(s.is_active(&id), Some(true));
+            }
+        });
+        assert_eq!(
+            log.matches("keeping the keys read before").count(),
+            2,
+            "{log}"
+        );
     }
 
     #[test]

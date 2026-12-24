@@ -43,6 +43,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - AI on OpenRouter or your own AI server: a call Murmur stops itself, such as a meeting summary that makes way for a dictation, no longer turns AI cleanup off for the next 5 to 60 seconds.
 - AI on OpenRouter or your own AI server: an answer cut off by the time limit is no longer taken for a complete one, or reported as unreadable.
 - Windows: a meeting summary on your Murmur server that takes longer than a minute no longer fails with a lost connection.
+- murmur-server: revoking a key now also closes the connections it has open, within a few seconds and without a restart. A dictation that is running still gets its text; a model download stops.
+- Windows and Android: a dictation the Murmur server cuts off now says why, such as a refused key, instead of a lost connection.
 - murmur-server: when the key list can't be saved (a full or read-only disk), a failed add or revoke no longer takes effect until the next restart.
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.

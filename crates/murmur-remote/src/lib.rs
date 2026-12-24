@@ -222,12 +222,11 @@ impl Backend for RemoteBackend {
         }
         for chunk in pcm.chunks(MAX_FRAME_BYTES / 2) {
             if !s.conn.try_send(Outgoing::Audio(encode_pcm(chunk))) {
-                let why = if s.conn.is_closed() {
-                    "connection closed"
-                } else {
-                    "writer queue full"
-                };
-                s.failed = Some(BackendError::new(Failure::Disconnected, why));
+                // A closed connection says itself why (`session_failure`).
+                if !s.conn.is_closed() {
+                    let why = "writer queue full";
+                    s.failed = Some(BackendError::new(Failure::Disconnected, why));
+                }
                 return false;
             }
         }
@@ -258,10 +257,11 @@ impl Backend for RemoteBackend {
         if let Some(e) = s.failed {
             return Err(e);
         }
-        if !Self::send_ctl(&s.conn, &ClientMsg::Commit { sid: s.sid }) {
+        // A closed connection says itself why (`wait_result`).
+        if !Self::send_ctl(&s.conn, &ClientMsg::Commit { sid: s.sid }) && !s.conn.is_closed() {
             return Err(BackendError::new(
                 Failure::Disconnected,
-                "connection closed at commit",
+                "writer queue full at commit",
             ));
         }
         let cancelled = Arc::new(AtomicBool::new(false));

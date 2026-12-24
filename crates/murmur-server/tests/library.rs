@@ -356,3 +356,46 @@ async fn health_names_the_speech_model_by_its_library_title() {
     );
     assert!(h.models.cleanup.is_none() && h.models.languages.is_empty());
 }
+
+/// D227: a download that is running stops when its key is revoked, and the
+/// app can tell the file isn't whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn revoking_the_key_stops_a_running_download() {
+    let d = tempfile::tempdir().unwrap();
+    tag_whisper(d.path());
+    // More than the sockets hold, so the server is still sending; hashing
+    // much more takes a debug build too long.
+    let size = 8 << 20;
+    put(
+        &d.path().join("lib/whisper-base/ggml-base.bin"),
+        &vec![0; size],
+    );
+    let s = start(lib_cfg(d.path())).await;
+    wait_models(&s, 1).await;
+    let keys = s.keys().unwrap();
+    let (phone, secret) = keys.add("phone", false).unwrap();
+    let path = file_path("whisper-base", "ggml-base.bin");
+    let mut got = Vec::new();
+    for key in [secret.as_str(), TOKEN] {
+        let c = tokio::net::TcpSocket::new_v4().unwrap();
+        c.set_recv_buffer_size(64 * 1024).unwrap();
+        let mut c = c.connect(s.addr()).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {key}\r\nConnection: close\r\n\r\n");
+        c.write_all(req.as_bytes()).await.unwrap();
+        c.read_exact(&mut [0; 1000]).await.unwrap();
+        got.push(c);
+    }
+    keys.revoke_id(&phone.id, false).unwrap();
+    after_the_check().await;
+    let mut len = [0; 2];
+    for (c, len) in got.iter_mut().zip(&mut len) {
+        let mut rest = Vec::new();
+        // Cut off: an early end or a reset.
+        let _ = c.read_to_end(&mut rest).await;
+        *len = rest.len();
+    }
+    assert!(len[0] < size - 1000, "stopped, not finished: {len:?}");
+    assert!(len[1] > size - 1000, "the other key's went on: {len:?}");
+    assert_eq!(get(s.addr(), &path, Some(&secret), "").await.status, 401);
+    s.kill();
+}

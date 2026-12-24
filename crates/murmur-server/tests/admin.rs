@@ -1,6 +1,6 @@
 //! Admin API (D39) against a real in-process murmur-server: whoami, list /
 //! create / revoke, 401 / 403, the last-admin guard, revoke = next
-//! request, `auth = "none"`, and the CLI writing the same keys file.
+//! request and the open connections (D227), `auth = "none"`, and the CLI writing the same keys file.
 
 mod common;
 
@@ -9,6 +9,7 @@ use std::path::Path;
 
 use common::*;
 use murmur_protocol::admin::{code, AdminError, CreatedKey, KeyList, RevokedKey, WhoAmI};
+use murmur_protocol::{ClientMsg, ServerMsg};
 use murmur_server::keys::{KeyStore, KEYS_FILE, OWNER};
 use murmur_server::Config;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -92,7 +93,9 @@ async fn admin_lists_creates_and_revokes() {
     assert_eq!(phone.secret.len(), 43);
     assert!(!phone.key.admin && !phone.key.current && phone.key.active());
     // The new key works at once, for the stream too.
-    assert!(connect(a, Some(&phone.secret)).await.is_ok());
+    let mut open = connect(a, Some(&phone.secret)).await.unwrap();
+    hello(&mut open).await;
+    let mut owner = session(a).await;
 
     let l = list(a, TOKEN).await;
     assert_eq!(l.keys.len(), 2);
@@ -120,7 +123,13 @@ async fn admin_lists_creates_and_revokes() {
     assert_eq!(st, 200, "{body}");
     let r: RevokedKey = serde_json::from_str(&body).unwrap();
     assert!(r.key.revoked.is_some());
-    // Revoke = next connection.
+    // Its open connection closes, the owner's stays (D227).
+    closed_as_revoked(&mut open).await;
+    send(&mut owner, &ClientMsg::Ping { n: 1 }).await;
+    assert!(matches!(
+        recv(&mut owner).await,
+        Some(ServerMsg::Pong { .. })
+    ));
     assert!(connect(a, Some(&phone.secret)).await.is_err());
     let (st, body) = http(a, "GET", "/v1/whoami", Some(&phone.secret), None).await;
     assert_eq!((st, err(&body).as_str()), (401, code::UNAUTHORIZED));
