@@ -144,12 +144,14 @@ class OrgSetupUiTest {
     }
 
     @After fun tearDown() {
-        waitFor("the run") { !app.org.busy }
-        FakeAndroidKeystore.remove()
-        LiteLLM.check = check
-        OrgNative.linked = linked
-        OrgNative.call = call
-        ServerDownloads.transport = transport
+        // Other tests in this JVM use these too, also after a run that hangs here.
+        try { waitFor("the run") { !app.org.busy } } finally {
+            FakeAndroidKeystore.remove()
+            LiteLLM.check = check
+            OrgNative.linked = linked
+            OrgNative.call = call
+            ServerDownloads.transport = transport
+        }
     }
 
     private fun waitFor(what: String, cond: () -> Boolean) {
@@ -284,6 +286,44 @@ class OrgSetupUiTest {
         assertEquals(address, app.dev.load().host)
     }
 
+    /** The yes was to what stood in the fields then: a key or an address typed after it asks again, before anything is sent. */
+    @Test fun aKeyOrAddressTypedAfterTheYesAsksAgain() {
+        setUpServerOnly()
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        native.setup.remove("speech_model_source")
+        fun refuse() { native.failOnce["connect"] = "unauthorized" to "The server doesn't know this key." }
+        fun question() = shadowOf(dialog() ?: throw AssertionError("nothing asked")).message.toString()
+        refuse()
+        val a = open(reset = true).get()
+        assertFalse("without a typed key the saved one stays", "Your saved AI key" in question())
+        answer(AlertDialog.BUTTON_POSITIVE); rested()
+        refuse()
+        tap(a, "Try again")
+        assertEquals("the same again is no new question", null, dialog())
+        rested()
+        field(a, "Your key").setText(aiKey); idle()
+        tap(a, "Connect")
+        assertTrue(question(), "Your saved AI key" in question())
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        assertFalse("Cancel keeps what was typed", a.isFinishing)
+        assertEquals(aiKey, field(a, "Your key").text.toString())
+        refuse()
+        tap(a, "Connect"); answer(AlertDialog.BUTTON_POSITIVE); rested()
+        field(a, "Server address").setText("https://other.example.com"); idle()
+        tap(a, "Connect")
+        assertTrue(question(), "Your saved AI key" in question())
+        assertEquals("only what was agreed to was sent", 3, native.did("connect").size)
+        assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
+        // The page empties the key field itself once the key is used: no new question.
+        native.failOnce["next"] = "server_error" to "The server has a problem. Try again."
+        answer(AlertDialog.BUTTON_POSITIVE); rested()
+        assertEquals("" to Step.SETTINGS, field(a, "Your key").text.toString() to app.org.step)
+        tap(a, "Try again")
+        assertEquals(null, dialog())
+        rested()
+        assertEquals(aiKey to Step.DONE, app.cloudKeys.get(LiteLLM.ID) to app.org.step)
+    }
+
     /** Any engine that is set up here is something the setup would replace. */
     @Test fun aPhoneWithOnlyAnAiServerOrAKeyIsAskedToo() {
         val fresh = app.dev.load()
@@ -406,7 +446,7 @@ class OrgSetupUiTest {
         assertEquals(2, library.downloads)
     }
 
-    private fun here(content: String) = app.engine.modelDirs().models.run { mkdirs(); File(this, "synthetic-ggml-x.bin").apply { writeText(content) } }
+    private fun here(content: String, name: String = "synthetic-ggml-x.bin") = app.engine.modelDirs().models.run { mkdirs(); File(this, name).apply { writeText(content) } }
 
     /** A file of the same name and size that isn't the server's: it is downloaded, so it is asked first. */
     @Test fun aFileThatIsNotTheServersIsAskedAbout() {
@@ -417,6 +457,16 @@ class OrgSetupUiTest {
         assertTrue(texts(a).toString(), texts(a).any { MOBILE in it })
         tap(a, "Download"); rested()
         assertEquals(1 to Step.DONE, library.downloads to app.org.step)
+    }
+
+    /** What is left of a longer file the server had under this name: nothing of the one it has now. */
+    @Test fun aPartOfALongerFileIsNoDownloadWithoutATap() {
+        here("the start of a longer file", "synthetic-ggml-x.bin.part")
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals("nothing is fetched before the tap", 0, library.downloads)
+        assertNotNull(texts(a).toString(), button(a, "Download"))
+        assertFalse("all of it is still to come", texts(a).any { "left of" in it })
     }
 
     @Test fun aModelThatIsAlreadyHereNeedsNoTap() {

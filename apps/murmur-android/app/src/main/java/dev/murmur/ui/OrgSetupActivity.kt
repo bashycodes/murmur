@@ -41,7 +41,7 @@ class OrgSetupActivity : Activity() {
     private lateinit var progress: DevUi.Progress
     private lateinit var steps: LinearLayout
     private lateinit var todo: LinearLayout
-    /** The person agreed that their settings are replaced. */
+    /** The person agreed that what is saved is replaced, by the address and key that stood in the fields then. */
     private var agreed = false
     /** The fields as they were last read or filled; null while the page fills them. */
     private var typed: List<String>? = null
@@ -94,8 +94,10 @@ class OrgSetupActivity : Activity() {
     /** Another address or key: what was done with the old one no longer counts. Masking the key reports an edit too, with the same text. */
     private fun edited() {
         val was = typed ?: return
-        typed = fields().map { it.text }
-        if (typed != was && (org.step != Step.CONNECT || org.error != null)) org.startOver()
+        val now = fields().map { it.text }
+        typed = now
+        if (now.take(2) != was.take(2)) agreed = false
+        if (now != was && (org.step != Step.CONNECT || org.error != null)) org.startOver()
         showPlain()
     }
 
@@ -209,7 +211,7 @@ class OrgSetupActivity : Activity() {
             val keys = if (key.text.isBlank()) "" else "\n\nYour saved AI key and Murmur key too; an admin key for this server stays."
             ui.confirm(
                 "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
-                onYes = { agreed = true; connect(plainOk) }, onNo = { if (reset) finish() },
+                onYes = { agreed = true; connect(plainOk) }, onNo = { if (reset && key.text.isBlank()) finish() },
             )
             return
         }
