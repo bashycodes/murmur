@@ -232,8 +232,8 @@ editor replaces it.
   stop handing out a setup, delete the file.
 * A `library` id that isn't a speech model of this server is only a warning
   in the log and `check-config`: the setup is still served.
-* The name and the folder can't hold Unicode's invisible direction marks:
-  they could make one folder look like another.
+* The name and the folder can't hold invisible characters (direction marks,
+  zero-width ones): they could make one folder look like another.
 * The file never carries keys, the server's or AI server's address, a
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing
@@ -296,17 +296,16 @@ wins over the environment). As with the setup file, mount the folder, not the
 file.
 
 * An edit is served at the next fetch, no restart. To change a plugin people
-  have, keep its `id`: the apps then offer the change as an update. One that
-  changes what runs or where it sends (a script, an address, the body, the AI
-  fields) goes off until the person switches it on again; a new name, icon or
-  AI prompt keeps their switch. An update says so before it replaces a
-  person's own changes.
+  have, keep its `id`: the apps then offer the change as an update. After it
+  the plugin is off until the person switches it on again. Only a new name or
+  icon keeps their switch, and not for a plugin that starts after meetings. An
+  update says so before it replaces a person's own changes.
 * The server refuses the whole edit when the file has an entry a plugin
   doesn't have (cloud consent, say), something that looks like an AI key,
-  invisible characters, or a plugin that can't be read. The log and
-  `check-config` name the plugin by its place in the file, never what is in
-  it, and apps keep getting the last good version. After a restart there is
-  none until the file is fixed.
+  direction marks, zero-width or control characters, or a plugin that can't be
+  read. The log and `check-config` name the plugin by its place in the file,
+  never what is in it, and apps keep getting the last good version. After a
+  restart there is none until the file is fixed.
 * A script plugin holds only the script's path: put the script on each PC
   yourself. A plugin that can't run on a device is shown there as such.
 * A plugin somebody added is theirs. It keeps working without the server, and
