@@ -161,6 +161,21 @@ with sync_playwright() as p:
         p4 = prefs(pg)
         check(tag + "cleanup import -> local cleanup on with it", p4["llm_enabled"] and p4["llm_model_path"].endswith(Q15 + ".gguf"), str((p4["llm_enabled"], p4["llm_model_path"])))
         check(tag + "cleanup: in use, no Import/Download", pg.inner_text("#llm_dl_chip") == "In use" and not pg.is_visible("#llm_dl_import") and not pg.is_visible("#llm_dl_start"), pg.inner_text("#llm_dl_status"))
+        # "Deleted." is gone once the model is back, however it came back.
+        for page, row, model in (("settings-cleanup", "llm_dl", Q15), ("settings-speech", "spk", "nemotron-3-diarization-q8_0")):
+            fetch = "(id) => window.__TAURI__.core.invoke('model_download_start', { id })"
+            pg.evaluate("(p) => (window.__goPage(p), document.querySelectorAll('details.lw-fold').forEach(d => d.open = true))", page)
+            pg.evaluate(fetch, model)
+            pg.wait_for_timeout(900)
+            pg.click(f"#{row}_delete")
+            pg.click("#llm_del_ok")
+            pg.wait_for_timeout(200)
+            st = pg.inner_text(f"#{row}_status")
+            check(tag + row + ": says Deleted", st == "Deleted.", st)
+            pg.evaluate(fetch, model)
+            pg.wait_for_timeout(900)
+            st = pg.inner_text(f"#{row}_status")
+            check(tag + row + ": Deleted is gone when the model is back", st and "Deleted" not in st, st)
         pg.close()
 
         # --- Client-only build: no downloader, import still works.

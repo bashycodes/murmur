@@ -132,6 +132,9 @@ export const models = {
             invoke("model_catalog"),
             invoke("lid_model_present").catch(() => undefined),
         ]);
+        // A note about a delete is old news once a model came or went another way.
+        if (c.some((e) => models.entry(e.id)?.installed === !e.installed))
+            llmNote = spkNote = "";
         catalog = c;
         lidPresent = lid;
         notify();
@@ -418,7 +421,7 @@ const DEFAULT_LLM_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
 /** The previous default, still loaded when it is the only one there (core_adapter LEGACY_LLM_FILE). */
 const LEGACY_LLM_FILE = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
 const isFile = (c, f) => c.dest.endsWith(`\\${f}`) || c.dest.endsWith(`/${f}`);
-/** "Deleted." after a delete, until the selection or the catalogue changes. */
+/** The outcome of a delete, until the selection changes or a model comes or goes. */
 let llmNote = "";
 const llmModels = () => catalog.filter((c) => c.engine === "llm");
 /** undefined = not asked yet, null = asking. */
@@ -575,16 +578,18 @@ async function deleteModel(e, effect, note) {
     $("llm_del_body").textContent = `Frees ${mb(e.size)}. ${effect}`;
     if (!(await askDialog("llm_del_confirm", "llm_del_ok", "llm_del_cancel")))
         return;
+    let outcome = "Deleted.";
     try {
         await invoke("model_delete", { id: e.id });
-        note("Deleted.");
     }
     catch (err) {
-        note(`Could not delete: ${String(err)}`);
+        outcome = `Could not delete: ${String(err)}`;
     }
     progress.delete(e.id);
     await prefsStore.load().catch(() => { });
     await models.refresh().catch(() => { });
+    note(outcome);
+    notify();
 }
 async function deleteLlm(id) {
     const e = models.entry(id);
@@ -810,7 +815,7 @@ export const HEBREW_ROW = `
   </div>
 </div>`;
 // ------------------------------------------------------------ Speaker labels in meetings (D223)
-/** The outcome of a delete, until the next download or import. */
+/** The outcome of a delete, until a model comes or goes. */
 let spkNote = "";
 const speakersModel = () => catalog.find((c) => c.engine === "speakers");
 function renderSpeakersRow() {
