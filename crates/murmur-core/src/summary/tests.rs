@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::Mutex;
 
-/// The prompt for a meeting that is all in `text`.
+/// The prompt for a meeting that is all in `text`, numbered when it says so.
 fn build_prompt(
     task: CleanTask,
     text: &str,
@@ -11,7 +11,8 @@ fn build_prompt(
     custom: Option<&str>,
     context: Option<&str>,
 ) -> CleanPrompt {
-    super::build_prompt(task, text, language, custom, context, is_numbered(text))
+    let numbered = text.contains("Speaker ");
+    super::build_prompt(task, text, language, custom, context, numbered)
 }
 
 /// A cleaner that answers by task, records its prompts and can fail,
@@ -296,6 +297,56 @@ fn a_hebrew_meeting_is_summarised_in_hebrew() {
         .ends_with("Write the answer in Hebrew, like the meeting."));
 }
 
+/// D226: the names are the user's, not the meeting's words: long ones in
+/// Latin letters over short Hebrew turns leave the meeting Hebrew, and its
+/// answer too.
+#[test]
+fn a_speakers_name_is_no_part_of_the_meetings_language() {
+    let (a, b) = (
+        "Alexandrina Montgomery-Featherstonehaugh",
+        "Bartholomew Worthington",
+    );
+    let t = format!("{a}: כן, בסדר\n{b}: אני אשלח מחר\n{a}: תודה");
+    assert_eq!(meeting_language(&t), Some("he"));
+    let he = format!("SUMMARY:\nשיחה קצרה.\nACTION ITEMS:\n- {b}: לשלוח מחר\n- {a}: לבדוק");
+    let f = Fake::new("local", &he);
+    let s = summarise(Some(f.clone()), &t, &Options::default()).unwrap();
+    assert_eq!((s.language.as_deref(), s.calls), (Some("he"), 1), "no slip");
+    let p = &f.prompts.lock().unwrap()[0];
+    assert!(p
+        .user
+        .ends_with("Write the answer in Hebrew, like the meeting."));
+
+    // Named in the text too, whole or by the first name. English still slips.
+    for (text, calls) in [
+        (format!("{a} ו-{b} קבעו מועד."), 1),
+        ("Alexandrina תבדוק, Bartholomew ישלח.".into(), 1),
+        (format!("{a} and {b} set a date."), 2),
+    ] {
+        let f = Fake::new("local", &format!("SUMMARY:\n{text}\nACTION ITEMS:\nnone"));
+        let s = summarise(Some(f), &t, &Options::default()).unwrap();
+        assert_eq!((s.text, s.calls), (text, calls));
+    }
+
+    // Hebrew names in an English meeting, and lines that have no label.
+    let he = "ד״ר אלכסנדרה בן־שושן הלוי";
+    assert_eq!(
+        meeting_language(&format!("{he}: yes\n{he}: sure")),
+        Some("en")
+    );
+    for (text, language) in [
+        ("we agreed on the date\nand on the place", "en"),
+        ("סיכמנו: ניפגש מחר\nבשעה 10:30 בבוקר", "he"),
+        (
+            "אחרי שדיברנו על זה הרבה זמן החלטנו ככה סוף סוף: okay then",
+            "he",
+        ),
+        ("סיכמנו על התאריך:", "he"),
+    ] {
+        assert_eq!(meeting_language(text), Some(language), "{text}");
+    }
+}
+
 #[test]
 fn a_hebrew_meeting_answered_in_english_is_asked_again() {
     let t = "Me: נדבר על התקציב של הרבעון הבא";
@@ -491,24 +542,35 @@ fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
     }
 }
 
-/// D223: decided once for the meeting: a part or notes without a number go by
-/// the same rules, also on a server.
+/// D223, D226: the caller says so once for the meeting: a part, notes or a
+/// whole transcript without a number (every speaker has a name) go by the same
+/// rules, also on a server that knows only `numbered_speakers`.
 #[test]
 fn every_part_of_a_numbered_meeting_is_told_of_the_numbers() {
-    let long = format!("Speaker 1: hi\n{}", transcript(200));
-    let f = Fake::new("local", ANSWER);
-    summarise(Some(f.clone()), &long, &with_context("With Dana")).unwrap();
-    let prompts = f.prompts.lock().unwrap();
-    let source = |p: &CleanPrompt| p.source.as_deref().unwrap().clone();
-    assert!(!prompts.iter().all(|p| is_numbered(&source(p).text)));
-    for p in prompts.iter() {
-        let wire = serde_json::to_string(&source(p)).unwrap();
-        let back: CleanRequest = serde_json::from_str(&wire).unwrap();
-        for p in [p, &back.prompt_for(PromptScope::FULL)] {
-            assert!(p.system.contains(NUMBERED), "{}", p.system);
-            assert!(p.user.ends_with(NUMBERS_STAY), "{}", p.user);
+    let named = transcript(200).replace("Others:", "Dana:");
+    assert!(named.contains("Dana:") && !named.contains("Speaker"));
+    for text in [format!("Speaker 1: hi\n{}", transcript(200)), named] {
+        let f = Fake::new("local", ANSWER);
+        let mut opts = with_context("With Dana");
+        opts.numbered_speakers = true;
+        summarise(Some(f.clone()), &text, &opts).unwrap();
+        let prompts = f.prompts.lock().unwrap();
+        assert!(prompts.len() > 2);
+        for p in prompts.iter() {
+            let wire = serde_json::to_string(p.source.as_deref().unwrap()).unwrap();
+            let back: CleanRequest = serde_json::from_str(&wire).unwrap();
+            for p in [p, &back.prompt_for(PromptScope::FULL)] {
+                assert!(p.system.contains(NUMBERED), "{}", p.system);
+                assert!(p.user.ends_with(NUMBERS_STAY), "{}", p.user);
+            }
         }
     }
+    // Nobody told apart: words that look like a label change nothing.
+    let f = Fake::new("local", ANSWER);
+    let text = "Me: hello\nOthers: Speaker 1 is the loud one";
+    summarise(Some(f.clone()), text, &with_context("With Dana")).unwrap();
+    let p = &f.prompts.lock().unwrap()[0];
+    assert!(!p.system.contains(NUMBERED) && p.user.ends_with(ONE_OTHER));
 }
 
 #[test]

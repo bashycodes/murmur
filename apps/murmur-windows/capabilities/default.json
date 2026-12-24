@@ -124,6 +124,7 @@
     "allow-meeting-copy",
     "allow-meeting-delete",
     "allow-meeting-rename",
+    "allow-meeting-name-speaker",
     "allow-meeting-retry",
     "allow-meeting-set-language",
     "allow-meeting-set-context",

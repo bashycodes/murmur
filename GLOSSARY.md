@@ -160,7 +160,7 @@ Who a meeting turn is from, by audio source: Me = the microphone, Others = what 
 _Avoid_: speaker labels (those tell the Others apart)
 
 **Speaker labels**:
-Speaker 1, Speaker 2, … on a meeting's Others turns, numbered by who speaks first in that meeting. A model on the PC tells the voices apart after the call (D223); it doesn't know whose they are, and Speaker 1 of two meetings need not be the same person. A turn it isn't sure of stays Others.
+Speaker 1, Speaker 2, … on a meeting's Others turns, numbered by who speaks first in that meeting. A model on the PC tells the voices apart after the call (D223); it doesn't know whose they are, and Speaker 1 of two meetings need not be the same person. A turn it isn't sure of stays Others. The user can give one a name in the transcript (D226): the name is that meeting's alone, and the number stays under it.
 _Avoid_: diarization, voice recognition, speaker separation
 
 **Segment**:

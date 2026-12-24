@@ -822,7 +822,10 @@ fn a_body_template_escapes_every_meeting_value() {
     }
     assert_eq!(got["text"], nasty);
     assert_eq!(got["action_items"], format!("{nasty}\nOthers: \"מחר\""));
-    assert_eq!(got["transcript"], transcript::to_text(&m.turns));
+    assert_eq!(
+        got["transcript"],
+        transcript::to_text(&m.turns, &m.speaker_names)
+    );
     assert_eq!(got["start"], "2026-09-21T14:13:20.000Z");
     assert!(raw.contains(r#"\"כן\"\\\nשורה שנייה"#), "{raw}");
     assert!(!raw.contains('\n'), "no bare line break: {raw}");
@@ -842,7 +845,7 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
     let mut m = sample();
     m.app = Some("calls.exe".into());
     let d = dictated(&m, 1);
-    let transcript = transcript::to_text(&m.turns);
+    let transcript = transcript::to_text(&m.turns, &m.speaker_names);
     let url = "https://hooks.example.com/t".to_string();
     let post = |body: &str, dry: bool| {
         let sent = Sent::default();

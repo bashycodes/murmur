@@ -619,7 +619,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meeting_state: () => ({ ...meetingView }),
     meeting_list: ({ query }) => meetings.filter((m) => {
       const fold = (t) => t.replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, "").toLowerCase();
-      return [meetingTitle(m), ...m.turns.map((t) => t.text), m.summary?.text ?? "", ...(m.summary?.action_items ?? [])].some((t) => fold(t).includes(fold(query.trim())));
+      return [meetingTitle(m), ...m.turns.map((t) => t.text), ...Object.values(m.speaker_names ?? {}), m.summary?.text ?? "", ...(m.summary?.action_items ?? [])].some((t) => fold(t).includes(fold(query.trim())));
     }).map((m) => ({
       id: m.id, started_ms: m.started_ms, duration_ms: m.duration_ms, app: m.app ?? null, status: m.status,
       error: m.error ?? null, title: meetingTitle(m), turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
@@ -639,6 +639,17 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       m.title = title.trim() || undefined;
       window.__emit("meetings:changed", meetingView);
     },
+    // D226: a speaker's name, `transcript::name_for` roughly.
+    meeting_name_speaker: ({ id, voice, name }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      const n = name.replace(/[:<>\s]+/g, " ").trim().slice(0, 40);
+      if (/^(me|others|speaker \d+)$/i.test(n) && n.toLowerCase() !== `speaker ${voice}`) throw `"${n}" is a label, not a name`;
+      m.speaker_names = { ...m.speaker_names, [voice]: n };
+      if (!n || n.toLowerCase() === `speaker ${voice}`) delete m.speaker_names[voice];
+      if (!Object.keys(m.speaker_names).length) delete m.speaker_names;
+      window.__emit("meetings:changed", meetingView);
+    },
     // D221: the Context box.
     meeting_set_context: ({ id, context }) => {
       const m = meetings.find((x) => x.id === id);
@@ -649,7 +660,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meeting_copy: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "this meeting no longer exists";
-      window.__copied = m.turns.map((t) => `${t.voice ? `Speaker ${t.voice}` : t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
+      window.__copied = m.turns.map((t) => `${t.voice ? (m.speaker_names?.[t.voice] ?? `Speaker ${t.voice}`) : t.speaker === "me" ? "Me" : "Others"}: ${t.text}`).join("\n");
     },
     meeting_delete: ({ id }) => {
       const n = meetings.length;
@@ -671,6 +682,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       window.__emit("meetings:changed", meetingView);
       setTimeout(() => {
         m.status = "done";
+        delete m.speaker_names;
         meetingView = { ...meetingView, transcribing: null };
         window.__emit("meetings:changed", meetingView);
       }, 800);

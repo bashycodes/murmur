@@ -12,6 +12,7 @@
 // language, while its audio is kept. The search box filters the list
 // (`meeting_list`) and marks its matches in the open meeting. The Summary
 // tab's Context box (D221) saves while typing; the next summary uses it.
+// A click on Speaker 1, 2, 3 in the transcript names that speaker (D226).
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { Drafts } from "../lib/drafts.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
@@ -119,6 +120,15 @@ const TEMPLATE = `
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="mt_del_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="mt_del_ok">Delete</button>
+  </div>
+</dialog>
+
+<dialog id="mt_again_dlg" class="fl-dialog">
+  <h3>Transcribe again?</h3>
+  <p>The new transcript starts without the names you gave.</p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="mt_again_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-primary" id="mt_again_ok">Transcribe again</button>
   </div>
 </dialog>`;
 let view = { recording: null, transcribing: null, queued: 0, warning: "" };
@@ -530,30 +540,145 @@ function showDetail(m) {
     $("mt_delete").disabled = m.status === "recording";
     $("mt_retry").hidden = !m.has_audio || !(m.status === "failed" || (m.status === "done" && m.error));
     showLanguage(m);
-    const turns = m.turns.map((t) => {
-        const r = el("div", `lw-mt-turn is-${t.speaker}`);
-        const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`);
-        if (t.error)
-            said.textContent = `Not transcribed: ${t.error}`;
-        else
-            showMarked(said, t.text);
-        said.dir = "auto";
-        r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", who(t)), said);
-        return r;
-    });
-    if (!turns.length && m.status === "done") {
-        turns.push(el("p", "lw-mt-note", "Nothing was said in this meeting."));
-    }
-    $("mt_turns").replaceChildren(...turns);
+    showTurns(m);
     showContext(m);
     showSummary(m);
     showMatches();
 }
+/** The transcript's rows, and what they were built from. */
+let turnRows = [];
+let builtFrom = "";
+/** New rows only for new turns: another meeting's progress comes here too, and
+ *  would take away the box a name is typed in and the focus on a label. */
+function showTurns(m) {
+    const from = JSON.stringify([m.id, m.status, m.turns]);
+    if (from !== builtFrom) {
+        builtFrom = from;
+        const seen = new Set();
+        turnRows = m.turns.map((t) => {
+            // Numbers are given anew by the transcription, so no name until it is done.
+            const label = t.voice && m.status === "done" ? nameButton(m.id, t.voice, !seen.has(t.voice)) : el("span", "lw-mt-who");
+            if (t.voice)
+                seen.add(t.voice);
+            const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`);
+            said.dir = "auto";
+            return { t, label, said };
+        });
+        const lines = turnRows.map(({ t, label, said }) => {
+            const r = el("div", `lw-mt-turn is-${t.speaker}`);
+            r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), label, said);
+            return r;
+        });
+        if (!lines.length && m.status === "done")
+            lines.push(el("p", "lw-mt-note", "Nothing was said in this meeting."));
+        $("mt_turns").replaceChildren(...lines);
+    }
+    for (const { t, label, said } of turnRows) {
+        // The search finds a name (`matches` in src/meetings/store.rs), no number.
+        if (t.voice && m.speaker_names?.[t.voice])
+            showMarked(label, who(t, m.speaker_names));
+        else
+            label.textContent = who(t);
+        if (t.error)
+            said.textContent = `Not transcribed: ${t.error}`;
+        else
+            showMarked(said, t.text);
+    }
+}
 /** `Turn::who`. */
-export function who(t) {
+export function who(t, names = {}) {
     if (t.voice)
-        return `Speaker ${t.voice}`;
+        return names[t.voice] ?? `Speaker ${t.voice}`;
     return t.speaker === "me" ? "Me" : "Others";
+}
+/** A speaker's label, to click and type a name in. Tab stops only at each
+ *  speaker's `first` one: a long meeting has hundreds. */
+function nameButton(id, voice, first) {
+    const b = el("button", "lw-mt-who");
+    b.type = "button";
+    b.title = "Rename";
+    b.dir = "auto";
+    b.tabIndex = first ? 0 : -1;
+    b.addEventListener("click", () => typeName(id, voice, b));
+    return b;
+}
+/** Why the last name was not saved, as `mt_status` says it. */
+let nameError = "";
+/** `label` becomes a box: Enter or leaving it saves the name, Esc brings the
+ *  old one back, and an empty one the number. The box closes once the name is
+ *  saved; a refused one stays in it, with the reason under it. */
+function typeName(id, voice, label) {
+    const old = shown?.speaker_names?.[voice] ?? "";
+    let kept = old;
+    const cell = el("span", "lw-mt-naming");
+    const box = el("input", "lw-mt-name");
+    box.type = "text";
+    box.value = old;
+    box.placeholder = `Speaker ${voice}`;
+    box.maxLength = 40;
+    box.spellcheck = false;
+    box.dir = "auto";
+    box.setAttribute("aria-label", `Name of Speaker ${voice}`);
+    const why = el("span", "lw-mt-why");
+    cell.append(box, why);
+    const refused = (reason) => {
+        // On the page too: the click that left the box may have hidden it.
+        if (reason)
+            say(reason, false);
+        else if (nameError && $("mt_status").textContent === nameError)
+            say("");
+        nameError = reason;
+        why.textContent = reason;
+        box.setAttribute("aria-invalid", String(reason !== ""));
+        box.setAttribute("aria-description", reason);
+    };
+    const save = async () => {
+        const name = box.value.trim();
+        try {
+            if (name !== kept)
+                await invoke("meeting_name_speaker", { id, voice, name });
+        }
+        catch (e) {
+            refused(String(e));
+            return false;
+        }
+        refused("");
+        if (name !== kept) {
+            kept = name;
+            await refresh();
+        }
+        return true;
+    };
+    const close = () => {
+        const focused = document.activeElement === box;
+        cell.replaceWith(label);
+        if (focused)
+            label.focus();
+    };
+    const leave = async () => {
+        if (await save())
+            close();
+    };
+    box.addEventListener("input", () => refused(""));
+    box.addEventListener("keydown", (e) => {
+        if (e.isComposing || e.repeat)
+            return;
+        if (e.key === "Escape") {
+            box.value = old;
+            void save();
+            close();
+        }
+        if (e.key !== "Enter")
+            return;
+        e.preventDefault(); // else the same press clicks the label it goes back to
+        void leave();
+    });
+    // The window was left or closed (Murmur may quit before it opens again):
+    // saved, and still typing.
+    box.addEventListener("blur", () => void (document.activeElement === box ? save() : leave()));
+    label.replaceWith(cell);
+    box.select();
+    box.focus();
 }
 function scroller() {
     return $("mt_detail").closest(".lw-main");
@@ -663,7 +788,14 @@ async function copySummary() {
         say(String(e), false);
     }
 }
+/** Transcribing again numbers the speakers anew: ask before names are lost. */
+async function namesMayGo(id) {
+    const names = shown?.id === id ? shown.speaker_names : undefined;
+    return !names || askDialog("mt_again_dlg", "mt_again_ok", "mt_again_cancel");
+}
 async function retry(id) {
+    if (!(await namesMayGo(id)))
+        return;
     try {
         await invoke("meeting_retry", { id });
         say("Transcribing again");
@@ -674,6 +806,11 @@ async function retry(id) {
     await refresh();
 }
 async function setLanguage(id, language) {
+    if (!(await namesMayGo(id))) {
+        if (shown)
+            showLanguage(shown); // the menu's old pick again
+        return;
+    }
     try {
         await invoke("meeting_set_language", { id, language });
     }

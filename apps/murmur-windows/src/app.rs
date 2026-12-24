@@ -822,6 +822,7 @@ pub fn run() {
             meeting_copy,
             meeting_delete,
             meeting_rename,
+            meeting_name_speaker,
             meeting_retry,
             meeting_set_language,
             meeting_set_context,

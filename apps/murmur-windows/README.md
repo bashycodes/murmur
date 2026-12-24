@@ -124,6 +124,9 @@ one voice: the transcript is as without it, and the debug log has a
 `no speaker labels:` line for an error (exit code 2 = bad input, 3 = the
 DLLs, 4 = the model, 5 = while running).
 
+A click on a label in the transcript names that speaker in that meeting
+(D226): `speaker_names` in its file, next to the numbers its turns keep.
+
 Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings
 only; transcripts stay until deleted on the Meetings page.
@@ -679,6 +682,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Notetaker hidden (D51): the tray has no meeting line, the sidebar's Notetaker shows the "Coming later" page, Shortcuts has no meeting shortcut row, Speech to text has no Meetings group. The two Meetings checks below need it switched on.
 - [ ] Meetings: in a call, tray "Start meeting recording" → the Murmur bar shows "Recording meeting · 0:0x"; speak, let the other side speak; tray "■ Stop meeting recording" → the Meetings page shows "Transcribing… n%", then Me / Others turns in order. Dictate (Right Alt) during the transcription: it pastes as fast as usual.
 - [ ] Speaker labels: Settings → Speech to text → Advanced → *Speaker labels* → Download, then record a call with two or more others → their turns say Speaker 1, Speaker 2, …; Task Manager shows a second `murmur-windows.exe` for a few seconds per minute of call, idle while you dictate and gone after. Delete the model, transcribe again → Others.
+- [ ] Speaker names: click Speaker 1 in that transcript, type a name, Enter → all their lines have it, and Copy transcript too; Regenerate → the summary uses it. Pick another language in the page's menu → it asks before the names go.
 - [ ] Meetings with nothing playing: the Others track stays silent, the transcript is Me only with the "No sound from the PC" note. After a 4th meeting only the newest 3 have `.wav` files in `%APPDATA%\Murmur\meetings\`.
 
 ## Known gaps / v1 limitations
