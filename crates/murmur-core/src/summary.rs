@@ -113,11 +113,22 @@ fn text_chars(engine: &str, custom: Option<&str>, context: Option<&str>) -> usiz
 /// in Hebrew letters, `"en"` for one mostly in Latin letters, `None`
 /// otherwise (the prompt then says "the meeting's language").
 pub fn meeting_language(transcript: &str) -> Option<&'static str> {
-    match script_lock::dominant(transcript)? {
+    match script_lock::dominant(&without_labels(transcript))? {
         Script::Hebrew => Some("he"),
         Script::Latin => Some("en"),
         _ => None,
     }
+}
+
+/// `lines` without who says or does it (`Me: `, `Dana: `): a name (D226) can
+/// be in other letters than the meeting. The app keeps 40 characters of one,
+/// so more than that before a colon is text.
+fn without_labels(lines: &str) -> String {
+    let text = lines.lines().map(|l| match l.split_once(": ") {
+        Some((label, text)) if label.chars().count() <= 40 => text,
+        _ => l,
+    });
+    text.collect::<Vec<_>>().join("\n")
 }
 
 fn language_phrase(language: Option<&str>) -> String {
@@ -898,7 +909,7 @@ fn names_one_of(text: &str, names: &str) -> bool {
 }
 
 fn drifted(summary: &str, items: &[String]) -> bool {
-    let all = format!("{summary}\n{}", items.join("\n"));
+    let all = format!("{summary}\n{}", without_labels(&items.join("\n")));
     script_lock::drifted(Script::Hebrew, &all)
 }
 

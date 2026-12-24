@@ -1432,7 +1432,8 @@ fn a_summary_still_owed_is_made_when_transcribing_again_fails() {
 
 #[test]
 fn one_language_and_mixed_meetings_cost_no_extra_calls() {
-    let llm = fake_llm(ANSWER);
+    // In Hebrew, like the meeting: an English one is asked for again.
+    let llm = fake_llm("SUMMARY:\nשיחת תכנון.\nACTION ITEMS:\n- אני: לשלוח תוכנית");
     let r = rig_with("mixed", false, summaries_on(Some(llm.clone())));
     let m = r.ten_pieces(ten_hebrew());
     assert_eq!((m.turns.len(), r.calls()), (10, 10));

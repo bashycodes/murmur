@@ -297,6 +297,45 @@ fn a_hebrew_meeting_is_summarised_in_hebrew() {
         .ends_with("Write the answer in Hebrew, like the meeting."));
 }
 
+/// D226: the names are the user's, not the meeting's words: long ones in
+/// Latin letters over short Hebrew turns leave the meeting Hebrew, and its
+/// answer too.
+#[test]
+fn a_speakers_name_is_no_part_of_the_meetings_language() {
+    let (a, b) = (
+        "Alexandrina Montgomery-Featherstonehaugh",
+        "Bartholomew Worthington",
+    );
+    let t = format!("{a}: כן, בסדר\n{b}: אני אשלח מחר\n{a}: תודה");
+    assert_eq!(meeting_language(&t), Some("he"));
+    let he = format!("SUMMARY:\nשיחה קצרה.\nACTION ITEMS:\n- {b}: לשלוח מחר\n- {a}: לבדוק");
+    let f = Fake::new("local", &he);
+    let s = summarise(Some(f.clone()), &t, &Options::default()).unwrap();
+    assert_eq!((s.language.as_deref(), s.calls), (Some("he"), 1), "no slip");
+    let p = &f.prompts.lock().unwrap()[0];
+    assert!(p
+        .user
+        .ends_with("Write the answer in Hebrew, like the meeting."));
+
+    // Hebrew names in an English meeting, and lines that have no label.
+    let he = "ד״ר אלכסנדרה בן־שושן הלוי";
+    assert_eq!(
+        meeting_language(&format!("{he}: yes\n{he}: sure")),
+        Some("en")
+    );
+    for (text, language) in [
+        ("we agreed on the date\nand on the place", "en"),
+        ("סיכמנו: ניפגש מחר\nבשעה 10:30 בבוקר", "he"),
+        (
+            "אחרי שדיברנו על זה הרבה זמן החלטנו ככה סוף סוף: okay then",
+            "he",
+        ),
+        ("סיכמנו על התאריך:", "he"),
+    ] {
+        assert_eq!(meeting_language(text), Some(language), "{text}");
+    }
+}
+
 #[test]
 fn a_hebrew_meeting_answered_in_english_is_asked_again() {
     let t = "Me: נדבר על התקציב של הרבעון הבא";
