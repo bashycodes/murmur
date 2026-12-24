@@ -76,9 +76,9 @@ pub fn read(text: &str) -> Result<VoiceActions, String> {
     if version > u64::from(VERSION) || block_v > u64::from(MODEL_VERSION) {
         return Err(NEWER.into());
     }
+    let refused = |e: String| format!("The plugins in this file can't be imported: {e}");
     let mut va: VoiceActions = serde_json::from_value(block.clone())
         .map_err(|e| format!("The plugins in this file can't be read: {e}"))?;
-    let refused = |e: String| format!("The plugins in this file can't be imported: {e}");
     if let Some(a) = va.items.iter().find(|a| a.steps.len() > MAX_STEPS) {
         let name = a.name.trim();
         return Err(refused(format!("plugin \"{name}\" has too many steps")));
@@ -106,14 +106,13 @@ fn content(a: &Action) -> Action {
 }
 
 /// `a` and `b` run the same thing, on the same words, and send it to the same
-/// place (D224): they differ only in name and icon. "Use when" and the AI
-/// prompt count, because Auto picks a plugin by them
-/// ([`crate::actions::route_step`]), and so does what this build doesn't know.
+/// place (D224): they differ only in their icon. The name, "Use when" and the
+/// AI prompt count, because Auto picks a plugin by them
+/// ([`crate::actions::route_step`]) and a script gets the name and id; so does
+/// what this build doesn't know.
 fn same_reach(a: &Action, b: &Action) -> bool {
     let reach = |a: &Action| {
         let mut a = content(a);
-        a.id.clear();
-        a.name.clear();
         a.icon.clear();
         a
     };
@@ -257,9 +256,9 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
 /// the graph layout when the file has none, and fields only this device's
 /// build wrote.
 ///
-/// The person switches it on again when it now runs or sends elsewhere
-/// (D224), when it starts by itself after a meeting (D217), and when it is
-/// the first copy from the server.
+/// The person switches it on again when more than its icon changed (D224),
+/// when it starts by itself after a meeting (D217), and when it is the first
+/// copy from the server.
 fn replaced(local: &Action, file: &Action) -> Action {
     let mut a = file.clone();
     let no_chord = matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty());
@@ -284,9 +283,9 @@ fn replaced(local: &Action, file: &Action) -> Action {
 /// (by file id; missing = the preview's default). Nothing saved is dropped
 /// except one a Replace puts the file's plugin in place of. One that starts
 /// when a meeting ends always arrives off (D217), and a replaced one goes off
-/// when it now runs or sends elsewhere (D224). Returns the new block and the
-/// ids it took from the file, each with what was done (`Replace` only when a
-/// saved plugin was replaced).
+/// when more than its icon changed (D224). Returns the new block and the ids
+/// it took from the file, each with what was done (`Replace` only when a saved
+/// plugin was replaced).
 pub fn merge(
     saved: &VoiceActions,
     incoming: &VoiceActions,
@@ -384,7 +383,7 @@ mod tests {
         let pc = fixture();
         let mut phone = pc.clone();
         let p = &mut phone.items[0];
-        p.name = "Notes from the phone".into();
+        p.icon = "alarm".into();
         p.enabled = false;
         p.trigger = Trigger::Hold {
             chord: String::new(),
@@ -395,7 +394,7 @@ mod tests {
         let file = read(&export(&phone)).unwrap();
         let (m, _) = merge(&on_pc, &file, &BTreeMap::new()).unwrap();
         let a = &m.items[0];
-        assert_eq!(a.name, "Notes from the phone");
+        assert_eq!(a.icon, "alarm");
         assert!(a.enabled, "the PC's switch");
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+N");
         assert_eq!(a.layout, pc.items[0].layout);
@@ -610,8 +609,10 @@ mod tests {
             (1, "/entry", json!(["s"])),
             (1, "/runs_on", json!("selection")),
             (0, "/template", json!("agent")),
+            (0, "/name", json!("Start my agent")),
             (0, "/confirm", json!(true)),
             (0, "/from_a_newer_app", json!(true)),
+            (1, "/name", json!("New task")),
             (1, "/use_when", json!("Anything.")),
             (1, "/steps/0/prompt", json!("All of it, as the title.")),
             (
@@ -624,10 +625,8 @@ mod tests {
 
     fn harmless() -> Vec<(usize, &'static str, Value)> {
         vec![
-            (0, "/name", json!("Start my agent")),
             (0, "/icon", json!("alarm")),
             (0, "/trigger/chord", json!("Ctrl+Alt+Z")),
-            (1, "/name", json!("New task")),
             (1, "/layout", json!({"ai": {"x": 5, "y": 6}})),
             (2, "/enabled", json!(false)),
         ]
@@ -656,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_that_runs_or_sends_elsewhere_goes_off() {
+    fn an_update_of_more_than_the_icon_goes_off() {
         let cat = catalogue();
         let mine = all_on(take(&VoiceActions::default(), &cat));
         let update = |(i, at, v): (usize, &str, Value), off: bool| {
@@ -678,8 +677,8 @@ mod tests {
         update((0, "/trigger", meeting()), true);
         let cat = with(&cat, 1, "/trigger", meeting());
         let mine = all_on(take(&VoiceActions::default(), &cat));
-        let named = with(&cat, 1, "/name", json!("New task"));
-        assert!(!take(&mine, &named).items[1].enabled);
+        let drawn = with(&cat, 1, "/icon", json!("alarm"));
+        assert!(!take(&mine, &drawn).items[1].enabled);
         // One that no longer starts after a meeting loses that trigger.
         let held = with(&cat, 1, "/trigger", json!({"kind": "hold", "chord": ""}));
         for incoming in [from_server(&mine, &held), read(&export(&held)).unwrap()] {

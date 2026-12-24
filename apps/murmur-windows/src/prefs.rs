@@ -348,7 +348,7 @@ pub const RUNS_PROGRAM: &str = "Runs a program on this PC: arrives off";
 pub const RUNS_AFTER_MEETINGS: &str = "Runs by itself after your meetings: arrives off";
 /// And when a saved one that is on would be replaced.
 const REPLACING_IS_OFF: &str = "replacing switches yours off";
-/// One that now runs or sends elsewhere (D224).
+/// One that differs in more than its icon, shortcut or layout (D224).
 pub const CHECK_IT: &str = "Replacing switches yours off: check it first";
 /// An update of a plugin from the server that was changed here (D224).
 pub const UNDOES_EDITS: &str = "Replaces your changes";
@@ -889,8 +889,8 @@ impl Prefs {
     /// an added one that runs a program arrives off; one whose shortcut is
     /// taken arrives off with none; one that is on but can't run yet (a
     /// phone plugin has no shortcut) arrives off, as a save would (D139). A
-    /// replaced one keeps this PC's shortcut, and its switch unless it now
-    /// runs or sends elsewhere (core's `merge`).
+    /// replaced one keeps this PC's shortcut, and its switch when nothing else
+    /// but its icon or layout changed (core's `merge`).
     pub fn import_plugins(
         &mut self,
         incoming: &VoiceActions,
@@ -1268,8 +1268,8 @@ mod tests {
     }
 
     /// D224, the ticket's rules on this PC: off on arrival, off again when
-    /// what runs or where it sends changes (by a file too), a word about
-    /// edits, and none for one that is up to date.
+    /// more than its icon changes (by a file too), a word about edits, and
+    /// none for one that is up to date.
     #[cfg(feature = "webhook")]
     #[test]
     fn a_plugin_from_the_server_arrives_off_and_says_what_an_update_does() {
@@ -1307,8 +1307,14 @@ mod tests {
         assert_eq!(p.server_rows(&first)[0]["note"], ADDED);
 
         let named = cat(hook("in?token=abc123").replace(r#""name":"va_h""#, r#""name":"Notes""#));
+        let drawn = r#""name":"va_h","icon":"alarm""#;
+        let drawn = cat(hook("in?token=abc123").replace(r#""name":"va_h""#, drawn));
         let moved = cat(hook("in?token=other"));
-        for (new, note, stays_on) in [(&named, "", true), (&moved, CHECK_IT, false)] {
+        for (new, note, stays_on) in [
+            (&drawn, "", true),
+            (&named, CHECK_IT, false),
+            (&moved, CHECK_IT, false),
+        ] {
             let mut p = p.clone();
             p.voice_actions.items[0].enabled = true;
             assert_eq!(p.server_rows(new)[0]["note"], note);
@@ -1325,9 +1331,10 @@ mod tests {
         p.voice_actions.items[0].name = "Mine".into();
         p.voice_actions.items[0].enabled = true;
         assert_eq!(p.server_rows(&first)[0]["note"], ADDED);
-        assert_eq!(p.server_rows(&named)[0]["note"], UNDOES_EDITS);
         let both = format!("{UNDOES_EDITS}. {CHECK_IT}");
         assert_eq!(p.server_rows(&moved)[0]["note"], both);
+        p.voice_actions.items[0].enabled = false;
+        assert_eq!(p.server_rows(&moved)[0]["note"], UNDOES_EDITS);
     }
 
     #[cfg(feature = "webhook")]

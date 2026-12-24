@@ -68,7 +68,7 @@ data class PluginField(val name: String, val hint: String = "", val contact: Boo
  * One plugin of a plugins file in the import preview ([Plugins.importPreview]). [match] is `new`,
  * `same_id` (an update of a saved one) or `same_name` ([existingName], another id); [choices] ⊂
  * `add`, `replace`, `keep_both`, `skip`, the default first. [problem] = it won't run here (imported anyway).
- * [switchesOff] = a replace turns off the saved one, which is on: it now runs or sends elsewhere (D224).
+ * [switchesOff] = a replace turns off the saved one, which is on: more than its icon changed (D224).
  * [undoesEdits] = a replace undoes changes made here to a plugin from the server. [plugin] = the plugin itself.
  */
 data class ImportRow(
