@@ -77,6 +77,12 @@ pub fn read(text: &str) -> Result<VoiceActions, String> {
         return Err(NEWER.into());
     }
     let refused = |e: String| format!("The plugins in this file can't be imported: {e}");
+    // Saved with the server's copy, or sent to the page, it is a few levels
+    // deeper, and JSON that is too deep (128) can't be read back.
+    let deeper = format!("[[[[[[[[{text}]]]]]]]]");
+    if serde_json::from_str::<Value>(&deeper).is_err() {
+        return Err(refused("they are nested too deep".into()));
+    }
     let mut va: VoiceActions = serde_json::from_value(block.clone())
         .map_err(|e| format!("The plugins in this file can't be read: {e}"))?;
     if let Some(a) = va.items.iter().find(|a| a.steps.len() > MAX_STEPS) {
@@ -472,6 +478,17 @@ mod tests {
         }
         // Auto's own id (D170): the apps would take the plugin for it.
         assert!(read(&file("auto", chain(1))).unwrap_err().contains("id"));
+        // Saved and sent to the page it is some levels deeper than in the file.
+        let nested = |n: usize| {
+            let deep: Value =
+                serde_json::from_str(&format!("{}{}", "[".repeat(n), "]".repeat(n))).unwrap();
+            read(&file(
+                "va_1",
+                vec![json!({"id": "0", "kind": "x", "deep": deep})],
+            ))
+        };
+        assert!(nested(100).is_ok());
+        assert!(nested(119).unwrap_err().contains("nested"));
     }
 
     #[test]
