@@ -21,7 +21,8 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`], [`KeyStore::record_client`] /
+//! [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
+//! [`KeyStore::revoke_signed_in`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::BTreeMap;
@@ -75,6 +76,12 @@ pub struct Key {
 impl Key {
     pub fn active(&self) -> bool {
         self.revoked.is_none()
+    }
+
+    /// An active key made by AI key sign-in (D220). The record says so, not
+    /// the name: an admin may call a key `signin-x` too.
+    pub fn active_sign_in(&self) -> bool {
+        self.active() && !self.admin && self.device.is_some()
     }
 }
 
@@ -503,6 +510,20 @@ impl KeyStore {
     pub fn revoke_id(&self, id: &str, force: bool) -> Result<KeyRef, KeyError> {
         let find = |keys: &[Key]| keys.iter().position(|k| k.active() && k.id == id);
         self.revoke_where(force, find, || format!("no active key with id {id:?}"))
+    }
+
+    /// Revoke every key [`Key::active_sign_in`] at the time of the write, and say
+    /// how many that were. Open connections keep running, as in
+    /// [`KeyStore::revoke`].
+    pub fn revoke_signed_in(&self) -> Result<usize, KeyError> {
+        self.write_locked(|keys| {
+            let mut n = 0;
+            for k in keys.keys.iter_mut().filter(|k| k.active_sign_in()) {
+                k.revoked = Some(now_s());
+                n += 1;
+            }
+            Ok(n)
+        })
     }
 
     fn revoke_where(
