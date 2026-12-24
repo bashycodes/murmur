@@ -92,19 +92,26 @@ fn stretches(frames: &[u8]) -> Vec<Stretch> {
 }
 
 impl Speakers {
-    /// `None` = fewer than two voices: nothing to tell apart, so nothing is
-    /// cut and the track stays Others.
+    /// `None` = no two voices to name: nothing is cut, and the track stays
+    /// Others. A piece between two cuts can have no clear voice, so the
+    /// labels are tried on those first.
     pub fn new(frames: Vec<u8>) -> Option<Speakers> {
         let turns = stretches(&frames);
         let own = turns.iter().fold(0, |all, s| all | 1 << s.voice);
         // Between the two, in the silence if there is one.
         let cut = |w: &[Stretch]| (w[0].end + w[1].start) as u64 / 2 * FRAME_MS;
-        let cuts_ms = turns.windows(2).map(cut).collect();
-        (turns.len() > 1).then_some(Speakers {
+        let cuts_ms: Vec<u64> = turns.windows(2).map(cut).collect();
+        let end = frames.len() as u64 * FRAME_MS;
+        let s = Speakers {
             frames,
             own,
             cuts_ms,
-        })
+        };
+        let starts = std::iter::once(&0).chain(&s.cuts_ms);
+        let pieces = starts.zip(s.cuts_ms.iter().chain([&end]));
+        let named = pieces.filter_map(|(a, b)| s.voice(*a, *b));
+        let named = named.fold(0u8, |all, v| all | 1 << v);
+        (named.count_ones() > 1).then_some(s)
     }
 
     /// Where the speaker changes, in samples.
@@ -116,10 +123,10 @@ impl Speakers {
     /// The speaker of each piece, numbered by who speaks first. A piece no
     /// voice clearly has (half of its speech, and more than any other) gets
     /// none, and nobody gets one if that leaves a single speaker.
-    pub fn label(&self, pieces: &[Segment]) -> Vec<Option<u8>> {
+    pub fn label<'a>(&self, pieces: impl IntoIterator<Item = &'a Segment>) -> Vec<Option<u8>> {
         let mut order: Vec<usize> = Vec::new();
         let labels: Vec<Option<u8>> = pieces
-            .iter()
+            .into_iter()
             .map(|p| {
                 let voice = self.voice(p.start_ms, p.end_ms)?;
                 if !order.contains(&voice) {
@@ -130,7 +137,7 @@ impl Speakers {
             })
             .collect();
         if order.len() < 2 {
-            return vec![None; pieces.len()];
+            return vec![None; labels.len()];
         }
         labels
     }
@@ -229,6 +236,16 @@ mod tests {
         ] {
             assert_eq!(Speakers::new(t), None);
         }
+        // Two at once all the time B speaks, so B is nowhere clear.
+        let t = track(&[
+            (A, 6_000),
+            (A | B, 3_000),
+            (B, 200),
+            (A | B, 2_000),
+            (A, 900),
+        ]);
+        assert_eq!(stretches(&t).len(), 2);
+        assert_eq!(Speakers::new(t), None);
         // Two voices, but only one of them has words.
         let s = Speakers::new(track(&[(A, 3_000), (B, 3_000)])).unwrap();
         assert_eq!(s.label(&[piece(0, 1_000), piece(1_000, 2_900)]), [None; 2]);

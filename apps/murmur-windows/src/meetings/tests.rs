@@ -1638,6 +1638,18 @@ fn no_model_a_failure_or_one_voice_leave_the_others_as_they_were() {
     assert_eq!(seen("onevoice", Some(one)), before);
 }
 
+/// A noise the model takes for one more voice has no words, so one person
+/// is still all there is on the call.
+#[test]
+fn a_noise_heard_as_a_voice_is_no_speaker() {
+    let r = rig("speakernoise", false);
+    r.hear(hears(&[(4, 8_000), (2, 4_000), (4, 7_000)]));
+    r.script(["me", "first", "", "second"].map(|t| said(Some("en"), t)));
+    let m = r.three_on_the_call();
+    let who: Vec<String> = m.turns.iter().map(|t| t.who()).collect();
+    assert_eq!(who, ["Me", "Others", "Others"], "{:?}", m.turns);
+}
+
 /// D215 with D223: a turn redone in the meeting's language keeps its speaker.
 #[test]
 fn a_redone_turn_keeps_its_speaker() {
