@@ -580,13 +580,20 @@ pub(super) fn dev_cloud_set_custom_key(
 ) -> Result<KeyState, String> {
     let key = credentials::normalize_key(&key)?;
     // D121: the key goes only to the address it was typed (and tested) with.
-    edit_cloud(&app, &state, |d| {
-        crate::openrouter::bind_custom_key(d, &base_url, now_unix_ms())
-    })?;
-    credentials::store_custom_key(&*state.creds, &key)?;
-    if let Some(r) = state.router.get() {
-        r.load_cloud_keys(&*state.creds);
-    }
+    let dev = state.prefs.read().unwrap().developer.clone();
+    crate::openrouter::save_custom_key(
+        dev,
+        &base_url,
+        now_unix_ms(),
+        |d| save_cloud(&app, &state, d),
+        || {
+            credentials::store_custom_key(&*state.creds, &key)?;
+            if let Some(r) = state.router.get() {
+                r.load_cloud_keys(&*state.creds);
+            }
+            Ok(())
+        },
+    )?;
     let dev = state.prefs.read().unwrap().developer.clone();
     refresh_debug_secrets(&state, &dev);
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))

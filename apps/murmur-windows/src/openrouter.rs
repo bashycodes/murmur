@@ -311,6 +311,32 @@ pub fn bind_custom_key(dev: &mut DevSettings, base_url: &str, now_ms: u64) -> Re
     Ok(())
 }
 
+/// A key typed for `base_url` (`store` saves it) and that address, in `dev`.
+/// Saved twice, so that no key is ever allowed at an address it isn't for, and
+/// one save that fails or a crash loses none: first the address with no key
+/// allowed there, then the key in place of the old one, then the yes for both.
+/// A key that can't be stored leaves the old one with its own server (D228).
+pub fn save_custom_key(
+    mut dev: DevSettings,
+    base_url: &str,
+    now_ms: u64,
+    save: impl Fn(DevSettings) -> Result<(), String>,
+    store: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let was = dev.clone();
+    bind_custom_key(&mut dev, base_url, now_ms)?;
+    let mut unbound = dev.clone();
+    let cc = &mut unbound.cloud.custom_cleanup;
+    (cc.consent_host, cc.consent_at_ms) = Default::default();
+    (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+    save(unbound)?;
+    if let Err(e) = store() {
+        let _ = save(was); // `e` is what the person can act on
+        return Err(e);
+    }
+    save(dev)
+}
+
 /// `dev_or_set_stt`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -1065,6 +1091,44 @@ mod tests {
             false, true, cc, a
         ));
         assert!(bind_custom_key(&mut d, "not a url", 12).is_err());
+    }
+
+    #[test]
+    fn a_new_key_and_the_old_one_never_meet_the_others_address() {
+        let (old_at, new_at) = ("https://old.example.lan", "http://10.0.0.5:4000");
+        for full in [false, true] {
+            let mut d = dev();
+            bind_custom_key(&mut d, old_at, 7).unwrap();
+            let on_disk = std::cell::RefCell::new((d.clone(), "old"));
+            let check = || {
+                let (d, key) = &*on_disk.borrow();
+                let elsewhere = if *key == "old" { new_at } else { old_at };
+                let cc = &d.cloud.custom_cleanup;
+                assert!(!cc.saved_key_allowed_for(elsewhere), "{key}: {cc:?}");
+            };
+            let save = |d| {
+                on_disk.borrow_mut().0 = d;
+                check();
+                Ok(())
+            };
+            let store = || {
+                if full {
+                    return Err("the disk is full".into());
+                }
+                on_disk.borrow_mut().1 = "new";
+                check();
+                Ok(())
+            };
+            let r = save_custom_key(d, new_at, 8, save, store);
+            assert_eq!(r.is_err(), full);
+            // The key that is there works where it belongs.
+            let at = if full { old_at } else { new_at };
+            let cc = &on_disk.borrow().0.cloud.custom_cleanup;
+            assert!(
+                cc.saved_key_allowed_for(at) && cc.stt_consent_ok(),
+                "{cc:?}"
+            );
+        }
     }
 
     #[test]
