@@ -19,16 +19,21 @@
 //! * a chunk reaching `max_ms` without a cut is closed at its longest
 //!   pause (else its quietest frame) by [`split_long`], never mid-word
 //!   when there is any pause;
-//! * audio with no speech is never transcribed: once `max_ms` of it is
-//!   buffered, all but the last second is dropped.
+//! * a cut that would leave only scraps of speech (under 200 ms on end,
+//!   which the engines refuse as key taps) is not made: a scrap goes with
+//!   the speech after it, when that follows within [`SCRAP_JOIN`];
+//! * audio with no speech is never transcribed: once `max_ms` is buffered,
+//!   all but the last second before the speech is dropped.
 //!
-//! A segment's times are the speech inside its chunk (whole-chunk VAD
-//! frame flags), in ms from the start of the recording.
+//! A segment starts at the first clear speech in its chunk and ends with the
+//! last run (whole-chunk VAD), in ms from the start of the recording. A
+//! scrap does not move the start: typing looks the same as a quiet word.
 //!
 //! Push-based so it serves both a file ([`transcribe_pcm`]) and a live
 //! recording (Notetaker, call capture): `push` blocks while a chunk is
 //! transcribed, so a live shell feeds it from a worker thread.
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -38,6 +43,11 @@ use crate::config::{SessionConfig, SAMPLE_RATE};
 use crate::segment::{split_long, SegmentParams, Segmenter, RECOMMENDED_PAUSE_MS};
 use crate::vad::{self, FRAME};
 use crate::{CommitResult, CommitStatus, MurmurCore};
+
+/// D219: a scrap of speech is sent with the speech after it when no gap on
+/// the way is longer. Measured on a quiet Hebrew sentence that was all
+/// scraps: 2.9 s between two of them, 4.1 s from the last to clear speech.
+const SCRAP_JOIN: usize = 5 * SAMPLE_RATE;
 
 /// Chunking settings. Defaults: 800 ms pauses, chunks of 8-30 s (Whisper's
 /// window is 30 s; longer chunks keep more context than dictation's 4 s).
@@ -80,6 +90,10 @@ pub struct Segment {
     /// Start / end of the speech, ms from the start of the recording.
     pub start_ms: u64,
     pub end_ms: u64,
+    /// Start of the audio sent for this chunk, ms (not in the JSON): quiet
+    /// words can come ahead of `start_ms`.
+    #[serde(skip)]
+    pub from_ms: u64,
     /// The chunk's `final_text` (empty only with `error`).
     pub text: String,
     /// Language the engine reported for this chunk.
@@ -243,6 +257,7 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
                 pause_ms: params.pause_ms,
                 min_ms: params.min_ms,
                 soft_max_ms: params.soft_max_ms.min(params.max_ms),
+                scraps_max_ms: None,
             }),
             params,
             max_samples,
@@ -294,8 +309,7 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
         // the cap, however large the caller's block is.
         for piece in pcm.chunks(FRAME * 10) {
             self.check_cancel()?;
-            let f: Vec<f32> = piece.iter().map(|&s| s as f32 / 32768.0).collect();
-            self.seg.push(&f);
+            self.seg.push(&to_f32(piece));
             self.buf.extend_from_slice(piece);
             self.drain(&mut out)?;
         }
@@ -308,11 +322,8 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
         let mut out = Vec::new();
         self.check_cancel()?;
         let end = self.buf_start + self.buf.len();
-        if self.speech_in_buffer() {
-            self.close_at(end, &mut out)?;
-        } else {
-            self.drop_to(end);
-        }
+        self.close_at(end, &mut out)?;
+        self.drop_to(end);
         Ok(out)
     }
 
@@ -337,47 +348,78 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
                 self.close_at(cut, out)?;
             }
         }
-        if self.buf.len() >= self.max_samples {
-            if !self.speech_in_buffer() {
-                // Silence: drop all but the last second (a speech run
-                // starting there is not confirmed yet).
-                let keep = SAMPLE_RATE.min(self.buf.len());
-                self.drop_to(self.buf_start + self.buf.len() - keep);
-            } else {
-                let f: Vec<f32> = self.buf.iter().map(|&s| s as f32 / 32768.0).collect();
-                let pieces = split_long(&f, self.buf.len() - 1);
-                let first = pieces.first().map_or(self.buf.len(), |r| r.end);
-                self.close_at(self.buf_start + first, out)?;
+        if self.buf.len() < self.max_samples {
+            return Ok(());
+        }
+        let end = self.buf_start + self.buf.len();
+        if !self.speech_in_buffer() {
+            // Silence: a run starting in the last second is not confirmed yet.
+            self.drop_to(end - SAMPLE_RATE.min(self.buf.len()));
+            return Ok(());
+        }
+        let runs = self.runs(end);
+        let frames = self.buf.len().div_ceil(FRAME);
+        let first = first_speech(&runs, frames) * FRAME;
+        let clear = vad::clear_run(&runs).map_or(frames, |r| r.start) * FRAME;
+        let excess = if first >= 2 * SAMPLE_RATE {
+            // All but a second of what comes before the speech.
+            first - SAMPLE_RATE
+        } else {
+            // Scraps all the way (typing): only the last can be its start.
+            clear.saturating_sub(SCRAP_JOIN)
+        };
+        if excess >= SAMPLE_RATE {
+            self.drop_to(self.buf_start + excess);
+        } else {
+            let f = to_f32(&self.buf);
+            let mut at = 0;
+            while at < f.len() && vad::clear_run(&self.runs(self.buf_start + at)).is_none() {
+                let pieces = split_long(&f[at..], f.len() - at - 1);
+                at += pieces.first().map_or(f.len() - at, |r| r.end);
             }
+            self.close_at(self.buf_start + at, out)?;
         }
         Ok(())
+    }
+
+    /// Speech runs of `buf_start..at`, in frames from `buf_start`.
+    fn runs(&self, at: usize) -> Vec<Range<usize>> {
+        vad::runs(&to_f32(&self.buf[..at - self.buf_start]))
     }
 
     fn drop_to(&mut self, at: usize) {
         let n = at - self.buf_start;
         self.buf.drain(..n);
         self.buf_start = at;
+        self.seg.start_piece(at);
     }
 
-    /// Transcribe `buf_start..at` as one chunk and drop it.
+    /// Transcribe `buf_start..at` as one chunk and drop it. With only scraps
+    /// in it (after a forced cut, say), which the engine would refuse
+    /// ([`vad::Speech::only_taps`]), it stays open instead.
     fn close_at(&mut self, at: usize, out: &mut Vec<Segment>) -> Result<(), MeetingError> {
-        let start = self.buf_start;
-        let n = at - start;
-        let chunk = &self.buf[..n];
-        let f: Vec<f32> = chunk.iter().map(|&s| s as f32 / 32768.0).collect();
-        let flags = vad::frame_flags(&f);
-        let first = flags.iter().position(|&b| b);
-        let Some(first) = first else {
-            self.drop_to(at);
+        // Scraps a cut was skipped for, too far from the speech after all.
+        let runs = self.runs(at);
+        let near = first_speech(&runs, (at - self.buf_start).div_ceil(FRAME));
+        let skipped = self.seg.skipped_cut();
+        let far = |r: &&Range<usize>| r.end <= near && self.buf_start + r.end * FRAME <= skipped;
+        if let Some(r) = runs.iter().rfind(far) {
+            self.drop_to(self.buf_start + r.end * FRAME);
+        }
+        let runs = self.runs(at);
+        let Some(first) = vad::clear_run(&runs) else {
             return Ok(());
         };
-        let last = flags.iter().rposition(|&b| b).unwrap_or(first);
-        let r = self.engine.transcribe_chunk(chunk, &self.cfg);
+        let last = runs.last().unwrap_or(first).end;
+        let start = self.buf_start;
+        let n = at - start;
+        let r = self.engine.transcribe_chunk(&self.buf[..n], &self.cfg);
         self.check_cancel()?;
         let ms = |s: usize| (s * 1000 / SAMPLE_RATE) as u64;
         let seg = Segment {
-            start_ms: ms(start + first * FRAME),
-            end_ms: ms(start + ((last + 1) * FRAME).min(n)),
+            start_ms: ms(start + first.start * FRAME),
+            end_ms: ms(start + (last * FRAME).min(n)),
+            from_ms: ms(start),
             text: r.final_text.trim().to_string(),
             language: r.language.clone(),
             engine: r.route.as_ref().map(|x| x.engine.clone()),
@@ -412,6 +454,24 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
         }
         Ok(())
     }
+}
+
+fn to_f32(pcm: &[i16]) -> Vec<f32> {
+    pcm.iter().map(|&s| s as f32 / 32768.0).collect()
+}
+
+/// Where the first clear speech of a chunk starts (`end` = none yet),
+/// counting the scraps before it with no gap over [`SCRAP_JOIN`].
+fn first_speech(runs: &[Range<usize>], end: usize) -> usize {
+    let clear = vad::clear_run(runs).map_or(end, |r| r.start);
+    let mut start = clear;
+    for r in runs.iter().rev().filter(|r| r.start < clear) {
+        if (start - r.end) * FRAME > SCRAP_JOIN {
+            break;
+        }
+        start = r.start;
+    }
+    start
 }
 
 /// The whole transcript of a job.
@@ -623,6 +683,97 @@ mod tests {
         assert!(tr.segments[0].start_ms.abs_diff(spans[0].0) <= 60);
         assert!(tr.segments[1].start_ms.abs_diff(spans[2].0) <= 60);
         assert!(tr.segments[1].end_ms.abs_diff(spans[3].1) <= 60);
+    }
+
+    /// D219: silence, two 60 ms scraps of a quiet first word, a pause, then
+    /// the rest of the sentence. A cut at that pause would leave a piece the
+    /// engine refuses as key taps.
+    #[test]
+    fn a_scrap_too_short_to_transcribe_goes_with_the_speech_after_it() {
+        let (spans, pcm) = recording(&[(20_000, 60), (100, 60), (1500, 12_000)]);
+        let (m, tr) = run(&pcm, 640);
+        assert_eq!(tr.segments.len(), 1, "{tr:?}");
+        // Sent from a second before the scrap to the pause after the rest.
+        let sent = m.calls.lock().unwrap()[0].0;
+        assert!((13_720 * S / 1000..=16 * S).contains(&sent), "{sent}");
+        // It can be a key tap too: it does not move the start.
+        let s = &tr.segments[0];
+        assert!(s.start_ms.abs_diff(spans[2].0) <= 60, "{s:?}");
+        assert!(s.end_ms.abs_diff(spans[2].1) <= 60, "{s:?}");
+        assert_eq!(tr, run(&pcm, 160_000).1);
+    }
+
+    #[test]
+    fn a_tap_long_before_speech_does_not_go_with_it() {
+        for (gap, silence) in [(20_000, 10_000), (12_000, 6_000)] {
+            let (spans, pcm) = recording(&[(gap, 60), (silence, 8_000)]);
+            let (m, tr) = run(&pcm, 640);
+            assert_eq!(tr.segments.len(), 1, "{tr:?}");
+            let start = tr.segments[0].start_ms;
+            assert!(start.abs_diff(spans[1].0) <= 60, "{start} vs {spans:?}");
+            let sent = m.calls.lock().unwrap()[0].0;
+            assert!(sent <= (silence + 8_500) * S / 1000, "{sent}");
+        }
+    }
+
+    /// Typing up to the first word: neither the start time nor the cuts move.
+    #[test]
+    fn typing_before_speech_does_not_move_its_start_or_split_it() {
+        let mut bursts = vec![(1000, 60)];
+        bursts.extend([(270, 60)].repeat(60));
+        bursts.extend([(500, 5_000), (400, 5_000), (5000, 9_000)]);
+        let (spans, pcm) = recording(&bursts);
+        let (_, tr) = run(&pcm, 640);
+        assert_eq!(tr.segments.len(), 2, "{tr:?}");
+        for (s, k) in tr.segments.iter().zip([61, 63]) {
+            assert!(s.start_ms.abs_diff(spans[k].0) <= 60, "{s:?} vs {spans:?}");
+        }
+    }
+
+    #[test]
+    fn a_quiet_start_at_the_end_of_a_full_buffer_is_kept() {
+        let (spans, pcm) = recording(&[(28_500, 60), (140, 60), (540, 60), (640, 10_000)]);
+        let (m, tr) = run(&pcm, 640);
+        assert_eq!(tr.segments.len(), 1, "{tr:?}");
+        let start = tr.segments[0].start_ms;
+        assert!(start.abs_diff(spans[3].0) <= 60, "{start} vs {spans:?}");
+        assert!(m.calls.lock().unwrap()[0].0 >= 11_500 * S / 1000);
+    }
+
+    #[test]
+    fn a_forced_cut_never_leaves_only_a_scrap() {
+        // The longest pause of the first 30 s comes right after a scrap.
+        let (spans, pcm) = recording(&[(1000, 60), (2000, 14_000), (150, 30_000)]);
+        let (m, tr) = run(&pcm, 640);
+        let first = &tr.segments[0];
+        assert!(first.start_ms.abs_diff(spans[1].0) <= 60, "{first:?}");
+        let sent = m.calls.lock().unwrap()[0].0;
+        assert!(sent.abs_diff(17_135 * S / 1000) <= 2 * FRAME, "{sent}");
+    }
+
+    #[test]
+    fn typing_through_a_silent_meeting_is_not_transcribed() {
+        let mut bursts = vec![(1000, 40)];
+        bursts.extend([(300, 60), (300, 60), (1200, 60)].repeat(40));
+        let (_, pcm) = recording(&bursts);
+        let (m, _) = run(&pcm, S);
+        assert_eq!(m.calls.lock().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_pause_that_goes_on_after_finish_is_no_new_piece() {
+        // The pause's cut falls before the end `finish` already sent.
+        let (m, mut t) = (Arc::new(Mock::default()), Vec::new());
+        let mut job = MeetingTranscriber::new(
+            m.clone(),
+            &SessionConfig::default(),
+            MeetingParams::default(),
+        );
+        t.extend(job.push(&[voiced(10_000), quiet(500)].concat()).unwrap());
+        t.extend(job.finish().unwrap());
+        t.extend(job.push(&quiet(1_000)).unwrap());
+        t.extend(job.finish().unwrap());
+        assert_eq!((t.len(), m.calls.lock().unwrap().len()), (1, 1));
     }
 
     #[test]

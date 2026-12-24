@@ -16,6 +16,13 @@
 //!   pause is cut in the middle of the longest gap of at least 200 ms
 //!   that started in the last 5 s, if any. Without such a gap it keeps
 //!   growing (a word is never cut).
+//! * **Scraps.** A cut that would leave a piece with no speech run of
+//!   200 ms, judged on that piece alone, is not made (D219: `min_ms` counts
+//!   the silence before a scrap too, and alone it often decodes to nothing).
+//!   The scrap goes with the next piece, whose lengths count from that cut,
+//!   so every other cut stays where it was. In a dictation this ends once
+//!   the piece is `scraps_max_ms` long: decoded only at commit, minutes of
+//!   quiet speech could take longer than the phone waits.
 //!
 //! The cuts are a pure function of the audio: the detector sees one
 //! sample at a time, so push chunking, drain timing and decode speed
@@ -38,6 +45,8 @@ pub const RECOMMENDED_PAUSE_MS: u32 = 800;
 pub const DEFAULT_MIN_MS: u32 = 4000;
 /// Default `segment_soft_max_ms`.
 pub const DEFAULT_SOFT_MAX_MS: u32 = 20_000;
+/// `scraps_max_ms` of a dictation.
+const SCRAPS_MAX_MS: u32 = 30_000;
 /// Pauses below this are never configured (raised to it).
 pub const MIN_PAUSE_MS: u32 = 200;
 /// Shortest gap the soft max may cut in.
@@ -52,6 +61,9 @@ pub struct SegmentParams {
     pub pause_ms: u32,
     pub min_ms: u32,
     pub soft_max_ms: u32,
+    /// A piece this long is cut even if it holds only scraps (`None` = never:
+    /// a meeting drops them itself, `crate::meeting`).
+    pub scraps_max_ms: Option<u32>,
 }
 
 impl SegmentParams {
@@ -62,6 +74,7 @@ impl SegmentParams {
             pause_ms: pause_ms.max(MIN_PAUSE_MS),
             min_ms: cfg.segment_min_ms.unwrap_or(DEFAULT_MIN_MS),
             soft_max_ms: cfg.segment_soft_max_ms.unwrap_or(DEFAULT_SOFT_MAX_MS),
+            scraps_max_ms: Some(SCRAPS_MAX_MS),
         })
     }
 }
@@ -73,12 +86,17 @@ pub struct Segmenter {
     pause_frames: u64,
     min_samples: usize,
     soft_max_samples: usize,
+    scraps_max_samples: usize,
     /// Samples fed so far.
     fed: usize,
-    /// First sample of the open segment (the last cut, or 0).
+    /// First sample of the open segment (the last cut, made or skipped, or 0).
     open_start: usize,
     /// `vad.speech_end()` before the current frame.
     last_speech_end: u64,
+    /// First sample of the open piece (the last cut made, or 0).
+    piece_start: usize,
+    /// The last cut not made because it would leave only scraps.
+    skipped: usize,
     /// Completed gaps between speech runs, `(start, end)` frames, recent.
     gaps: VecDeque<(u64, u64)>,
     cuts: Vec<usize>,
@@ -92,9 +110,12 @@ impl Segmenter {
             pause_frames: p.pause_ms.div_ceil(FRAME_MS) as u64,
             min_samples: ms(p.min_ms),
             soft_max_samples: ms(p.soft_max_ms.max(p.min_ms)),
+            scraps_max_samples: p.scraps_max_ms.map_or(usize::MAX, ms),
             fed: 0,
             open_start: 0,
             last_speech_end: 0,
+            piece_start: 0,
+            skipped: 0,
             gaps: VecDeque::new(),
             cuts: Vec::new(),
         }
@@ -113,6 +134,16 @@ impl Segmenter {
     /// All cuts so far: strictly increasing sample indices.
     pub fn cuts(&self) -> &[usize] {
         &self.cuts
+    }
+
+    /// The caller dropped the audio before `at`: the open piece starts there.
+    pub(crate) fn start_piece(&mut self, at: usize) {
+        self.piece_start = at;
+    }
+
+    /// The last cut not made because it would leave only scraps (0 = none).
+    pub(crate) fn skipped_cut(&self) -> usize {
+        self.skipped
     }
 
     /// Samples fed so far.
@@ -185,7 +216,15 @@ impl Segmenter {
 
     fn cut(&mut self, at: usize) {
         debug_assert!(at > self.open_start && at <= self.fed);
-        self.cuts.push(at);
+        let frame = |s: usize| (s / FRAME) as u64;
+        let runs = self.vad.runs_between(frame(self.piece_start), frame(at));
+        let long = at.saturating_sub(self.piece_start) >= self.scraps_max_samples;
+        if long || vad::clear_run(&runs).is_some() {
+            self.cuts.push(at);
+            self.piece_start = at;
+        } else {
+            self.skipped = at;
+        }
         self.open_start = at;
         self.gaps.clear();
     }
@@ -613,6 +652,7 @@ mod tests {
             pause_ms: pause,
             min_ms: DEFAULT_MIN_MS,
             soft_max_ms: DEFAULT_SOFT_MAX_MS,
+            scraps_max_ms: Some(SCRAPS_MAX_MS),
         }
     }
 
@@ -620,6 +660,67 @@ mod tests {
         let mut s = Segmenter::new(p);
         s.push(pcm);
         s.cuts().to_vec()
+    }
+
+    /// D219: 4 s of silence, a scrap of a quiet first word, a pause, the rest.
+    #[test]
+    fn a_piece_never_holds_only_a_scrap() {
+        let mut pcm = quiet(4000, 7);
+        pcm.extend(voiced(120, 0.2));
+        pcm.extend(quiet(1000, 8));
+        let scrap_only = pcm.len();
+        pcm.extend(voiced(5000, 0.2));
+        pcm.extend(quiet(1000, 9));
+        let mut s = Segmenter::new(params(800));
+        s.push(&pcm);
+        assert_eq!(s.cuts().len(), 1, "{:?}", s.cuts());
+        assert!(s.cuts()[0] > scrap_only, "{:?}", s.cuts());
+        assert!(s.skipped_cut() > 0 && s.skipped_cut() < scrap_only);
+    }
+
+    /// D219: a dictation of short quiet runs only, 4.5 s apart, is not kept
+    /// for the commit whole: it is cut at the first pause after 30 s.
+    #[test]
+    fn a_dictation_of_only_scraps_is_cut_after_30_s() {
+        let pcm = utterance(&[(100, 4400); 10]);
+        let cuts = cuts_bulk(&pcm, params(800));
+        assert_eq!(cuts.len(), 1, "{cuts:?}");
+        // The eighth pause: 300 ms + 7 x 4.5 s + the run + half the pause.
+        assert!(cuts[0].abs_diff(32_300 * S / 1000) <= 3 * FRAME, "{cuts:?}");
+        let meeting = SegmentParams {
+            scraps_max_ms: None,
+            ..params(800)
+        };
+        assert!(cuts_bulk(&pcm, meeting).is_empty());
+    }
+
+    /// D219: clear speech too short for a cut of its own, then a silence
+    /// longer than the detector's 30 s, then a tap: the text does not wait.
+    #[test]
+    fn a_piece_keeps_its_clear_speech_through_a_long_silence() {
+        let pcm = utterance(&[(2500, 37_000), (100, 1000)]);
+        let cuts = cuts_bulk(&pcm, params(800));
+        assert_eq!(cuts.len(), 1, "{cuts:?}");
+    }
+
+    /// D219: a meeting drops long silence, so the engine gets less audio than
+    /// the last cut suggests, with a noise floor of its own. A word clear in
+    /// that piece must not count as a scrap (its speech would be held back
+    /// and lost in the louder speech after it).
+    #[test]
+    fn a_piece_is_judged_from_where_the_caller_starts_it() {
+        let cuts = |dropped: bool| {
+            let noisy: Vec<f32> = quiet(25_000, 5).iter().map(|v| v * 8.0).collect();
+            let mut s = Segmenter::new(params(800));
+            s.push(&noisy);
+            if dropped {
+                s.start_piece(noisy.len());
+            }
+            let word = [voiced(100, 0.01), voiced(100, 0.05), voiced(100, 0.01)].concat();
+            s.push(&[quiet(1000, 6), word, quiet(1000, 7)].concat());
+            s.cuts().len()
+        };
+        assert_eq!((cuts(false), cuts(true)), (0, 1));
     }
 
     #[test]
@@ -734,6 +835,7 @@ mod tests {
             (p.min_ms, p.soft_max_ms),
             (DEFAULT_MIN_MS, DEFAULT_SOFT_MAX_MS)
         );
+        assert_eq!(p.scraps_max_ms, Some(30_000));
     }
 
     #[test]

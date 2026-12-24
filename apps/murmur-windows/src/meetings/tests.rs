@@ -1096,7 +1096,9 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     for (h, on_mic) in heard[10..].iter().zip([true, false]) {
         assert_eq!(h.0, ["he"]);
         assert_eq!(h.1 < 220.0, on_mic, "{h:?}");
-        assert!((3_000..=3_900).contains(&h.2), "{h:?}");
+        // From the piece's own start, 600 ms of the pause before it, to
+        // 400 ms after its speech.
+        assert!((3_900..=4_100).contains(&h.2), "{h:?}");
     }
     let redone = |text: &str| m.turns.iter().find(|t| t.text == text).unwrap();
     assert!(redone("תיקון ראשון").start_ms.abs_diff(8_000) <= 300);
@@ -1105,6 +1107,21 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     assert_eq!(redone("תיקון שני").speaker, transcript::Speaker::Others);
     // A redone piece counts once, on the route that redid it.
     assert_eq!((m.routes["remote"], m.routes["local"]), (9, 1));
+}
+
+/// D219: a piece that came back blank (a hum, say) is no part of the piece
+/// after it: forced to one language, an engine can write a word for noise.
+#[test]
+fn a_redo_leaves_out_a_blank_piece_before_it() {
+    let r = rig("redoblank", false);
+    let mut answers = ten_hebrew();
+    answers[1] = said(Some("he"), "");
+    answers[2] = said(Some("en"), "wrong one");
+    let m = r.ten_pieces(answers);
+    assert_eq!(m.turns.len(), 9, "{:?}", m.turns);
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), 11, "{heard:?}");
+    assert!((3_900..=4_100).contains(&heard[10].2), "{:?}", heard[10]);
 }
 
 #[test]
@@ -1346,7 +1363,12 @@ fn a_hebrew_meeting_on_a_real_engine() {
     let wavs = env("MURMUR_MEETING_WAVS");
     let (mic, system) = wavs.split_once(',').unwrap();
     let core = murmur_core::MurmurCore::load_models(&models).unwrap();
-    let engine = Arc::new(RouteTally::new(Arc::new(core), |l| eprintln!("{l}")));
+    let empty = Arc::new(AtomicUsize::new(0));
+    let seen = empty.clone();
+    let engine = Arc::new(RouteTally::new(Arc::new(core), move |l| {
+        eprintln!("{l}");
+        seen.fetch_add(l.ends_with("Empty") as usize, Ordering::SeqCst);
+    }));
     let latin = |pick: &str| {
         let mut cfg = session_config(&crate::prefs::Prefs::default());
         let redo_others = transcript::use_language(&mut cfg, pick);
@@ -1368,4 +1390,5 @@ fn a_hebrew_meeting_on_a_real_engine() {
     let (before, after) = (latin(MIXED), latin(AUTO));
     assert!(before > 0, "the audio does not show the problem");
     assert_eq!(after, 0);
+    assert_eq!(empty.load(Ordering::SeqCst), 0, "pieces without text");
 }
