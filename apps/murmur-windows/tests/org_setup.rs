@@ -889,6 +889,68 @@ fn a_saved_admin_key_stays() {
     assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
 }
 
+/// Typed with its scheme it is still the saved server.
+#[test]
+fn a_scheme_in_the_address_drops_no_saved_key() {
+    let (_d, server, pc) = dirs();
+    let (_ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    let pc = Pc::new(pc);
+    let typed = |scheme: &str, key: &str| ConnectForm {
+        address: format!("{scheme}{}", s.addr),
+        ..s.form(key)
+    };
+    pc.connect(&s.form(ADMIN)).unwrap();
+    pc.connect(&typed("http://", AI_KEY)).unwrap();
+    assert_eq!(pc.prefs().developer.token(), ADMIN);
+    // With https:// the saved key gets as far as the connection, which this
+    // server doesn't have. From https:// to http:// it doesn't go along.
+    let why = |f| pc.connect(&f).unwrap_err().text;
+    assert_ne!(why(typed("https://", "")), "Type your key.");
+    pc.edit(|p| p.developer.server.host = format!("https://{}", s.addr.ip()));
+    assert_ne!(why(typed("wss://", "")), "Type your key.");
+    assert_eq!(why(typed("http://", "")), "Type your key.");
+}
+
+/// The saved AI key goes out with the audio, so an AI server it isn't for gets
+/// no audio either, whatever the setup puts there.
+#[test]
+fn audio_takes_no_key_to_an_ai_server_it_isnt_for() {
+    for f in ["speech", "meetings"] {
+        for (mine, named) in [
+            ("https://mine.example.lan", "https://ai.example.lan"),
+            ("https://10.0.0.5", "http://10.0.0.5:4000"),
+        ] {
+            let (_d, server, pc) = dirs();
+            let s = Server::start(&server, &format!("ai_url = {named:?}"));
+            s.org_setup(&format!(
+                "[engines]\n{f} = \"own_ai\"\n[ai]\nspeech_model = \"m\"\n"
+            ));
+            let pc = Pc::new(pc).with_model();
+            credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine").unwrap();
+            pc.edit(|p| {
+                let dev = &mut p.developer;
+                murmur_windows::openrouter::bind_custom_key(dev, mine, NOW).unwrap();
+                // An older yes to audio there.
+                let at = murmur_router::cloud::custom_server_address(named).unwrap();
+                dev.cloud.custom_cleanup.stt_consent_host = at.host;
+            });
+            let allowed = || {
+                let cc = pc.prefs().developer.cloud.custom_cleanup;
+                assert!(cc.base_url.starts_with(named), "{cc:?}");
+                cc.consent_ok() || cc.stt_consent_ok()
+            };
+            pc.connect(&s.form(ADMIN)).unwrap();
+            assert!(!allowed(), "{f} at {named}, signed in");
+            for again in [false, true] {
+                let done = pc.apply(again).unwrap();
+                assert!(done.notes[0].contains("needs a key"), "{done:?}");
+                assert!(!allowed(), "{f} at {named}, again: {again}");
+            }
+        }
+    }
+}
+
 /// A yes to an unencrypted public address is for that address.
 #[test]
 fn an_unencrypted_public_address_waits_for_its_own_yes() {

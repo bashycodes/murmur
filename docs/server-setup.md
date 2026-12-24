@@ -252,7 +252,8 @@ is already set up finds the same under Settings → Engines → Murmur server �
 * The AI server's address comes from `ai_url`, and people's PCs call it
   directly, so the app shows its name. It doesn't use a plain `http://` one on
   the internet, nor one like `http://localhost:4000`, which only works on the
-  server itself; the page then says so.
+  server itself; the page then says so. An AI key someone saved for another AI
+  server isn't sent to yours: they type the one for yours.
 * The setup is applied once. A later edit reaches new people, and those who
   press *Reset to organization defaults*; nobody else's settings change. An
   entry you removed from the file stays as it is in their app, also after a
@@ -260,7 +261,8 @@ is already set up finds the same under Settings → Engines → Murmur server �
 * If the speech model can't be fetched, correct the file: *Try again* asks for
   it anew.
 * Someone who types an AI key on a PC that has an admin key for this server
-  saved keeps the admin key.
+  saved keeps the admin key, unless the address changed from `https://` to
+  `http://`.
 * The app shows a `folder`'s name and opens it only after a click. A `library`
   model is downloaded from this server and checked.
 * `openrouter` as an engine still asks each person, and needs their own

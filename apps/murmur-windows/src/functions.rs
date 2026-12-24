@@ -287,6 +287,9 @@ pub fn set(
         .iter()
         .any(|g| is_speech(*g) && dev.functions.get(*g) == Some(Engine::OwnAi))
         && !cc.stt_consent_ok()
+        // The router sends the saved key with the audio, and that one goes
+        // only to the host it was typed for (D121).
+        && (cc.consent_ok() || !keys.custom)
     {
         cc.stt_consent_host = cc.host();
         cc.stt_consent_at_ms = now_ms.max(1);
@@ -714,6 +717,31 @@ mod tests {
             pick(&mut p, f, Engine::OwnAi, "").unwrap();
         }
         p
+    }
+
+    /// D121: the saved key goes out with the audio, so a click on the AI
+    /// server allows audio there when the key is for it, or there is none.
+    #[test]
+    fn a_click_sends_no_audio_where_the_saved_key_may_not_go() {
+        for f in [Function::Speech, Function::Meetings] {
+            let audio = |key_for: &str, custom: bool| {
+                let mut p = prefs(
+                    serde_json::json!({
+                        "allow_cloud": true,
+                        "cloud": {"schema": 2, "provider": "custom",
+                            "custom_cleanup": {"base_url": "http://aibox:4000/v1", "model": "m1",
+                                "stt_model": "s1", "consent_host": key_for, "consent_at_ms": 1}}
+                    }),
+                    serde_json::json!({}),
+                );
+                let keys = Keys { custom, ..OR_KEY };
+                set(&mut p, ALL, keys, f, Engine::OwnAi, "", 9).unwrap();
+                p.developer.cloud.custom_cleanup.stt_consent_ok()
+            };
+            assert!(audio("aibox", true), "its own key");
+            assert!(audio("", false) && audio("mine", false), "no key");
+            assert!(!audio("mine", true), "another server's key");
+        }
     }
 
     /// D200: each function keeps its own cloud engine: AI cleanup on

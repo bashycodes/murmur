@@ -115,11 +115,18 @@ fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, Strin
     let (new, _) =
         checked.map_err(|e| e.into_iter().next().map_or(String::new(), |e| e.message))?;
     let mut server = new.server;
-    let old = &dev.server;
-    if server.tls_pin_sha256.is_empty() && (&server.host, server.port) == (&old.host, old.port) {
-        server.tls_pin_sha256 = old.tls_pin_sha256.clone();
+    if server.tls_pin_sha256.is_empty() && same_server(&server, &dev.server) {
+        server.tls_pin_sha256 = dev.server.tls_pin_sha256.clone();
     }
     Ok(server)
+}
+
+/// Is `to` the saved server, so that its saved key may go there? Also when
+/// only `https://` was added, but not when it was taken away.
+fn same_server(to: &ServerSettings, saved: &ServerSettings) -> bool {
+    to.bare_host().eq_ignore_ascii_case(saved.bare_host())
+        && to.port == saved.port
+        && (to.tls() || !saved.tls())
 }
 
 /// This device's id for the server: made once and saved before it is first
@@ -147,8 +154,11 @@ fn save_state(state: &OrgState, path: &Path) -> Result<(), String> {
 pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
     let dev = app.prefs().developer;
     let server = server_of(&dev, f)?;
-    let same = (&server.host, server.port) == (&dev.server.host, dev.server.port);
-    let saved = if same { dev.token() } else { String::new() };
+    let saved = if same_server(&server, &dev.server) {
+        dev.token()
+    } else {
+        String::new()
+    };
     let key = f.key.trim();
     if key.is_empty() && saved.is_empty() {
         return Err(Failure::new("", "Type your key."));
@@ -204,7 +214,12 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
                 // typed for: at another one it is asked for, never sent (D121).
                 let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
                 let cloud = &mut p.developer.cloud;
-                cloud.custom_cleanup.move_to(a);
+                let cc = &mut cloud.custom_cleanup;
+                cc.move_to(a);
+                if key_saved && !cc.consent_ok() {
+                    // An older yes to audio alone would take the key along.
+                    (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+                }
                 crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
             }
             said

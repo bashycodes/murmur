@@ -29,8 +29,9 @@ certificate that isn't trusted stops everything before that. A plain `http://`
 connection to a public address (D111) sends nothing until the person clicks
 *Connect anyway*, a yes for that address alone; the addresses checked are the
 ones connected to. The AI server's address comes from the Murmur server: a
-plain `http://` one on the internet isn't used, and a saved AI key doesn't
-follow its host from `https://` to `http://`. A stranger who runs a
+plain `http://` one on the internet isn't used. A saved AI key goes, with text
+or audio, only to the host it was typed for, and doesn't follow that host from
+`https://` to `http://`. Nor does a saved Murmur key. A stranger who runs a
 murmur-server at the mistyped address still gets the key.
 
 Known limits:
