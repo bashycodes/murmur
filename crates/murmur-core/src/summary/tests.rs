@@ -317,6 +317,17 @@ fn a_speakers_name_is_no_part_of_the_meetings_language() {
         .user
         .ends_with("Write the answer in Hebrew, like the meeting."));
 
+    // Named in the text too, whole or by the first name. English still slips.
+    for (text, calls) in [
+        (format!("{a} ו-{b} קבעו מועד."), 1),
+        ("Alexandrina תבדוק, Bartholomew ישלח.".into(), 1),
+        (format!("{a} and {b} set a date."), 2),
+    ] {
+        let f = Fake::new("local", &format!("SUMMARY:\n{text}\nACTION ITEMS:\nnone"));
+        let s = summarise(Some(f), &t, &Options::default()).unwrap();
+        assert_eq!((s.text, s.calls), (text, calls));
+    }
+
     // Hebrew names in an English meeting, and lines that have no label.
     let he = "ד״ר אלכסנדרה בן־שושן הלוי";
     assert_eq!(
