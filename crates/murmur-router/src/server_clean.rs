@@ -248,13 +248,14 @@ impl Cleaner for ServerClean {
         match backend.clean_text(&req, deadline) {
             Ok(c) => {
                 let mut u = usage(c.model.clone());
-                // D216: an older server ignored the user's summary prompt.
-                u.prompt_ignored = req.summary_prompt.is_some()
-                    && !backend.server_hello().is_some_and(|h| {
-                        h.features
-                            .iter()
-                            .any(|f| f == murmur_protocol::FEATURE_SUMMARY_PROMPT)
-                    });
+                // D216, D221: an older server ignored the user's summary
+                // prompt, or the meeting's context.
+                let hello = backend.server_hello().unwrap_or_default();
+                let reads = |feature: &str| hello.features.iter().any(|f| f == feature);
+                u.prompt_ignored =
+                    req.summary_prompt.is_some() && !reads(murmur_protocol::FEATURE_SUMMARY_PROMPT);
+                u.context_ignored = req.summary_context.is_some()
+                    && !reads(murmur_protocol::FEATURE_SUMMARY_CONTEXT);
                 match (c.text, c.error) {
                     (Some(t), _) => {
                         self.settle(epoch, None);

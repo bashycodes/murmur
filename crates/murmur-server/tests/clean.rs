@@ -11,8 +11,8 @@ use murmur_core::cleanup::{CleanError, CleanPrompt, CleanRequest, Cleaner};
 use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
-    ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_CODE, FEATURE_SUMMARY, FEATURE_SUMMARY_PROMPT,
-    MAX_CLEAN_TEXT_BYTES,
+    ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_CODE, FEATURE_SUMMARY, FEATURE_SUMMARY_CONTEXT,
+    FEATURE_SUMMARY_PROMPT, MAX_CLEAN_TEXT_BYTES,
 };
 use murmur_server::{Pool, ServerHandle};
 
@@ -28,10 +28,13 @@ impl Cleaner for Upper {
             return Err(CleanError::Backend("boom".into()));
         }
         // D53: a meeting task answers with the system prompt's first words,
-        // or with the user's instructions in it (D216), so a test sees which
-        // prompt the server built.
+        // or with the user's instructions in it (D216) or their context
+        // (D221), so a test sees which prompt the server built.
         if let Some((_, own)) = p.system.split_once("<instructions>\n") {
             return Ok(own.split_once("\n</instructions>").unwrap().0.into());
+        }
+        if let Some(own) = p.user.strip_prefix("<context>\n") {
+            return Ok(own.split_once("\n</context>").unwrap().0.into());
         }
         if p.source.as_ref().is_some_and(|s| !s.task.is_cleanup()) {
             return Ok(p.system.split(' ').take(4).collect::<Vec<_>>().join(" "));
@@ -82,10 +85,9 @@ async fn llm_server_advertises_and_cleans() {
     assert!(h.llm);
     assert!(h.features.iter().any(|f| f == FEATURE_CLEAN), "{h:?}");
     assert!(h.features.iter().any(|f| f == FEATURE_SUMMARY), "{h:?}");
-    assert!(
-        h.features.iter().any(|f| f == FEATURE_SUMMARY_PROMPT),
-        "{h:?}"
-    );
+    for wanted in [FEATURE_SUMMARY_PROMPT, FEATURE_SUMMARY_CONTEXT] {
+        assert!(h.features.iter().any(|f| f == wanted), "{h:?}");
+    }
     send(
         &mut ws,
         &ClientMsg::Clean {
@@ -322,6 +324,7 @@ async fn meeting_tasks_build_the_summary_prompt() {
             "Me: the budget review moved to Monday",
             Some("en"),
             None,
+            None,
         );
         let mut r = (*p.source.unwrap()).clone();
         r.timeout_ms = 2000;
@@ -338,11 +341,17 @@ async fn meeting_tasks_build_the_summary_prompt() {
     }
     // D216: with the user's prompt, both steps are built from it.
     for task in [CleanTask::MeetingNotes, CleanTask::MeetingSummary] {
-        let p = build_prompt(task, "Me: hello", Some("en"), Some("Only the risks."));
+        let p = build_prompt(task, "Me: hello", Some("en"), Some("Only the risks."), None);
         let req = Box::new((*p.source.unwrap()).clone());
         send(&mut ws, &ClientMsg::Clean { id: 4, req }).await;
         let c = cleaned(&mut ws).await;
         assert_eq!(c.text.as_deref(), Some("Only the risks."), "{c:?}");
+        // D221: and with what they wrote about the meeting.
+        let p = build_prompt(task, "Me: hello", Some("en"), None, Some("Dana was there"));
+        let req = Box::new((*p.source.unwrap()).clone());
+        send(&mut ws, &ClientMsg::Clean { id: 5, req }).await;
+        let c = cleaned(&mut ws).await;
+        assert_eq!(c.text.as_deref(), Some("Dana was there"), "{c:?}");
     }
     // A cleanup request is unchanged.
     send(

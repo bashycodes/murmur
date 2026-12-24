@@ -156,6 +156,11 @@ pub struct CleanRequest {
     /// `"summary_prompt"` ignores it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary_prompt: Option<String>,
+    /// D221: what the user wrote about the meeting, for a meeting task;
+    /// `None` = nothing, and then never written. A server that does not
+    /// advertise `"summary_context"` ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary_context: Option<String>,
     /// What the context was narrowed to (not sent: a receiver builds with
     /// its own scope over the context it got).
     #[serde(skip)]
@@ -183,6 +188,7 @@ impl CleanRequest {
                 &self.text,
                 self.language.as_deref(),
                 self.summary_prompt.as_deref(),
+                self.summary_context.as_deref(),
             );
             if let Some(src) = p.source.as_mut() {
                 Arc::make_mut(src).timeout_ms = self.timeout_ms;
@@ -393,6 +399,9 @@ pub struct CleanUsage {
     /// used its own prompt. Never on the wire.
     #[serde(skip)]
     pub prompt_ignored: bool,
+    /// D221: the same for [`CleanRequest::summary_context`].
+    #[serde(skip)]
+    pub context_ignored: bool,
 }
 
 /// D173: which engine failed: a cleaner's `engine()` and `destination()`.
