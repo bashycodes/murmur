@@ -59,6 +59,10 @@ impl TestServer {
     pub fn sessions(&self) -> u64 {
         self.handle.sessions()
     }
+    /// The keys, as the server itself sees them.
+    pub fn keys(&self) -> &murmur_server::keys::KeyStore {
+        self.handle.keys().expect("key auth is on")
+    }
     /// Workers currently leased.
     pub fn busy(&self) -> u32 {
         self.handle.pool().busy()

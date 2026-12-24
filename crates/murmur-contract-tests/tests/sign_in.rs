@@ -4,8 +4,10 @@
 use murmur_cloud::testing::{MockServer, Reply};
 use murmur_contract_tests::*;
 use murmur_protocol::admin::code;
+use murmur_protocol::dictionary::CODE_TOO_MANY;
 use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
+use murmur_server::keys::MAX_SIGNED_IN;
 
 fn request(ai_key: &str) -> SignIn {
     SignIn {
@@ -68,4 +70,46 @@ fn no_sign_in_here_or_a_server_too_old_for_it() {
     let e = c.sign_in(&request(CLOUD_KEY)).unwrap_err();
     assert_eq!(e.code, code::UNSUPPORTED);
     assert!(e.message.contains("AI key"), "{e}");
+}
+
+/// One good AI key can sign in made-up devices until the cap. That stops new
+/// devices only, and an admin's key page still loads, also after the admin
+/// revoked them all and they came back.
+#[test]
+fn the_most_devices_there_can_be_still_fit_the_admins_page() {
+    let ai = MockServer::start(|r, _| {
+        let good = r.header("authorization") == Some(&format!("Bearer {CLOUD_KEY}"));
+        Reply::raw(if good { 200 } else { 401 }, "")
+    });
+    let mut cfg = server_cfg(mock_model("x"));
+    cfg.ai_url = Some(ai.url(""));
+    cfg.ai_sign_in = Some(true);
+    let s = spawn_server(cfg);
+    let client = AdminClient::new(server_config(s.addr(), TOKEN), "contract-tests");
+    let keys = s.keys();
+    let device = |round: usize, n: usize| format!("synthetic-device-{round}-{n:08}");
+    for round in 0..3 {
+        for n in 0..MAX_SIGNED_IN {
+            let name = format!("{n:04}{}", "x".repeat(60));
+            let (k, _) = keys.sign_in(&device(round, n), &name).unwrap();
+            // What a hostile app can make the longest in JSON.
+            keys.record_client(&k.id, &"\u{1}\u{1f600}".repeat(64));
+            keys.record_dictation(&k.id, u64::MAX);
+            keys.record_download(&k.id, u64::MAX);
+        }
+        let e = client.sign_in(&request(CLOUD_KEY)).unwrap_err();
+        assert_eq!(e.code, CODE_TOO_MANY);
+        let again = SignIn {
+            device_id: device(round, 7),
+            ..request(CLOUD_KEY)
+        };
+        assert!(client.sign_in(&again).is_ok(), "a device that has a key");
+        let list = client.list_keys().expect("the page loads").keys;
+        assert_eq!(list.len(), MAX_SIGNED_IN + 1);
+        assert_eq!(list.iter().filter(|k| k.active()).count(), list.len());
+        for k in list.iter().filter(|k| !k.admin) {
+            keys.revoke_id(&k.id, false).unwrap();
+        }
+    }
+    assert!(client.sign_in(&request(CLOUD_KEY)).is_ok());
 }

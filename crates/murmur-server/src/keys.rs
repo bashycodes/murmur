@@ -41,8 +41,9 @@ pub const OWNER: &str = "owner";
 /// `Key::origin` of the key imported from `token_file`.
 const ORIGIN_TOKEN_FILE: &str = "token_file";
 const FORMAT_VERSION: u32 = 1;
-/// Active keys AI key sign-in may have issued (D220): someone with one good
-/// AI key can make up device ids, and an admin's key list must still load.
+/// Keys issued by AI key sign-in that are kept, revoked ones included (D220):
+/// someone with one good AI key can make up device ids, and the admins' key
+/// list must still load (clients refuse one over 1 MiB).
 pub const MAX_SIGNED_IN: usize = 1000;
 
 /// One key record as stored in `keys.json`.
@@ -130,7 +131,7 @@ pub enum KeyError {
     /// Revoking it would leave no active admin key (409); the CLI can
     /// override with `--force`.
     LastAdmin(String),
-    /// [`MAX_SIGNED_IN`] devices are signed in (409).
+    /// [`MAX_SIGNED_IN`] devices are signed in, none of them revoked (409).
     TooMany(String),
     /// Reading or writing the key files failed (500).
     Io(String),
@@ -354,7 +355,13 @@ impl KeyStore {
     pub fn record_client(&self, id: &str, client: &str) {
         let mut g = self.lock();
         let u = g.usage.entry(id.to_string()).or_default();
-        let client: String = client.chars().take(128).collect();
+        // The client chose it: control characters could steer the terminal
+        // `keys list` prints to.
+        let client: String = client
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(128)
+            .collect();
         if u.client.as_deref() != Some(client.as_str()) {
             u.client = Some(client);
             g.dirty = true;
@@ -418,6 +425,7 @@ impl KeyStore {
     /// A key for a device whose AI key was just accepted (D220), never an
     /// admin key. A device that already has an active one keeps its record
     /// (id, name, usage) and gets a new secret; the old one stops working.
+    /// At [`MAX_SIGNED_IN`] the oldest revoked one makes room.
     /// `device_name` is untrusted: only [`signed_in_name`] shows it.
     pub fn sign_in(
         &self,
@@ -427,19 +435,22 @@ impl KeyStore {
         let device = Some(sha256_hex(device_id));
         let secret = crate::config::gen_token();
         let hash = sha256_hex(&secret);
+        let mut dropped = None;
         let key = self.write_locked(|keys| {
-            let mut signed_in = 0;
-            for k in keys.keys.iter_mut().filter(|k| k.active() && !k.admin) {
-                if k.device == device {
-                    k.hash = hash;
-                    return Ok(KeyRef::from(&*k));
-                }
-                signed_in += usize::from(k.device.is_some());
+            let mut active = keys.keys.iter_mut().filter(|k| k.active() && !k.admin);
+            if let Some(k) = active.find(|k| k.device == device) {
+                k.hash = hash;
+                return Ok(KeyRef::from(&*k));
             }
-            if signed_in >= MAX_SIGNED_IN {
-                return Err(KeyError::TooMany(format!(
-                    "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
-                )));
+            let signed_in = |k: &Key| k.device.is_some();
+            if keys.keys.iter().filter(|k| signed_in(k)).count() >= MAX_SIGNED_IN {
+                let revoked = |k: &Key| signed_in(k) && !k.active();
+                let i = keys.keys.iter().position(revoked).ok_or_else(|| {
+                    KeyError::TooMany(format!(
+                        "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
+                    ))
+                })?;
+                dropped = Some(keys.keys.remove(i).id);
             }
             let key = Key {
                 id: new_id(keys),
@@ -455,6 +466,10 @@ impl KeyStore {
             keys.keys.push(key);
             Ok(r)
         })?;
+        if let Some(id) = dropped {
+            let mut g = self.lock();
+            g.dirty |= g.usage.remove(&id).is_some();
+        }
         Ok((key, secret))
     }
 
