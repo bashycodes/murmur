@@ -198,24 +198,6 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRem
     })
 }
 
-/// The server's organization setup (D214); `cache` is the app's cache file
-/// path.
-#[no_mangle]
-pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh(
-    mut env: JNIEnv,
-    _c: JClass,
-    server: JString,
-    cache: JString,
-) -> jstring {
-    reply(&mut env, |env| {
-        match (arg(env, &server), arg(env, &cache)) {
-            (Some(cfg), Some(cache)) => admin_api::org_setup_refresh(&cfg, &cache),
-            (None, _) => bad_arg("server config"),
-            (_, None) => bad_arg("cache path"),
-        }
-    })
-}
-
 /// The server's plugins (D224), or with `fetch` false the app's cached copy
 /// at `cache`.
 #[no_mangle]
@@ -249,33 +231,6 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrg(
             answer
         }
         None => bad_arg("request"),
-    })
-}
-
-/// Sign in with the person's AI key (D220): this device's new Murmur key.
-#[no_mangle]
-pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeSignIn(
-    mut env: JNIEnv,
-    _c: JClass,
-    server: JString,
-    ai_key: JString,
-    device_id: JString,
-    device_name: JString,
-) -> jstring {
-    reply(&mut env, |env| {
-        match (
-            arg(env, &server),
-            arg(env, &ai_key),
-            arg(env, &device_id),
-            arg(env, &device_name),
-        ) {
-            (Some(cfg), Some(key), Some(id), name) => {
-                admin_api::sign_in(&cfg, key, id, name.unwrap_or_default())
-            }
-            (None, ..) => bad_arg("server config"),
-            (_, None, ..) => bad_arg("AI key"),
-            _ => bad_arg("device id"),
-        }
     })
 }
 

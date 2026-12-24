@@ -6,8 +6,9 @@ import dev.murmur.core.NativeMurmurCore
  * D39 admin API natives (`crates/murmur-ffi/src/jni_admin.rs`, feature `admin`). Contract:
  * apps/murmur-android/JNI_CONTRACT.md "Admin API". Only the `hybrid` / `remote` libraries export
  * them; the `local` one has none, which [NativeAdminApi] reads as "not in this build".
- * All but [nativeTeamDictionaryCached] (file I/O only) are **blocking** (one HTTP request, ≤ 15 s) and answer the JSON envelope
- * `{"ok":true,"value":…}` / `{"ok":false,"code":…,"message":…}`. Never null.
+ * All are **blocking** (HTTP, ≤ 15 s a request) but [nativeTeamDictionaryCached], [nativeServerPlugins] without
+ * `fetch` and most calls of [nativeOrg] (at most one small file). All but [nativeServerSpeech] answer the JSON
+ * envelope `{"ok":true,"value":…}` / `{"ok":false,"code":…,"message":…}`, never null.
  */
 object NativeAdmin {
     /** The library is `libmurmur_ffi.so`, loaded (once) by [NativeMurmurCore.loadLibrary]. */
@@ -24,16 +25,10 @@ object NativeAdmin {
     @JvmStatic external fun nativeTeamDictionaryAdd(serverConfigJson: String, cachePath: String, word: String, replacement: String): String
     @JvmStatic external fun nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String
 
-    /** D214: the server's organization setup, `{setup?, changed, error?}`; `cachePath` = a cache file of its own. */
-    @JvmStatic external fun nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String
-
     /** D224: the server's plugins, `{file, error?}` ([ServerPlugins]); without [fetch] the cached copy only (file I/O). */
     @JvmStatic external fun nativeServerPlugins(serverConfigJson: String, cachePath: String, fetch: Boolean): String
 
-    /** D220: swap the person's AI key for this device's Murmur key, `{key, secret}`; [deviceId] = random, made once, kept private. */
-    @JvmStatic external fun nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String
-
-    /** D225 "Set up with my organization": one call of `org_api`, `{"do":…}` ([OrgSetup]). Most block. */
+    /** D225 "Set up with my organization": one call of `org_api`, `{"do":…}` ([OrgSetup]). `connect`, `next` and `model` block. */
     @JvmStatic external fun nativeOrg(request: String): String
 
     /** D137 Read aloud, blocking: murmur-server's WAV, or null (nothing saved, or any failure). Not the JSON envelope. */

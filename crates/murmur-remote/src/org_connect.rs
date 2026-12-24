@@ -142,8 +142,9 @@ pub struct Connected {
     pub token: String,
     /// The typed key is the person's AI key, for [`Self::ai_server`].
     pub ai_key: bool,
-    /// The organization's AI server, when the server names one; the error is
-    /// a line that says why this device doesn't use it.
+    /// The organization's AI server, when the server names one, as apps save
+    /// the address (`custom_server_address`); the error is a line that says
+    /// why this device doesn't use it.
     pub ai_server: Option<Result<String, &'static str>>,
 }
 
@@ -228,8 +229,8 @@ pub fn connect(
 /// own machine: here it would hand the key to whatever listens on this device.
 fn check_ai(ai_server: String, cfg: &ServerConfig) -> Result<String, &'static str> {
     let bad = "The AI server's address doesn't work. Tell your admin.";
-    let a = custom_server_address(&ai_server).and_then(|a| parse_base_url(&a.url));
-    let a = a.map_err(|_| bad)?;
+    let url = custom_server_address(&ai_server).map_err(|_| bad)?.url;
+    let a = parse_base_url(&url).map_err(|_| bad)?;
     if classify(&a.host) == AddrClass::Loopback && classify(&cfg.host) != AddrClass::Loopback {
         return Err("The AI server's address only works on the server. Tell your admin.");
     }
@@ -242,7 +243,7 @@ fn check_ai(ai_server: String, cfg: &ServerConfig) -> Result<String, &'static st
             return Err("The AI server isn't used: its address has no https://. Tell your admin.");
         }
     }
-    Ok(ai_server)
+    Ok(url)
 }
 
 /// Why a step stopped: one line for the person, and for the page a code
@@ -400,7 +401,10 @@ mod tests {
                 ..Default::default()
             };
             match check_ai(url.into(), &cfg) {
-                Ok(u) => assert!(why.is_empty() && u == url, "{url} from {murmur}"),
+                Ok(u) => assert!(
+                    why.is_empty() && u == format!("{url}/v1"),
+                    "{url} from {murmur}: {u}"
+                ),
                 Err(e) => assert!(
                     !why.is_empty() && e.contains(why) && e.len() <= 90,
                     "{url} from {murmur}: {e}"

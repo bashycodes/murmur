@@ -53,7 +53,7 @@ fn the_servers_answers_tell_the_two_keys_apart() {
 
     let a = go(&cfg, AI_KEY).ok().unwrap();
     assert!(a.ai_key && a.token != AI_KEY);
-    assert_eq!(a.ai_server, Some(Ok(ai.url(""))));
+    assert_eq!(a.ai_server, Some(Ok(ai.url("/v1"))), "as apps save it");
     // The same device again: one key on the server, the earlier one replaced.
     let b = go(&cfg, AI_KEY).ok().unwrap();
     let saved = |token: &str| {

@@ -7,7 +7,8 @@
 //! `{"ok":true,"value":…}` or `{"ok":false,"code":"…","message":"…"}`, where
 //! `message` is the line to show as it is (`org_connect::Failure`). `connect`,
 //! `next` and `model` block (HTTP); the others touch at most one small file.
-//! Nothing is logged, and no answer or error holds the typed key.
+//! Nothing is logged, and no error holds the typed key; an answer does only as
+//! `connect`'s `token`, when the typed key is this device's Murmur key.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -77,6 +78,8 @@ enum Call {
     },
     /// Step 3's model is in use.
     Installed { state: PathBuf },
+    /// The app's settings are back to its defaults.
+    Forget { state: PathBuf },
 }
 
 /// Run one [`Call`].
@@ -106,11 +109,13 @@ fn run(c: Call) -> Result<Value, Failure> {
         } => {
             let s = OrgState::load(&state);
             let saved = !server.host.is_empty() && !server.token.is_empty();
+            let applied = saved && !s.applies(&server.addr(), false);
             Ok(json!({
                 "address": join_address(&host, server.port),
-                "applied": saved && !s.applies(&server.addr(), false),
+                "applied": applied,
                 "name": s.name,
-                "model_pending": s.model_pending,
+                // Another server's setup is not this one's to finish.
+                "model_pending": applied && s.model_pending,
             }))
         }
         Call::Connect {
@@ -150,8 +155,7 @@ fn run(c: Call) -> Result<Value, Failure> {
             runs,
         } => {
             let client = admin_api::saved_client(server)?;
-            let s = OrgState::load(&state);
-            let (setup, applies) = org_setup::next(&client, &s, again)?;
+            let (setup, applies) = org_setup::next(&client, &OrgState::load(&state), again)?;
             let runs = |f, e| {
                 runs.get(&f)
                     .is_some_and(|all| e == Engine::Off || all.contains(&e))
@@ -161,11 +165,6 @@ fn run(c: Call) -> Result<Value, Failure> {
                 "applies": applies,
                 "engines": Functions(engines.into_iter().collect()),
                 "setup": setup,
-                "model": if applies {
-                    setup.speech_model_source.is_some()
-                } else {
-                    s.model_pending
-                },
             }))
         }
         Call::Applied {
@@ -199,6 +198,10 @@ fn run(c: Call) -> Result<Value, Failure> {
         }
         Call::Installed { state } => {
             org_setup::model_installed(&state)?;
+            done
+        }
+        Call::Forget { state } => {
+            OrgState::forget(&state)?;
             done
         }
     }

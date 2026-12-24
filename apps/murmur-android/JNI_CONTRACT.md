@@ -330,14 +330,6 @@ local file I/O only; the other three are **blocking** (one HTTP request, ≤ 15 
 | `nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRemove` | `DELETE /v1/admin/dictionary` → `value` = `{entries}`, also cached; `forbidden`, `not_found` |
 | `nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;F)[B` | `Java_dev_murmur_admin_NativeAdmin_nativeServerSpeech` | D151 Read aloud, **blocking**: `POST /v1/audio/speech` (`input`, `voice` and `language` unless empty, `response_format: wav`, `speed`) → the WAV bytes, or null (no host or token saved: nothing sent; any failure). Not the JSON envelope |
 
-**Organization setup** (D214, same class and envelope; `murmur_protocol::org_setup`, client side
-`murmur_remote::org_setup`): the settings the server's admin wants new apps to start with.
-`cachePath` is a cache file of its own (`{server, etag, doc}`, never the key).
-
-| Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
-|---|---|---|---|
-| `nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh` | **Blocking**: `GET /v1/org-setup` with `If-None-Match` → always `ok` with `value` = `{setup?, changed, error?:{code,message}}`. `setup` holds only the entries this build knows. No `setup` and the `error` `not_found`, `auth_off` or `unsupported` = the server has none (or is too old). When the server can't be reached: the cached `setup` and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
-
 **Plugins from the server** (D224, same class and envelope; `murmur_protocol::plugins`): the plugins
 file the server's admin offers. `cachePath` = one app-private file, never backed up.
 
@@ -345,20 +337,12 @@ file the server's admin offers. `cachePath` = one app-private file, never backed
 |---|---|---|---|
 | `nativeServerPlugins(serverConfigJson: String, cachePath: String, fetch: Boolean): String` | `(Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeServerPlugins` | `fetch` = true: **blocking**, `GET /v1/plugins` with `If-None-Match`; false: the cached copy, no network. `value` = `{file, error?:{code,message}}`: `file` = the text for `nativePluginsImportPreview` / `Apply` with `server` = true, holding no plugins when the server has none. When the server can't be reached or its file can't be read: the last good copy and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
 
-**AI key sign-in** (D220, same class and envelope; `murmur_protocol::sign_in`): a new person's own AI
-key, sent once, for a Murmur key of this device. Call it only when the person signs in, never on a
-`401` by itself: an admin may have revoked the key.
-
-| Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
-|---|---|---|---|
-| `nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeSignIn` | **Blocking**: `POST /v1/sign-in` → `value` = `{key, secret}` like `nativeAdminCreateKey`: save `secret` as the server token, wipe the string, and keep `aiKey` for the AI server (its address is `ai_server` in `nativeProbeServer`'s answer). `serverConfigJson` needs a host; its token may be empty and is never sent. `deviceId` = 22-128 characters `A-Z a-z 0-9 _ -`, random (a UUID), made once and saved **before** the first call, private and out of backups: the same id gets the same key record with a new secret, so a retry after a lost answer is safe. `deviceName` (may be empty) ends up in the key's name. `unauthorized` = the AI server refused the key; `ai_server_error` = it could not be asked, try later; `sign_in_unavailable` = the server's admin must fix it; `not_found` / `unsupported` = no sign-in here, ask for a key; `throttled` with `retry_after_s`; `too_many`; `bad_request` |
-
 **Set up with my organization** (D225, same class and envelope; `crates/murmur-ffi/src/org_api.rs`
 over `murmur_remote::org_connect` / `org_setup`, the decisions the Windows app uses too, D222).
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
-| `nativeOrg(request: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrg` | One call, named by `do` (below). An error's `message` is the line to show as it is; `code` is one of `murmur_protocol::admin::code`, `plaintext` (a public address without TLS: nothing was sent, ask, then `plain_ok`), `no_setup`, or empty |
+| `nativeOrg(request: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrg` | One call, named by `do` (below). An error's `message` is the line to show as it is; `code` is one of `murmur_protocol::admin::code`, `too_many` (the server keeps no more devices), `plaintext` (a public address without TLS: nothing was sent, ask, then `plain_ok`), `no_setup`, or empty |
 
 `state` is the path of a private file (`filesDir/organization.json`: this phone's random id for the
 server, the server whose setup was applied, its name, whether the speech model is still missing).
@@ -367,13 +351,14 @@ server, the server whose setup was applied, its name, whether the speech model i
 | `do` | Other fields | `value` |
 |---|---|---|
 | `split` | `address` | `{host, port}` for the app's own fields; port 0 = not a port |
-| `view` | `server`, `host` (as stored, with its scheme), `state` | `{address, applied, name, model_pending}`; no network |
-| `connect` | `form` = `{address, key, fingerprint, plain_ok}`, `to`, `saved`, `state`, `new_id`, `name` | **Blocking.** `{token, tls_pin_sha256, ai_key, ai_line, ai_url}`. `key` empty = the saved one, only for the same server. `plain_ok` counts only while it equals `address`. `new_id` = 22-128 random characters, saved in `state` before it is sent, and only if there is none. `ai_key` true = the typed key is the person's AI key, for `ai_url` |
+| `view` | `server`, `host` (as stored, with its scheme), `state` | `{address, applied, name, model_pending}`; no network. `applied` and `model_pending` are about this server only |
+| `connect` | `form` = `{address, key, fingerprint, plain_ok}`, `to`, `saved`, `state`, `new_id`, `name` | **Blocking.** `{token, tls_pin_sha256, ai_key, ai_line, ai_url}`. `key` empty = the saved one, only for the same server. `plain_ok` counts only while it equals `address`. `new_id` = 22-128 random characters, saved in `state` before it is sent, and only if there is none. `token` can be the typed key, `ai_key` true = the typed key is the person's AI key, for `ai_url` (as the app saves it) |
 | `move_ai` | `custom` = the saved `custom_cleanup`, `url` | `custom_cleanup` at the new address; the saved key's consent stays with its host |
-| `next` | `server`, `state`, `again`, `now` (`{function: engine}`), `runs` (`{function: [engine]}` this app has) | **Blocking.** `{applies, setup, engines, model}`: `engines` = only the choices to change; `applies` false = applied before, only say what is still to do |
+| `next` | `server`, `state`, `again`, `now` (`{function: engine}`), `runs` (`{function: [engine]}` this app has) | **Blocking.** `{applies, setup, engines}`: `engines` = only the choices to change; `applies` false = applied before, only say what is still to do |
 | `applied` | `server`, `state`, `setup` | `{}`. After the app saved the settings, never without a `setup` |
 | `model` | `server`, `state` | **Blocking.** `{}` = nothing to install, else `{id, models}`; `id` null = the setup names a folder on a PC, so pick from `models`. Needs feature `library` |
 | `installed` | `state` | `{}`. The model is in use |
+| `forget` | `state` | `{}`. The app's settings are back to its defaults: no setup is applied, the device id stays |
 
 ## Model library (D41, 2026-10-31) — additive
 
