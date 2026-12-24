@@ -100,7 +100,7 @@ impl AiSetup {
 }
 
 /// Where the device's own speech model comes from: one of the two.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeechModelSource {
     /// A folder on the PC (`C:\…` or a `\\server\share`).
