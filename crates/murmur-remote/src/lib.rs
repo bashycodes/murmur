@@ -257,10 +257,11 @@ impl Backend for RemoteBackend {
         if let Some(e) = s.failed {
             return Err(e);
         }
-        if !Self::send_ctl(&s.conn, &ClientMsg::Commit { sid: s.sid }) {
+        // A closed connection says itself why (`wait_result`).
+        if !Self::send_ctl(&s.conn, &ClientMsg::Commit { sid: s.sid }) && !s.conn.is_closed() {
             return Err(BackendError::new(
                 Failure::Disconnected,
-                "connection closed at commit",
+                "writer queue full at commit",
             ));
         }
         let cancelled = Arc::new(AtomicBool::new(false));

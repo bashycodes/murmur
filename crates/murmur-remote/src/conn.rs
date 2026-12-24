@@ -556,11 +556,8 @@ mod tests {
         assert_eq!(retry_after_s(None), None);
     }
 
-    /// A long meeting summary: neither the next ping nor a dictation that
-    /// starts meanwhile closes the connection as idle.
-    #[test]
-    fn a_clean_longer_than_the_keep_alive_keeps_its_connection() {
-        let (tx, mut rx) = mpsc::channel(1);
+    fn conn() -> (Conn, mpsc::Receiver<Outgoing>) {
+        let (tx, rx) = mpsc::channel(1);
         let conn = Conn {
             tx,
             st: Mutex::default(),
@@ -571,6 +568,30 @@ mod tests {
             last_used: Mutex::new(Instant::now()),
             cleaning: AtomicUsize::new(0),
         };
+        (conn, rx)
+    }
+
+    /// D227: the server refuses the key and closes just as a dictation
+    /// starts. That dictation says so too, not only "disconnected".
+    #[test]
+    fn a_session_begun_on_a_closing_connection_keeps_the_servers_reason() {
+        let (conn, _rx) = conn();
+        conn.on_message(ServerMsg::Error(ErrorMsg {
+            code: code::UNAUTHORIZED.into(),
+            fatal: true,
+            ..Default::default()
+        }));
+        conn.begin_session(1);
+        conn.mark_closed("closed by server".into());
+        let why = conn.session_failure(1, Duration::from_secs(5)).unwrap();
+        assert_eq!(why.kind, Failure::AuthFailed);
+    }
+
+    /// A long meeting summary: neither the next ping nor a dictation that
+    /// starts meanwhile closes the connection as idle.
+    #[test]
+    fn a_clean_longer_than_the_keep_alive_keeps_its_connection() {
+        let (conn, mut rx) = conn();
         let long_ago = || {
             let ago = Duration::from_secs(IDLE_KEEPALIVE_S + 1);
             *conn.last_used.lock().unwrap() = Instant::now() - ago;
