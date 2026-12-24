@@ -59,6 +59,11 @@ const SCRAP_JOIN: usize = 5 * SAMPLE_RATE;
 /// answer must not come after both.
 const JOIN_GAP: usize = 2 * SAMPLE_RATE;
 
+/// D223: the shortest chunk that ends at such a pause, the silence before its
+/// speech included. The usual 8 s would join two short sentences with the
+/// user's answer in between; 3 s would send twice as many pieces under 1 s.
+const PAUSE_MIN: usize = 4 * SAMPLE_RATE;
+
 /// Chunking settings. Defaults: 800 ms pauses, chunks of 8-30 s (Whisper's
 /// window is 30 s; longer chunks keep more context than dictation's 4 s).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,14 +395,16 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
             if !self.joins {
                 return pause;
             }
-            self.held = Some(pause?).filter(|&p| self.long_enough(p)).or(self.held);
+            let min = self.params.min_ms as usize * SAMPLE_RATE / 1000;
+            let pause = Some(pause?).filter(|&p| self.long_enough(p, min));
+            self.held = pause.or(self.held);
         }
     }
 
-    /// A chunk that ends at `at` has the shortest length. Sooner after a
-    /// change of speaker a pause would leave a scrap.
-    fn long_enough(&self, at: usize) -> bool {
-        at >= self.buf_start + self.params.min_ms as usize * SAMPLE_RATE / 1000
+    /// A chunk that ends at `at` has the shortest length, `min`. Sooner after
+    /// a change of speaker a pause would leave a scrap.
+    fn long_enough(&self, at: usize, min: usize) -> bool {
+        at >= self.buf_start + min
     }
 
     /// Between two changes of speaker: the pause to cut at now. `next` = the
@@ -410,7 +417,7 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
         if end >= quiet + JOIN_GAP && change > end + JOIN_GAP && quiet > self.long_pause {
             self.long_pause = quiet;
             let at = quiet + samples(self.params.pause_ms) / 2;
-            if self.long_enough(at) {
+            if self.long_enough(at, PAUSE_MIN) {
                 return Some(at);
             }
         }
@@ -898,6 +905,11 @@ mod tests {
     fn a_long_pause_ends_a_speakers_piece() {
         // The user may have spoken in the 5 s.
         let (spans, pcm) = recording(&[(500, 9_000), (5000, 9_000), (500, 9_000)]);
+        let got = pieces(&pcm, &[spans[1].1 + 250], 640);
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(got[0].1.abs_diff(spans[0].1 + 400) <= 60, "{got:?}");
+        // Short sentences too: an answer goes in between.
+        let (spans, pcm) = recording(&[(500, 3_500), (4000, 3_500), (500, 9_000)]);
         let got = pieces(&pcm, &[spans[1].1 + 250], 640);
         assert_eq!(got.len(), 3, "{got:?}");
         assert!(got[0].1.abs_diff(spans[0].1 + 400) <= 60, "{got:?}");
