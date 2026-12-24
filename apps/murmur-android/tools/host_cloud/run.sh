@@ -12,7 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$here/../.." && pwd)"
 repo="$(cd "$app/../.." && pwd)"
 (cd "$repo" && cargo build -q -p murmur-ffi --release --features jni,cloud --lib)
-lib="$repo/target/release"
+lib="${CARGO_TARGET_DIR:-$repo/target}/release"
 test -f "$lib/libmurmur_ffi.so"
 cd "$app"
 # One run each: a process loads the library for one test class loader only, the other would skip.
