@@ -97,14 +97,19 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 
     enum class Leave { CLOSE, SAVE, ASK }
 
-    /** The store changed under the page (Engines, consent): keep this page's edits. */
+    /** The store changed under the page (Engines, consent, the organization's setup): keep this page's edits. */
     fun rebase(stored: DevSettings): DevDraft {
         val s = Input.of(stored)
         if (!dirty) return DevDraft(s, s, page)
         // An order this page did not change follows the store (the cloud settings put the cloud first).
-        val edits = if (draft.routeOrder == saved.routeOrder) draft.copy(routeOrder = s.routeOrder) else draft
+        var edits = if (draft.routeOrder == saved.routeOrder) draft.copy(routeOrder = s.routeOrder) else draft
+        // Another server was saved meanwhile: an edit of the old one's address or key is for a server that is gone.
+        if (s.server != saved.server) edits = edits.copy(host = s.host, port = s.port, pin = s.pin, token = s.token)
         return DevDraft(s, DevPages.merge(s, edits, page), page)
     }
+
+    /** These belong together: never one server's address with another's key. */
+    private val Input.server get() = listOf(host, port, pin, token)
 
     companion object {
         fun of(s: DevSettings, page: DevPages.Page) = Input.of(s).let { DevDraft(it, it, page) }

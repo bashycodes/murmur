@@ -9,10 +9,13 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.Spinner
 import dev.murmur.MurmurApp
+import dev.murmur.data.CloudPage
 import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.DevSettings
+import dev.murmur.data.FakeCustomAddress
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages
@@ -146,6 +149,21 @@ class FunctionsUiTest {
         rowTitled(detail(a, Fn.TRANSLATE), FunctionsPage.GIVE_OK).performClick(); idle()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertEquals(setOf(Fn.TRANSLATE), app.dev.load().openRouterConsent)
+    }
+
+    /** The saved AI key is another server's, so the router gives it nothing: the page says what the pick still needs. */
+    @Test fun theAiServerWithAnotherServersKeySaysSo() {
+        val check = LiteLLM.check
+        FakeCustomAddress.install()
+        try {
+            prefs().edit().putString(dev.murmur.data.CloudKeyStore.PREFIX + LiteLLM.ID, "sealed").commit()
+            app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://new.example.com/v1", model = "example-chat", consentHost = "old.example.com", consentAtMs = 1) })
+            val d = detail(launch(), Fn.TRANSLATE)
+            assertFalse(CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(d))
+            d.choose(EnginesActivity.OWN_AI_FULL)
+            assertEquals(Engine.OWN_AI, app.dev.load().functions[Fn.TRANSLATE])
+            assertTrue(texts(d).toString(), CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(d))
+        } finally { LiteLLM.check = check }
     }
 
     @Test fun aiCleanupCanBeTurnedOff() {

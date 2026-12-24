@@ -84,7 +84,8 @@ class EnginesActivity : Activity() {
         backCallback = OnBackInvokedCallback { confirmLeave() }.also {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
-        if (engine == Engine.SERVER) savedInstanceState?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
+        // Only over the server they were typed for: the key in the form is the stored one's.
+        savedInstanceState?.takeIf { engine == Engine.SERVER && it.getString(STATE_SERVER) == savedServer() }?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
         validate()
     }
 
@@ -95,7 +96,7 @@ class EnginesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        draft = draft.rebase(app.dev.load())
+        rebase()
         validate()
         refresh()
         quietCheck()
@@ -114,8 +115,10 @@ class EnginesActivity : Activity() {
     /** Server edits that do not validate yet outlive a process death too (never the token: it is a secret). */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (draft.dirty) outState.putStringArray(STATE_DRAFT, readFields())
+        if (draft.dirty) { outState.putStringArray(STATE_DRAFT, readFields()); outState.putString(STATE_SERVER, savedServer()) }
     }
+
+    private fun savedServer() = draft.saved.run { "$host:$port" }
 
     private fun refresh() { for (r in refreshers) r() }
 
@@ -293,6 +296,7 @@ class EnginesActivity : Activity() {
             connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
             commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
         }
+        refreshers += OrgSetupActivity.entry(this@EnginesActivity, ui, this@serverCard)
         // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
         usersKeys = UsersKeysActivity.entry(this@EnginesActivity, ui, this@serverCard)
         fieldRows += mapOf(
@@ -344,10 +348,23 @@ class EnginesActivity : Activity() {
         return r
     }
 
+    /**
+     * What was saved while this page was open (Functions, or the organization's setup, which can end
+     * behind it) goes under this page's edits: the form is saved whole. The fields show the result.
+     */
+    private fun rebase() {
+        draft = draft.rebase(app.dev.load())
+        if (fieldRows.isEmpty()) return
+        val d = draft.draft
+        for ((row, v) in listOf(host to d.host, port to d.port, pin to d.pin, token to d.token, connectTimeout to d.connectTimeoutMs, commitTimeout to d.commitTimeoutBaseMs))
+            if (row.text != v) row.text = v
+    }
+
     private fun onSave(savedText: String = "Saved: applies to the next dictation") {
+        rebase()
         val r = validate()
         val s = r.settings ?: return
-        if (!draft.dirty) return
+        if (!draft.dirty) { Toast.makeText(this, OTHER_SERVER, Toast.LENGTH_LONG).show(); return }
         app.dev.save(s)
         app.engine.applyDevSettings(s)
         Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
@@ -549,7 +566,7 @@ class EnginesActivity : Activity() {
      * [CloudPage.bindKeyInOrder] gives (never one host's key with another's address). The badge
      * counts a result only for the saved address: a failed test of a new one leaves it as it was.
      */
-    private fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
+    internal fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
         val line = CloudText.customModelsLine(m)
         customResult.show(line, if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
         if (m.error != null) {
@@ -559,6 +576,10 @@ class EnginesActivity : Activity() {
         }
         if (CloudInput.baseUrl(customUrlField.text).value != url) {
             customResult.show("$line. The address changed: test again.", Tone.WARN); return
+        }
+        // The organization's setup may have saved its AI server and key while the test ran.
+        if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
+            customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
         }
         proxyModels = m.models
         addressEdited = false
@@ -711,7 +732,9 @@ class EnginesActivity : Activity() {
         private const val BANNER_LINES = 3
         /** The banner's line while nothing needs fixing (it keeps its height either way). */
         const val NO_WARNINGS = "Nothing to fix."
+        private const val OTHER_SERVER = "Not saved: another server was set up meanwhile."
         private const val STATE_DRAFT = "server_draft"
+        private const val STATE_SERVER = "server_draft_of"
         private const val URL_EXAMPLE = "http://ai.example.lan:4000"
         private const val TYPE_MODEL = "Type a model id…"
 

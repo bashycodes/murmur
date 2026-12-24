@@ -15,6 +15,7 @@ import dev.murmur.data.ModelFiles
 import dev.murmur.data.ModelFit
 import dev.murmur.data.ModelPages
 import dev.murmur.server.ServerModels
+import dev.murmur.server.Slot
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -375,11 +376,8 @@ class ModelImportActivity : Activity() {
     }
 
     private fun activateHebrew(d: File) {
-        app.settings.hebrewModelPath = d.absolutePath
         val kind = HebrewModels.installed(d)
-        // Reload only when the next dictation is Hebrew (it then loads this model), or D119 language ID
-        // configures it beside the default one; otherwise nothing to do yet.
-        if (HebrewModels.isHebrew(app.loadLanguage()) || app.engine.lidPath() != null) reloadEngine()
+        app.engine.use(Slot.HEBREW_ZIPFORMER, d)
         Toast.makeText(this, "Hebrew dictation uses ${kind?.label ?: d.name}.", Toast.LENGTH_LONG).show()
         render()
     }
@@ -423,17 +421,13 @@ class ModelImportActivity : Activity() {
     }
 
     private fun activateParakeet(d: File) {
-        app.settings.parakeetPath = d.absolutePath
-        val s = app.settings.load()
-        if (s.asrEngine != dev.murmur.core.AsrEngine.PARAKEET) app.settings.save(s.copy(asrEngine = dev.murmur.core.AsrEngine.PARAKEET))
-        reloadEngine()
+        app.engine.use(Slot.STT_PARAKEET, d)
         Toast.makeText(this, "Using Parakeet (${d.name}).", Toast.LENGTH_LONG).show()
         render()
     }
 
     private fun activate(f: File) {
-        activePath = f.absolutePath
-        reloadEngine()
+        app.engine.use(if (llm) Slot.LLM else Slot.STT_WHISPER, f)
         // D178: importing never changes which engine a function uses; Functions does.
         val used = dev.murmur.data.Functions.phoneAiUsed(app.dev.load().functions)
         val hint = if (llm && !used) " Pick This phone in Settings › Functions to use it." else ""

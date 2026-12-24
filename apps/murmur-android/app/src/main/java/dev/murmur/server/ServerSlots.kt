@@ -3,6 +3,7 @@ package dev.murmur.server
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * D41: where a library model goes on the phone. Mirrors the Windows rules
@@ -126,6 +127,19 @@ data class ModelDirs(val models: File, val parakeet: File, val hebrew: File, val
  */
 data class Fetch(val file: LibraryFile, val dest: File, val modelId: String? = null) {
     val part: File get() = File(dest.parentFile, dest.name + ".part")
+
+    /** What a download goes on after. A `.part` that isn't smaller than the file is another file's. */
+    val arrived: Long get() = part.length().takeIf { it < file.size } ?: 0
+
+    /** The bytes a download still brings. Blocking: a file that has its size already is hashed, because another file can have it too. */
+    fun left(): Long {
+        fun same(): Boolean {
+            val md = MessageDigest.getInstance("SHA-256")
+            dest.forEachBlock(1 shl 20) { b, n -> md.update(b, 0, n) }
+            return md.digest().joinToString("") { "%02x".format(it) }.equals(file.sha256, ignoreCase = true)
+        }
+        return if (dest.length() == file.size && same()) 0 else file.size - arrived
+    }
 }
 
 /** How a library model installs here: [target] is what the settings point at (a file or a folder). */
@@ -137,11 +151,7 @@ data class Plan(val slot: Slot, val catalogue: CatalogueModel?, val target: File
 
     /** Bytes already on the phone (finished files and `.part` prefixes: a download resumes after them). */
     val bytesOnDisk: Long get() = fetches.sumOf { f ->
-        when {
-            f.dest.isFile && f.dest.length() == f.file.size -> f.file.size
-            f.part.isFile -> f.part.length().coerceAtMost(f.file.size)
-            else -> 0L
-        }
+        if (f.dest.isFile && f.dest.length() == f.file.size) f.file.size else f.arrived
     }
 }
 

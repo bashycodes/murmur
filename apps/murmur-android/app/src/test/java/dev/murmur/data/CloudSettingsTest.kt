@@ -175,7 +175,7 @@ class CloudSettingsTest {
         val fake = FakeVaultKeys()
         val keys = CloudKeyStore(kv) { id -> SecretVault(SecretVault.cloudAlias(id), fake) }
         val store = DevStore(kv, SecretVault("murmur_dev_token", fake))
-        val s = CloudPage.enableCleanup(CloudPage.enableStt(DevSettings.defaults(), now), now)
+        val s = withCloudCleanup(CloudPage.enableStt(DevSettings.defaults(), now), now)
             .let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 3.0)) }
         store.save(s)
         keys.set(OpenRouter.ID, " $key ")
@@ -203,7 +203,7 @@ class CloudSettingsTest {
 
     @Test fun storeKeepsCleanupFields() {
         val kv = MemKV(); val fake = FakeVaultKeys()
-        val s = CloudPage.enableCleanup(DevSettings.defaults(), now)
+        val s = withCloudCleanup(DevSettings.defaults(), now)
             .copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD, DevSettings.CleanupRoute.SERVER, DevSettings.CleanupRoute.LOCAL))
             .withCleanup(DevSettings.CleanupRoute.SERVER, false)
         DevStore(kv, SecretVault("t", fake)).save(s)

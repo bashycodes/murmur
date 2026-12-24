@@ -153,6 +153,8 @@
         </activity>
         <activity android:name=".ui.UsersKeysActivity" android:exported="false" android:label="Users &amp; keys"
             android:theme="@style/Theme.Murmur.Shell" />
+        <activity android:name=".ui.OrgSetupActivity" android:exported="false" android:label="Set up with my organization"
+            android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />
 
         <!-- D21: the debug log file, shared only through a user-initiated share sheet (read grant). -->
         <provider

@@ -46,6 +46,21 @@ class ServerInstallerTest {
         } finally { root.deleteRecursively() }
     }
 
+    /** A part that isn't smaller than the file is another one's, so all of this one is still to come. */
+    @Test fun aPartCountsOnlyWhileItIsSmallerThanTheFile() {
+        val (root, dirs) = tempDirs()
+        try {
+            val plan = ServerSlots.plan(model("he1", ModelKind.HEBREW, "parakeet", listed, title = "Hebrew one"), dirs).getOrThrow()
+            val f = plan.fetches.first { it.file.name == "encoder.onnx" }
+            f.part.parentFile!!.mkdirs()
+            for ((have, kept) in listOf(120 to 120, enc.size to 0, enc.size + 1 to 0)) {
+                f.part.writeBytes(ByteArray(have))
+                assertEquals("$have", enc.size - kept.toLong(), f.left())
+                assertEquals("$have", kept.toLong(), plan.bytesOnDisk)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun aMismatchOrACancelKeepsNothing() {
         val (root, dirs) = tempDirs()
         try {

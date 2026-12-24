@@ -122,8 +122,8 @@ already set up.
 
 Off by default. With it on, a new person needs no key from you: their app
 sends their AI key once, murmur-server asks the AI server above whether the
-key is good, and hands that device its own Murmur key (D220). On Windows this
-is **Set up with my organization** (below); Android can't do it yet.
+key is good, and hands that device its own Murmur key (D220). In the apps this
+is **Set up with my organization** (below).
 
 ```sh
 docker run … -e MURMUR_AI_URL=https://ai.example.com -e MURMUR_AI_SIGN_IN=1 …
@@ -170,7 +170,7 @@ what it doesn't: [security.md](security.md).
 One organization setup file on the server holds the settings a new person's
 app starts with, so nobody has to type them (D214). Any app signed in with a
 key can fetch it. The settings are defaults the person can change, not rules.
-The Windows app uses it (D222); Android doesn't yet.
+The Windows (D222) and Android (D225) apps use it.
 
 Every entry is optional; leave out what you don't want to set. A complete
 file:
@@ -246,25 +246,25 @@ editor replaces it.
   refused like any unknown one. Every key can read the file, so put nothing
   secret in it.
 
-**What a person does (Windows):** in setup, *Set up with my organization*, the
-server's address and one key, *Connect*. The key can be their AI key, if
-sign-in is on, or a Murmur key you made; the app finds out which. Someone who
-is already set up finds the same under Settings → Engines → Murmur server →
-*Organization*.
+**What a person does:** *Set up with my organization* (Windows: in setup;
+Android: on Home), the server's address and one key, *Connect*. The key can be
+their AI key, if sign-in is on, or a Murmur key you made; the app finds out
+which. Someone who is already set up finds the same under Settings → Engines →
+Murmur server → *Organization*.
 
 * Give out the address with `https://` (a plain name or IP means an
   unencrypted connection: on a LAN or VPN the app only notes it, at a public
   address it asks before it sends the key). If its certificate isn't one that
-  PCs already trust, the app asks for its fingerprint, so give that out too.
-* The AI server's address comes from `ai_url`, and people's PCs call it
+  devices already trust, the app asks for its fingerprint, so give that out too.
+* The AI server's address comes from `ai_url`, and people's devices call it
   directly, so the app shows its name. It doesn't use a plain `http://` one on
   the internet, nor one like `http://localhost:4000`, which only works on the
   server itself; the page then says so. An AI key someone saved for another AI
   server isn't sent to yours: they type the one for yours.
 * The setup is applied once. A later edit reaches new people, and those who
-  press *Reset to organization defaults*; nobody else's settings change. An
-  entry you removed from the file stays as it is in their app, also after a
-  Reset.
+  set up again or press *Reset to organization defaults*; nobody else's
+  settings change. An entry you removed from the file stays as it is in their
+  app, also after a Reset.
 * If the speech model can't be fetched, correct the file: *Try again* asks for
   it anew.
 * Someone who types an AI key on a PC that has an admin key for this server
@@ -275,6 +275,15 @@ is already set up finds the same under Settings → Engines → Murmur server �
 * `openrouter` as an engine still asks each person, and needs their own
   OpenRouter key.
 * An app from before this feature is set up by hand as before.
+* On Android:
+  * `meetings`, `summaries`, `summary_prompt` and `ai.speech_model` do
+    nothing.
+  * There is one language setting: several `languages` are Automatic.
+  * `cleanup_level = "none"` turns AI cleanup off, and `timeout_ms` is its
+    *Give up after*.
+  * A `folder` is on a PC, so a phone without a speech model takes one of
+    this server's library that it can run; without one the page says so. The
+    download shows its size and asks first.
 
 ## Offer plugins
 

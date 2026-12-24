@@ -24,12 +24,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use murmur_core::engines::{Engine, Function};
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
-use murmur_protocol::sign_in::SignIn;
 use murmur_remote::library::LibraryClient;
 use murmur_remote::org_connect::{self, MODEL_GONE};
-pub use murmur_remote::org_connect::{Failure, CANCELLED, FOLDER, NO_SETUP};
+pub use murmur_remote::org_connect::{ConnectForm, Failure, CANCELLED, FOLDER, NO_SETUP};
 use murmur_remote::org_setup::{self, OrgState};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::core_api::CleanupLevel;
 use crate::credentials::{self, CredentialStore};
@@ -84,21 +83,6 @@ pub fn view(app: &dyn App) -> View {
     }
 }
 
-/// [`connect`]'s input. No `Debug`: it holds the key.
-#[derive(Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct ConnectForm {
-    /// `https://murmur.example.com`, with `:port` when it isn't the default.
-    pub address: String,
-    /// An AI key or a Murmur key; empty = the saved one, on the same server.
-    pub key: String,
-    /// The certificate's SHA-256, asked for only when it isn't trusted.
-    pub fingerprint: String,
-    /// The public address the person said yes to without encryption; for any
-    /// other `address` it is no yes.
-    pub plain_ok: String,
-}
-
 /// One typed address as the server's settings.
 fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, String> {
     let (host, port) = org_connect::split_address(&f.address);
@@ -114,38 +98,14 @@ fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, Strin
     let checked = form.validate(BuildCaps::current());
     let (new, _) =
         checked.map_err(|e| e.into_iter().next().map_or(String::new(), |e| e.message))?;
-    let mut server = new.server;
-    if server.tls_pin_sha256.is_empty() && same_server(&server, &dev.server) {
-        server.tls_pin_sha256 = dev.server.tls_pin_sha256.clone();
-    }
-    Ok(server)
+    Ok(new.server)
 }
 
-/// Is `to` the saved server, so that its saved key may go there? Also when
-/// only `https://` was added, but not when it was taken away.
-fn same_server(to: &ServerSettings, saved: &ServerSettings) -> bool {
-    to.bare_host().eq_ignore_ascii_case(saved.bare_host())
-        && to.port == saved.port
-        && (to.tls() || !saved.tls())
-}
-
-/// This device's id for the server: made once and saved before it is first
-/// sent, so every later sign-in, also after one that failed, is the same
-/// device to the server (D220).
-fn device_id(path: &Path) -> Result<String, String> {
-    let mut state = OrgState::load(path);
-    if state.device_id.is_empty() {
-        let mut b = [0u8; 16];
-        getrandom::getrandom(&mut b).map_err(|e| format!("No randomness: {e}"))?;
-        state.device_id = b.iter().map(|b| format!("{b:02x}")).collect();
-        save_state(&state, path)?;
-    }
-    Ok(state.device_id)
-}
-
-fn save_state(state: &OrgState, path: &Path) -> Result<(), String> {
-    let saved = state.save(path);
-    saved.map_err(|e| format!("Murmur can't save its settings: {e}"))
+/// A new random id for this device.
+fn new_id() -> Result<String, String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).map_err(|e| format!("No randomness: {e}"))?;
+    Ok(b.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Step 1: sign in, then save the server and its key; with an AI key also the
@@ -153,78 +113,59 @@ fn save_state(state: &OrgState, path: &Path) -> Result<(), String> {
 /// about the organization's AI server; empty = the server names none.
 pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
     let dev = app.prefs().developer;
-    let server = server_of(&dev, f)?;
-    let saved = if same_server(&server, &dev.server) {
-        dev.token()
-    } else {
-        String::new()
-    };
-    let key = f.key.trim();
-    if key.is_empty() && saved.is_empty() {
-        return Err(Failure::new("", "Type your key."));
-    }
-    let typed = match key {
-        "" => None,
-        key => Some(SignIn {
-            ai_key: key.into(),
-            device_id: device_id(&state_path(app.appdata().as_deref()))?,
-            device_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
-        }),
-    };
+    let mut server = server_of(&dev, f)?;
+    let mut saved = crate::router_adapter::server_config(&dev, &dev.token())?;
+    // Also the pin of a plain address, which has no use for it there.
+    saved.tls_pin_sha256 = Some(dev.server.tls_pin_sha256.clone()).filter(|p| !p.is_empty());
     let to = DevSettings {
         server: server.clone(),
         ..dev
     };
-    let mut cfg = crate::router_adapter::server_config(&to, "")?;
-    cfg.token = saved;
-    let plain_ok = !f.plain_ok.is_empty() && f.plain_ok == f.address;
-    let c = org_connect::connect(&cfg, &client_name(), typed.as_ref(), plain_ok)?;
+    let mut to = crate::router_adapter::server_config(&to, "")?;
+    let me = org_connect::Device {
+        state: &state_path(app.appdata().as_deref()),
+        new_id: new_id()?,
+        name: std::env::var("COMPUTERNAME").unwrap_or_default(),
+        client: &client_name(),
+    };
+    let c = org_connect::sign_in(f, &mut to, &saved, me)?;
+    server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.
     let mut p = app.prefs();
     p.developer.server = server;
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
-    let said = match c.ai_server {
-        None => String::new(),
-        Some(Err(why)) => why.into(),
-        Some(Ok(url)) => {
-            let a = murmur_router::cloud::custom_server_address(&url)?;
-            let plain = if a.url.starts_with("https:") {
-                ""
-            } else {
-                ", unencrypted"
-            };
-            let said = format!("AI server: {}{plain}", a.host);
-            if c.ai_key {
-                // Saved twice, so that no key is ever allowed at an address
-                // it isn't for, and one save that fails or a crash loses
-                // none: first the address with no key allowed there, then the
-                // key in place of the old one, then the yes for both.
-                let cc = &mut p.developer.cloud.custom_cleanup;
-                cc.base_url = a.url;
-                (cc.consent_host, cc.consent_at_ms) = Default::default();
+    let said = c.ai_line();
+    if let Some(Ok(url)) = c.ai_server {
+        let a = murmur_router::cloud::custom_server_address(&url)?;
+        if c.ai_key {
+            // Saved twice, so that no key is ever allowed at an address
+            // it isn't for, and one save that fails or a crash loses
+            // none: first the address with no key allowed there, then the
+            // key in place of the old one, then the yes for both.
+            let cc = &mut p.developer.cloud.custom_cleanup;
+            cc.base_url = a.url;
+            (cc.consent_host, cc.consent_at_ms) = Default::default();
+            (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+            app.save(p)?;
+            credentials::store_custom_key(app.creds(), f.key.trim())?;
+            app.keys_changed();
+            p = app.prefs();
+            crate::openrouter::bind_custom_key(&mut p.developer, &url, now_ms)?;
+        } else {
+            // The person's AI key, if any, stays bound to the host it was
+            // typed for: at another one it is asked for, never sent (D121).
+            let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
+            let cloud = &mut p.developer.cloud;
+            let cc = &mut cloud.custom_cleanup;
+            cc.move_to(a);
+            if key_saved && !cc.consent_ok() {
+                // An older yes to audio alone would take the key along.
                 (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
-                app.save(p)?;
-                credentials::store_custom_key(app.creds(), key)?;
-                app.keys_changed();
-                p = app.prefs();
-                crate::openrouter::bind_custom_key(&mut p.developer, &url, now_ms)?;
-            } else {
-                // The person's AI key, if any, stays bound to the host it was
-                // typed for: at another one it is asked for, never sent (D121).
-                let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
-                let cloud = &mut p.developer.cloud;
-                let cc = &mut cloud.custom_cleanup;
-                cc.move_to(a);
-                if key_saved && !cc.consent_ok() {
-                    // An older yes to audio alone would take the key along.
-                    (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
-                }
-                crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
             }
-            said
+            crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
         }
-    };
+    }
     app.save(p)?;
     Ok(said)
 }
@@ -247,12 +188,7 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
     let path = state_path(app.appdata().as_deref());
     let client = crate::server_admin::client(&app.prefs().developer)?;
     let mut state = OrgState::load(&path);
-    let now = state.applies(&client.server(), again);
-    let setup = match org_setup::fetch(&client) {
-        // Applied, and gone from the server since.
-        Err(e) if !now && e.code == NO_SETUP => OrgSetup::default(),
-        r => r?,
-    };
+    let (setup, now) = org_setup::next(&client, &state, again)?;
 
     let mut p = app.prefs();
     let keys = Keys {
@@ -263,7 +199,7 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
     if now {
         state.set_applied(&client.server(), &setup);
         app.save(p)?;
-        save_state(&state, &path)?;
+        state.save(&path)?;
     }
     done.model = state.model_pending;
     if !done.model {
@@ -377,12 +313,11 @@ pub fn install_model(
 ) -> Result<Option<String>, Failure> {
     let appdata = app.appdata();
     let path = state_path(appdata.as_deref());
-    let mut state = OrgState::load(&path);
-    if !state.model_pending {
-        return Ok(None);
-    }
     let dev = app.prefs().developer;
-    let source = org_setup::fetch(&crate::server_admin::client(&dev)?)?.speech_model_source;
+    let client = crate::server_admin::client(&dev)?;
+    let Some(source) = org_setup::pending_model(&client, &path)? else {
+        return Ok(no_model(app));
+    };
     let dir = crate::core_adapter::models_dir(appdata.as_deref());
     let stopped = |s: Stop| match s {
         Stop::Cancelled => Failure::new(CANCELLED, "Stopped."),
@@ -390,13 +325,8 @@ pub fn install_model(
     };
     type Use = Box<dyn FnOnce(&mut Prefs)>;
     let use_it: Use = match source {
-        None => {
-            state.model_pending = false;
-            save_state(&state, &path)?;
-            return Ok(no_model(app));
-        }
-        Some(SpeechModelSource::Folder(f)) if f != folder => return Err(Failure::new(FOLDER, f)),
-        Some(SpeechModelSource::Folder(f)) => {
+        SpeechModelSource::Folder(f) if f != folder => return Err(Failure::new(FOLDER, f)),
+        SpeechModelSource::Folder(f) => {
             let folder = Path::new(&f);
             let pick = pick_all(folder, &dir, cancel)?;
             let done =
@@ -409,7 +339,7 @@ pub fn install_model(
             }
             Box::new(move |p| done.use_models(p, &dir))
         }
-        Some(SpeechModelSource::Library(id)) => {
+        SpeechModelSource::Library(id) => {
             let cfg = crate::router_adapter::server_config(&dev, &dev.token())?;
             let client = LibraryClient::new(cfg.clone(), &client_name())?;
             let models = client.list()?.models;
@@ -445,8 +375,7 @@ pub fn install_model(
     let mut p = app.prefs();
     use_it(&mut p);
     app.save(p)?;
-    state.model_pending = false;
-    save_state(&state, &path)?;
+    org_setup::model_installed(&path)?;
     Ok(None)
 }
 

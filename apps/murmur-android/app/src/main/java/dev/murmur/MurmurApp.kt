@@ -42,6 +42,9 @@ import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
 import dev.murmur.data.EngineStatus
 import dev.murmur.data.ServerHealth
+import dev.murmur.admin.OrgSetup
+import dev.murmur.server.ModelDirs
+import dev.murmur.server.Slot
 import android.app.Application
 import android.util.Log
 import dev.murmur.core.CoreException
@@ -91,6 +94,8 @@ class MurmurApp : Application() {
     lateinit var dictionary: DictionaryStore; private set
     /** The server's team dictionary, merged under [dictionary] for dictation ([dictationDictionary]). */
     val team: TeamDictionaryStore by lazy { TeamDictionaryStore { TeamDictionary.factory(this) } }
+    /** "Set up with my organization" (D225): goes on while its page is closed or turned. */
+    val org: OrgSetup by lazy { OrgSetup(this) }
     /** Learn-from-edits suggestions waiting for Add / Dismiss (Dictionary screen). */
     lateinit var suggestions: SuggestionStore; private set
     lateinit var history: HistoryStore; private set
@@ -400,6 +405,7 @@ class MurmurApp : Application() {
         openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
         hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,
         serverHebrew = Functions.serverHebrew(serverHealth.latest(dev.load().effective(), null)?.report),
+        ownAiKey = cloudKeys.has(LiteLLM.ID),
     )
 
     /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */
@@ -821,6 +827,28 @@ class EngineHolder(
     }
 
     fun llmDir() = File(app.filesDir, "llm").apply { mkdirs() }
+    fun modelDirs() = ModelDirs(modelsDir(), parakeetDir(), hebrewDir(), llmDir())
+
+    /** Points [slot] at the installed model [target], and loads it if the next dictation would. */
+    fun use(slot: Slot, target: File) {
+        val path = target.absolutePath
+        when (slot) {
+            Slot.STT_WHISPER -> app.settings.modelPath = path
+            Slot.LLM -> app.settings.llmModelPath = path
+            Slot.STT_PARAKEET -> {
+                app.settings.parakeetPath = path
+                val s = app.settings.load()
+                if (s.asrEngine != AsrEngine.PARAKEET) app.settings.save(s.copy(asrEngine = AsrEngine.PARAKEET))
+            }
+            Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> {
+                app.settings.hebrewModelPath = path
+                // Reload only when the next dictation is Hebrew (it then loads this model), or D119 language ID
+                // configures it beside the default one; otherwise nothing to do yet.
+                if (!HebrewModels.isHebrew(app.loadLanguage()) && lidPath() == null) return
+            }
+        }
+        reload()
+    }
 
     /**
      * A freshly opened router gets the stored OpenRouter and custom-server keys (keys never travel in the config

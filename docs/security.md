@@ -23,7 +23,7 @@ set it up: `docs/server-setup.md`.
 | A web page in someone's browser | The request must be `application/json`, which a page may not send to another server without its permission, and murmur-server never gives it |
 | Two sign-ins, the CLI and the admin page at once | Every change to `keys.json` takes the same file lock and reads the file again under it (D39) |
 
-In the Windows app, *Set up with my organization* (D222) sends the key last. A
+*Set up with my organization* (Windows D222, Android D225) sends the key last. A
 mistyped address first has to answer like a murmur-server, without the key. A
 certificate that isn't trusted stops everything before that. A plain `http://`
 connection to a public address (D111) sends nothing until the person clicks

@@ -15,7 +15,7 @@ let host;
 let saved = { address: "", key_saved: false, applied: false, name: "" };
 let s = { step: 0, running: false, failed: null, model: false, onboarded: false };
 let applied = null;
-/** The person said yes to replacing the settings of a working setup, on this run. */
+/** The person said yes to replacing what a working setup has, by the address and key in the fields then. */
 let agreed = false;
 /** The public address the person said yes to without encryption. */
 let plainOk = "";
@@ -151,6 +151,8 @@ export const orgStep = {
         // Another address or key starts over: what is done was done with the old one.
         for (const id of ["ob_org_address", "ob_org_key", "ob_org_pin"]) {
             input(id).addEventListener("input", () => {
+                if (id !== "ob_org_pin")
+                    agreed = false;
                 s = { ...s, step: 0, failed: null };
                 render();
             });

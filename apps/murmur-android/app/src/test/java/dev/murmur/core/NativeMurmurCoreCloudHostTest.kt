@@ -11,6 +11,7 @@ import dev.murmur.data.EngineRoute
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.CloudPage
 import dev.murmur.data.SecretVault
+import dev.murmur.data.withCloudCleanup
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,7 +75,7 @@ class NativeMurmurCoreCloudHostTest {
 
     @Test fun routerWithBothUsesButNoKeyRefusesUpFront() {
         requireCloudLib()
-        val dev = CloudPage.enableCleanup(
+        val dev = withCloudCleanup(
             CloudPage.enableStt(DevSettings(allowServer = false, allowClient = true), 1), 1,
         ).copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD, DevSettings.CleanupRoute.LOCAL, DevSettings.CleanupRoute.SERVER))
         val plan = EngineRoute.plan(EnginePlan.Plan.Native(ModelConfig(asrPath = "", threads = 2), EnginePlan.LlmStatus.Off), dev) as EngineRoute.Plan.Routed

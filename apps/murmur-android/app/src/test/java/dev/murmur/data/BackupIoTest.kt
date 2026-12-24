@@ -102,7 +102,7 @@ class BackupIoTest {
     /** D178: a backup from before the Functions page migrates with OpenRouter left out; a newer one keeps its choices but no OpenRouter consent. */
     @Test fun restoringAnOldBackupPutsNoFunctionOnOpenRouter() {
         prefs(DevStore.FILE).edit().putString(CloudKeyStore.PREFIX + "openrouter", sealed).commit()
-        val d0 = CloudPage.enableCleanup(app.dev.load(), 1_792_540_900_000)
+        val d0 = withCloudCleanup(app.dev.load(), 1_792_540_900_000)
         app.dev.save(d0.copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD) + DevSettings.fullCleanupOrder(d0.cleanupOrder).filter { it != DevSettings.CleanupRoute.CLOUD }))
         val s = app.settings.load()
         assertEquals("sanity: today it runs on OpenRouter", Functions.Engine.OPENROUTER, Functions.migrate(app.dev.load().copy(functions = emptyMap()), s, app.functionsSetup(s))[Functions.Fn.CLEANUP])
