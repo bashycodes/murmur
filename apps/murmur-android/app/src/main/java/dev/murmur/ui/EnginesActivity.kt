@@ -362,13 +362,15 @@ class EnginesActivity : Activity() {
 
     private fun onSave(savedText: String = "Saved: applies to the next dictation") {
         rebase()
-        val r = validate()
-        val s = r.settings ?: return
+        val typed = validate().settings ?: return
         if (!draft.dirty) { Toast.makeText(this, OTHER_SERVER, Toast.LENGTH_LONG).show(); return }
-        app.dev.save(s)
+        app.dev.save(typed)
+        // Read again: with its server's address typed back, a key the form didn't show is back too (D228).
+        val s = app.dev.load()
         app.engine.applyDevSettings(s)
         Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
-        draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
+        draft = DevDraft.of(s, DevPages.Page.SERVER)
+        rebase()
         validate()
         usersKeys?.check()
         // Another server (or none) has another team dictionary.
