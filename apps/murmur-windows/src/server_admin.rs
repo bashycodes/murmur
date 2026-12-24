@@ -43,6 +43,10 @@ pub fn error_text(e: &AdminError) -> String {
         code::UNSUPPORTED => "this server is too old for key management: update murmur-server",
         code::AUTH_OFF => "this server runs without keys",
         code::CONNECT_FAILED => "can't reach the server",
+        code::CERT_UNTRUSTED => "this PC doesn't trust the server's certificate",
+        code::CERT_MISMATCH => {
+            "the server's certificate has another fingerprint than the saved one"
+        }
         _ => "",
     };
     match (hint, e.message.is_empty()) {
@@ -60,6 +64,12 @@ pub trait AdminApi {
     fn revoke(&self, id: &str) -> Result<RevokedKey, String>;
 }
 
+/// How this app names itself to a Murmur server.
+#[cfg(feature = "remote")]
+pub fn client_name() -> String {
+    format!("murmur-windows {}", murmur_build_info::FULL)
+}
+
 /// The admin API client for the saved server and token (or why there is
 /// none). The team dictionary (`crate::team_dictionary`) uses it too.
 #[cfg(feature = "remote")]
@@ -69,10 +79,7 @@ pub fn client(dev: &DevSettings) -> Result<murmur_remote::admin::AdminClient, St
         return Err("save a server address and token first".into());
     }
     let cfg = crate::router_adapter::server_config(dev, &token)?;
-    Ok(murmur_remote::admin::AdminClient::new(
-        cfg,
-        &format!("murmur-windows {}", murmur_build_info::FULL),
-    ))
+    Ok(murmur_remote::admin::AdminClient::new(cfg, &client_name()))
 }
 
 /// The real client for the saved settings (or why there is none).
@@ -152,6 +159,16 @@ mod tests {
             error_text(&e(code::BAD_REQUEST, "key name \"a b\": ...")),
             "key name \"a b\": ..."
         );
+        // The client's own words are for the log ("tls_pin_sha256").
+        for (c, says) in [
+            (
+                code::CERT_UNTRUSTED,
+                "doesn't trust the server's certificate",
+            ),
+            (code::CERT_MISMATCH, "another fingerprint"),
+        ] {
+            assert!(error_text(&e(c, "tls_pin_sha256")).contains(says), "{c}");
+        }
         assert_eq!(error_text(&e("weird", "")), "weird");
         assert_eq!(error_text(&e(code::SERVER_ERROR, "disk full")), "disk full");
         // Read aloud's server voice missing: its own sentence, not key management.
