@@ -407,6 +407,8 @@ data class SessionConfig(
      * before commit (cloud, D18).
      */
     val segmentPauseMs: Int? = null,
+    /** D119: a re-run of a kept recording: the core asks for no other model, so its text is final. */
+    val lidRerun: Boolean = false,
 )
 
 /** crates/murmur-core `FieldContext`; [before]/[after] ≤ 500 chars (shell truncates). */

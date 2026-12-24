@@ -241,3 +241,46 @@ fn a_blank_result_wants_the_other_language_heard() {
         assert!(out.timings.lid_ms >= lid.calls() as u64, "{out:?}");
     }
 }
+
+/// The re-run of the above: most of it is still heard as Hebrew, but this is
+/// the text the user gets, so it is final: cleaned, and no model asked for.
+#[test]
+fn a_rerun_asks_for_no_other_model_and_is_cleaned() {
+    let cleaner = Arc::new(CountingCleaner(AtomicUsize::new(0)));
+    let core = MurmurCore::from_resident_engine_with_lid(
+        Arc::new(MockAsr::new("hello there how are you today")),
+        None,
+        vec!["he".into()],
+        Arc::new(MockLid::new("he")),
+        Some(cleaner.clone()),
+    );
+    let cfg = SessionConfig {
+        lid_rerun: true,
+        ..Default::default()
+    };
+    let out = dictate_ms(&core, cfg, 800);
+    assert_eq!(out.language_wanted, None, "{out:?}");
+    assert_eq!(cleaner.0.load(Ordering::SeqCst), 1, "{out:?}");
+}
+
+/// A re-run that comes back blank too ends there: the same model would only
+/// write nothing again.
+#[test]
+fn a_blank_rerun_is_decoded_once() {
+    let asr = Arc::new(MockAsr::new(""));
+    let lid = Arc::new(MockLid::new("he"));
+    let core = MurmurCore::from_resident_engine_with_lid(
+        asr.clone(),
+        None,
+        vec!["he".into()],
+        lid.clone(),
+        None,
+    );
+    let cfg = SessionConfig {
+        lid_rerun: true,
+        ..Default::default()
+    };
+    let out = dictate_ms(&core, cfg, 800);
+    assert_eq!(out.empty_reason.as_deref(), Some("blank_asr"), "{out:?}");
+    assert_eq!((asr.calls(), lid.calls()), (1, 0));
+}

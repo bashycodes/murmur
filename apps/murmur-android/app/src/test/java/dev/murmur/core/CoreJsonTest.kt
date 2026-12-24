@@ -209,6 +209,11 @@ class NativeMurmurCoreTest {
         assertEquals(2000, org.json.JSONObject(CoreJson.encode(SessionConfig(endpointSilenceMs = 2000))).getInt("endpoint_silence_ms"))
     }
 
+    @Test fun lidRerunIsSentOnlyWhenOn() {
+        assertFalse(JSONObject(CoreJson.encode(SessionConfig())).has("lid_rerun"))
+        assertTrue(JSONObject(CoreJson.encode(SessionConfig(lidRerun = true))).getBoolean("lid_rerun"))
+    }
+
     // ---- D22 streaming ASR (docs/proposals/streaming-asr-shell-api.md) ----
 
     @Test fun segmentPauseOmittedWhenOffAndSentWhenOn() {

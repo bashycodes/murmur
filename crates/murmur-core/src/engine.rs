@@ -449,9 +449,13 @@ impl AsrRoutes {
     }
 
     /// H6: true when a session must have its language identified before
-    /// decoding: auto-detect, with an identifier and a language route.
+    /// decoding: auto-detect, with an identifier and a language route. Not
+    /// on a one-model core's re-run, which has no other model to ask for.
     fn needs_lid(&self, cfg: &SessionConfig) -> bool {
-        self.lid.is_some() && !self.route_keys().is_empty() && cfg.forced_language().is_none()
+        self.lid.is_some()
+            && !self.route_keys().is_empty()
+            && cfg.forced_language().is_none()
+            && !(self.resident.is_some() && cfg.lid_rerun)
     }
 
     /// Every language route key, held or not (D119).
