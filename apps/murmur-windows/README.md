@@ -119,9 +119,10 @@ hidden process (`--speaker-labels`, `src/speaker_model.rs`), which loads
 NVIDIA's NeMo-Speech.cpp from the app's `nemo-speech\` folder, reads the
 Others track from a pipe and answers which voices speak in every 10 ms. It
 gets no audio while you dictate. `src/meetings/speakers.rs` turns that into
-cuts and labels. No model, an error or one voice: the transcript is as
-without it, and the debug log has a `no speaker labels:` line for an error
-(exit code 2 = bad input, 3 = the DLLs, 4 = the model, 5 = while running).
+cuts and labels. Only a new transcription gets them. No model, an error or
+one voice: the transcript is as without it, and the debug log has a
+`no speaker labels:` line for an error (exit code 2 = bad input, 3 = the
+DLLs, 4 = the model, 5 = while running).
 
 Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings

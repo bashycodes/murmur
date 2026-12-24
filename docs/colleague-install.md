@@ -67,9 +67,9 @@ recording*. To tell the other people on a call apart (*Speaker 1*,
 *Speaker 2*, …), import the speaker model: Settings → Speech to text →
 Advanced → *Speaker labels* → **Import from file…** → the
 `nemotron-3-diarization-q8_0` folder in `library/`. It runs on this PC after
-the call; up to 8 voices. Without it the transcript only says "Me" and
-"Others". Recording a call may need the other participants' consent where
-you are; ask them.
+the call; up to 8 voices. Without it, and in meetings transcribed before
+you got it, the transcript only says "Me" and "Others". Recording a call may
+need the other participants' consent where you are; ask them.
 
 ## Android
 
