@@ -297,7 +297,7 @@ pub async fn serve_with_pool(
         tracing::warn!("log_text = true: transcripts will be written to the log at debug level");
     }
     let capture = if cfg.debug.capture {
-        let store = capture::CaptureStore::from_config(&cfg.debug, token.as_deref())?;
+        let store = capture::CaptureStore::from_config(&cfg, token.as_deref())?;
         tracing::warn!(
             dir = %store.dir().display(),
             max_files = cfg.debug.max_files,

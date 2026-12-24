@@ -333,6 +333,101 @@ fn cli_library_list_shows_served_and_skipped() {
     assert!(d.path().join("state/library-hashes.json").is_file());
 }
 
+/// Every file under `d` with its content.
+fn files(d: &Path) -> std::collections::BTreeMap<std::path::PathBuf, String> {
+    let mut all = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(d).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            all.extend(files(&p));
+        } else {
+            all.insert(p.clone(), std::fs::read_to_string(&p).unwrap());
+        }
+    }
+    all
+}
+
+/// The default state folder may be a real server's: one started in the
+/// process, as every test does, lists nothing from it and writes nothing
+/// there. The folder comes from the environment, which tests running in
+/// parallel share, so the check runs in a child process.
+#[test]
+fn an_in_process_server_leaves_the_default_state_folder_alone() {
+    const CHILD: &str = "MURMUR_TEST_DEFAULT_STATE";
+    if std::env::var_os(CHILD).is_some() {
+        return in_process_servers_on_the_default_state();
+    }
+    let d = tempfile::tempdir().unwrap();
+    tag_whisper(d.path());
+    std::fs::create_dir(d.path().join("murmur-server")).unwrap();
+    std::fs::rename(d.path().join("lib"), d.path().join("murmur-server/library")).unwrap();
+    let before = files(d.path());
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "an_in_process_server_leaves_the_default_state_folder_alone",
+        ])
+        .env(CHILD, "1")
+        .env("XDG_STATE_HOME", d.path())
+        .env_remove("STATE_DIRECTORY")
+        .output()
+        .unwrap();
+    assert_eq!(files(d.path()), before, "{out:?}");
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[tokio::main]
+async fn in_process_servers_on_the_default_state() {
+    let auth_off = Config {
+        auth: murmur_server::config::AuthMode::None,
+        ..mock_cfg("hello")
+    };
+    for c in [mock_cfg("hello"), auth_off] {
+        let s = start(c).await;
+        // Not the server's own first scan, which this would race with.
+        let found = s.library().map(|l| l.rescan().list().models);
+        assert_eq!(found.unwrap_or_default(), [], "a real server's models");
+        assert_eq!(list(s.addr()).await.models, []);
+        s.kill();
+    }
+    let mut c = mock_cfg("hello");
+    c.debug.capture = true;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let e = murmur_server::serve(c, vec![l]).await.err();
+    assert!(e.is_some_and(|e| e.contains("set [debug] dir")));
+}
+
+/// However a real server gets its key, it keeps the default folder.
+#[test]
+fn a_real_server_finds_its_library_in_the_default_state_folder() {
+    let d = tempfile::tempdir().unwrap();
+    tag_whisper(d.path());
+    let state = d.path().join("murmur-server");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::rename(d.path().join("lib"), state.join("library")).unwrap();
+    let (conf, token) = (d.path().join("config.toml"), d.path().join("token"));
+    std::fs::write(&token, TOKEN).unwrap();
+    let run = |text: &str, more: &[&std::ffi::OsStr]| {
+        std::fs::write(&conf, text).unwrap();
+        let _ = std::fs::remove_file(state.join("library-hashes.json"));
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_murmur-server"))
+            .args(["library", "list", "--config"])
+            .arg(&conf)
+            .args(more)
+            .env("XDG_STATE_HOME", d.path())
+            .env_remove("STATE_DIRECTORY")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(shown.contains("whisper-base"), "{text}: {out:?}");
+        assert!(state.join("library-hashes.json").is_file(), "{text}");
+    };
+    run(&format!("token_file = {token:?}\n"), &[]);
+    run("", &["--token-file".as_ref(), token.as_os_str()]);
+    run("", &[]); // keys.json alone
+    run("auth = \"none\"\n", &[]);
+}
+
 /// D98: `hello_ok.models` names the configured speech model by its library
 /// title; no LLM is loaded, so there is no cleanup model.
 #[tokio::test(flavor = "multi_thread")]

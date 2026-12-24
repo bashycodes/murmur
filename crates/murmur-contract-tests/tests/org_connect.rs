@@ -83,7 +83,6 @@ fn a_server_without_sign_in_takes_a_murmur_key() {
 
     let open = spawn_server(murmur_server::Config {
         auth: murmur_server::config::AuthMode::None,
-        token: None,
         ..server_cfg(mock_model("x"))
     });
     let cfg = server_config(open.addr(), "");
