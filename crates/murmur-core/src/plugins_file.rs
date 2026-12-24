@@ -33,6 +33,10 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 /// update is still told from an edit after a restore.
 const SERVER_COPY: &str = "server_copy";
 
+/// Most steps of a plugin in a file; the apps make a handful. Checking them
+/// recurses along a chain, so a long one would overflow the stack.
+const MAX_STEPS: usize = 100;
+
 const NEWER: &str =
     "This plugins file was made by a newer version of Murmur. Update Murmur to import it.";
 
@@ -74,9 +78,17 @@ pub fn read(text: &str) -> Result<VoiceActions, String> {
     }
     let mut va: VoiceActions = serde_json::from_value(block.clone())
         .map_err(|e| format!("The plugins in this file can't be read: {e}"))?;
+    let refused = |e: String| format!("The plugins in this file can't be imported: {e}");
+    if let Some(a) = va.items.iter().find(|a| a.steps.len() > MAX_STEPS) {
+        let name = a.name.trim();
+        return Err(refused(format!("plugin \"{name}\" has too many steps")));
+    }
+    // What the apps call Auto's pick (D170).
+    if va.items.iter().any(|a| a.id == "auto") {
+        return Err(refused("a plugin can't have the id \"auto\"".into()));
+    }
     va.split_sinks();
-    va.validate()
-        .map_err(|e| format!("The plugins in this file can't be imported: {e}"))?;
+    va.validate().map_err(refused)?;
     Ok(forget_server(va))
 }
 
@@ -434,6 +446,33 @@ mod tests {
             .contains("too large"));
         let broken = r#"{"format":"murmur-plugins","version":1,"voice_actions":{"v":1,"items":[{"id":"va_1","name":"","trigger":{"kind":"hold","chord":""}}]}}"#;
         assert!(read(broken).unwrap_err().contains("can't be imported"));
+    }
+
+    #[test]
+    fn a_plugin_no_app_makes_is_refused() {
+        let file = |id: &str, steps: Vec<Value>| {
+            let a = json!({"id": id, "name": "Chain", "trigger": {"kind": "hold"}, "entry": ["0"], "steps": steps});
+            json!({"format": FORMAT, "version": VERSION, "voice_actions": {"v": 1, "items": [a]}})
+                .to_string()
+        };
+        // Checking the steps recurses along them.
+        let chain = |n: usize| -> Vec<Value> {
+            let step = |i: usize| match i + 1 == n {
+                true => json!({"id": i.to_string(), "kind": "paste"}),
+                false => json!({"id": i.to_string(), "kind": "x", "next": [(i + 1).to_string()]}),
+            };
+            (0..n).map(step).collect()
+        };
+        assert_eq!(
+            read(&file("va_1", chain(MAX_STEPS))).unwrap().items.len(),
+            1
+        );
+        for n in [20_000, MAX_STEPS + 1] {
+            let e = read(&file("va_1", chain(n))).unwrap_err();
+            assert!(e.contains("too many steps"), "{e}");
+        }
+        // Auto's own id (D170): the apps would take the plugin for it.
+        assert!(read(&file("auto", chain(1))).unwrap_err().contains("id"));
     }
 
     #[test]

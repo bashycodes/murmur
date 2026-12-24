@@ -203,6 +203,44 @@ mod tests {
         assert!(items(&parse(&file(json!([])).to_string()).unwrap()).is_empty());
     }
 
+    /// Every entry of the lists above is one an app writes, and is served.
+    #[test]
+    fn every_entry_an_app_saves_is_served() {
+        let steps = [
+            json!([
+                {"id": "ai", "kind": "interpret", "prompt": "A note.", "next": ["s"],
+                 "fields": [{"name": "who", "hint": "a name", "contact": true}]},
+                {"id": "s", "kind": "webhook", "url": "https://hooks.example.com/in", "body": "{}", "next": []}]),
+            json!([{"id": "s", "kind": "script", "path": "C:\\Tools\\a.py", "env": {"MURMUR_MODE": "a"}, "next": []}]),
+            json!([{"id": "s", "kind": "system", "action": "alarm", "skip_ui": true, "next": []}]),
+        ];
+        let plugins = steps.iter().enumerate().map(|(i, steps)| {
+            json!({"id": format!("va_{i}"), "name": "Note", "enabled": true, "template": "webhook",
+                "use_when": "A note.", "runs_on": "selection", "icon": "alarm", "confirm": true,
+                "trigger": {"kind": "hold", "chord": "Ctrl+Alt+N"}, "entry": [steps[0]["id"]],
+                "layout": {"s": {"x": 1, "y": 2}}, "steps": steps})
+        });
+        let doc = file(plugins.collect());
+        let served = parse(&doc.to_string()).unwrap();
+        assert_eq!(items(&served)[0], items(&doc)[0]);
+        let has = |list: &[&str], all: &[&Value]| {
+            let missing = list
+                .iter()
+                .find(|k| !all.iter().any(|v| v.get(**k).is_some()));
+            assert_eq!(missing, None, "not in this test");
+        };
+        let p = &items(&doc)[0];
+        let steps: Vec<&Value> = items(&doc)
+            .iter()
+            .flat_map(|a| a["steps"].as_array().unwrap())
+            .collect();
+        has(PLUGIN, &[p]);
+        has(TRIGGER, &[&p["trigger"]]);
+        has(NODE, &[&p["layout"]["s"]]);
+        has(STEP, &steps);
+        has(FIELD, &[&steps[0]["fields"][0]]);
+    }
+
     #[test]
     fn a_key_or_consent_anywhere_is_refused_and_never_shown() {
         const KEY: &str = "sk-LEAKCHECK-value-0123";
@@ -319,6 +357,7 @@ mod tests {
             (file("LEAKCHECK".into()), "`items` must be"),
             (file(json!([hook(), hook()])), "`items` must be"),
             (bad("entry", json!(["LEAKCHECK"])), "plugin 2 can't be read"),
+            (bad("id", "auto".into()), "plugin 2 can't be read"),
             (bad("name", json!(["LEAKCHECK"])), "plugin 2 can't be read"),
             (
                 bad("name", "LEAKCHECK".repeat(9).into()),
