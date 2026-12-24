@@ -12,7 +12,7 @@ use murmur_core::config::{FieldContext, SessionConfig, SAMPLE_RATE};
 use murmur_core::{CommitResult, MurmurCore};
 use murmur_protocol::{
     code, decode_pcm, negotiate, samples_to_ms, Cleaned, ClientMsg, FrameError, ServerMsg,
-    ServerTimings, CLOSE_PROTO_MISMATCH, PROTO_MAX, PROTO_MIN,
+    ServerTimings, CLOSE_PROTO_MISMATCH, CLOSE_UNAUTHORIZED, PROTO_MAX, PROTO_MIN,
 };
 use tokio::sync::mpsc;
 
@@ -105,6 +105,8 @@ enum EndReason {
     Idle,
     /// The client stopped reading and its outbound queue filled (C17).
     NotReading,
+    /// Its key was revoked, and no dictation is running (any more) (D227).
+    KeyRevoked,
     /// The connection task panicked.
     Panic,
 }
@@ -120,6 +122,7 @@ impl EndReason {
             Self::DeadPeer => "dead_peer",
             Self::Idle => "idle",
             Self::NotReading => "not_reading",
+            Self::KeyRevoked => "key_revoked",
             Self::Panic => "panic",
         }
     }
@@ -235,6 +238,9 @@ struct Conn {
     peer: SocketAddr,
     /// The key this connection authenticated with (D38; never the secret).
     key: Option<String>,
+    /// That key was revoked (D227): the running session may finish, nothing
+    /// new starts.
+    revoked: bool,
     out: mpsc::Sender<Message>,
     /// Set when `out` was full: the client is not reading.
     overflow: std::cell::Cell<bool>,
@@ -322,6 +328,7 @@ pub(crate) async fn run(
         state: state.clone(),
         peer,
         key: key_id,
+        revoked: false,
         out: out_tx.clone(),
         overflow: Default::default(),
         ev: ev_tx,
@@ -337,10 +344,28 @@ pub(crate) async fn run(
     let dead = Duration::from_millis(state.cfg.ws_dead_ms.max(1));
     let max_wall = Duration::from_secs(state.cfg.max_session_s);
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+    // The first tick is at once: the key may be gone since the upgrade.
+    let mut key_check = tokio::time::interval(crate::keys::RECHECK);
     let reason = loop {
         if c.overflow.get() {
             tracing::info!(%peer, "client is not reading its messages; closing");
             break EndReason::NotReading;
+        }
+        // A running session may finish; `max_session_s` and `ws_dead_ms`
+        // end one whose client never does.
+        if c.revoked && c.sess.is_none() {
+            tracing::info!(%peer, key = c.key.as_deref(), "key revoked; closing");
+            c.send(&ServerMsg::error(
+                None,
+                code::UNAUTHORIZED,
+                "this key was revoked",
+                true,
+            ));
+            c.push(Message::Close(Some(CloseFrame {
+                code: CLOSE_UNAUTHORIZED,
+                reason: code::UNAUTHORIZED.into(),
+            })));
+            break EndReason::KeyRevoked;
         }
         tokio::select! {
             _ = kill.changed() => break EndReason::Shutdown,
@@ -364,6 +389,11 @@ pub(crate) async fn run(
             Some(ev) = ev_rx.recv() => c.on_event(ev),
             _ = ping.tick() => {
                 c.push(Message::Ping(Default::default()));
+            }
+            _ = key_check.tick() => {
+                if let (Some(store), Some(id)) = (&c.state.keys, &c.key) {
+                    c.revoked = !store.is_active(id);
+                }
             }
             _ = tick.tick() => {
                 // C5: a peer that has sent nothing, not even a pong, for the
@@ -521,6 +551,10 @@ impl Conn {
                 ..Default::default()
             })
         };
+        if self.revoked {
+            self.end.errors += 1;
+            return self.send(&refuse(code::UNAUTHORIZED));
+        }
         if !self.state.pool.llm {
             self.end.errors += 1;
             return self.send(&refuse("no_llm"));
@@ -609,6 +643,10 @@ impl Conn {
         // A start while a session is active cancels it (MurmurCore semantics).
         self.end_session(REPLACED);
         self.end.sessions += 1;
+        if self.revoked {
+            // No session is left, so the loop says why and closes.
+            return self.session_ended(sid, "key_revoked", None);
+        }
         let cfg = match crate::limits::session(cfg, self.state.cfg.max_session_samples()) {
             Ok(c) => crate::limits::llm_scale(
                 c,

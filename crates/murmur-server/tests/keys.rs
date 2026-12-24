@@ -1,11 +1,12 @@
 //! Named keys (D38): migration from the single token, revoke on the next
-//! connection, hot reload of CLI changes, usage stats across a restart,
-//! and the `murmur-server keys` CLI.
+//! connection and on the open ones (D227), hot reload of CLI changes, usage
+//! stats across a restart, and the `murmur-server keys` CLI.
 
 mod common;
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use common::*;
 use murmur_core::config::SessionConfig;
@@ -31,17 +32,19 @@ fn cli(dir: &Path) -> KeyStore {
     KeyStore::open(&dir.join("state"), None).unwrap()
 }
 
-async fn dictate(ws: &mut Ws, sid: u64, ms: usize) {
-    send(
-        ws,
-        &ClientMsg::Start {
-            sid,
-            config: SessionConfig::default(),
-        },
-    )
-    .await;
+async fn begin(ws: &mut Ws, sid: u64) {
+    let config = SessionConfig::default();
+    send(ws, &ClientMsg::Start { sid, config }).await;
     assert!(matches!(recv(ws).await, Some(ServerMsg::Started { .. })));
+}
+
+async fn dictate(ws: &mut Ws, sid: u64, ms: usize) {
+    begin(ws, sid).await;
     send_audio(ws, &speech(ms)).await;
+    finish(ws, sid).await;
+}
+
+async fn finish(ws: &mut Ws, sid: u64) {
     send(ws, &ClientMsg::Commit { sid }).await;
     match recv_final(ws).await {
         Some(ServerMsg::Result { sid: got, .. }) => assert_eq!(got, sid),
@@ -69,7 +72,7 @@ async fn old_token_becomes_admin_owner_and_unchanged_client_connects() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cli_added_key_works_without_restart_and_revoke_hits_the_next_connection() {
+async fn cli_added_key_works_without_restart_and_revoke_ends_every_connection() {
     let d = tempfile::tempdir().unwrap();
     let s = start(file_cfg(d.path())).await;
     let (_, secret) = cli(d.path()).add("phone", false).unwrap();
@@ -77,15 +80,106 @@ async fn cli_added_key_works_without_restart_and_revoke_hits_the_next_connection
     let mut open = connect(s.addr(), Some(&secret)).await.unwrap();
     hello(&mut open).await;
     assert_eq!(http_get(s.addr(), "/v1/health", Some(&secret)).await.0, 200);
+    let mut other = session(s.addr()).await;
 
     cli(d.path()).revoke("phone", false).unwrap();
     // Next connection and health: 401.
     assert!(connect(s.addr(), Some(&secret)).await.is_err());
     assert_eq!(http_get(s.addr(), "/v1/health", Some(&secret)).await.0, 401);
-    // The open session is not killed: it still dictates.
-    dictate(&mut open, 1, 300).await;
-    // Other keys are untouched.
+    closed_as_revoked(&mut open).await;
+    // Other keys are untouched, open connections too.
+    dictate(&mut other, 1, 300).await;
     assert!(connect(s.addr(), Some(TOKEN)).await.is_ok());
+    s.kill();
+}
+
+/// Long enough for every open connection to have asked about its key.
+async fn after_the_check() {
+    tokio::time::sleep(murmur_server::keys::RECHECK + Duration::from_millis(500)).await;
+}
+
+/// D227: a dictation that is running when its key is revoked gets its
+/// result, and nothing new starts on that connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_dictation_finishes_before_its_revoked_connection_closes() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(file_cfg(d.path())).await;
+    let (_, secret) = cli(d.path()).add("phone", false).unwrap();
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        let mut ws = connect(s.addr(), Some(&secret)).await.unwrap();
+        hello(&mut ws).await;
+        open.push(ws);
+    }
+    let [mut a, mut b] = <[Ws; 2]>::try_from(open).unwrap();
+    begin(&mut a, 1).await;
+    begin(&mut b, 1).await;
+    cli(d.path()).revoke("phone", false).unwrap();
+    after_the_check().await;
+
+    send_audio(&mut a, &speech(300)).await;
+    // A cleanup is new work: refused at once, the dictation goes on.
+    let req = Box::default();
+    send(&mut a, &ClientMsg::Clean { id: 7, req }).await;
+    match recv(&mut a).await {
+        Some(ServerMsg::Cleaned(c)) => {
+            assert_eq!((c.id, c.error.as_deref()), (7, Some("unauthorized")))
+        }
+        other => panic!("expected cleaned, got {other:?}"),
+    }
+    finish(&mut a, 1).await;
+    closed_as_revoked(&mut a).await;
+
+    // Another dictation instead of the running one: neither goes on.
+    let config = SessionConfig::default();
+    send(&mut b, &ClientMsg::Start { sid: 2, config }).await;
+    closed_as_revoked(&mut b).await;
+    s.kill();
+}
+
+/// A dictation that never ends can't keep a revoked key connected: the
+/// server's limit for any dictation ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dictation_that_never_ends_stops_at_the_usual_limit() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = file_cfg(d.path());
+    c.max_session_s = 4;
+    let s = start(c).await;
+    let (_, secret) = cli(d.path()).add("phone", false).unwrap();
+    let mut ws = connect(s.addr(), Some(&secret)).await.unwrap();
+    hello(&mut ws).await;
+    begin(&mut ws, 1).await;
+    cli(d.path()).revoke("phone", false).unwrap();
+    after_the_check().await;
+    match recv(&mut ws).await {
+        Some(ServerMsg::Error(e)) => assert_eq!((e.code.as_str(), e.sid), ("too_large", Some(1))),
+        other => panic!("expected the limit's error, got {other:?}"),
+    }
+    closed_as_revoked(&mut ws).await;
+    s.kill();
+}
+
+/// A `keys.json` that can't be read says nothing about anybody's key: open
+/// connections stay and new ones get in, on the keys read before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_keys_file_disconnects_nobody() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(file_cfg(d.path())).await;
+    let (_, secret) = cli(d.path()).add("phone", false).unwrap();
+    let mut open = connect(s.addr(), Some(&secret)).await.unwrap();
+    hello(&mut open).await;
+    let file = d.path().join("state").join(KEYS_FILE);
+    let good = std::fs::read(&file).unwrap();
+    for broken in [&good[..good.len() / 2], b""] {
+        std::fs::write(&file, broken).unwrap();
+        after_the_check().await;
+        dictate(&mut open, 1, 300).await;
+        assert!(connect(s.addr(), Some(&secret)).await.is_ok());
+    }
+    // Whole again: the next revoke counts.
+    std::fs::write(&file, &good).unwrap();
+    cli(d.path()).revoke("phone", false).unwrap();
+    closed_as_revoked(&mut open).await;
     s.kill();
 }
 
@@ -191,6 +285,10 @@ fn keys_cli_add_list_revoke() {
 
     let (ok, _, err) = run(d.path(), &["keys", "revoke", "phone"]);
     assert!(ok, "{err}");
+    assert!(
+        err.contains("open ones close within a few seconds"),
+        "{err}"
+    );
     let (_, table, _) = run(d.path(), &["keys", "list"]);
     let phone = table.lines().find(|l| l.starts_with("phone")).unwrap();
     assert!(phone.contains("revoked"), "{table}");
@@ -239,8 +337,12 @@ async fn revoking_the_sign_in_keys_leaves_every_other_key() {
     let (_, admin) = cli(d.path()).add("signin-admin", true).unwrap();
     let signed_in = [1, 2, 3].map(|n| sign_in(d.path(), n));
     cli(d.path()).revoke("signin-phone-3", false).unwrap();
-    let mut open = connect(s.addr(), Some(&signed_in[0])).await.unwrap();
-    hello(&mut open).await;
+    let mut open = Vec::new();
+    for k in [&signed_in[0], &signed_in[1], &named, &admin] {
+        let mut ws = connect(s.addr(), Some(k)).await.unwrap();
+        hello(&mut ws).await;
+        open.push(ws);
+    }
 
     // Not both a name and all of them.
     let (ok, _, err) = run(d.path(), &[&yes[..], &["signin-x"]].concat());
@@ -257,6 +359,10 @@ async fn revoking_the_sign_in_keys_leaves_every_other_key() {
     let (ok, _, err) = run(d.path(), &yes);
     assert!(ok && err.contains("active sign-in keys: 2 "), "{err}");
     assert!(err.contains("revoked sign-in keys: 2 "), "{err}");
+    assert!(
+        err.contains("open ones close within a few seconds"),
+        "{err}"
+    );
     for k in &signed_in {
         assert!(connect(s.addr(), Some(k)).await.is_err());
         assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 401);
@@ -264,9 +370,13 @@ async fn revoking_the_sign_in_keys_leaves_every_other_key() {
     for k in [&named, &admin, TOKEN] {
         assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 200);
     }
-    // As with one key: a connection that is already open goes on.
-    dictate(&mut open, 1, 300).await;
-    dictate(&mut open, 2, 300).await;
+    // As with one key: open connections close, the other keys' stay.
+    for ws in &mut open[..2] {
+        closed_as_revoked(ws).await;
+    }
+    for ws in &mut open[2..] {
+        dictate(ws, 1, 300).await;
+    }
     s.kill();
 }
 

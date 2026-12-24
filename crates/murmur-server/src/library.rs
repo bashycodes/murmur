@@ -25,7 +25,7 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Path as UrlPath, State};
@@ -607,6 +607,20 @@ pub fn parse_range(h: Option<&str>, size: u64) -> ByteRange {
 struct Counted {
     key: Option<(Arc<crate::keys::KeyStore>, String)>,
     sent: u64,
+    /// When the key was last looked up.
+    checked: Instant,
+}
+
+impl Counted {
+    /// The key was revoked since the download began (D227). Asked before
+    /// every chunk, looked up every [`crate::keys::RECHECK`].
+    fn revoked(&mut self) -> bool {
+        if self.checked.elapsed() < crate::keys::RECHECK {
+            return false;
+        }
+        self.checked = Instant::now();
+        self.key.as_ref().is_some_and(|(k, id)| !k.is_active(id))
+    }
 }
 
 impl Drop for Counted {
@@ -701,12 +715,17 @@ async fn file_handler(
     let counted = Counted {
         key: key.and_then(|k| state.keys.clone().map(|s| (s, k.id))),
         sent: 0,
+        checked: Instant::now(),
     };
     let stream =
         futures_util::stream::unfold((file, len, counted), |(mut f, rem, mut c)| async move {
             use tokio::io::AsyncReadExt;
             if rem == 0 {
                 return None;
+            }
+            if c.revoked() {
+                // An error cuts the connection: the file must not look complete.
+                return Some((Err(std::io::Error::other("key revoked")), (f, 0, c)));
             }
             let mut buf = vec![0u8; rem.min(CHUNK as u64) as usize];
             match f.read(&mut buf).await {

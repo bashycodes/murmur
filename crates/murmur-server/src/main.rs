@@ -186,7 +186,8 @@ fn main() -> ExitCode {
 }
 
 /// `murmur-server keys …` (D38). Works on the same files as the running
-/// server, which picks the change up on the next connection.
+/// server, which picks the change up on the next connection, and within
+/// [`murmur_server::keys::RECHECK`] for the open ones.
 fn keys(a: &Args) -> ExitCode {
     let run = || -> Result<(), String> {
         let c = load_unchecked(a)?;
@@ -219,7 +220,7 @@ fn keys(a: &Args) -> ExitCode {
                     e => e.to_string(),
                 })?;
                 eprintln!(
-                    "revoked key {:?} (id {}): new connections with it get 401; open ones stay until they close",
+                    "revoked key {:?} (id {}): new connections with it get 401; open ones close within a few seconds, or once a running dictation is done",
                     k.name, k.id
                 );
             }
@@ -270,7 +271,7 @@ fn revoke_signed_in(store: &murmur_server::keys::KeyStore, yes: bool) -> Result<
     }
     // Counted again: people may have signed in since.
     let n = store.revoke_signed_in()?;
-    eprintln!("revoked sign-in keys: {n} (in {file}). New connections with them get 401; open ones stay until they close. Someone whose AI key still works can sign in again: remove that key before you revoke");
+    eprintln!("revoked sign-in keys: {n} (in {file}). New connections with them get 401; open ones close within a few seconds, or once a running dictation is done. Someone whose AI key still works can sign in again: remove that key before you revoke");
     Ok(())
 }
 

@@ -51,9 +51,11 @@ Known limits:
   `murmur-server keys revoke --sign-in-keys` revokes them all at once: people
   whose AI key still works sign in again. It goes by how a key was made, so a
   key an admin called `signin-…` stays.
-- A revoked key gets no new connection, but one that is already open stays
-  until it closes, and an app that keeps sending can keep it open and dictate.
-  Restart murmur-server to cut them off at once.
+- A revoked key gets no new connection, and its open ones close within a few
+  seconds. A dictation that is running may finish first, which takes at most
+  `max_session_s` (20 min) plus its transcription. Signing in again on a device
+  replaces that key's secret but revokes nothing: a connection opened with the
+  old secret stays until it closes. Revoke the key to cut it off.
 - With a public AI provider, anyone who has an account there gets in. Use only
   an AI server whose keys you hand out yourself.
 - Whoever controls the AI server, or a plain `http://` path to it, decides who

@@ -224,7 +224,7 @@ client addresses and is fine).
 
 Every person or device gets its own **key** (D38): a named secret, pasted into
 the app's Token field. Keys are managed with the CLI, on the server, and a
-running server picks changes up at the next connection (no restart).
+running server picks changes up without a restart.
 
 ```sh
 sudo murmur-server keys add phone            # prints the secret once (stdout)
@@ -263,9 +263,17 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
 * With the config under `/etc`, `keys` defaults to `/var/lib/murmur-server`
   even though root has no `$STATE_DIRECTORY`; it hands the files to the
   service user so the service can read them.
-* Revoke: the next connection or health check with that key gets 401. A
-  connection that is already open stays until it closes (after 120 s without
-  use, `idle_timeout_s`); restart the server to cut it off at once.
+* Revoke: the next connection or health check with that key gets 401, and its
+  open connections close within a few seconds (D227), from the CLI and from the
+  app alike. A dictation that is running still gets its result; one that never
+  ends stops at `max_session_s`. A running AI cleanup, summary or translation
+  is dropped, and a model download stops. The app says the key was refused.
+* A `keys.json` that can't be read (half-written, wrong permissions) changes
+  nothing: the server keeps the keys it read before and logs one `keys file:`
+  line. A `keys.json` that is gone means no keys, so everybody is refused.
+* Several servers behind a load balancer: each one reads only the `keys.json`
+  in its own state dir. Revoke the key on every one of them; until then it
+  still works on the others.
 * The key id (`k-` + 16 hex digits) is stable and never reused; the log's
   `connected` and `result` lines carry it, never the secret.
 
