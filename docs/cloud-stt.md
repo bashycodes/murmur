@@ -234,8 +234,8 @@ OpenRouter with its own settings, consent and key, and the pages say so.
   into the field, or the saved key **only** when the URL's host is the consented one
   (`CustomCleanupConfig::saved_key_allowed_for`, `Router::with_custom_cleanup_key`); a URL
   typed elsewhere never receives the saved key.
-  Android saves the key together with its address (D228, `nativeSetCloudKeyFor`): that address
-  is then the only one that gets it, whatever the settings say (`Router::set_custom_key`).
+  Both apps save the key together with its address (D228, Android `nativeSetCloudKeyFor`): that
+  server is then the only one that gets it, whatever the settings say (`Router::set_custom_key`).
 * **Model** free text (1-256 chars, no whitespace or control characters). The pages list
   `GET {base}/models` ids (`murmur_cloud::custom::list_models`, also the Test connection;
   Android `nativeCustomCleanupModels`; result JSON `custom::models_json`) and allow manual

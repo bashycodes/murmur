@@ -154,8 +154,8 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
     /**
      * D52 blocking (≤ 8 s): `GET {baseUrl}/models` on the custom cleanup server ("Load models",
-     * "Test connection"). [key]: the typed key; else the router lends the stored one only when
-     * [baseUrl]'s host is the consented one; else none.
+     * "Test connection"). [key]: the typed key; else the router lends the stored one only
+     * to the server it was saved for (D228); else none.
      */
     fun customCleanupModels(baseUrl: String, key: String?): CustomModels {
         BlockingCalls.check("nativeCustomCleanupModels")

@@ -657,8 +657,9 @@ pub mod json_api {
     /// D52, blocking (≤ 8 s, call off the UI thread): `GET {base}/models`
     /// on the user's custom cleanup server — the settings page's model list
     /// and "Test connection". `key`: the typed key; else the saved one
-    /// (`set_cloud_key("custom", …)`) only when `base_url`'s host is the
-    /// consented one (`Router::with_custom_cleanup_key`); else none.
+    /// only when `base_url` is the server it was saved for
+    /// ([`set_cloud_key_for`]), or, set without an address, the consented
+    /// host (`Router::with_custom_cleanup_key`); else none.
     /// Returns `murmur_cloud::custom::models_json` (`{"models": [ids]}` or
     /// `{"error": code, "message": text}`, never the key or URL). Sends no
     /// user data.

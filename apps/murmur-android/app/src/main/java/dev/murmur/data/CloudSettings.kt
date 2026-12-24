@@ -132,8 +132,8 @@ data class CleanupSettings(
 
 /**
  * D52 "Load models" / "Test connection": the shell passes only a key typed into the field. The
- * stored key is chosen by the router, and only for the consented host
- * (`Router::with_custom_cleanup_key`).
+ * stored key is chosen by the router, and only for the server it was saved for
+ * (`Router::with_custom_cleanup_key`, D228).
  */
 object CustomModelsKey {
     fun typedOnly(typed: String?): String? = typed?.trim()?.takeIf { it.isNotEmpty() }

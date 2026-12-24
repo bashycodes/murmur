@@ -874,7 +874,7 @@ class EngineHolder(
 
     /**
      * D52 blocking (≤ 8 s, off the main thread): the custom server's model list with the typed [key].
-     * Without one, the router lends the stored key only when [baseUrl]'s host is the consented one;
+     * Without one, the router lends the stored key only to the server it was saved for (D228);
      * the shell never sends the stored key itself, so a URL typed into the page cannot receive it.
      */
     fun customCleanupModels(baseUrl: String, key: String?): CustomModels {
