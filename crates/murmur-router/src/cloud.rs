@@ -257,6 +257,12 @@ impl CloudConfig {
         }
     }
 
+    /// The own AI server is set up, but without consent: the saved key is
+    /// another server's (D121), and this one gets nothing.
+    pub(crate) fn key_elsewhere(&self) -> bool {
+        !self.provider.is_openrouter() && self.cleanup_ready() && !self.cleanup_consent_ok()
+    }
+
     /// Model id the selected cleanup provider is asked for.
     pub fn cleanup_model(&self) -> &str {
         match self.provider {

@@ -237,6 +237,38 @@ fn a_key_saved_for_another_server_never_reaches_this_one() {
     assert!(!k.router.has_cloud_key("custom"));
 }
 
+/// D228: with another server's key saved, the failure says what is missing.
+#[test]
+fn a_function_without_its_servers_key_says_so() {
+    let mut c = custom_cfg();
+    c.functions = Functions(
+        [
+            (Function::Speech, Engine::Device),
+            (Function::Cleanup, Engine::OwnAi),
+            (Function::Commands, Engine::OwnAi),
+        ]
+        .into(),
+    );
+    c.cloud.custom_cleanup.consent_at_ms = 0;
+    let k = rig(c, None);
+    k.router.set_custom_key(
+        Some(SecretString::new(CUSTOM_KEY)),
+        Some("https://ai.example.lan/v1"),
+    );
+    assert_eq!(
+        dictate(&k.router).fallback_reason.as_deref(),
+        Some("llm_error: AI cleanup is set to the AI server, which has no key saved.")
+    );
+    let why = k.router.command_unavailable(true, "this phone").unwrap();
+    assert!(
+        why.starts_with(
+            "Commands and transforms are set to the AI server, which has no key saved."
+        ),
+        "{why}"
+    );
+    assert_eq!(k.custom.calls(), 0);
+}
+
 #[test]
 fn openrouter_stays_the_default_and_unchanged() {
     let mut c = custom_cfg();

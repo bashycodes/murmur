@@ -336,15 +336,16 @@ impl Router {
         }
         // D200: `f`'s own cloud engine.
         let p = cfg.text_provider(f);
-        let gate: Option<Arc<dyn Cleaner>> = (self.cloud_text_on(cfg, p)
-            && cfg.cloud_as(p).cleanup_ready())
-        .then(|| self.text_gate(p).clone() as Arc<dyn Cleaner>);
-        let gate = gate.or_else(|| {
-            cfg.functions
-                .get(f)
-                .filter(|e| e.is_cloud())
-                .map(|e| EngineUnavailable::named(f, e, "isn't set up"))
-        });
+        let cloud = cfg.cloud_as(p);
+        let chosen = cfg.functions.get(f).filter(|e| e.is_cloud());
+        let fails = |why| chosen.map(|e| EngineUnavailable::named(f, e, why));
+        let gate = (self.cloud_text_on(cfg, p) && cloud.cleanup_ready())
+            .then(|| self.text_gate(p).clone() as Arc<dyn Cleaner>);
+        let gate = if chosen.is_some() && cloud.key_elsewhere() {
+            fails("has no key saved")
+        } else {
+            gate.or_else(|| fails("isn't set up"))
+        };
         let backend = self.server_clean.backend().is_some();
         let server: Option<Arc<dyn Cleaner>> = match skip_server {
             false => backend.then(|| self.server_clean.clone() as Arc<dyn Cleaner>),
@@ -499,6 +500,8 @@ impl Router {
         };
         let why = if !cloud.cleanup_ready() {
             "isn't set up"
+        } else if cloud.key_elsewhere() {
+            "has no key saved"
         } else if !cloud.cleanup_consent_ok() {
             "has no permission to get your text yet"
         } else if self.command_gate.not_ready() == Some(Failure::CloudCleanupNotConfigured) {
