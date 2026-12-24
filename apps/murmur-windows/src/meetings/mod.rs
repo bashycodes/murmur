@@ -99,8 +99,8 @@ pub type SummaryPrompt = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub struct Summaries {
     pub engine: SummaryEngine,
     pub prompt: SummaryPrompt,
-    /// Call timeout and the dictation flag to yield to; the rest is replaced
-    /// per job.
+    /// The same for every job: the call timeout, the dictation flag to yield to
+    /// and for how long. Each job sets the rest.
     pub options: murmur_core::summary::Options,
 }
 

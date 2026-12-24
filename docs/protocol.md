@@ -112,8 +112,9 @@ additive core fields need no protocol change. The server never sets
   `numbered_speakers: true` when the transcript calls the people on the call
   Speaker 1, Speaker 2 and so on, or some or all of them by the names the user
   gave (D226), also with a part or notes that show no number. The server then
-  tells the model that each is one person. Absent = false;
-  an older server ignores it (fixture `client_clean_summary_speakers.json`).
+  tells the model that each number is one person and "Others" an unclear voice;
+  of the names it says nothing. Absent = false; an older server ignores it
+  (fixture `client_clean_summary_speakers.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server
   builds `murmur_core::translate::build_prompt` (clean and translate in one
