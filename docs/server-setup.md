@@ -152,8 +152,12 @@ keys: with only one of the two done, they still have a way in. Nothing records
 whose a Murmur key is. `murmur-server keys list` and *Users & keys* show
 `signin-<device>`, a name the device chose itself, and one person can have
 several. The server's log has a line `AI key sign-in: key issued` with the
-address and the key's id for each. If in doubt, revoke every `signin-` key:
-people whose AI key still works just sign in again.
+address and the key's id for each. If in doubt, revoke every sign-in key; people
+whose AI key still works just sign in again:
+
+```sh
+docker exec -it murmur-server murmur-server keys revoke --sign-in-keys
+```
 
 More: [server-advanced.md](server-advanced.md) §4; what it protects against and
 what it doesn't: [security.md](security.md).

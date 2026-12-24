@@ -42,11 +42,18 @@ Known limits:
   noticed. With several copies behind a load balancer and only one of them in
   that state, the three answers can be yes, no, yes, and a wrong key gets in.
 - Removing the AI key does not remove the Murmur key, and revoking the Murmur
-  key does not stop the person signing in again. To shut someone out, do both.
+  key does not stop the person signing in again. To shut someone out, remove
+  the AI key first, then revoke. The other way round they can sign in again in
+  between and get a new key.
 - Nothing links a Murmur key to a person or an AI key, and a device chooses the
   name in its key, so an admin can miss some of a person's keys. The log line
   `AI key sign-in: key issued` has the address and the key's id. If in doubt,
-  revoke every `signin-` key: people whose AI key still works sign in again.
+  `murmur-server keys revoke --sign-in-keys` revokes them all at once: people
+  whose AI key still works sign in again. It goes by how a key was made, so a
+  key an admin called `signin-…` stays.
+- A revoked key gets no new connection, but one that is already open stays
+  until it closes, and an app that keeps sending can keep it open and dictate.
+  Restart murmur-server to cut them off at once.
 - With a public AI provider, anyone who has an account there gets in. Use only
   an AI server whose keys you hand out yourself.
 - Whoever controls the AI server, or a plain `http://` path to it, decides who

@@ -2,8 +2,10 @@
 //! `murmur-server gen-token --out PATH`
 //! `murmur-server check-config [--config PATH]`
 //! `murmur-server keys add <name> [--admin] | list | revoke <name|id> [--force]` (D38)
+//! `murmur-server keys revoke --sign-in-keys [--yes]` (D220)
 //! `murmur-server library list` (D40)
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,7 +18,7 @@ const SYSTEM_STATE_DIR: &str = "/var/lib/murmur-server";
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
+        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke --sign-in-keys [--yes] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
     );
     ExitCode::from(2)
 }
@@ -30,6 +32,10 @@ struct Args {
     admin: bool,
     /// `keys revoke --force`: allow revoking the last admin key.
     force: bool,
+    /// `keys revoke --sign-in-keys`: every key made by AI key sign-in.
+    sign_in_keys: bool,
+    /// `--yes`: don't ask first.
+    yes: bool,
     /// `keys` / `library` arguments (`add NAME`, `list`, `revoke NAME|ID`).
     rest: Vec<String>,
 }
@@ -43,6 +49,8 @@ fn parse() -> Option<Args> {
         state_dir: None,
         admin: false,
         force: false,
+        sign_in_keys: false,
+        yes: false,
         rest: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -57,6 +65,8 @@ fn parse() -> Option<Args> {
             "--state-dir" => a.state_dir = Some(it.next()?.into()),
             "--admin" => a.admin = true,
             "--force" => a.force = true,
+            "--sign-in-keys" => a.sign_in_keys = true,
+            "--yes" => a.yes = true,
             "gen-token" | "check-config" | "serve" | "keys" | "library" if a.cmd == "serve" => {
                 a.cmd = x
             }
@@ -190,7 +200,8 @@ fn keys(a: &Args) -> ExitCode {
                 println!("{secret}");
             }
             ["list"] => print!("{}", murmur_server::keys::table(&store.list())),
-            ["revoke", who] => {
+            ["revoke"] if a.sign_in_keys => revoke_signed_in(&store, a.yes)?,
+            ["revoke", who] if !a.sign_in_keys => {
                 let k = store.revoke(who, a.force).map_err(|e| match e {
                     murmur_server::keys::KeyError::LastAdmin(m) => {
                         format!("{m} (or pass --force)")
@@ -198,13 +209,13 @@ fn keys(a: &Args) -> ExitCode {
                     e => e.to_string(),
                 })?;
                 eprintln!(
-                    "revoked key {:?} (id {}): new connections with it get 401; open sessions finish",
+                    "revoked key {:?} (id {}): new connections with it get 401; open ones stay until they close",
                     k.name, k.id
                 );
             }
             _ => {
                 return Err(
-                    "expected `keys add <name> [--admin]`, `keys list` or `keys revoke <name|id>`"
+                    "expected `keys add <name> [--admin]`, `keys list`, `keys revoke <name|id>` or `keys revoke --sign-in-keys`"
                         .into(),
                 )
             }
@@ -218,6 +229,39 @@ fn keys(a: &Args) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `keys revoke --sign-in-keys` (D220).
+fn revoke_signed_in(store: &murmur_server::keys::KeyStore, yes: bool) -> Result<(), String> {
+    let n = store
+        .list()
+        .iter()
+        .filter(|k| k.key.active_sign_in())
+        .count();
+    // Named, because with sudo or another --config it may not be the server's.
+    let file = store.keys_path().unwrap_or_default();
+    let file = file.display();
+    if n == 0 {
+        eprintln!("nothing to revoke: no active sign-in keys in {file}");
+        return Ok(());
+    }
+    eprintln!("active sign-in keys: {n} (in {file}). Admin keys and keys added by name stay");
+    if !yes {
+        let stdin = std::io::stdin();
+        if !stdin.is_terminal() {
+            return Err("nothing revoked: no terminal to ask on, pass --yes to revoke them".into());
+        }
+        eprint!("Revoke them all? [y/N] ");
+        let mut answer = String::new();
+        stdin.read_line(&mut answer).map_err(|e| e.to_string())?;
+        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+            return Err("nothing revoked".into());
+        }
+    }
+    // Counted again: people may have signed in since.
+    let n = store.revoke_signed_in()?;
+    eprintln!("revoked sign-in keys: {n} (in {file}). New connections with them get 401; open ones stay until they close. Someone whose AI key still works can sign in again: remove that key before you revoke");
+    Ok(())
 }
 
 /// `murmur-server library list` (D40): scans the library like the server does
