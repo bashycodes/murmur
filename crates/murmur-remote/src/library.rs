@@ -36,7 +36,7 @@ use hyper::header::{
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use murmur_protocol::library::{
-    file_path, is_safe_name, LibraryFile, LibraryModel, ModelList, PATH_MODELS,
+    file_path, is_safe_name, LibraryFile, LibraryModel, ModelKind, ModelList, PATH_MODELS,
 };
 use murmur_router::{BackendError, Failure, ServerConfig};
 use sha2::{Digest, Sha256};
@@ -182,7 +182,7 @@ impl LibraryClient {
                     }
                 }
             }
-            let mut list: ModelList = serde_json::from_slice(&buf).map_err(|e| {
+            let mut list = parse_list(&buf).map_err(|e| {
                 LibraryError::new(ErrorKind::Protocol, format!("bad model list: {e}"))
             })?;
             list.models.retain(safe_model);
@@ -473,6 +473,25 @@ fn content_range_start(v: &str) -> Option<u64> {
         .ok()
 }
 
+/// The server's list without the models whose `kind` is newer than this
+/// app (D223): they can't be used here, and must not cost the others.
+fn parse_list(body: &[u8]) -> serde_json::Result<ModelList> {
+    #[derive(serde::Deserialize)]
+    struct Raw {
+        models: Vec<serde_json::Value>,
+    }
+    let known = |m: &serde_json::Value| {
+        !m["kind"].is_string() || serde_json::from_value::<ModelKind>(m["kind"].clone()).is_ok()
+    };
+    let raw: Raw = serde_json::from_slice(body)?;
+    let models = raw.models.into_iter().filter(known);
+    Ok(ModelList {
+        models: models
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
 fn hex(d: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -534,6 +553,25 @@ mod tests {
         assert_eq!(content_range_start("bytes 10-19/20"), Some(10));
         assert_eq!(content_range_start("bytes */20"), None);
         assert_eq!(content_range_start("items 1-2/3"), None);
+    }
+
+    #[test]
+    fn a_model_of_an_unknown_kind_is_skipped_not_the_whole_list() {
+        let list = |kind: &str| {
+            format!(
+                r#"{{"models":[{{"id":"a","title":"A","kind":"stt","files":[]}},
+                   {{"id":"b","title":"B","kind":{kind},"files":[]}}]}}"#
+            )
+        };
+        let ids = |s: &str| -> Vec<String> {
+            let l = parse_list(s.as_bytes()).unwrap();
+            l.models.into_iter().map(|m| m.id).collect()
+        };
+        assert_eq!(ids(&list(r#""from_the_future""#)), ["a"]);
+        assert_eq!(ids(&list(r#""vad""#)), ["a", "b"]);
+        // Anything else malformed still fails.
+        assert!(parse_list(list("7").as_bytes()).is_err());
+        assert!(parse_list(b"{}").is_err());
     }
 
     #[test]
