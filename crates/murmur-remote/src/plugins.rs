@@ -8,15 +8,9 @@ use std::path::PathBuf;
 use murmur_core::actions::VoiceActions;
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::plugins;
-use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
-use crate::doc_cache::DocCache;
-
-#[derive(Serialize, Deserialize)]
-struct AsSent {
-    doc: serde_json::Value,
-}
+use crate::doc_cache::{AsSent, DocCache};
 
 /// The on-disk copy of one server's plugins.
 #[derive(Debug, Clone)]

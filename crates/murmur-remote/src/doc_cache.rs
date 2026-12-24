@@ -23,6 +23,13 @@ struct CacheFile<T> {
     doc: T,
 }
 
+/// A document as the server sent it, so an updated app also reads entries its
+/// older build didn't know.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct AsSent {
+    pub doc: serde_json::Value,
+}
+
 /// Replace the file at `path`, creating its folder.
 pub(crate) fn write_json<T: Serialize>(path: &Path, v: &T) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
