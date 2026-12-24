@@ -58,7 +58,9 @@ pub fn run_as_child() -> Option<i32> {
         return Some(ODD_INPUT);
     }
     #[cfg(windows)]
-    be_a_quiet_child();
+    if be_a_quiet_child().is_err() {
+        return Some(NO_RUNTIME);
+    }
     let runtime = std::env::current_exe().map(|exe| runtime_dir(&exe));
     let done = runtime.map_err(|_| NO_RUNTIME).and_then(|dir| {
         let (input, out) = (std::io::stdin().lock(), std::io::stdout().lock());
@@ -72,9 +74,10 @@ fn runtime_dir(exe: &Path) -> PathBuf {
 }
 
 /// Below-normal priority, no error window if the runtime crashes, and no
-/// DLL from the working folder or PATH, whoever asks for it.
+/// DLL from the working folder or PATH, whoever asks for it (an error =
+/// Windows did not promise that).
 #[cfg(windows)]
-fn be_a_quiet_child() {
+fn be_a_quiet_child() -> windows::core::Result<()> {
     use windows::Win32::System::Diagnostics::Debug::{
         SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX,
     };
@@ -87,8 +90,8 @@ fn be_a_quiet_child() {
     // SAFETY: plain calls on this process, before it has other threads.
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)
     }
 }
 
@@ -283,8 +286,10 @@ pub fn time_limit(samples: usize) -> Duration {
     Duration::from_secs(60 + (samples / RATE) as u64)
 }
 
-/// Dictations don't count against the time limit, up to this in all.
-const MAX_YIELD: Duration = Duration::from_secs(600);
+/// What is left of the time limit after `time`. A dictation costs none of it.
+fn spend(left: Duration, time: Duration, busy: bool) -> Duration {
+    left.saturating_sub(if busy { Duration::ZERO } else { time })
+}
 
 /// One recording for the child.
 pub struct Listen<'a> {
@@ -292,7 +297,7 @@ pub struct Listen<'a> {
     pub model: &'a Path,
     pub samples: usize,
     pub limit: Duration,
-    /// A dictation runs: no audio is sent meanwhile.
+    /// A dictation runs: the child is not started, and gets no audio.
     pub busy: &'a AtomicBool,
 }
 
@@ -305,8 +310,16 @@ impl Listen<'_> {
         stop: &dyn Fn() -> bool,
         on_progress: &mut dyn FnMut(f32),
     ) -> Result<Vec<u8>, String> {
+        const TICK: Duration = Duration::from_millis(50);
         let model = self.model.to_str().ok_or("the model's path is not text")?;
         let head = format!("{MAGIC}\n{model}\n");
+        // Reading the model is work too.
+        while self.busy.load(Ordering::SeqCst) {
+            if stop() {
+                return Err("cancelled".into());
+            }
+            std::thread::sleep(TICK);
+        }
         self.cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -315,7 +328,6 @@ impl Listen<'_> {
         let mut stdin = child.stdin.take().expect("piped");
         let mut stdout = child.stdout.take().expect("piped");
         let (busy, over, sent) = (self.busy, &AtomicBool::new(false), &AtomicUsize::new(0));
-        const TICK: Duration = Duration::from_millis(50);
         std::thread::scope(|s| {
             let voices = s.spawn(move || {
                 let mut v = Vec::new();
@@ -335,8 +347,7 @@ impl Listen<'_> {
                 }
                 Ok(())
             });
-            let (mut left, mut patience) = (self.limit, MAX_YIELD);
-            let mut last = Instant::now();
+            let (mut left, mut last) = (self.limit, Instant::now());
             let ended = loop {
                 if stop() {
                     break Err("cancelled".to_string());
@@ -349,9 +360,7 @@ impl Listen<'_> {
                 // Never the hours the PC slept.
                 let tick = last.elapsed().min(TICK * 20);
                 last = Instant::now();
-                let paused = busy.load(Ordering::SeqCst) && !patience.is_zero();
-                let clock = if paused { &mut patience } else { &mut left };
-                *clock = clock.saturating_sub(tick);
+                left = spend(left, tick, busy.load(Ordering::SeqCst));
                 if left.is_zero() {
                     break Err("it took too long".into());
                 }
@@ -428,24 +437,59 @@ mod tests {
         assert_eq!(run_as_child(), None);
     }
 
-    /// The parent's side, with a shell script for the child.
-    #[cfg(unix)]
+    #[test]
+    fn a_dictation_costs_no_time_limit_however_long() {
+        let (left, hour) = (Duration::from_secs(90), Duration::from_secs(3_600));
+        assert_eq!(spend(left, hour, true), left);
+        assert_eq!(spend(left, hour, false), Duration::ZERO);
+    }
+
+    /// The parent's side, on every OS: the child is this test program,
+    /// started again as [`fake_child`](parent::fake_child).
     mod parent {
         use super::*;
 
-        /// Reads all it gets and says voice 1 speaks all along.
-        const WORKS: &str =
-            r"read -r a; read -r b; n=$(wc -c); head -c $((n / 320)) /dev/zero | tr '\0' '\1'";
+        const ACT: &str = "MURMUR_FAKE_SPEAKER_CHILD";
+        const LONG: Duration = Duration::from_secs(30);
+        const NO: &dyn Fn() -> bool = &|| false;
 
+        /// Not a test of its own: what [`listen`] starts.
+        #[test]
+        fn fake_child() {
+            let Ok(act) = std::env::var(ACT) else {
+                return;
+            };
+            if act == "fails at once" {
+                std::process::exit(3);
+            }
+            if act == "hangs" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            let mut all = Vec::new();
+            std::io::stdin().lock().read_to_end(&mut all).unwrap();
+            // After the two lines; voice 1 speaks all along.
+            let pcm = all.splitn(3, |b| *b == b'\n').last().unwrap();
+            let voices = vec![1; if act == "works" { pcm.len() / 320 } else { 3 }];
+            std::io::stdout().write_all(&voices).unwrap();
+            std::process::exit(if act == "fails later" { 5 } else { 0 });
+        }
+
+        fn fake(act: &str) -> Command {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            let name = "speaker_model::tests::parent::fake_child";
+            cmd.args([name, "--exact", "--nocapture"]).env(ACT, act);
+            cmd
+        }
+
+        /// How many frames came back with voice 1. The test program says a
+        /// few words of its own before the child's.
         fn listen(
-            script: &str,
+            cmd: Command,
             limit: Duration,
             busy: &AtomicBool,
             audio: impl Iterator<Item = Vec<i16>> + Send,
             stop: &dyn Fn() -> bool,
-        ) -> Result<Vec<u8>, String> {
-            let mut cmd = Command::new("/bin/sh");
-            cmd.args(["-c", script]);
+        ) -> Result<usize, String> {
             let job = Listen {
                 cmd,
                 model: Path::new("/models/made-up.gguf"),
@@ -453,39 +497,36 @@ mod tests {
                 limit,
                 busy,
             };
-            job.run(audio, stop, &mut |p| assert!((0.0..=100.0).contains(&p)))
+            let got = job.run(audio, stop, &mut |p| assert!((0.0..=100.0).contains(&p)));
+            got.map(|voices| voices.iter().filter(|v| **v == 1).count())
         }
 
         fn ten_seconds() -> impl Iterator<Item = Vec<i16>> + Send {
             (0..10).map(|_| vec![5; RATE])
         }
 
-        const LONG: Duration = Duration::from_secs(20);
-
         #[test]
         fn the_recording_goes_in_and_a_byte_per_10_ms_comes_out() {
-            let got = listen(WORKS, LONG, &AtomicBool::new(false), ten_seconds(), &|| {
-                false
-            });
-            assert_eq!(got, Ok(vec![1; 1_000]));
+            let busy = AtomicBool::new(false);
+            let got = listen(fake("works"), LONG, &busy, ten_seconds(), NO);
+            assert_eq!(got, Ok(1_000));
         }
 
         #[test]
         fn a_child_that_fails_hangs_or_answers_short_costs_only_the_labels() {
-            let run = |script, limit, stop: &dyn Fn() -> bool| {
-                let t0 = Instant::now();
-                let r = listen(script, limit, &AtomicBool::new(false), ten_seconds(), stop);
-                assert!(t0.elapsed() < Duration::from_secs(10), "{script}");
+            let run = |act, limit, stop: &dyn Fn() -> bool| {
+                let (t0, busy) = (Instant::now(), AtomicBool::new(false));
+                let r = listen(fake(act), limit, &busy, ten_seconds(), stop);
+                // It waits for the child's end, so a child that hangs was killed.
+                assert!(t0.elapsed() < Duration::from_secs(20), "{act}");
                 r.unwrap_err()
             };
-            let no: &dyn Fn() -> bool = &|| false;
-            // Before it read anything, and after.
-            assert!(run("exit 3", LONG, no).contains('3'));
-            assert!(run("cat > /dev/null; exit 5", LONG, no).contains('5'));
-            assert!(run("cat > /dev/null; printf abc", LONG, no).contains("30 ms only"));
+            assert!(run("fails at once", LONG, NO).contains('3'));
+            assert!(run("fails later", LONG, NO).contains('5'));
+            assert!(run("answers short", LONG, NO).contains("ms only"));
             let short = Duration::from_millis(200);
-            assert_eq!(run("sleep 60", short, no), "it took too long");
-            assert_eq!(run("sleep 60 & wait", LONG, &|| true), "cancelled");
+            assert_eq!(run("hangs", short, NO), "it took too long");
+            assert_eq!(run("hangs", LONG, &|| true), "cancelled");
         }
 
         #[test]
@@ -503,14 +544,24 @@ mod tests {
                     while !busy.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    std::thread::sleep(Duration::from_millis(2_500));
+                    std::thread::sleep(Duration::from_millis(6_500));
                     busy.store(false, Ordering::SeqCst);
                 });
-                listen(WORKS, Duration::from_secs(2), busy, audio, &|| false)
+                listen(fake("works"), Duration::from_secs(6), busy, audio, NO)
             });
-            assert_eq!(got, Ok(vec![1; 1_000]));
+            assert_eq!(got, Ok(1_000));
             let taken = taken.lock().unwrap();
-            assert!(taken[5] - taken[4] >= Duration::from_millis(2_400));
+            assert!(taken[5] - taken[4] >= Duration::from_millis(6_400));
+        }
+
+        #[test]
+        fn nothing_starts_during_a_dictation() {
+            // Starting it would be an error of its own.
+            let cmd = Command::new("/no/such/program");
+            let (t0, busy) = (Instant::now(), AtomicBool::new(true));
+            let stop = || t0.elapsed() > Duration::from_millis(200);
+            let got = listen(cmd, LONG, &busy, ten_seconds(), &stop);
+            assert_eq!(got, Err("cancelled".into()));
         }
     }
 }
