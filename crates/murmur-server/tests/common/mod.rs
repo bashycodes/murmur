@@ -107,6 +107,34 @@ pub async fn recv(ws: &mut Ws) -> Option<ServerMsg> {
     }
 }
 
+/// Long enough for every open connection to have asked about its key.
+pub async fn after_the_check() {
+    tokio::time::sleep(murmur_server::keys::RECHECK * 2).await;
+}
+
+/// The connection ends because its key was revoked (D227), and soon: the
+/// error, close code 4001, and nothing else on the way.
+pub async fn closed_as_revoked(ws: &mut Ws) {
+    match recv(ws).await {
+        Some(ServerMsg::Error(e)) => {
+            assert_eq!((e.code.as_str(), e.fatal), ("unauthorized", true), "{e:?}")
+        }
+        other => panic!("expected the unauthorized error, got {other:?}"),
+    }
+    loop {
+        let m = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("close frame within 5 s");
+        match m {
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+            Some(Ok(Message::Close(Some(f)))) => {
+                break assert_eq!(u16::from(f.code), murmur_protocol::CLOSE_UNAUTHORIZED)
+            }
+            other => panic!("expected a close frame, got {other:?}"),
+        }
+    }
+}
+
 /// Next message that is not a partial.
 pub async fn recv_final(ws: &mut Ws) -> Option<ServerMsg> {
     loop {
