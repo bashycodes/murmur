@@ -101,14 +101,17 @@ fn turn(speaker: Speaker, s: &Segment) -> Turn {
 /// first on a tie), with the mic's echo of the call removed.
 pub fn merge(mic: &[Segment], system: &[Segment], speakers: Option<&Speakers>) -> Vec<Turn> {
     let mut others: Vec<Turn> = system.iter().map(|s| turn(Speaker::Others, s)).collect();
+    let mine: Vec<Turn> = mic.iter().map(|s| turn(Speaker::Me, s)).collect();
     if let Some(s) = speakers {
-        for (t, voice) in others.iter_mut().zip(s.label(system)) {
-            t.voice = voice;
+        let told = |i: &usize| !came_back(&others[*i], &mine, &others);
+        let told: Vec<usize> = (0..others.len()).filter(told).collect();
+        let voices = s.label(told.iter().map(|i| &system[*i]));
+        for (i, voice) in told.into_iter().zip(voices) {
+            others[i].voice = voice;
         }
     }
-    let mut all: Vec<Turn> = mic
-        .iter()
-        .map(|s| turn(Speaker::Me, s))
+    let mut all: Vec<Turn> = mine
+        .into_iter()
         .filter(|t| !drop_echo(t, &others))
         .collect();
     all.extend(others);
@@ -123,15 +126,48 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// At least 3 words, and 60 % of them among `source`: `said` repeats it.
+fn repeats(said: &[String], source: &HashSet<String>) -> bool {
+    let shared = said.iter().filter(|w| source.contains(*w)).count();
+    said.len() >= 3 && shared * 10 >= said.len() * 6
+}
+
+/// How much later an echo's turn begins, at least: a loudspeaker's reaches
+/// the microphone sooner, and the two tracks' times differ by less.
+const ECHO_LAG_MS: u64 = 100;
+
+/// D223: `o` is the user's own voice, back from someone's loudspeaker, not
+/// one more person: it begins during a "Me" turn whose words it repeats.
+/// Where the microphone heard the call instead, the "Others" turn with the
+/// "Me" turn's first words began first.
+fn came_back(o: &Turn, mine: &[Turn], others: &[Turn]) -> bool {
+    let said = words(&o.text);
+    let after = |a: &Turn, b: &Turn| a.start_ms > b.start_ms + ECHO_LAG_MS;
+    let mut during = mine.iter().filter(|m| after(o, m) && o.start_ms < m.end_ms);
+    during.any(|m| {
+        let mine = words(&m.text);
+        let first: HashSet<String> = mine.iter().take(6).cloned().collect();
+        let opens = |x: &&Turn| {
+            let w: HashSet<String> = words(&x.text).into_iter().collect();
+            (
+                w.intersection(&first).count(),
+                std::cmp::Reverse(x.start_ms),
+            )
+        };
+        let near = others
+            .iter()
+            .filter(|x| x.start_ms < m.end_ms && m.start_ms < x.end_ms);
+        repeats(&said, &mine.iter().cloned().collect())
+            && near.max_by_key(opens).is_some_and(|x| after(x, m))
+    })
+}
+
 /// A "Me" turn that overlaps an "Others" turn in time and whose words are
 /// at least 60 % that turn's words (at least 3 of them): the call heard
 /// through the speakers, not the user. Of a track cut at its speakers, the
 /// overlapping turns count as one: the mic's pieces are not cut there.
 pub fn drop_echo(me: &Turn, others: &[Turn]) -> bool {
     let mine = words(&me.text);
-    if mine.len() < 3 {
-        return false;
-    }
     let near = others
         .iter()
         .filter(|o| me.start_ms < o.end_ms + 1_000 && o.start_ms < me.end_ms + 1_000);
@@ -140,10 +176,7 @@ pub fn drop_echo(me: &Turn, others: &[Turn]) -> bool {
     if others.iter().any(|o| o.voice.is_some()) {
         theirs = vec![theirs.into_iter().flatten().collect()];
     }
-    theirs.iter().any(|theirs| {
-        let shared = mine.iter().filter(|w| theirs.contains(*w)).count();
-        shared * 10 >= mine.len() * 6
-    })
+    theirs.iter().any(|theirs| repeats(&mine, theirs))
 }
 
 /// `h:mm:ss` (or `m:ss` under an hour).
@@ -585,6 +618,33 @@ mod tests {
         assert_eq!(turns(None), [500, 2_000, 31_000], "not told apart");
         let speakers = Speakers::new([vec![1; 400], vec![2; 400], vec![1; 2_600]].concat());
         assert_eq!(turns(speakers.as_ref()), [2_000, 31_000]);
+        // The call began first, so it is no echo of the user's: both keep
+        // their numbers.
+        let who = |t: Vec<Turn>| t.iter().map(Turn::who).collect::<Vec<_>>();
+        let t = merge(&mic[..1], &sys, speakers.as_ref());
+        assert_eq!(who(t), ["Speaker 1", "Speaker 2", "Speaker 1"]);
+    }
+
+    /// D223: the user's voice, back from the other side a moment later, is
+    /// one more voice to the model.
+    #[test]
+    fn the_users_own_voice_coming_back_is_no_speaker() {
+        let mine = "can you send me the budget sheet by Friday";
+        let sys = [
+            seg(0, 4_000, "shall we start with the numbers"),
+            // Back, half a second later.
+            seg(5_500, 9_500, "can you send me a budget sheet by Friday"),
+            // Someone who says it again as an answer.
+            seg(10_200, 13_000, "the budget sheet by Friday yes"),
+        ];
+        let mic = [seg(5_000, 9_000, mine)];
+        let ms = |voice: u8, ms: usize| vec![voice; ms / 10];
+        let heard = [ms(1, 4_500), ms(2, 5_300), ms(4, 4_000)].concat();
+        let t = merge(&mic, &sys, Speakers::new(heard).as_ref());
+        t.iter()
+            .for_each(|t| assert_eq!(t.speaker, Speaker::Others));
+        let who: Vec<String> = t.iter().map(Turn::who).collect();
+        assert_eq!(who, ["Speaker 1", "Others", "Speaker 2"]);
     }
 
     /// D223: a new field, not a new speaker, so older versions still open it.
