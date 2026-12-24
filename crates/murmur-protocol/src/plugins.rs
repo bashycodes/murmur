@@ -18,14 +18,10 @@ use murmur_core::actions::VoiceActions;
 use murmur_core::plugins_file;
 use serde_json::Value;
 
+use crate::org_setup::hides_text;
+
 /// The server's plugins, for any active key (`GET`, conditional with `ETag`).
 pub const PATH_PLUGINS: &str = "/v1/plugins";
-
-/// Unicode's invisible direction marks: they can make a name or an address
-/// read as another one.
-fn turns_text(c: char) -> bool {
-    matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
 
 /// Whether a text in `v`, entry names included, is `bad`.
 fn any_text(v: &Value, bad: &dyn Fn(&str) -> bool) -> bool {
@@ -56,7 +52,7 @@ pub fn place(doc: &Value, bad: &dyn Fn(&str) -> bool) -> Option<String> {
 pub fn check_text(doc: &Value) -> Result<(), String> {
     let hidden = |s: &str| {
         let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t');
-        s.chars().any(|c| turns_text(c) || odd(c))
+        s.chars().any(|c| hides_text(c) || odd(c))
     };
     if let Some(at) = place(doc, &hidden) {
         return Err(format!(
@@ -102,7 +98,7 @@ mod tests {
 
     #[test]
     fn hidden_characters_are_refused_wherever_they_are() {
-        let marks = "\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\u{1b}\u{0}";
+        let marks = "\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\u{200b}\u{2060}\u{feff}\u{1b}\u{0}";
         for c in marks.chars() {
             for doc in [
                 file(hook(&format!("No{c}tes"), "https://hooks.example.com/in")),
@@ -116,9 +112,10 @@ mod tests {
         assert_eq!(read(&doc).unwrap().items.len(), 2);
         doc["voice_actions"]["items"][1]["use_when"] = "One.\nTwo.".into();
         assert!(read(&doc).unwrap_err().contains("one line"));
-        // Hebrew itself, and lines in what the AI reads, are fine.
+        // Hebrew itself, a joined emoji, and lines in what the AI reads are
+        // fine.
         let mut ok = file(hook(
-            "\u{05e4}\u{05ea}\u{05e7}",
+            "\u{05e4}\u{05ea}\u{05e7} \u{1f469}\u{200d}\u{1f4bb}",
             "https://hooks.example.com/in",
         ));
         ok["voice_actions"]["items"][1]["steps"][0]["body"] = "{\n\t\"a\": \"{{text}}\"\n}".into();
