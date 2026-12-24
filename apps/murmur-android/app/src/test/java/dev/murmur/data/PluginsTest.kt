@@ -32,7 +32,7 @@ class PluginsTest {
         fake.preview = """{"ok":false,"error":"This plugins file was made by a newer version of Murmur. Update Murmur to import it."}"""
         assertTrue(Plugins.importPreview("", "f").exceptionOrNull()!!.message!!.contains("Update Murmur"))
         assertEquals("imported" to 2, Plugins.importApply("saved", "f", mapOf("va_a7q2" to "skip")).getOrThrow())
-        assertEquals(listOf("saved", "f", """{"va_a7q2":"skip"}"""), fake.applied.single())
+        assertEquals(listOf("saved", "f", """{"va_a7q2":"skip"}""", "false"), fake.applied.single())
         assertEquals("murmur-plugins-2026-12-07.json", Plugins.fileName(java.time.LocalDate.of(2026, 12, 7)))
     }
 

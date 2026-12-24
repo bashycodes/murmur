@@ -68,6 +68,8 @@ data class PluginField(val name: String, val hint: String = "", val contact: Boo
  * One plugin of a plugins file in the import preview ([Plugins.importPreview]). [match] is `new`,
  * `same_id` (an update of a saved one) or `same_name` ([existingName], another id); [choices] ⊂
  * `add`, `replace`, `keep_both`, `skip`, the default first. [problem] = it won't run here (imported anyway).
+ * [switchesOff] = a replace turns off the saved one, which is on: it now runs or sends elsewhere (D224).
+ * [undoesEdits] = a replace undoes changes made here to a plugin from the server. [plugin] = the plugin itself.
  */
 data class ImportRow(
     val id: String,
@@ -76,6 +78,9 @@ data class ImportRow(
     val existingName: String,
     val choices: List<String>,
     val problem: String = "",
+    val switchesOff: Boolean = false,
+    val undoesEdits: Boolean = false,
+    val plugin: PluginRow? = null,
 )
 
 /** What a plugin's output did ([Plugins.run]). */
@@ -100,8 +105,8 @@ interface PluginsNative {
     fun route(core: () -> MurmurCore, actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String =
         core().pluginRoute(actionsJson, text, nowMs, offsetMin)
     fun export(actionsJson: String): String
-    fun importPreview(actionsJson: String, fileText: String): String
-    fun importApply(actionsJson: String, fileText: String, choicesJson: String): String
+    fun importPreview(actionsJson: String, fileText: String, server: Boolean): String
+    fun importApply(actionsJson: String, fileText: String, choicesJson: String, server: Boolean): String
 }
 
 /**
@@ -116,9 +121,10 @@ object Plugins {
         override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String) =
             NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs, fields)
         override fun export(actionsJson: String) = NativeMurmurCore.pluginsExport(actionsJson)
-        override fun importPreview(actionsJson: String, fileText: String) = NativeMurmurCore.pluginsImportPreview(actionsJson, fileText)
-        override fun importApply(actionsJson: String, fileText: String, choicesJson: String) =
-            NativeMurmurCore.pluginsImportApply(actionsJson, fileText, choicesJson)
+        override fun importPreview(actionsJson: String, fileText: String, server: Boolean) =
+            NativeMurmurCore.pluginsImportPreview(actionsJson, fileText, server)
+        override fun importApply(actionsJson: String, fileText: String, choicesJson: String, server: Boolean) =
+            NativeMurmurCore.pluginsImportApply(actionsJson, fileText, choicesJson, server)
     }
 
     /** D165: hands a Tasker output's envelope on; [dev.murmur.MurmurApp] wires it to [TaskerOutput.send]. */
@@ -155,17 +161,16 @@ object Plugins {
         val o = JSONObject(native.summary(actionsJson))
         if (!o.optBoolean("ok")) return Result.failure(IllegalStateException(o.optString("error", "the saved plugins can't be read")))
         val a = o.getJSONArray("items")
-        return Result.success(List(a.length()) { i ->
-            val r = a.getJSONObject(i)
-            PluginRow(
-                r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
-                r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
-                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
-                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
-                r.optString("icon"), r.optString("body"), r.optBoolean("confirm"),
-            )
-        })
+        return Result.success(List(a.length()) { row(a.getJSONObject(it)) })
     }
+
+    private fun row(r: JSONObject) = PluginRow(
+        r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
+        r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
+        r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
+        r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
+        r.optString("icon"), r.optString("body"), r.optBoolean("confirm"),
+    )
 
     /** Plugin [id] if it runs on the phone now (on, runnable), else null. */
     fun find(actionsJson: String, id: String): PluginRow? =
@@ -341,19 +346,22 @@ object Plugins {
     /** The saved plugins as a plugins file's text. */
     fun exportFile(actionsJson: String): Result<String> = answer(native.export(actionsJson)) { it.getString("file") }
 
-    /** The file's plugins against the saved ones, in file order; or why the file can't be imported. */
-    fun importPreview(actionsJson: String, fileText: String): Result<List<ImportRow>> = answer(native.importPreview(actionsJson, fileText)) { o ->
+    /** The file's plugins against the saved ones, in file order; or why the file can't be imported. [server] = the server's (D224). */
+    fun importPreview(actionsJson: String, fileText: String, server: Boolean = false): Result<List<ImportRow>> = answer(native.importPreview(actionsJson, fileText, server)) { o ->
         val a = o.getJSONArray("rows")
         List(a.length()) { i ->
             val r = a.getJSONObject(i)
             val cs = r.getJSONArray("choices")
-            ImportRow(r.getString("id"), r.getString("name"), r.getString("match"), r.optString("existing_name"), List(cs.length()) { cs.getString(it) }, r.optString("problem"))
+            ImportRow(
+                r.getString("id"), r.getString("name"), r.getString("match"), r.optString("existing_name"), List(cs.length()) { cs.getString(it) }, r.optString("problem"),
+                r.optBoolean("switches_off"), r.optBoolean("undoes_edits"), if (r.has("sink_kind")) row(r) else null,
+            )
         }
     }
 
-    /** The new block and how many plugins came from the file. */
-    fun importApply(actionsJson: String, fileText: String, choices: Map<String, String>): Result<Pair<String, Int>> =
-        answer(native.importApply(actionsJson, fileText, JSONObject(choices).toString())) { it.getString("json") to it.getInt("imported") }
+    /** The new block and how many plugins came from the file; of the [server]'s, only those in [choices]. */
+    fun importApply(actionsJson: String, fileText: String, choices: Map<String, String>, server: Boolean = false): Result<Pair<String, Int>> =
+        answer(native.importApply(actionsJson, fileText, JSONObject(choices).toString(), server)) { it.getString("json") to it.getInt("imported") }
 
     // ---- the list's look ----
 

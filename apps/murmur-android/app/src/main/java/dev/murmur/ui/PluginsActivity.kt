@@ -14,6 +14,8 @@ import android.widget.Switch
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.admin.ServerPlugins
+import dev.murmur.data.ImportRow
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
 import kotlin.concurrent.thread
@@ -30,6 +32,8 @@ class PluginsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
     private lateinit var ui: DevUi
     private var listBox: LinearLayout? = null
+    /** The server's plugins file (D224); "" = none. */
+    private var serverFile = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +45,13 @@ class PluginsActivity : Activity() {
                     DevUi.TopAction(R.drawable.ic_scr_share, EXPORT) { export() },
                 ))
                 listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+            }
+        }
+        // The kept copy at once, then the server's.
+        thread(name = "server-plugins") {
+            for (fetch in listOf(false, true)) {
+                val file = runCatching { ServerPlugins.load(this, fetch) }.getOrDefault("")
+                runOnUiThread { if (!isFinishing && !isDestroyed && file != serverFile) { serverFile = file; fill() } }
             }
         }
     }
@@ -66,7 +77,30 @@ class PluginsActivity : Activity() {
             if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
             here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
         }
+        serverRow(box)
         automation(box, rows.firstOrNull { it.offered }?.name ?: "Notes")
+    }
+
+    /** D224: the server's plugins, when it has any, and how many added ones have an update. */
+    private fun serverRow(box: LinearLayout): Unit = with(ui) {
+        val rows = ServerPlugins.rows(app.settings.voiceActions, serverFile).ifEmpty { return@with }
+        val n = rows.count { it.match == "same_id" && it.choices.first() == "replace" }
+        box.card { navRow(null, FROM_SERVER, if (n == 0) "" else if (n == 1) "1 update" else "$n updates") { pickFromServer(rows) } }
+    }
+
+    private fun pickFromServer(rows: List<ImportRow>) = with(ui) {
+        pick(FROM_SERVER) { d ->
+            for (r in rows) {
+                val p = r.plugin ?: continue
+                val state = when (r.choices.first()) { "skip" -> "Added"; "replace" -> "Update"; else -> r.problem }
+                val sub = listOf(Plugins.does(p), state).filter { it.isNotEmpty() }.joinToString(" · ")
+                val open = r.choices.first() != "skip"
+                navRow(iconFor(p), r.name, sub, chevron = open) {
+                    d.dismiss()
+                    startActivity(PluginImportActivity.openServer(this@PluginsActivity, r.id))
+                }.view.isEnabled = open
+            }
+        }
     }
 
     /**
@@ -181,20 +215,25 @@ class PluginsActivity : Activity() {
 
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
     private fun pickTemplate() = with(ui) {
+        pick(NEW, "Start from a template; you can change it after.") { d ->
+            for (tpl in Plugins.TEMPLATES) navRow(PluginIcons.res(tpl.icon) ?: iconFor(tpl.sink), tpl.title, tpl.description) {
+                d.dismiss()
+                startActivity(PluginEditorActivity.create(this@PluginsActivity, tpl.id))
+            }
+        }
+    }
+
+    /** A dialog of [rows] to pick one from. */
+    private fun pick(title: String, hint: String = "", rows: LinearLayout.(Dialog) -> Unit) = with(ui) {
         val d = Dialog(this@PluginsActivity)
         val col = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(12))
-            addView(tv("New plugin", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { setPadding(dp(4), 0, dp(4), dp(4)); isAccessibilityHeading = true })
-            note("Start from a template; you can change it after.")
-            card {
-                for (tpl in Plugins.TEMPLATES) navRow(PluginIcons.res(tpl.icon) ?: iconFor(tpl.sink), tpl.title, tpl.description) {
-                    d.dismiss()
-                    startActivity(PluginEditorActivity.create(this@PluginsActivity, tpl.id))
-                }
-            }
+            addView(tv(title, TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { setPadding(dp(4), 0, dp(4), dp(4)); isAccessibilityHeading = true })
+            if (hint.isNotEmpty()) note(hint)
+            card { rows(d) }
         }
-        // Scrolls when the templates outgrow the screen (more templates, large font); the corners stay put.
+        // Scrolls when the rows outgrow the screen (many plugins, large font); the corners stay put.
         d.setContentView(ScrollView(this@PluginsActivity).apply { background = rounded(t.bgSettings, 28); clipToOutline = true; addView(col) })
         d.window?.setBackgroundDrawableResource(android.R.color.transparent)
         d.show()
@@ -253,6 +292,7 @@ class PluginsActivity : Activity() {
     companion object {
         const val TITLE = "Plugins"
         const val IMPORT = "Import plugins"
+        const val FROM_SERVER = "From your Murmur server"
         const val EXPORT = "Export plugins"
         private const val REQ_IMPORT = 40
         private const val REQ_EXPORT = 41
