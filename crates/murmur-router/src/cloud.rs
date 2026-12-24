@@ -609,6 +609,16 @@ pub fn custom_server_address(raw: &str) -> Result<CustomServerAddress, String> {
     Ok(CustomServerAddress { url, host })
 }
 
+/// Whether the key saved for the AI server at `from` may go to `to`: only to
+/// the same host (D121), and not from `https://` to plain `http://` (D222).
+pub fn key_may_go(from: &str, to: &str) -> bool {
+    let plain = |a: &CustomServerAddress| a.url.starts_with("http://");
+    match (custom_server_address(from), custom_server_address(to)) {
+        (Ok(from), Ok(to)) => from.host == to.host && (plain(&from) || !plain(&to)),
+        _ => false,
+    }
+}
+
 /// Request privacy, shared by both uses (D28 §2.6).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
@@ -1343,6 +1353,30 @@ mod tests {
             ..c
         };
         assert!(!no_host.saved_key_allowed_for("http://10.0.0.5:4000"));
+    }
+
+    #[test]
+    fn a_key_goes_only_to_the_server_it_was_saved_for() {
+        let saved = "https://ai.example.lan/v1";
+        for same in [
+            "https://ai.example.lan",
+            " HTTPS://AI.Example.LAN:8443/v1/ ",
+            "https://ai.example.lan:443/api/v1",
+        ] {
+            assert!(key_may_go(saved, same), "{same}");
+        }
+        for other in [
+            "http://ai.example.lan",
+            "https://ai2.example.lan",
+            "https://10.0.0.5",
+            "not a url",
+            "",
+        ] {
+            assert!(!key_may_go(saved, other), "{other}");
+        }
+        assert!(key_may_go("http://10.0.0.5:4000", "http://10.0.0.5"));
+        assert!(key_may_go("http://10.0.0.5:4000", "https://10.0.0.5"));
+        assert!(!key_may_go("", ""), "saved for no server");
     }
 
     #[test]

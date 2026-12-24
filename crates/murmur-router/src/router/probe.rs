@@ -130,7 +130,7 @@ impl Router {
         }
         let key = key.filter(|k| !k.is_empty()).or_else(|| {
             (c.consent_ok() || c.stt_consent_ok())
-                .then(|| self.state.lk().custom_key.clone())
+                .then(|| self.state.lk().custom_key_for(&c.base_url))
                 .flatten()
         });
         let mut h = f(c, key).probe();

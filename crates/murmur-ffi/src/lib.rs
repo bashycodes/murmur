@@ -460,10 +460,11 @@ pub mod json_api {
         Ok(())
     }
 
-    /// D28: kept for ABI. The key is for OpenRouter (the only provider):
-    /// `provider_json` may be an `OpenRouterConfig` or a legacy
-    /// `CloudProviderConfig`; a legacy entry of another adapter is ignored
-    /// (its key never enters the router).
+    /// A key with the server it is for. D228: `{"adapter": "custom",
+    /// "base_url": …}` = the AI server's key (`Router::set_custom_key`). Else
+    /// (D28, kept for ABI) an `OpenRouterConfig` or a legacy
+    /// `CloudProviderConfig` of OpenRouter; a legacy entry of another
+    /// adapter is ignored (its key never enters the router).
     pub fn set_cloud_key_for(
         h: &MurmurHandle,
         provider_json: &str,
@@ -472,6 +473,15 @@ pub mod json_api {
         let r = h
             .router()
             .ok_or(("error", "not a router handle".to_string()))?;
+        let custom = serde_json::from_str::<serde_json::Value>(provider_json)
+            .ok()
+            .filter(|p| p["adapter"] == murmur_router::cloud::CUSTOM_CLEANUP_ID);
+        if let Some(p) = custom {
+            // Without an address it is for no server.
+            let saved_for = p["base_url"].as_str().unwrap_or_default();
+            r.set_custom_key(key.map(SecretString::new), Some(saved_for));
+            return Ok(());
+        }
         match openrouter_from_json(provider_json) {
             Ok(Some(_)) => {
                 r.set_cloud_key(

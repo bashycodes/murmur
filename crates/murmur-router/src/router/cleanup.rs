@@ -115,7 +115,7 @@ impl Router {
     /// The saved key of `provider`'s cleanup.
     pub(super) fn cleanup_key(st: &State, provider: CloudProvider) -> Option<SecretString> {
         match provider {
-            CloudProvider::LiteLlm => st.custom_key.clone(),
+            CloudProvider::LiteLlm => st.custom_key_for(&st.cfg.cloud.custom_cleanup.base_url),
             CloudProvider::OpenRouter => st.cloud_key.clone(),
         }
     }

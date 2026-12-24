@@ -192,6 +192,51 @@ fn custom_key_is_its_own_and_rebuilds_the_cleaner() {
     assert!(!k.router.has_cloud_key("custom"));
 }
 
+/// D228: the settings and the key reach the router apart. An engine load reads
+/// the settings, takes seconds, then reads the key of the server chosen
+/// meanwhile; a restored backup names a server that isn't the key's.
+#[test]
+fn a_key_saved_for_another_server_never_reaches_this_one() {
+    const SAVED_FOR: &str = "https://ai.example.lan/v1";
+    let mut c = custom_cfg();
+    let old = c.cloud.custom_cleanup.base_url.clone();
+    let k = rig(c.clone(), None);
+    let set = |key| k.router.set_custom_key(key, Some(SAVED_FOR));
+    let lent = |url: &str| {
+        k.router
+            .with_custom_cleanup_key(url, |k| k.map(|k| k.expose().to_string()))
+    };
+    set(Some(SecretString::new(CUSTOM_KEY)));
+    dictate(&k.router);
+    let seen = |url: &str| {
+        let b = k.custom_built.lock().unwrap();
+        b.iter().any(|(u, key)| u == url && key.is_some())
+    };
+    assert!(!seen(&old), "{:?}", k.custom_built.lock().unwrap());
+    assert_eq!(lent(&old), None);
+    assert!(k.router.own_server_speech().is_none());
+
+    // Its own server, also when no consent is recorded there yet.
+    assert_eq!(
+        lent("https://AI.example.lan:8443").as_deref(),
+        Some(CUSTOM_KEY)
+    );
+    assert_eq!(lent("http://ai.example.lan"), None, "not in the clear");
+    let cc = &mut c.cloud.custom_cleanup;
+    cc.base_url = SAVED_FOR.into();
+    cc.consent_host = "ai.example.lan".into();
+    k.router.update_config(c.clone());
+    assert!(seen(SAVED_FOR), "the settings catch up with the key");
+    assert!(k.router.own_server_speech().unwrap().1.is_some());
+
+    // And back: the settings change first.
+    k.custom_built.lock().unwrap().clear();
+    k.router.update_config(custom_cfg());
+    assert!(!seen(&old));
+    set(None);
+    assert!(!k.router.has_cloud_key("custom"));
+}
+
 #[test]
 fn openrouter_stays_the_default_and_unchanged() {
     let mut c = custom_cfg();

@@ -64,23 +64,10 @@ impl Router {
     /// cleanup server instead; it is only ever sent to that server's host
     /// and never used for speech-to-text.
     pub fn set_cloud_key(&self, provider_id: &str, key: Option<SecretString>) {
-        let mut st = self.state.lk();
         if provider_id == CUSTOM_CLEANUP_ID {
-            let key = key.filter(|k| !k.is_empty());
-            // D85: the proxy's key is its speech key too.
-            let speech = st.cfg.speech_provider() == CloudProvider::LiteLlm;
-            if st.custom_key != key && speech {
-                st.cloud = None;
-                st.cloud_circuit = Circuit::new(true);
-            }
-            st.custom_key = key;
-            self.refresh_cleanup(&mut st);
-            drop(st);
-            if speech {
-                self.recheck_active();
-            }
-            return;
+            return self.set_custom_key(key, None);
         }
+        let mut st = self.state.lk();
         if provider_id != OPENROUTER_ID && !st.key_aliases.iter().any(|a| a == provider_id) {
             return;
         }
@@ -93,6 +80,29 @@ impl Router {
         self.refresh_cleanup(&mut st);
         drop(st);
         self.recheck_active();
+    }
+
+    /// [`Self::set_cloud_key`] for the custom server, with the address the key
+    /// was saved for (D228): no other server gets it, whatever the settings
+    /// say and whichever of the two changes first. `None` = the shell
+    /// doesn't say, so the recorded consent alone decides (D121).
+    pub fn set_custom_key(&self, key: Option<SecretString>, saved_for: Option<&str>) {
+        let mut st = self.state.lk();
+        let key = key.filter(|k| !k.is_empty());
+        let from = saved_for.map(str::to_string);
+        // D85: the proxy's key is its speech key too.
+        let speech = st.cfg.speech_provider() == CloudProvider::LiteLlm;
+        if (&st.custom_key, &st.custom_key_from) != (&key, &from) && speech {
+            st.cloud = None;
+            st.cloud_circuit = Circuit::new(true);
+        }
+        st.custom_key = key;
+        st.custom_key_from = from;
+        self.refresh_cleanup(&mut st);
+        drop(st);
+        if speech {
+            self.recheck_active();
+        }
     }
 
     /// Legacy (D18) form: the key of a schema-1 provider entry. D28: only an
@@ -118,7 +128,8 @@ impl Router {
     /// Run `f` with the custom cleanup server's saved key (D52), for calls
     /// to `base_url` that are not dictations (the settings page's model
     /// list, "Test connection", "Test cleanup"). The key is lent only when
-    /// `base_url`'s host is the consented one
+    /// `base_url` is the server it was saved for (D228), or, when the shell
+    /// didn't say, its host is the consented one
     /// ([`crate::cloud::CustomCleanupConfig::saved_key_allowed_for`]); else `f` gets
     /// `None`, so a URL typed into the page never receives it.
     pub fn with_custom_cleanup_key<R>(
@@ -128,14 +139,12 @@ impl Router {
     ) -> R {
         let key = {
             let st = self.state.lk();
-            st.cfg
-                .cloud
-                .custom_cleanup
-                .saved_key_allowed_for(base_url)
-                .then(|| st.custom_key.clone())
-                .flatten()
+            // The address the key was saved for says more than a consent.
+            let allowed = st.custom_key_from.is_some()
+                || st.cfg.cloud.custom_cleanup.saved_key_allowed_for(base_url);
+            allowed.then(|| st.custom_key_for(base_url)).flatten()
         };
-        f(key.as_ref().filter(|k| !k.is_empty()))
+        f(key.as_ref())
     }
 
     /// Read aloud through the user's own AI server: its API root and the
@@ -160,10 +169,11 @@ impl Router {
         if c.host().eq_ignore_ascii_case(crate::cloud::OPENROUTER_HOST) {
             return None;
         }
-        match st.custom_key.clone().filter(|k| !k.is_empty()) {
-            Some(k) => c.consent_ok().then_some((base, Some(k))),
-            None => Some((base, None)),
+        if st.custom_key.is_none() {
+            return Some((base, None));
         }
+        let key = st.custom_key_for(&base).filter(|_| c.consent_ok())?;
+        Some((base, Some(key)))
     }
 
     /// Whether a key is set for `provider_id` (`"openrouter"` or its
