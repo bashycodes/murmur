@@ -9,7 +9,8 @@
 //! atomically (temp file + rename):
 //!
 //! * `keys.json`: the key records. Written by the `murmur-server keys` CLI
-//!   and by the server (admin API, D39; `token_file` import). Every
+//!   and by the server (admin API, D39; `token_file` import; AI key
+//!   sign-in, D220). Every
 //!   read-modify-write holds an exclusive lock on `keys.json.lock` and
 //!   re-reads the file under it, so two writers never lose each other's
 //!   change. A running server re-reads it when it changes (one `stat` per
@@ -20,7 +21,7 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::add`], [`KeyStore::revoke`], [`KeyStore::record_client`] /
+//! [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::BTreeMap;
@@ -40,6 +41,9 @@ pub const OWNER: &str = "owner";
 /// `Key::origin` of the key imported from `token_file`.
 const ORIGIN_TOKEN_FILE: &str = "token_file";
 const FORMAT_VERSION: u32 = 1;
+/// Active keys AI key sign-in may have issued (D220): someone with one good
+/// AI key can make up device ids, and an admin's key list must still load.
+pub const MAX_SIGNED_IN: usize = 1000;
 
 /// One key record as stored in `keys.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +65,10 @@ pub struct Key {
     /// hash follows that file when it is regenerated (`gen-token`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// Only on a key issued by an AI key sign-in (D220): SHA-256 of the
+    /// app's random device id, so the same device gets the same key record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 impl Key {
@@ -122,6 +130,8 @@ pub enum KeyError {
     /// Revoking it would leave no active admin key (409); the CLI can
     /// override with `--force`.
     LastAdmin(String),
+    /// [`MAX_SIGNED_IN`] devices are signed in (409).
+    TooMany(String),
     /// Reading or writing the key files failed (500).
     Io(String),
 }
@@ -133,6 +143,7 @@ impl std::fmt::Display for KeyError {
             | KeyError::NameTaken(m)
             | KeyError::NotFound(m)
             | KeyError::LastAdmin(m)
+            | KeyError::TooMany(m)
             | KeyError::Io(m) => f.write_str(m),
         }
     }
@@ -399,11 +410,55 @@ impl KeyStore {
                 created: now_s(),
                 revoked: None,
                 origin: None,
+                device: None,
             };
             let r = KeyRef::from(&key);
             keys.keys.push(key);
             Ok((r, secret))
         })
+    }
+
+    /// A key for a device whose AI key was just accepted (D220), never an
+    /// admin key. A device that already has an active one keeps its record
+    /// (id, name, usage) and gets a new secret; the old one stops working.
+    /// `device_name` is untrusted: only [`signed_in_name`] shows it.
+    pub fn sign_in(
+        &self,
+        device_id: &str,
+        device_name: &str,
+    ) -> Result<(KeyRef, String), KeyError> {
+        let device = Some(sha256_hex(device_id));
+        let secret = crate::config::gen_token();
+        let hash = sha256_hex(&secret);
+        let key = self.write_locked(|keys| {
+            let mut signed_in = 0;
+            for k in keys.keys.iter_mut().filter(|k| k.active() && !k.admin) {
+                if k.device == device {
+                    k.hash = hash;
+                    return Ok(KeyRef::from(&*k));
+                }
+                signed_in += usize::from(k.device.is_some());
+            }
+            if signed_in >= MAX_SIGNED_IN {
+                return Err(KeyError::TooMany(format!(
+                    "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
+                )));
+            }
+            let key = Key {
+                id: new_id(keys),
+                name: signed_in_name(keys, device_name),
+                admin: false,
+                hash,
+                created: now_s(),
+                revoked: None,
+                origin: None,
+                device,
+            };
+            let r = KeyRef::from(&key);
+            keys.keys.push(key);
+            Ok(r)
+        })?;
+        Ok((key, secret))
     }
 
     /// Revoke the active key with this name or id. Open connections keep
@@ -597,10 +652,32 @@ fn import_token(keys: &mut KeysFile, token: &str) -> bool {
         created: now_s(),
         revoked: None,
         origin: Some(ORIGIN_TOKEN_FILE.into()),
+        device: None,
     };
     tracing::info!(key = %key.id, "token_file imported as the admin key {OWNER:?}");
     keys.keys.push(key);
     true
+}
+
+/// `signin-<device>`, with `-2`, `-3`… when an active key has that name. The
+/// prefix keeps a device from passing as a key an admin made; the rest is the
+/// name's own letters, digits and dots, at most 40 characters.
+fn signed_in_name(keys: &KeysFile, device_name: &str) -> String {
+    let words: Vec<&str> = device_name
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut name = format!("signin-{}", words.join("-"));
+    name.truncate(47);
+    let name = match name.trim_end_matches('-') {
+        "signin" => "signin-device",
+        n => n,
+    };
+    let taken = |n: &str| keys.keys.iter().any(|k| k.active() && k.name == n);
+    std::iter::once(name.to_string())
+        .chain((2..).map(|n| format!("{name}-{n}")))
+        .find(|n| !taken(n))
+        .expect("an endless list")
 }
 
 fn check_name(name: &str) -> Result<(), KeyError> {

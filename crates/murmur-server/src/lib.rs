@@ -8,7 +8,8 @@
 //! per-key counters, never text or audio; the team dictionary
 //! (`team_dict.rs`) writes the admin's shared word list. The one opt-in exception is `[debug] capture` (`capture.rs`): received audio and the
 //! result, local, mode 0600, pruned to 30 files / 72 h. The server only
-//! listens; it never opens an outbound connection.
+//! listens, with one exception that is off by default: AI key sign-in
+//! (`sign_in.rs`, D220) asks the configured AI server whether a key is good.
 
 mod admin;
 pub mod auth_throttle;
@@ -23,6 +24,7 @@ pub mod logging;
 pub mod net;
 pub mod org_setup;
 pub mod pool;
+pub mod sign_in;
 pub mod team_dict;
 pub mod tts;
 mod ws;
@@ -68,6 +70,8 @@ pub(crate) struct AppState {
     pub team_dict: Option<Arc<team_dict::TeamDictStore>>,
     /// The organization setup file (D214); `None` = not configured.
     pub org_setup: Option<Arc<org_setup::OrgSetupStore>>,
+    /// AI key sign-in (D220); `None` = off, or it can't work.
+    pub sign_in: Option<Arc<sign_in::AiSignIn>>,
     /// The Read aloud voice (D137); `None` = no `[tts]` model.
     pub tts: Option<Arc<dyn tts::Voice>>,
     /// Read aloud syntheses running at once ([`tts::MAX_SYNTHESES`]).
@@ -313,6 +317,16 @@ pub async fn serve_with_pool(
         let dir = library.as_ref().map(|l| l.dir().to_path_buf());
         Arc::new(org_setup::OrgSetupStore::open(p, dir))
     });
+    let sign_in = sign_in::AiSignIn::from_config(&cfg).unwrap_or_else(|why| {
+        tracing::warn!("AI key sign-in is on, but it can't work: {why}");
+        None
+    });
+    if let Some(s) = &sign_in {
+        tracing::info!("AI key sign-in: on, keys checked by {}", s.host());
+        if cfg.tls.is_none() && cfg.bind_addrs()?.iter().any(|a| !a.ip().is_loopback()) {
+            tracing::warn!("AI key sign-in without [tls]: people's AI keys reach this server unencrypted, unless a VPN or a proxy with TLS carries them");
+        }
+    }
     let (kill_tx, kill_rx) = watch::channel(false);
     if let Some(l) = &library {
         let every = Duration::from_secs(cfg.library.rescan_s);
@@ -350,6 +364,7 @@ pub async fn serve_with_pool(
         library,
         team_dict,
         org_setup,
+        sign_in: sign_in.map(Arc::new),
         tts,
         tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
         models,
@@ -368,6 +383,7 @@ pub async fn serve_with_pool(
         .merge(admin::routes())
         .merge(team_dict::routes())
         .merge(org_setup::routes())
+        .merge(sign_in::routes())
         .merge(tts::routes())
         .with_state(state.clone());
     if let Some(k) = state.keys.clone() {

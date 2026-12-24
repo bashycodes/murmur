@@ -42,7 +42,9 @@ CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # Any peer with a valid key may connect (D111). To let the kernel restrict
 # who can talk to the server (and stop it reaching anything else), uncomment
-# and list your client ranges, e.g. loopback, private LAN and VPN:
+# and list your client ranges, e.g. loopback, private LAN and VPN. With
+# ai_sign_in on, the AI server's address (and your DNS server's) must be in
+# the list too:
 # IPAddressDeny=any
 # IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10
 

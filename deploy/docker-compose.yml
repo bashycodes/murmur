@@ -29,6 +29,8 @@
 #                      into the host folder), or none
 #   MURMUR_AI_URL        an OpenAI-compatible AI server (e.g. LiteLLM) the apps offer
 #                      for AI cleanup: only its address, e.g. http://ai.example.lan:4000
+#   MURMUR_AI_SIGN_IN    1 = people sign in with their own key for that AI server
+#                      (docs/server-setup.md, "Sign in with an AI key"); default off
 #   MURMUR_ORG_SETUP     the organization setup file, its path in the container: save it in
 #                      your models folder and set /models/org-setup.toml
 #   MURMUR_PUBLISH_ADDR  host address the port is published on (default 0.0.0.0: every
@@ -62,6 +64,7 @@ x-server: &server
     MURMUR_LID: ${MURMUR_LID:-}
     MURMUR_TTS: ${MURMUR_TTS:-}
     MURMUR_AI_URL: ${MURMUR_AI_URL:-}
+    MURMUR_AI_SIGN_IN: ${MURMUR_AI_SIGN_IN:-}
     MURMUR_ORG_SETUP: ${MURMUR_ORG_SETUP:-}
   ports:
     - "${MURMUR_PUBLISH_ADDR:-0.0.0.0}:${MURMUR_HOST_PORT:-7313}:7313"

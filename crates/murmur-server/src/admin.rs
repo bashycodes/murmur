@@ -6,6 +6,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
@@ -17,6 +18,7 @@ use murmur_protocol::admin::{
     code, AdminError, CreateKey, CreatedKey, KeyList, KeyView, RevokedKey, WhoAmI,
     MAX_ADMIN_BODY_BYTES, PATH_ADMIN_KEYS, PATH_WHOAMI,
 };
+use murmur_protocol::dictionary::CODE_TOO_MANY;
 use serde::Serialize;
 
 use crate::keys::{KeyError, KeyInfo, KeyRef, KeyStore};
@@ -30,7 +32,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .layer(DefaultBodyLimit::max(MAX_ADMIN_BODY_BYTES))
 }
 
-fn json<T: Serialize>(status: StatusCode, v: &T) -> Response {
+pub(crate) fn json<T: Serialize>(status: StatusCode, v: &T) -> Response {
     (
         status,
         [
@@ -47,12 +49,13 @@ pub(crate) fn error(status: StatusCode, c: &str, message: impl Into<String>) -> 
     json(status, &AdminError::new(c, message))
 }
 
-fn key_error(e: KeyError) -> Response {
+pub(crate) fn key_error(e: KeyError) -> Response {
     let (status, c) = match &e {
         KeyError::BadName(_) => (StatusCode::BAD_REQUEST, code::BAD_REQUEST),
         KeyError::NameTaken(_) => (StatusCode::CONFLICT, code::NAME_TAKEN),
         KeyError::NotFound(_) => (StatusCode::NOT_FOUND, code::NOT_FOUND),
         KeyError::LastAdmin(_) => (StatusCode::CONFLICT, code::LAST_ADMIN),
+        KeyError::TooMany(_) => (StatusCode::CONFLICT, CODE_TOO_MANY),
         KeyError::Io(m) => {
             tracing::warn!("admin: keys file: {m}");
             return error(
@@ -63,6 +66,24 @@ fn key_error(e: KeyError) -> Response {
         }
     };
     error(status, c, e.to_string())
+}
+
+/// 429 `throttled` with `Retry-After`.
+pub(crate) fn throttled(wait: Duration, message: &str) -> Response {
+    let mut r = error(StatusCode::TOO_MANY_REQUESTS, code::THROTTLED, message);
+    r.headers_mut().insert(
+        header::RETRY_AFTER,
+        crate::Denied::retry_after_secs(wait).into(),
+    );
+    r
+}
+
+/// [`throttled`] for a peer the failed-auth throttle refuses (D112).
+pub(crate) fn locked_out(wait: Duration) -> Response {
+    throttled(
+        wait,
+        "too many failed attempts from this address; try again later",
+    )
 }
 
 /// The caller's key and the store, or the refusal: 404 `auth_off`, 429
@@ -90,18 +111,7 @@ pub(crate) fn caller(
                 "unknown or revoked key",
             )))
         }
-        Err(crate::Denied::Throttled(d)) => {
-            let mut r = error(
-                StatusCode::TOO_MANY_REQUESTS,
-                code::THROTTLED,
-                "too many failed attempts from this address; try again later",
-            );
-            r.headers_mut().insert(
-                header::RETRY_AFTER,
-                crate::Denied::retry_after_secs(d).into(),
-            );
-            return Err(Box::new(r));
-        }
+        Err(crate::Denied::Throttled(d)) => return Err(Box::new(locked_out(d))),
     };
     if need_admin && !key.admin {
         tracing::info!(key = %key.id, "admin: refused, not an admin key");
@@ -134,7 +144,7 @@ fn view(k: &KeyInfo, current: &str) -> KeyView {
 }
 
 /// The listed view of key `id` (just created or revoked).
-fn view_of(store: &KeyStore, id: &str, current: &str) -> KeyView {
+pub(crate) fn view_of(store: &KeyStore, id: &str, current: &str) -> KeyView {
     store
         .list()
         .iter()
