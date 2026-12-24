@@ -374,6 +374,9 @@ fn an_in_process_server_leaves_the_default_state_folder_alone() {
         .unwrap();
     assert_eq!(files(d.path()), before, "{out:?}");
     assert!(out.status.success(), "{out:?}");
+    // A renamed test would match nothing and still succeed.
+    let ran = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(ran.contains("1 passed"), "{ran}");
 }
 
 #[tokio::main]
@@ -424,7 +427,7 @@ fn a_real_server_finds_its_library_in_the_default_state_folder() {
     };
     run(&format!("token_file = {token:?}\n"), &[]);
     run("", &["--token-file".as_ref(), token.as_os_str()]);
-    run("", &[]); // keys.json alone
+    run("", &[]); // no key set up yet
     run("auth = \"none\"\n", &[]);
 }
 
