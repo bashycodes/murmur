@@ -87,7 +87,7 @@ pub struct LibraryError {
 }
 
 impl LibraryError {
-    fn new(kind: ErrorKind, m: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: ErrorKind, m: impl Into<String>) -> Self {
         Self {
             kind,
             message: m.into(),
@@ -142,7 +142,7 @@ fn safe_model(m: &LibraryModel) -> bool {
 pub struct LibraryClient {
     cfg: ServerConfig,
     user_agent: String,
-    rt: tokio::runtime::Runtime,
+    pub(crate) rt: tokio::runtime::Runtime,
 }
 
 impl LibraryClient {
@@ -162,32 +162,42 @@ impl LibraryClient {
 
     /// The server's model library (`GET /v1/models`).
     pub fn list(&self) -> Result<ModelList, LibraryError> {
-        self.rt.block_on(async {
-            let resp = self.get(PATH_MODELS, &[]).await?;
-            check_status(&resp)?;
-            let mut body = resp.into_body();
-            let mut buf = Vec::new();
-            while let Some(frame) = tokio::time::timeout(STALL, body.frame())
-                .await
-                .map_err(|_| net("the server stopped sending the model list"))?
-            {
-                let frame = frame.map_err(|e| net(format!("model list: {e}")))?;
-                if let Some(d) = frame.data_ref() {
-                    buf.extend_from_slice(d);
-                    if buf.len() > MAX_LIST_BYTES {
-                        return Err(LibraryError::new(
-                            ErrorKind::Protocol,
-                            "model list is too large",
-                        ));
-                    }
+        let body = self
+            .rt
+            .block_on(self.read(PATH_MODELS, "model list", MAX_LIST_BYTES))?;
+        let mut list = parse_list(&body)
+            .map_err(|e| LibraryError::new(ErrorKind::Protocol, format!("bad model list: {e}")))?;
+        list.models.retain(safe_model);
+        Ok(list)
+    }
+
+    /// The body of `GET path`, at most `max` bytes; `what` names it in errors.
+    pub(crate) async fn read(
+        &self,
+        path: &str,
+        what: &str,
+        max: usize,
+    ) -> Result<Vec<u8>, LibraryError> {
+        let resp = self.get(path, &[]).await?;
+        check_status(&resp)?;
+        let mut body = resp.into_body();
+        let mut buf = Vec::new();
+        while let Some(frame) = tokio::time::timeout(STALL, body.frame())
+            .await
+            .map_err(|_| net(format!("the server stopped sending the {what}")))?
+        {
+            let frame = frame.map_err(|e| net(format!("{what}: {e}")))?;
+            if let Some(d) = frame.data_ref() {
+                buf.extend_from_slice(d);
+                if buf.len() > max {
+                    return Err(LibraryError::new(
+                        ErrorKind::Protocol,
+                        format!("{what} is too large"),
+                    ));
                 }
             }
-            let mut list = parse_list(&buf).map_err(|e| {
-                LibraryError::new(ErrorKind::Protocol, format!("bad model list: {e}"))
-            })?;
-            list.models.retain(safe_model);
-            Ok(list)
-        })
+        }
+        Ok(buf)
     }
 
     /// Download `file` of model `model_id` into `dest`, through `part`
@@ -210,6 +220,20 @@ impl LibraryClient {
                 format!("unsafe model or file name: {model_id}/{}", file.name),
             ));
         }
+        let path = file_path(model_id, &file.name);
+        self.download_path(&path, file, dest, part, progress, cancel)
+    }
+
+    /// [`Self::download`] from the URL path `path`.
+    pub(crate) fn download_path(
+        &self,
+        path: &str,
+        file: &LibraryFile,
+        dest: &Path,
+        part: &Path,
+        progress: &mut dyn FnMut(u64),
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), LibraryError> {
         if std::fs::metadata(dest).is_ok_and(|m| m.is_file() && m.len() == file.size)
             && hex(&hash_prefix(dest, file.size, cancel)?.1.finalize()) == file.sha256
         {
@@ -219,7 +243,7 @@ impl LibraryClient {
         if let Some(dir) = part.parent() {
             std::fs::create_dir_all(dir).map_err(|e| io_err("create the folder", e))?;
         }
-        let r = self.fetch(model_id, file, part, progress, cancel);
+        let r = self.fetch(path, file, part, progress, cancel);
         match &r {
             Ok(()) => {}
             // Kept for the next try (resume), also after a lockout (D112).
@@ -241,7 +265,7 @@ impl LibraryClient {
     /// Bring `part` to the full verified file (not renamed yet).
     fn fetch(
         &self,
-        model_id: &str,
+        path: &str,
         file: &LibraryFile,
         part: &Path,
         progress: &mut dyn FnMut(u64),
@@ -264,9 +288,8 @@ impl LibraryClient {
             hasher = Sha256::new();
         }
         progress(have);
-        let path = file_path(model_id, &file.name);
         let etag = format!("\"{}\"", file.sha256);
-        self.rt.block_on(async {
+        self.rt.block_on(unless(cancel, async {
             let range;
             let mut headers: Vec<(hyper::header::HeaderName, &str)> = Vec::new();
             if have > 0 {
@@ -274,12 +297,12 @@ impl LibraryClient {
                 headers.push((RANGE, range.as_str()));
                 headers.push((IF_RANGE, etag.as_str()));
             }
-            let mut resp = self.get(&path, &headers).await?;
+            let mut resp = self.get(path, &headers).await?;
             if resp.status() == StatusCode::RANGE_NOT_SATISFIABLE && have > 0 {
                 // Our part is not a prefix of the server's file: refetch.
                 have = 0;
                 hasher = Sha256::new();
-                resp = self.get(&path, &[]).await?;
+                resp = self.get(path, &[]).await?;
             }
             check_status(&resp)?;
             if let Some(t) = resp.headers().get(ETAG).and_then(|v| v.to_str().ok()) {
@@ -375,7 +398,7 @@ impl LibraryClient {
                 ));
             }
             Ok(())
-        })
+        }))
     }
 
     /// One `GET` on a fresh HTTP/1.1 connection (the downloads are few and
@@ -420,7 +443,24 @@ impl LibraryClient {
     }
 }
 
-fn net(m: impl Into<String>) -> LibraryError {
+/// `work`, or [`ErrorKind::Cancelled`] soon after `cancel` returns true, also
+/// while the server says nothing.
+pub(crate) async fn unless<T>(
+    cancel: &dyn Fn() -> bool,
+    work: impl std::future::Future<Output = Result<T, LibraryError>>,
+) -> Result<T, LibraryError> {
+    let mut work = std::pin::pin!(work);
+    loop {
+        if let Ok(done) = tokio::time::timeout(TICK, work.as_mut()).await {
+            return done;
+        }
+        if cancel() {
+            return Err(LibraryError::new(ErrorKind::Cancelled, "cancelled"));
+        }
+    }
+}
+
+pub(crate) fn net(m: impl Into<String>) -> LibraryError {
     LibraryError::new(ErrorKind::Network, m)
 }
 

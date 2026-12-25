@@ -34,6 +34,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows Plugins: a webhook step has a Body box for a custom JSON body (it can add the meeting's transcript) when the plugin starts after a meeting, or already has a Body, such as one made on the phone.
 - Plugins from your Murmur server, on Windows and Android: an admin puts a plugins file on the server (`plugins` / `MURMUR_PLUGINS`), and the Plugins page has "From your Murmur server" to pick one, see what it does and add it, switched off. When the server's copy changes, the page offers the update.
 - Windows and Android: the import preview says what each plugin does, and on Windows which address or program it uses.
+- Windows: when your Murmur server has a newer Murmur, the sidebar shows its version and what it adds. One click downloads, checks and installs it and starts Murmur again. It waits for a running dictation or meeting, and you can cancel until it installs. It starts to work with the first release signed with Murmur's release key.
+- murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
 
 ### Fixed
 

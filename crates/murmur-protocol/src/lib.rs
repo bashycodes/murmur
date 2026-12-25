@@ -22,6 +22,7 @@ pub mod library;
 pub mod org_setup;
 pub mod plugins;
 pub mod sign_in;
+pub mod updates;
 
 pub use murmur_core::cleanup::CleanRequest;
 pub use murmur_core::config::{FieldContext, SessionConfig};

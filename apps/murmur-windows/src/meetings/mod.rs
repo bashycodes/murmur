@@ -367,6 +367,10 @@ struct Inner {
     /// The same for the meeting whose plugins wait or run (D217).
     plugin_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
     queue: Mutex<VecDeque<Job>>,
+    /// A job left the queue and isn't over yet, its plugins included.
+    working: AtomicBool,
+    /// A recording ended and isn't in the queue yet.
+    stopping: AtomicBool,
     warning: Mutex<String>,
     cancel: CancelSlot,
     /// Held while a meeting file is checked and written (delete vs. the
@@ -432,7 +436,14 @@ impl Inner {
     }
 
     fn run_next(self: &Arc<Self>) -> bool {
-        let Some(job) = self.queue.lock().unwrap().pop_front() else {
+        let job = {
+            let mut q = self.queue.lock().unwrap();
+            let job = q.pop_front();
+            // The worker asks until there is none, so this ends up false.
+            self.working.store(job.is_some(), Ordering::SeqCst);
+            job
+        };
+        let Some(job) = job else {
             return false;
         };
         match &job {
@@ -919,6 +930,8 @@ impl Meetings {
             question_job: Mutex::new(None),
             plugin_job: Mutex::new(None),
             queue: Mutex::new(VecDeque::new()),
+            working: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
             warning: Mutex::new(String::new()),
             cancel: Arc::new(Mutex::new(None)),
             io: Mutex::new(()),
@@ -939,6 +952,20 @@ impl Meetings {
 
     pub fn view(&self) -> View {
         self.inner.view()
+    }
+
+    /// Quitting now would interrupt something: a recording, a job that runs
+    /// or waits, a question, or a meeting's plugins (which [`View`] leaves
+    /// out). Asked in the order the work goes, so none slips through between.
+    pub fn busy(&self) -> bool {
+        let i = &self.inner;
+        i.active.lock().unwrap().is_some()
+            || i.stopping.load(Ordering::SeqCst)
+            || {
+                let q = i.queue.lock().unwrap();
+                !q.is_empty() || i.working.load(Ordering::SeqCst)
+            }
+            || i.question_job.lock().unwrap().is_some()
     }
 
     pub fn store(&self) -> &MeetingStore {
@@ -1007,12 +1034,20 @@ impl Meetings {
     /// Stop recording and queue the transcription. Returns the meeting id.
     pub fn stop(&self) -> Result<String, String> {
         let i = &self.inner;
-        let a = i
-            .active
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or("no meeting is being recorded")?;
+        let a = {
+            let mut active = i.active.lock().unwrap();
+            let a = active.take().ok_or("no meeting is being recorded")?;
+            i.stopping.store(true, Ordering::SeqCst);
+            a
+        };
+        let stopped = self.stopped(a);
+        i.stopping.store(false, Ordering::SeqCst);
+        stopped
+    }
+
+    /// The rest of [`Self::stop`]: save the recording and queue what follows.
+    fn stopped(&self, a: Active) -> Result<String, String> {
+        let i = &self.inner;
         drop(a.capture);
         let rec = a.recorder.stop();
         // The page may be saving the context: the click on Stop leaves its box.

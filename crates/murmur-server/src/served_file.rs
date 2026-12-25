@@ -1,12 +1,14 @@
 //! A file the admin writes and the apps fetch: the organization setup
-//! ([`crate::org_setup`], D214) and the plugins ([`crate::plugins`], D224).
+//! ([`crate::org_setup`], D214), the plugins ([`crate::plugins`], D224) and
+//! an app release's manifest ([`crate::updates`], D232).
 //!
 //! It is read again on every request, so an edit needs no restart. A broken
 //! edit is logged, and the last good version stays served. The server never
 //! writes it.
 //!
-//! An admin may paste a key anywhere in it, so no error or log line may hold
-//! a value from the file.
+//! An admin may paste a key anywhere in the first two, so no error or log line
+//! may hold a value from them. The manifest comes from a release and is
+//! public: its errors name the version and the files.
 //! shortcut: the last good version is in memory only, so a restart with a
 //! broken file serves none (500); keep a copy in the state dir if that bites.
 

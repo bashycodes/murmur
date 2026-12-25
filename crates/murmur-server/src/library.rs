@@ -282,10 +282,10 @@ fn log(dir: &Path, idx: &Index) {
 }
 
 /// Canonicalise `p`; it must lie inside `root` (and not be `root`).
-fn resolve(root: &Path, p: &Path) -> Result<(PathBuf, std::fs::Metadata), String> {
+pub(crate) fn resolve(root: &Path, p: &Path) -> Result<(PathBuf, std::fs::Metadata), String> {
     let c = std::fs::canonicalize(p).map_err(|e| e.to_string())?;
     if c == root || !c.starts_with(root) {
-        return Err("a symlink that leads out of the library".into());
+        return Err("a symlink that leads out of the folder".into());
     }
     let m = std::fs::metadata(&c).map_err(|e| e.to_string())?;
     Ok((c, m))
@@ -320,8 +320,12 @@ fn scan(dir: &Path, cache: &mut BTreeMap<String, CacheEntry>) -> (Index, bool) {
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
         // A loose .toml is no model: the organization setup file (D214) may
-        // sit in the models folder.
-        if name.starts_with('.') || (name.ends_with(".toml") && e.path().is_file()) {
+        // sit in the models folder. So may the app update's folder (D232).
+        let has = |file: &str| e.path().join(file).is_file();
+        if name.starts_with('.')
+            || (name.ends_with(".toml") && e.path().is_file())
+            || (has(murmur_protocol::updates::UPDATE_FILE) && !has(TAG_FILE))
+        {
             continue;
         }
         let mut s = Scan {
@@ -679,7 +683,19 @@ async fn file_handler(
         )
             .into_response();
     }
-    let size = st.size;
+    send_file(&state, key, file, st.size, &sha, &headers).await
+}
+
+/// `file` (`size` bytes, SHA-256 `sha`) to a request that may ask for a part
+/// of it, counted on `key` and cut off when that is revoked.
+pub(crate) async fn send_file(
+    state: &AppState,
+    key: Option<crate::keys::KeyRef>,
+    file: std::fs::File,
+    size: u64,
+    sha: &str,
+    headers: &HeaderMap,
+) -> Response {
     let etag = format!("\"{sha}\"");
     let range_h = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     // If-Range with another validator: the client's partial copy is of
@@ -923,6 +939,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         put(&d.path().join("whisper-base/model.toml"), WHISPER);
         put(&d.path().join("whisper-base/ggml-base.bin"), "weights");
+        // The app update's folder is no model (D232); a tagged one always is.
+        put(&d.path().join("updates/update.json"), "{}");
+        put(&d.path().join("zip-he/update.json"), "{}");
         put(
             &d.path().join("zip-he/model.toml"),
             "kind = \"hebrew\"\ntitle = \"Zipformer Hebrew\"\nlanguage = \"he\"\nengine = \"sherpa_online\"\n",
@@ -959,7 +978,7 @@ mod tests {
             (ModelKind::Hebrew, Some("he"))
         );
         let names: Vec<&str> = z.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["sub/encoder.onnx", "tokens.txt"]);
+        assert_eq!(names, ["sub/encoder.onnx", "tokens.txt", "update.json"]);
     }
 
     #[test]
@@ -1066,7 +1085,7 @@ mod tests {
         assert!(idx
             .skipped
             .iter()
-            .all(|s| s.reason.contains("out of the library")));
+            .all(|s| s.reason.contains("out of the folder")));
     }
 
     #[test]

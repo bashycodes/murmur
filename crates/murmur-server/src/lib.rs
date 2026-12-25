@@ -29,6 +29,7 @@ pub mod served_file;
 pub mod sign_in;
 pub mod team_dict;
 pub mod tts;
+pub mod updates;
 mod ws;
 
 use std::collections::HashMap;
@@ -74,6 +75,8 @@ pub(crate) struct AppState {
     pub org_setup: Option<Arc<served_file::ServedFile<murmur_protocol::org_setup::OrgSetup>>>,
     /// The plugins file (D224); `None` = not configured.
     pub plugins: Option<Arc<served_file::ServedFile<serde_json::Value>>>,
+    /// The app update's folder (D232); `None` = not configured.
+    pub updates: Option<Arc<served_file::ServedFile<murmur_protocol::updates::SignedUpdate>>>,
     /// AI key sign-in (D220); `None` = off, or it can't work.
     pub sign_in: Option<Arc<sign_in::AiSignIn>>,
     /// The Read aloud voice (D137); `None` = no `[tts]` model.
@@ -329,6 +332,7 @@ pub async fn serve_with_pool(
         Arc::new(org_setup::open(p, dir))
     });
     let plugins = cfg.plugins.clone().map(|p| Arc::new(plugins::open(p)));
+    let updates = cfg.updates.as_ref().map(|d| Arc::new(updates::open(d)));
     let sign_in = sign_in::AiSignIn::from_config(&cfg).unwrap_or_else(|why| {
         tracing::warn!("AI key sign-in: on, but it can't work: {why}");
         None
@@ -377,6 +381,7 @@ pub async fn serve_with_pool(
         team_dict,
         org_setup,
         plugins,
+        updates,
         sign_in,
         tts,
         tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
@@ -397,6 +402,7 @@ pub async fn serve_with_pool(
         .merge(team_dict::routes())
         .merge(org_setup::routes())
         .merge(plugins::routes())
+        .merge(updates::routes())
         .merge(sign_in::routes())
         .merge(tts::routes())
         .with_state(state.clone());

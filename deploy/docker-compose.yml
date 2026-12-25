@@ -35,6 +35,8 @@
 #                      your models folder and set /models/org-setup.toml
 #   MURMUR_PLUGINS       the plugins file people can add plugins from, the same way:
 #                      /models/plugins.json (docs/server-setup.md, "Offer plugins")
+#   MURMUR_UPDATES       the folder with a release the apps can update to, the same way:
+#                      /models/updates (docs/server-setup.md, "Offer app updates")
 #   MURMUR_PUBLISH_ADDR  host address the port is published on (default 0.0.0.0: every
 #                      IPv4 address; the server's keys are then the only guard, and
 #                      Docker-published ports bypass ufw). Set your LAN or VPN address
@@ -69,6 +71,7 @@ x-server: &server
     MURMUR_AI_SIGN_IN: ${MURMUR_AI_SIGN_IN:-}
     MURMUR_ORG_SETUP: ${MURMUR_ORG_SETUP:-}
     MURMUR_PLUGINS: ${MURMUR_PLUGINS:-}
+    MURMUR_UPDATES: ${MURMUR_UPDATES:-}
   ports:
     - "${MURMUR_PUBLISH_ADDR:-0.0.0.0}:${MURMUR_HOST_PORT:-7313}:7313"
   volumes:

@@ -91,6 +91,18 @@ mod platform;
 mod plugins_page;
 mod popups;
 mod team_page;
+#[cfg(feature = "tls")]
+mod updates_page;
+/// Every build has every command (as `org_page`): this one has no updates.
+#[cfg(not(feature = "tls"))]
+mod updates_page {
+    #[tauri::command]
+    pub(super) fn update_state() {}
+    #[tauri::command]
+    pub(super) fn update_install() {}
+    #[tauri::command]
+    pub(super) fn update_cancel() {}
+}
 mod webviews;
 use admin_page::*;
 use apps_page::*;
@@ -109,6 +121,7 @@ use platform::*;
 use plugins_page::*;
 use popups::*;
 use team_page::*;
+use updates_page::*;
 use webviews::*;
 
 const OVERLAY: &str = "overlay";
@@ -804,6 +817,9 @@ pub fn run() {
             dev_function_set,
             whats_new_seen,
             whats_new_notes,
+            update_state,
+            update_install,
+            update_cancel,
             dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,
@@ -939,6 +955,8 @@ pub fn run() {
             install_hotkeys(app, &prefs, dictating, tx, start)?;
 
             spawn_note_saver(handle.clone());
+            #[cfg(feature = "tls")]
+            start_updates(&handle);
             platform.overlay(&OverlayState::Resting);
             if open_window {
                 show_settings(&handle);

@@ -1309,6 +1309,7 @@ fn a_question_can_be_stopped() {
             let answer = s.spawn(|| r.m.ask(&id, "Who?"));
             asked(&llm, n + 1);
             assert_eq!(r.m.view().asking.as_ref(), Some(&id));
+            assert!(r.m.busy());
             let why = r.m.ask(&id, "And who else?").unwrap_err();
             assert_eq!(why, "Another question is still being answered");
             stop();

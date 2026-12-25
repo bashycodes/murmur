@@ -42,6 +42,8 @@ function item(text) {
     return li;
 }
 let newestVersion;
+/** The installed app's own notes. */
+let own = [];
 /** Title by the installed version; otherwise the notes name their own. */
 function showTitle() {
     const title = whatsNewTitle(newestVersion, views.dev?.version);
@@ -66,7 +68,7 @@ export const whatsNew = {
         document.body.append(html(MARKUP));
         const d = $("whats_new");
         $("whats_new_ok").addEventListener("click", () => d.close());
-        invoke("whats_new_notes").then(render, (e) => console.error("whats_new_notes failed", e));
+        invoke("whats_new_notes").then((r) => render((own = r)), (e) => console.error("whats_new_notes failed", e));
         // Got it or Esc: seen, never shown by itself again. Only the flag is
         // written (the backend), never the page's whole cached prefs.
         d.addEventListener("close", () => {
@@ -80,11 +82,12 @@ export const whatsNew = {
                 whatsNew.show();
         });
     },
-    show() {
+    /** The app's own notes, or those of `update` (D232). */
+    show(update) {
         const d = $("whats_new");
+        render(update ? [update] : own);
         // The 2.0 upgrade line only over the upgrade's own showing.
         $("whats_new_upgrade").hidden = !prefsStore.get()?.whats_new_2;
-        showTitle();
         if (!d.open)
             d.showModal();
     },

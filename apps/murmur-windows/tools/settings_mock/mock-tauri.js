@@ -271,6 +271,18 @@
     or.notice = null;
     modelStatus = { state: "missing", path: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\ggml-base.bin" };
   }
+  // updates::View, synthetic notes.
+  const UPDATES = {
+    available: { notes: ["Ask a question about a meeting on its new Ask tab, and the answer stays with it.", "A search box on the Meetings page.", "The speaker labels can have names."] },
+    downloading: { percent: 42 },
+    dictation: { state: "waiting", busy: "dictation" },
+    meeting: { state: "waiting", busy: "meeting" },
+    installing: {},
+    failed: { error: "The Murmur server can't be reached." },
+  };
+  const updateState = new URLSearchParams(location.search).get("update");
+  let updateView = updateState ? { state: updateState, version: "2.7.0", ...UPDATES[updateState] } : null;
+  const showUpdate = (v) => window.__emit("update:changed", (updateView = v));
   // ?upgrade=1: a file from 1.x, "What's new in Murmur 2.0" not seen yet (D181).
   if (new URLSearchParams(location.search).get("upgrade") === "1") prefs.whats_new_2 = true;
   // ?plugins=1: two saved plugins (check_plugins_graph.py): trigger → AI →
@@ -768,6 +780,13 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       { version: "2.1.0", items: ["Settings is simpler: Engines and Functions are compact lists."] },
       { version: "2.0.6", items: ["Plugins: pick an icon for a plugin."] },
     ],
+    // App updates (D232): ?update=<state>, else none, as in a build without them.
+    update_state: () => updateView,
+    update_install: () => {
+      const { version } = updateView;
+      showUpdate({ state: "downloading", version, percent: 42 });
+    },
+    update_cancel: () => showUpdate({ state: "available", version: updateView.version, ...UPDATES.available }),
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
     // An AI step's fields all read the sample; a sink gets the envelope.
