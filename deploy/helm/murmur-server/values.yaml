@@ -87,7 +87,7 @@ config: |
   max_queue = 2
   # ai_url = "https://ai.example.com"  # an AI server the apps offer
   # ai_sign_in = true              # people sign in with their own key for it
-  # ai_sign_in_plain_http = true   # also when ai_url is http:// on the internet: their AI keys travel to it unencrypted
+  # ai_sign_in_plain_http = true   # also when ai_url is http:// on the internet: their AI keys travel to it unencrypted, before the app can ask them
 
   [model]
   asr_engine = "parakeet"

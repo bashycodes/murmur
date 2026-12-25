@@ -167,17 +167,14 @@ impl AiSignIn {
         let s = self.clone();
         // The name lookup must not hold up the start.
         std::thread::spawn(move || {
+            let on = format!("AI key sign-in: on, keys will be checked by {}", s.host());
             match s.client() {
-            Ok(_) if s.unencrypted() => tracing::warn!(
-                "AI key sign-in: on, keys will be checked by {}; {UNENCRYPTED}; check-config tries it",
-                s.host()
-            ),
-            Ok(_) => tracing::info!(
-                "AI key sign-in: on, keys will be checked by {}; check-config tries it",
-                s.host()
-            ),
-            Err(why) => tracing::warn!("AI key sign-in: on, but it can't work: {why}"),
-        }
+                Ok(_) if s.unencrypted() => {
+                    tracing::warn!("{on}; {UNENCRYPTED}; check-config tries it")
+                }
+                Ok(_) => tracing::info!("{on}; check-config tries it"),
+                Err(why) => tracing::warn!("AI key sign-in: on, but it can't work: {why}"),
+            }
         });
     }
 

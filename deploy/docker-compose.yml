@@ -32,7 +32,8 @@
 #   MURMUR_AI_SIGN_IN    1 = people sign in with their own key for that AI server
 #                      (docs/server-setup.md, "Sign in with an AI key"); default off
 #   MURMUR_AI_SIGN_IN_PLAIN_HTTP  1 = that sign-in also with an http:// AI server on the
-#                      internet: people's AI keys travel to it unencrypted; default off
+#                      internet: people's AI keys travel to it unencrypted, before
+#                      the app can ask them; default off
 #   MURMUR_ORG_SETUP     the organization setup file, its path in the container: save it in
 #                      your models folder and set /models/org-setup.toml
 #   MURMUR_PLUGINS       the plugins file people can add plugins from, the same way:

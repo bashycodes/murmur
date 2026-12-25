@@ -119,7 +119,7 @@ pub struct Config {
     pub ai_sign_in: Option<bool>,
     /// D234: [`Self::ai_sign_in`] also works when `ai_url` is plain `http://`
     /// at a public address, and people's AI keys then travel there
-    /// unencrypted. Env `MURMUR_AI_SIGN_IN_PLAIN_HTTP` when the config doesn't
+    /// unencrypted, before their app can ask them about it. Env `MURMUR_AI_SIGN_IN_PLAIN_HTTP` when the config doesn't
     /// say; unset = off.
     pub ai_sign_in_plain_http: Option<bool>,
     /// `[tts]`: the Read aloud voice model (D137); unset = none.
