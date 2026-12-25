@@ -147,6 +147,7 @@ over the environment).
   it, `ai_sign_in_plain_http = true` (`MURMUR_AI_SIGN_IN_PLAIN_HTTP=1`) allows
   `http://` there too. Others on the way can then read people's AI keys, or
   answer for the AI server and let anyone in; the log and `check-config` say so.
+  murmur-server sends a person's key there before their app can ask them.
 * People's AI keys travel to murmur-server, so set up `[tls]`
   ([server-advanced.md](server-advanced.md) §5) or use a VPN.
 
@@ -262,7 +263,10 @@ Murmur server → *Organization*.
 * The AI server's address comes from `ai_url`, and people's devices call it
   directly, so the app shows its name. Before it uses a plain `http://` one on
   the internet it asks each person, as their key and text then travel
-  unencrypted; *Cancel* leaves their app as it was. It doesn't use one like
+  unencrypted; *Cancel* leaves their app as it was, but can leave a key on the
+  server that nobody uses ([how to find it](server-advanced.md#ai-key-sign-in)). With
+  `ai_sign_in_plain_http` on, *Cancel* comes too late for their AI key:
+  murmur-server has already sent it there to check it. The app doesn't use one like
   `http://localhost:4000`, which only works on the server itself; the page then
   says so. An AI key someone saved for another AI server isn't sent to yours:
   they type the one for yours.

@@ -31,7 +31,9 @@ connection to a public address (D111) sends nothing until the person clicks
 ones connected to. The AI server's address comes from the Murmur server, after
 signing in: a plain `http://` one on the internet is a second question, and the
 app sends that server nothing and changes no setting or key until the yes to
-that address (D234). The Murmur server can't give the yes. A saved AI key goes, with text
+that address (D234). The Murmur server can't give the yes, but it checks an AI
+key with the AI server before the question, unencrypted if its admin set
+`ai_sign_in_plain_http`. A saved AI key goes, with text
 or audio, only to the host it was typed for, and doesn't follow that host from
 `https://` to `http://`. Nor does a saved Murmur key. A stranger who runs a
 murmur-server at the mistyped address still gets the key.
@@ -76,8 +78,9 @@ Known limits:
   the proxy's, and one on the same machine is never locked out (D112). Then,
   or with `max_failures = 0`, only the 30 a minute limits guessing. Tries sent
   at the same moment may pass the 10 before the lockout starts.
-- Whoever knows a device's random id and has a working AI key can replace that
-  device's key.
+- Whoever knows the id a device signs in with and has a working AI key can
+  replace that device's key. The id is another one for each address, so a server
+  someone typed by mistake learns none that works here (D234).
 
 ## Plugins from the server (D224)
 
