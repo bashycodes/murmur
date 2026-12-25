@@ -7,7 +7,7 @@ Probe (Playwright + its bundled Chromium):
 Counts what a new user types and clicks from the first screen to the ready
 app: 2 fields, 3 clicks (4 when the speech model is in a folder, which is
 shown before it is opened). Then every failure line and its button, the
-question before an unencrypted public address, a retry that goes on from the
+questions before an unencrypted public address, a retry that goes on from the
 failed step, Stop, a server with no setup, the OpenRouter yes, and on a PC
 that is already set up: the question before anything changes, and Reset. Also
 where the focus goes and what a screen reader hears. Writes org-*.png, light
@@ -36,7 +36,8 @@ def line(code):
     return re.search(code + r'\b[^"]*=>[^"]*"([^"]+)"', SRC).group(1)
 
 
-NO_TLS_AI = re.search(r'"(The AI server isn\'t used[^"]+)"', (HERE.parents[3] / "crates/murmur-remote/src/org_connect.rs").read_text()).group(1)
+LOCAL_AI = re.search(r'"(The AI server\'s address only works[^"]+)"', (HERE.parents[3] / "crates/murmur-remote/src/org_connect.rs").read_text()).group(1)
+AI = "http://ai.example.com:4000/v1"
 
 CONNECT = {
     "connect_failed": ("CONNECT_FAILED", "Try again"),
@@ -183,6 +184,7 @@ def walk(pg, theme):
         cert = code.startswith("cert_")
         check(f"{code}: fingerprint field", pg.is_visible("#ob_org_pin") == cert)
         check(f"{code}: Connect anyway", pg.is_visible(ANYWAY) == (code == "plaintext"))
+        check(f"{code}: Cancel", pg.inner_text(BACK) == ("Cancel" if code == "plaintext" else "Back"))
         want = "ob_org_pin" if cert else "ob_org_address" if code == "plaintext" else label
         check(f"{code}: focus", focused(pg) == want, focused(pg))
         shot(f"fail-{code}")
@@ -215,17 +217,82 @@ def walk(pg, theme):
     yes = [c["form"]["plain_ok"] for c in calls(pg, "org_connect")]
     check("only Connect anyway is the yes", yes == ["", "", "", "murmur2.example.com"], str(yes))
 
+    # The AI server is public and unencrypted: its own question, with its
+    # address, and its own yes.
+    def sent():
+        return [(c["form"]["plain_ok"], c["form"]["ai_plain_ok"]) for c in calls(pg, "org_connect")]
+
+    fresh(pg)
+    pg.evaluate("t => { window.__orgAiPlain = t; }", AI)
+    to_form(pg).click(NEXT)
+    settled(pg, "Try again")
+    check("the AI server is named", AI in status(pg) and "key and text" in status(pg), status(pg))
+    check("the AI server: Connect anyway or Cancel", pg.is_visible(ANYWAY) and pg.inner_text(BACK) == "Cancel")
+    check("the focus isn't on the yes", focused(pg) == "Try again", focused(pg))
+    shot("ai-unencrypted")
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    pg.click(ANYWAY)
+    settled(pg, "Finish")
+    check("only Connect anyway is the yes to the AI server", sent() == [("", ""), ("", ""), ("", AI)], str(sent()))
+
+    # Cancel: nothing after the question runs, and the yes isn't kept.
+    fresh(pg)
+    pg.evaluate("t => { window.__orgAiPlain = t; }", AI)
+    to_form(pg).click(NEXT)
+    settled(pg, "Try again")
+    pg.click(BACK)
+    check("Cancel leaves the page", pg.is_visible('[data-ob-step="welcome"]') and not pg.is_visible(ANYWAY))
+    check("Cancel runs nothing", len(sent()) == 1 and not calls(pg, "org_apply") and not calls(pg, "set_prefs"))
+    to_form(pg).click(NEXT)
+    settled(pg, "Try again")
+    pg.click(ANYWAY)
+    settled(pg, "Finish")
+    check("after Cancel it asks again", sent() == [("", ""), ("", ""), ("", AI)], str(sent()))
+
+    # Both servers: two questions, as the AI server's address comes second.
+    fresh(pg)
+    fail(pg, "org_connect", "plaintext", line("PLAINTEXT"))
+    pg.evaluate("t => { window.__orgAiPlain = t; }", AI)
+    to_form(pg)
+    pg.fill("#ob_org_address", "http://murmur.example.com")
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    check("the server's question is first", status(pg) == line("PLAINTEXT"), status(pg))
+    pg.click(ANYWAY)
+    pg.wait_for_function("t => document.querySelector('#ob_org_status').textContent.includes(t)", arg=AI)
+    settled(pg, "Try again")
+    shot("both-unencrypted")
+    pg.click(ANYWAY)
+    settled(pg, "Finish")
+    here = "http://murmur.example.com"
+    check("each question has its own yes", sent() == [("", ""), (here, ""), (here, AI)], str(sent()))
+
+    # Another key is another question.
+    fresh(pg)
+    pg.evaluate("t => { window.__orgAiPlain = t; }", AI)
+    fail(pg, "org_apply", "connect_failed", line("CONNECT_FAILED"))
+    to_form(pg).click(NEXT)
+    settled(pg, "Try again")
+    pg.click(ANYWAY)
+    pg.wait_for_function("t => document.querySelector('#ob_org_status').textContent === t", arg=line("CONNECT_FAILED"))
+    settled(pg, "Try again")
+    pg.fill("#ob_org_key", KEY + "-2")
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    check("another key asks again", AI in status(pg) and sent()[-1] == ("", ""), str(sent()))
+
     # A LAN or VPN address just works, with the note; an AI server that can't
     # be used is said.
     fresh(pg)
-    pg.evaluate("t => { window.__orgAi = t; }", NO_TLS_AI)
+    pg.evaluate("t => { window.__orgAi = t; }", LOCAL_AI)
     to_form(pg)
     pg.fill("#ob_org_address", "192.168.1.20")
     pg.focus("#ob_org_key")
     check("the note comes before anything is sent", pg.inner_text("#ob_org_plain") == "Unencrypted connection")
     pg.click(NEXT)
     settled(pg, "Finish")
-    check("an AI server that isn't used is said", pg.inner_text("#ob_org_ai") == NO_TLS_AI)
+    check("an AI server that isn't used is said", pg.inner_text("#ob_org_ai") == LOCAL_AI)
     shot("unencrypted")
 
     # 4. A later step fails: a retry runs only that one.

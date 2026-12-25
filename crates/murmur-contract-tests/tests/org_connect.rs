@@ -7,7 +7,7 @@ use murmur_contract_tests::*;
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
-use murmur_remote::org_connect::{connect, line, Connected, PLAINTEXT};
+use murmur_remote::org_connect::{connect, line, Connected, AI_PLAINTEXT, PLAINTEXT};
 use murmur_router::ServerConfig;
 use sha2::{Digest, Sha256};
 
@@ -22,7 +22,7 @@ fn typed(key: &str) -> SignIn {
 }
 
 fn go(cfg: &ServerConfig, key: &str) -> Result<Connected, AdminError> {
-    connect(cfg, "contract-tests", Some(&typed(key)), false)
+    connect(cfg, "contract-tests", Some(&typed(key)), false, &[])
 }
 
 fn code_of(r: Result<Connected, AdminError>) -> String {
@@ -58,7 +58,7 @@ fn the_servers_answers_tell_the_two_keys_apart() {
     let b = go(&cfg, AI_KEY).ok().unwrap();
     let saved = |token: &str| {
         let cfg = server_config(s.addr(), token);
-        connect(&cfg, "contract-tests", None, false)
+        connect(&cfg, "contract-tests", None, false, &[])
     };
     assert_eq!(code_of(saved(&a.token)), code::UNAUTHORIZED);
     let again = saved(&b.token).ok().unwrap();
@@ -147,7 +147,7 @@ fn a_public_address_without_tls_asks_first() {
         ..Default::default()
     };
     assert_eq!(code_of(go(&public, AI_KEY)), PLAINTEXT);
-    let saved = |plain_ok| code_of(connect(&public, "contract-tests", None, plain_ok));
+    let saved = |plain_ok| code_of(connect(&public, "contract-tests", None, plain_ok, &[]));
     assert_eq!(saved(false), PLAINTEXT);
     // After a yes it is tried; TEST-NET-3 goes nowhere.
     assert_eq!(saved(true), code::CONNECT_FAILED);
@@ -164,6 +164,36 @@ fn a_public_address_without_tls_asks_first() {
         ..Default::default()
     };
     assert_eq!(code_of(go(&tls, AI_KEY)), code::CONNECT_FAILED);
+}
+
+/// Both servers public and without TLS: two questions, as the Murmur server
+/// says where the AI server is only after it got the key.
+/// `org_connect`'s own tests watch what arrives at the AI server.
+#[cfg(target_os = "linux")]
+#[test]
+fn two_public_addresses_are_two_questions() {
+    let s = spawn_server(murmur_server::Config {
+        ai_url: Some("http://203.0.113.5:4000".into()),
+        ..server_cfg(mock_model("x"))
+    });
+    // On Linux 0.0.0.0 is this machine, and not one of the private ranges.
+    let cfg = ServerConfig {
+        host: "0.0.0.0".into(),
+        ..server_config(s.addr(), "")
+    };
+    let go = |plain_ok, ai_ok: &[&str]| {
+        connect(&cfg, "contract-tests", Some(&typed(TOKEN)), plain_ok, ai_ok)
+    };
+    let ai = "http://203.0.113.5:4000/v1";
+    // The yes to one is none to the other.
+    assert_eq!(code_of(go(false, &[ai])), PLAINTEXT);
+    let e = go(true, &[]).err().unwrap();
+    assert_eq!((e.code.as_str(), e.message.as_str()), (AI_PLAINTEXT, ai));
+    assert_eq!(line(&e), ai, "for the page's question");
+    let c = go(true, &[ai]).ok().unwrap();
+    assert_eq!(c.ai_line(), "AI server: 203.0.113.5, unencrypted");
+    assert_eq!(c.ai_server, Some(Ok(ai.into())));
+    s.kill();
 }
 
 #[test]

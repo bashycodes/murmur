@@ -80,6 +80,8 @@ class OrgSetupUiTest {
         var pending = false
         /** `do` → the failure of its next call. */
         val failOnce = HashMap<String, Pair<String, String>>()
+        /** An AI server at a public address without encryption: asked about until the yes to it, or while it isn't the app's own. */
+        var publicAi: String? = null
 
         fun did(what: String) = asked.filter { it.getString("do") == what }
 
@@ -87,6 +89,9 @@ class OrgSetupUiTest {
             val r = JSONObject(request)
             asked += r
             failOnce.remove(r.getString("do"))?.let { (code, message) -> return JSONObject().put("ok", false).put("code", code).put("message", message).toString() }
+            val ai = publicAi
+            if (r.getString("do") == "connect" && ai != null && r.getJSONObject("form").getString("ai_plain_ok") != ai && r.getString("saved_ai") != ai)
+                return JSONObject().put("ok", false).put("code", "ai_plaintext").put("message", ai).toString()
             val server = r.optJSONObject("server")
             val v = when (r.getString("do")) {
                 "split" -> r.getString("address").let { a ->
@@ -508,6 +513,75 @@ class OrgSetupUiTest {
         assertEquals(Step.MODEL, app.org.step)
     }
 
+    private val ai = "http://ai.example.com:4000/v1"
+    private val aiQuestion = "AI server $ai isn't encrypted: others could read your key and text."
+    private fun publicAi() { native.publicAi = ai; native.aiUrl = ai; native.setup.remove("speech_model_source") }
+    /** Both yeses of each sign-in so far. */
+    private fun yeses() = native.did("connect").map { it.getJSONObject("form").run { getString("plain_ok") to getString("ai_plain_ok") } }
+
+    /** D234: an AI server at a public address without encryption waits for its own yes. */
+    @Test fun anUnencryptedAiServerIsAskedAbout() {
+        publicAi()
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertTrue(texts(a).toString(), aiQuestion in texts(a))
+        assertNotNull(button(a, "Cancel"))
+        assertEquals("nothing is saved yet", "" to "", app.dev.load().run { token to cloud.customCleanup.baseUrl })
+        assertEquals("the typed key is still there", aiKey, field(a, "Your key").text.toString())
+        tap(a, "Connect"); rested()
+        assertTrue("the main button is no yes", aiQuestion in texts(a))
+        tap(a, "Connect anyway"); rested()
+        assertEquals(listOf("" to "", "" to "", "" to ai), yeses())
+        assertEquals(Step.DONE to ai, app.org.step to app.dev.load().cloud.customCleanup.baseUrl)
+        assertEquals(null, button(a, "Cancel"))
+        // The app's own AI server now: Reset asks nothing about it.
+        val again = open(reset = true).get()
+        answer(AlertDialog.BUTTON_POSITIVE); rested()
+        assertEquals(ai, native.did("connect").last().getString("saved_ai"))
+        assertEquals("" to "", yeses().last())
+        assertEquals(Step.DONE, app.org.step)
+        again.finish()
+    }
+
+    @Test fun cancelLeavesAWorkingPhoneAsItWas() {
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
+        app.dev.save(CloudPage.withCustom(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789")) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
+        val was = app.dev.load() to app.settings.load()
+        publicAi()
+        val a = open().get()
+        type(a); connect(a)
+        assertTrue(texts(a).toString(), aiQuestion in texts(a))
+        tap(a, "Cancel")
+        assertTrue(a.isFinishing)
+        assertEquals(was, app.dev.load() to app.settings.load())
+        assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
+        assertTrue(native.did("next").isEmpty() && native.applied == null)
+        // The page opened again: no yes is left from before, and another key is another question.
+        val b = open().get()
+        type(b); connect(b); tap(b, "Connect anyway"); rested()
+        assertEquals(listOf("" to "", "" to "", "" to ai), yeses())
+        app.dev.save(was.first); app.org.startOver()
+        type(b, key = "sk-other-0123456789"); connect(b)
+        assertEquals("" to "", yeses().last())
+    }
+
+    /** The AI server's address comes with the sign-in, so the server's own question is before it; the phone may be turned in between. */
+    @Test fun bothServersUnencryptedAreTwoQuestions() {
+        publicAi()
+        val public = "http://murmur.example.com:7313"
+        native.failOnce["connect"] = "plaintext" to "This address has no encryption."
+        val c = open()
+        type(c.get(), address = public); tap(c.get(), "Connect"); rested()
+        assertNotNull(button(c.get(), "Cancel"))
+        tap(c.get(), "Connect anyway"); rested()
+        assertTrue(aiQuestion in texts(c.get()))
+        c.recreate(); idle()
+        assertTrue(aiQuestion in texts(c.get()))
+        tap(c.get(), "Connect anyway"); rested()
+        assertEquals(listOf("" to "", public to "", public to ai), yeses())
+        assertEquals(Step.DONE, app.org.step)
+    }
+
     @Test fun aMissingAddressOrAnUnknownCertificateSaysWhatToType() {
         val a = open().get()
         type(a, address = " "); tap(a, "Connect"); rested()
@@ -690,6 +764,10 @@ class OrgSetupUiTest {
         native.failOnce["connect"] = "plaintext" to "This address isn't encrypted: others could read your key. Ask for an https:// address."
         type(a, address = "http://murmur.example.com"); tap(a, "Connect"); rested()
         UiTestKit.shot(a, "org-setup", "3-unencrypted-$name.png")
+        native.failOnce["connect"] = "ai_plaintext" to ai
+        tap(a, "Connect anyway"); rested()
+        UiTestKit.shot(a, "org-setup", "3-unencrypted-ai-$name.png")
+        UiTestKit.assertTouchTargets(a, name)
         native.setup.put("engines", JSONObject("""{"translate":"openrouter","hebrew_speech":"device"}"""))
         app.cloudKeys.set(OpenRouter.ID, "sk-or-0123456789")
         tap(a, "Connect anyway"); rested()

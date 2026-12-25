@@ -25,9 +25,16 @@ test("a question names what the click does", () => {
 });
 
 test("the main button is never the yes to an unencrypted address", () => {
-  const v = orgView(failed(0, "plaintext"));
-  assert.deepEqual([v.next, v.anyway], ["Try again", true]);
-  assert.ok(!orgView(at(0)).anyway && !orgView(failed(0, "connect_failed")).anyway);
+  for (const code of ["plaintext", "ai_plaintext"]) {
+    const v = orgView(failed(0, code));
+    assert.deepEqual([v.next, v.anyway, v.back, v.backOff], ["Try again", true, "Cancel", false]);
+  }
+  for (const v of [orgView(at(0)), orgView(failed(0, "connect_failed"))]) assert.deepEqual([v.anyway, v.back], [false, "Back"]);
+});
+
+test("the AI server is named before the yes to it", () => {
+  const f = { code: "ai_plaintext", text: "http://ai.example.com:4000/v1" };
+  assert.equal(failureLine(f), `AI server ${f.text} isn't encrypted: others could read your key and text.`);
 });
 
 test("the fingerprint is asked for only when the certificate is the problem", () => {

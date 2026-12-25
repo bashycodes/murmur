@@ -1261,6 +1261,9 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (!form.key.trim() && !(org.key_saved && form.address.trim() === org.address)) throw { code: "", text: "Type your key." };
       const fails = window.__orgFail.org_connect;
       if (fails?.code !== "plaintext" || form.plain_ok !== form.address) await orgStep("org_connect");
+      // A public http:// AI server, which the server names once the key is good.
+      const ai = window.__orgAiPlain;
+      if (ai && form.ai_plain_ok !== ai) throw { code: "ai_plaintext", text: ai };
       Object.assign(org, { address: form.address.trim(), key_saved: true });
       dev = { ...dev, host: org.address, token: "x" };
       return window.__orgAi ?? "AI server: ai.example.com";

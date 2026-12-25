@@ -72,8 +72,8 @@ object OrgNative {
 class OrgSetup internal constructor(private val app: MurmurApp) {
     enum class Step { CONNECT, SETTINGS, MODEL, DONE }
 
-    /** What the person typed. Not a data class: no key in `toString`. [plainOk] = the address they said yes to without encryption. */
-    class Form(val address: String, val key: String, val fingerprint: String, val plainOk: String)
+    /** What the person typed. Not a data class: no key in `toString`. [plainOk] = the address they said yes to without encryption, [aiPlainOk] the AI server's. */
+    class Form(val address: String, val key: String, val fingerprint: String, val plainOk: String, val aiPlainOk: String = "")
 
     /** The speech model to download: [left] bytes of it aren't on this phone. */
     class Offer(val model: LibraryModel, val plan: Plan, val left: Long)
@@ -221,8 +221,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         val to = checked.settings ?: fail(checked.errors.values.first())
         val c = ask(
             "connect",
-            "form" to JSONObject().put("address", form.address).put("key", form.key).put("fingerprint", form.fingerprint).put("plain_ok", form.plainOk),
-            "to" to server(to), "saved" to server(saved), "state" to state,
+            "form" to JSONObject().put("address", form.address).put("key", form.key).put("fingerprint", form.fingerprint).put("plain_ok", form.plainOk).put("ai_plain_ok", form.aiPlainOk),
+            "to" to server(to), "saved" to server(saved), "saved_ai" to saved.cloud.customCleanup.baseUrl, "state" to state,
             "new_id" to UUID.randomUUID().toString().replace("-", ""),
             "name" to listOf(Build.MANUFACTURER, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" ").ifEmpty { "Android" },
         )
@@ -394,6 +394,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         const val NO_SETUP = "no_setup"
         /** `org_connect`'s code for a public address without encryption: nothing was sent. */
         const val PLAINTEXT = "plaintext"
+        /** The same for the AI server, which got nothing: the message is its address. */
+        const val AI_PLAINTEXT = "ai_plaintext"
         const val NO_MODEL = "The server has no speech model for this phone. Ask your admin."
     }
 }

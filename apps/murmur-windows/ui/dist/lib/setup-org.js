@@ -8,6 +8,7 @@ export function asFailure(e) {
 }
 export function orgView(s) {
     const code = s.failed?.code ?? "";
+    const asks = code === "plaintext" || code === "ai_plaintext";
     const started = s.step > 0 || s.running || !!s.failed;
     const mark = (i) => {
         if (!started || (i === 2 && s.step > 1 && !s.model))
@@ -33,9 +34,9 @@ export function orgView(s) {
         next = "Try again";
     return {
         next,
-        back: s.running && s.step === 2 ? "Stop" : "Back",
+        back: s.running && s.step === 2 ? "Stop" : asks ? "Cancel" : "Back",
         backOff: s.running && s.step < 2,
-        anyway: code === "plaintext",
+        anyway: asks,
         fingerprint: code === "cert_untrusted" || code === "cert_mismatch",
         marks: [0, 1, 2].map(mark),
     };
@@ -48,7 +49,11 @@ export function leftLine(notes, ask) {
 export function isError(f) {
     return !["folder", "no_setup", "cancelled"].includes(f.code);
 }
-/** The line for a failure; a folder is named before it is opened. */
+/** The line for a failure; a folder or an AI server is named before the yes to it. */
 export function failureLine(f) {
-    return f.code === "folder" ? `The speech model is in ${f.text}. Open it only if you know this folder.` : f.text;
+    if (f.code === "folder")
+        return `The speech model is in ${f.text}. Open it only if you know this folder.`;
+    if (f.code === "ai_plaintext")
+        return `AI server ${f.text} isn't encrypted: others could read your key and text.`;
+    return f.text;
 }

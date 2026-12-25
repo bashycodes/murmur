@@ -46,6 +46,8 @@ let applied: Applied | null = null;
 let agreed = false;
 /** The public address the person said yes to without encryption. */
 let plainOk = "";
+/** The same for the AI server's address, which the server names after signing in. */
+let aiPlainOk = "";
 /** What signing in said about the organization's AI server. */
 let aiLine = "";
 let started = 0;
@@ -139,6 +141,7 @@ async function run(): Promise<void> {
         key: input("ob_org_key").value,
         fingerprint: input("ob_org_pin").value,
         plain_ok: plainOk,
+        ai_plain_ok: aiPlainOk,
       };
       aiLine = await invoke<string>("org_connect", { form });
       input("ob_org_key").value = "";
@@ -165,7 +168,7 @@ async function run(): Promise<void> {
   s = { ...s, running: false };
   render();
   const v = orgView(s);
-  const to = v.fingerprint ? input("ob_org_pin") : v.anyway ? input("ob_org_address") : nextBtn("org");
+  const to = v.fingerprint ? input("ob_org_pin") : s.failed?.code === "plaintext" ? input("ob_org_address") : nextBtn("org");
   to.focus({ preventScroll: !v.fingerprint });
 }
 
@@ -182,7 +185,10 @@ export const orgStep = {
     // Another address or key starts over: what is done was done with the old one.
     for (const id of ["ob_org_address", "ob_org_key", "ob_org_pin"]) {
       input(id).addEventListener("input", () => {
-        if (id !== "ob_org_pin") agreed = false;
+        if (id !== "ob_org_pin") {
+          agreed = false;
+          aiPlainOk = "";
+        }
         s = { ...s, step: 0, failed: null };
         render();
       });
@@ -192,7 +198,8 @@ export const orgStep = {
     }
     input("ob_org_address").addEventListener("change", plainNote);
     $<HTMLElement>("ob_org_anyway").addEventListener("click", () => {
-      plainOk = input("ob_org_address").value;
+      if (s.failed?.code === "ai_plaintext") aiPlainOk = s.failed.text;
+      else plainOk = input("ob_org_address").value;
       void run();
     });
     void onEvent<DlProgress>("model:download", (e) => {
@@ -213,7 +220,7 @@ export const orgStep = {
     s = { step: 0, running: false, failed: null, model: false, onboarded: !!prefsStore.get()?.onboarded };
     applied = null;
     agreed = false;
-    plainOk = aiLine = "";
+    plainOk = aiPlainOk = aiLine = "";
     input("ob_org_address").value = saved.address;
     input("ob_org_key").value = "";
     input("ob_org_pin").value = "";
