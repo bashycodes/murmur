@@ -90,9 +90,9 @@ pub const MAX_PROMPT_CHARS: usize = 1_500;
 /// both still fit the 4096 tokens. Notes are shorter than a summary, so their
 /// parts keep their size. The same test pins both.
 pub const MAX_CONTEXT_CHARS: usize = 1_000;
-/// D230: the same room next to Murmur's own prompt, which in Hebrew also asks
-/// for the names heard ([`HEARD`]).
-const OWN_PROMPT_CONTEXT_CHARS: usize = 800;
+/// D230: the same room next to a prompt that asks for the names heard
+/// ([`HEARD`]).
+const HEARD_CONTEXT_CHARS: usize = 750;
 
 /// Chunk size for a hop's engine (`"local"`, `"server"`, `"cloud"`).
 pub fn chunk_chars(engine: &str) -> usize {
@@ -104,18 +104,25 @@ pub fn chunk_chars(engine: &str) -> usize {
 
 /// Characters of text the summary call may carry: [`chunk_chars`], less what
 /// an edited prompt and a context need beyond [`MAX_PROMPT_CHARS`], or a context
-/// alone beyond [`OWN_PROMPT_CONTEXT_CHARS`].
-fn text_chars(engine: &str, custom: Option<&str>, context: Option<&str>) -> usize {
+/// beyond [`HEARD_CONTEXT_CHARS`] where `heard` ([`asks_names`]).
+fn text_chars(engine: &str, custom: Option<&str>, context: Option<&str>, heard: bool) -> usize {
     let own: usize = [custom, context]
         .into_iter()
         .flatten()
         .map(|t| t.chars().count())
         .sum();
-    let room = match custom {
-        Some(_) => MAX_PROMPT_CHARS,
-        None => OWN_PROMPT_CONTEXT_CHARS,
+    let room = if heard {
+        HEARD_CONTEXT_CHARS
+    } else {
+        MAX_PROMPT_CHARS
     };
     chunk_chars(engine) - own.saturating_sub(room)
+}
+
+/// Does the summary call of a meeting with a context ask for the names heard
+/// ([`HEARD`])?
+fn asks_names(language: Option<&str>, custom: Option<&str>, numbered: bool) -> bool {
+    language == Some("he") && custom.is_none() && !numbered
 }
 
 /// The language a summary is written in: `"he"` for a transcript mostly
@@ -184,11 +191,16 @@ const OTHERS_STAY: &str = "Otherwise Others stays Others unless the meeting show
 /// small model gave all their tasks to the one person the context names.
 const NUMBERS_STAY: &str = "Speaker 1, Speaker 2 and so on stay as they are unless <context> or \
 the meeting says who it is.";
-/// Instead of [`OTHERS_STAY`] in a Hebrew summary by Murmur's own prompt (D230):
-/// told only that, Llama gave half the tasks to people the context lists and
-/// nobody named in the meeting. Looking for the names first stops it. [`parse`]
-/// drops the line wherever it stands. In English, where it guesses less, it cost
-/// the only other person their name, and with numbers it didn't hold.
+/// Instead of both in a Hebrew summary by Murmur's own prompt (D230), after
+/// [`HEARD`]: told only those, Llama gave half the tasks to people the context
+/// lists and nobody named in the meeting. Not in the notes of a long one, where
+/// Llama then used every name.
+const ONE_OR_SEVERAL: &str = "When <context> names exactly one person, \"Others\" is that person, \
+also when nobody says the name: write it instead of Others. When it names several, nobody knows \
+which of them Others is: write Others.";
+/// Looking for the names first stops the guesses. [`parse`] drops the line
+/// wherever it stands. In English, where Llama guesses less, it cost the only
+/// other person their name, and in notes or with numbered speakers it didn't hold.
 const HEARD: &str = "Start the answer, before SUMMARY:, with a line NAMES HEARD: and the names \
 someone says aloud in <meeting>, as heard, or \"none\". The start of a line is a label, not a \
 name said aloud, also when it is a name. A task's owner is the label of the line where it was \
@@ -404,10 +416,10 @@ pub fn build_prompt(
     if let Some(context) = context {
         system.push('\n');
         system.push_str(CONTEXT);
-        let heard = language == Some("he") && !notes && custom.is_none();
+        let heard = !notes && asks_names(language, custom, numbered);
         let others = match (numbered, heard) {
             (true, _) => NUMBERS_STAY.into(),
-            (_, true) => format!("{HEARD} {ONE_OTHER}"),
+            (_, true) => format!("{HEARD} {ONE_OR_SEVERAL}"),
             _ => format!("{ONE_OTHER} {OTHERS_STAY}"),
         };
         user = format!("{}{user}\n{NAMES} {others}", context_block(context));
@@ -839,7 +851,8 @@ fn summarise_on_engine(
     let context = filled(opts.context.as_deref());
     let numbered = opts.numbered_speakers;
     let prompt = |task, text: &str| build_prompt(task, text, language, custom, context, numbered);
-    let max = text_chars(hop.engine(), custom, context);
+    let heard = asks_names(language, custom, numbered);
+    let max = text_chars(hop.engine(), custom, context, heard);
     let mut calls = 0u32;
     let mut text = transcript.trim().to_string();
     let (mut round, mut before) = (0, usize::MAX);

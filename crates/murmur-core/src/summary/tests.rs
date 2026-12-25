@@ -508,18 +508,18 @@ fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
         .flat_map(|c| [CleanTask::MeetingSummary, CleanTask::MeetingNotes].map(|task| (c, task)))
     {
         let (custom, context) = (custom.as_deref(), context.as_deref());
-        let (max, answer) = match task {
-            CleanTask::MeetingNotes => (SMALL_CONTEXT_CHARS, 600),
-            // D230: 60 for the names heard, before the summary.
-            _ if custom.is_none() && context.is_some() => {
-                (text_chars("local", custom, context), 1_060)
-            }
-            _ => (text_chars("local", custom, context), 1_000),
-        };
         for (lang, label) in [Some("he"), Some("en"), None]
             .iter()
             .flat_map(|lang| ["Others", "Speaker 2"].map(|label| (*lang, label)))
         {
+            let heard = asks_names(lang, custom, label != "Others");
+            let max = text_chars("local", custom, context, heard);
+            let (max, answer) = match task {
+                CleanTask::MeetingNotes => (SMALL_CONTEXT_CHARS, 600),
+                // D230: 60 for the names heard, before the summary.
+                _ if heard && context.is_some() => (max, 1_060),
+                _ => (max, 1_000),
+            };
             let chunk = long(&format!("{label}: {said}"), max);
             let p = build_prompt(task, &chunk, lang, custom, context);
             let mut text = p.system.clone();
@@ -561,7 +561,13 @@ fn the_names_heard_come_first_and_stay_out_of_a_hebrew_summary() {
     let (sum, notes) = (CleanTask::MeetingSummary, CleanTask::MeetingNotes);
     let (others, numbers) = ("Others: אני אתקשר", "Speaker 1: אני אתקשר");
     let before = format!("{ONE_OTHER} {OTHERS_STAY}");
-    ends(sum, others, "he", None, &format!("{HEARD} {ONE_OTHER}"));
+    ends(
+        sum,
+        others,
+        "he",
+        None,
+        &format!("{HEARD} {ONE_OR_SEVERAL}"),
+    );
     ends(sum, others, "en", None, &before);
     ends(sum, others, "he", Some(RISKS), &before);
     ends(notes, others, "he", None, &before);
@@ -1319,15 +1325,17 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
 #[test]
 fn only_a_long_prompt_with_a_context_takes_room_from_the_text() {
     let of = |n: usize| "a".repeat(n);
-    let chars = |p, c| text_chars("local", Some(&of(p)), Some(&of(c)));
-    assert_eq!(text_chars("local", None, None), SMALL_CONTEXT_CHARS);
+    let chars = |p, c| text_chars("local", Some(&of(p)), Some(&of(c)), false);
+    assert_eq!(text_chars("local", None, None, true), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(0, MAX_CONTEXT_CHARS), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 0), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 200), SMALL_CONTEXT_CHARS - 200);
-    // D230: next to Murmur's own prompt a long context does too.
-    let own = |c| text_chars("local", None, Some(&of(c)));
-    assert_eq!(own(800), SMALL_CONTEXT_CHARS);
-    assert_eq!(own(MAX_CONTEXT_CHARS), SMALL_CONTEXT_CHARS - 200);
+    // D230: a long context does too, but only next to a prompt that asks for the
+    // names heard.
+    let own = |c, heard| text_chars("local", None, Some(&of(c)), heard);
+    assert_eq!(own(750, true), SMALL_CONTEXT_CHARS);
+    assert_eq!(own(MAX_CONTEXT_CHARS, true), SMALL_CONTEXT_CHARS - 250);
+    assert_eq!(own(MAX_CONTEXT_CHARS, false), SMALL_CONTEXT_CHARS);
 }
 
 #[test]
