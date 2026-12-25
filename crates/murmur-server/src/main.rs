@@ -168,7 +168,11 @@ fn main() -> ExitCode {
                     use murmur_protocol::updates::UPDATE_FILE;
                     let found = murmur_server::updates::read(&d.join(UPDATE_FILE));
                     let state = match found.and_then(|u| u.map(|u| u.form()).transpose()) {
-                        Ok(Some(m)) => format!("ok, {} (signature not checked)", m.version),
+                        Ok(Some(m)) => {
+                            let has: Vec<_> = m.files.iter().map(|f| &*f.platform).collect();
+                            let (v, has) = (m.version, has.join(", "));
+                            format!("ok, {v} for {has} (signature not checked)")
+                        }
                         Ok(None) => format!("no {UPDATE_FILE}"),
                         Err(e) => format!("error: {e}"),
                     };

@@ -227,7 +227,7 @@ fn check_config_reports_the_folder() {
     };
     assert!(shown().contains("updates: no update.json\n"));
     release(&up);
-    assert!(shown().contains("updates: ok, 9.1.0 (signature not checked)\n"));
+    assert!(shown().contains("updates: ok, 9.1.0 for windows-x64 (signature not checked)\n"));
     std::fs::remove_file(up.join(NAME)).unwrap();
     assert!(shown().contains(&format!("updates: error: {NAME}")));
 }
