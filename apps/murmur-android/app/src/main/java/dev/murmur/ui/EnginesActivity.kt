@@ -155,11 +155,12 @@ class EnginesActivity : Activity() {
     /** [e]'s status, as its page's badge shows it. */
     private fun badge(e: Engine): Badge {
         val d = app.dev.load()
+        val setUp = EngineStatus.setUp(d, e, app.cloudKeys.has(OpenRouter.ID))
         return when (e) {
             Engine.DEVICE -> EngineStatus.phone(app.engine.phoneSpeechReady(app.settings.load()))
-            Engine.SERVER -> EngineStatus.of(d.serverConfigured, serverHealth(d)?.ok, tests.checking(SERVER))
-            Engine.OWN_AI -> EngineStatus.of(LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null, tests.result(OWN_AI, ownSetup(d)), tests.checking(OWN_AI))
-            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), tests.result(OpenRouter.NAME, openRouterSetup()), tests.checking(OpenRouter.NAME))
+            Engine.SERVER -> EngineStatus.of(setUp, app.serverReport(d)?.ok, tests.checking(SERVER))
+            Engine.OWN_AI -> EngineStatus.of(setUp, tests.result(OWN_AI, ownSetup(d)), tests.checking(OWN_AI))
+            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(setUp, tests.result(OpenRouter.NAME, openRouterSetup()), tests.checking(OpenRouter.NAME))
         }
     }
 
@@ -190,10 +191,6 @@ class EnginesActivity : Activity() {
         if (NativeMurmurCore.loadLibrary() !is NativeMurmurCore.LibraryState.Loaded) return
         if (checks.start { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
     }
-
-    /** The newest probe of the saved server: a Test of other values never counts for it. */
-    private fun serverHealth(d: DevSettings): HealthReport? =
-        app.serverHealth.latest(d.effective(), app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
 
     /** Back: valid server edits are saved on the way out; ones that cannot be saved yet are asked about. */
     private fun confirmLeave() {
@@ -285,7 +282,7 @@ class EnginesActivity : Activity() {
             token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
             refreshers += {
                 val d = app.dev.load()
-                val h = serverHealth(d)
+                val h = app.serverReport(d)
                 head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
             }
         }
@@ -436,8 +433,7 @@ class EnginesActivity : Activity() {
         }
     }
 
-    /** What the page can see of the own server's saved setup (a masked key at most): a Test counts for it. */
-    private fun ownSetup(d: DevSettings = app.dev.load()) = d.cloud.customCleanup.baseUrl + "|" + app.cloudKeys.masked(LiteLLM.ID)
+    private fun ownSetup(d: DevSettings = app.dev.load()) = app.ownAiSetup(d)
 
     private fun openRouterSetup() = app.cloudKeys.masked(OpenRouter.ID)
 
@@ -576,7 +572,7 @@ class EnginesActivity : Activity() {
         customResult.show(line, if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
         if (m.error != null) {
             val saved = app.dev.load().cloud.customCleanup
-            if (typed == null && LiteLLM.normalizeBaseUrl(saved.baseUrl) == url) app.engineTests.record(OWN_AI, ownSetup(), false, line)
+            if (typed == null && LiteLLM.normalizeBaseUrl(saved.baseUrl) == url) app.engineTests.record(OWN_AI, ownSetup(), false, line, m.error)
             refresh(); return
         }
         if (CloudInput.baseUrl(customUrlField.text).value != url) {
