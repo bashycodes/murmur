@@ -10,7 +10,8 @@
 //!
 //! * `keys.json`: the key records. Written by the `murmur-server keys` CLI
 //!   and by the server (admin API, D39; `token_file` import; AI key
-//!   sign-in, D220). Every
+//!   sign-in, D220). `keys import` (D236) gets keys, or their SHA-256, from
+//!   another system's list. Every
 //!   read-modify-write holds an exclusive lock on `keys.json.lock` and
 //!   re-reads the file under it, so two writers never lose each other's
 //!   change. A running server re-reads it when it changes (one `stat` per
@@ -23,10 +24,10 @@
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
 //! [`KeyStore::is_ending`], [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
-//! [`KeyStore::revoke_signed_in`], [`KeyStore::record_client`] /
+//! [`KeyStore::revoke_signed_in`], [`KeyStore::import`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -43,6 +44,8 @@ pub const LOCK_FILE: &str = "keys.json.lock";
 pub const OWNER: &str = "owner";
 /// `Key::origin` of the key imported from `token_file`.
 const ORIGIN_TOKEN_FILE: &str = "token_file";
+/// `Key::origin` of a key added by [`KeyStore::import`].
+const ORIGIN_IMPORT: &str = "import";
 const FORMAT_VERSION: u32 = 1;
 /// Keys issued by AI key sign-in that are kept, revoked ones included (D220):
 /// someone with one good AI key can make up device ids, and the admins' key
@@ -57,7 +60,7 @@ pub const RECHECK: Duration = Duration::from_secs(2);
 pub const RECHECK_BUSY: Duration = Duration::from_millis(100);
 
 /// One key record as stored in `keys.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Key {
     /// Stable, opaque (`k-` + 16 random hex digits); never reused.
     pub id: String,
@@ -74,8 +77,16 @@ pub struct Key {
     pub revoked: Option<u64>,
     /// `"token_file"` for the key imported from the old single token: its
     /// hash follows that file when it is regenerated (`gen-token`).
+    /// `"import"` for one from another system's list (D236).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// Also a key for the organization's AI server (`keys import --ai`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_key: bool,
+    /// Revoked by `keys import --prune`, not by an admin: the next import that
+    /// lists the key brings it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pruned: bool,
     /// Only on a key issued by an AI key sign-in (D220): SHA-256 of the
     /// app's random device id, so the same device gets the same key record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +103,43 @@ impl Key {
     pub fn active_sign_in(&self) -> bool {
         self.active() && !self.admin && self.device.is_some()
     }
+
+    fn imported(&self) -> bool {
+        self.origin.as_deref() == Some(ORIGIN_IMPORT)
+    }
+
+    fn unlisted(&self, listed: &HashSet<&str>) -> bool {
+        self.active() && self.imported() && !listed.contains(self.hash.as_str())
+    }
+}
+
+/// Without the hashes: this may end up in a log.
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Key")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("admin", &self.admin)
+            .field("revoked", &self.revoked)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A line of the list [`KeyStore::import`] takes. No `Debug`: it has the hash.
+pub struct Listed {
+    name: String,
+    hash: String,
+}
+
+/// What [`KeyStore::import`] did, in keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// New, or back after `prune` had revoked them.
+    pub added: usize,
+    pub already_there: usize,
+    pub revoked: usize,
+    /// Listed, but an admin revoked them.
+    pub still_revoked: usize,
 }
 
 /// Usage counters of one key (`key-usage.json`).
@@ -123,6 +171,8 @@ pub struct KeyRef {
     pub id: String,
     pub name: String,
     pub admin: bool,
+    /// [`Key::ai_key`].
+    pub ai_key: bool,
 }
 
 impl From<&Key> for KeyRef {
@@ -131,6 +181,7 @@ impl From<&Key> for KeyRef {
             id: k.id.clone(),
             name: k.name.clone(),
             admin: k.admin,
+            ai_key: k.ai_key,
         }
     }
 }
@@ -497,6 +548,8 @@ impl KeyStore {
                 created: now_s(),
                 revoked: None,
                 origin: None,
+                ai_key: false,
+                pruned: false,
                 device: None,
             };
             let r = KeyRef::from(&key);
@@ -548,6 +601,8 @@ impl KeyStore {
                 created: now_s(),
                 revoked: None,
                 origin: None,
+                ai_key: false,
+                pruned: false,
                 device,
             };
             let r = KeyRef::from(&key);
@@ -596,6 +651,94 @@ impl KeyStore {
             }
             Ok(n)
         })
+    }
+
+    /// Add the keys of another system's list (D236), never as admin keys.
+    /// Known ones keep their name, id and usage; one that `prune` had revoked
+    /// comes back, one an admin revoked doesn't. A key added another way is left
+    /// as it is. `ai_key` is set or cleared on every imported key that is listed
+    /// and active. `prune` revokes the active imported keys that aren't listed;
+    /// their open connections close as in [`KeyStore::revoke`].
+    pub fn import(&self, list: &[Listed], ai_key: bool, prune: bool) -> Result<Imported, KeyError> {
+        let _ending = self.end_a_secret();
+        self.write_locked(|file| {
+            let mut n = Imported::default();
+            // First, so that a person's new key gets the name of their old one.
+            if prune {
+                let listed = hashes(list);
+                for k in file.keys.iter_mut().filter(|k| k.unlisted(&listed)) {
+                    k.revoked = Some(now_s());
+                    k.pruned = true;
+                    n.revoked += 1;
+                }
+            }
+            let mut known: HashMap<String, usize> = HashMap::new();
+            for (i, k) in file.keys.iter().enumerate() {
+                if k.active() || !known.contains_key(&k.hash) {
+                    known.insert(k.hash.clone(), i);
+                }
+            }
+            let active = file.keys.iter().filter(|k| k.active());
+            let mut taken: HashSet<String> = active.map(|k| k.name.clone()).collect();
+            // Where to go on counting: thousands may share one name.
+            let mut next: HashMap<String, usize> = HashMap::new();
+            let mut free_name = |name: &str| {
+                let name = imported_name(name);
+                let n = next.entry(name.clone()).or_insert(1);
+                loop {
+                    let numbered = match *n {
+                        1 => name.clone(),
+                        n => format!("{name}-{n}"),
+                    };
+                    *n += 1;
+                    if taken.insert(numbered.clone()) {
+                        return numbered;
+                    }
+                }
+            };
+            let mut seen = HashSet::new();
+            for l in list.iter().filter(|l| seen.insert(&l.hash)) {
+                let Some(&i) = known.get(&l.hash) else {
+                    let key = Key {
+                        id: new_id(file),
+                        name: free_name(&l.name),
+                        admin: false,
+                        hash: l.hash.clone(),
+                        created: now_s(),
+                        revoked: None,
+                        origin: Some(ORIGIN_IMPORT.into()),
+                        ai_key,
+                        pruned: false,
+                        device: None,
+                    };
+                    file.keys.push(key);
+                    n.added += 1;
+                    continue;
+                };
+                let k = &mut file.keys[i];
+                if k.pruned {
+                    k.name = free_name(&k.name);
+                    (k.revoked, k.pruned) = (None, false);
+                    n.added += 1;
+                } else if k.active() {
+                    n.already_there += 1;
+                } else {
+                    n.still_revoked += 1;
+                }
+                if k.active() && k.imported() {
+                    k.ai_key = ai_key;
+                }
+            }
+            Ok(n)
+        })
+    }
+
+    /// How many keys [`KeyStore::import`] with `prune` would revoke now.
+    pub fn unlisted(&self, list: &[Listed]) -> usize {
+        let listed = hashes(list);
+        let mut g = self.lock();
+        self.refresh(&mut g);
+        g.keys.keys.iter().filter(|k| k.unlisted(&listed)).count()
     }
 
     fn revoke_where(
@@ -775,6 +918,8 @@ fn import_token(keys: &mut KeysFile, token: &str) -> bool {
         created: now_s(),
         revoked: None,
         origin: Some(ORIGIN_TOKEN_FILE.into()),
+        ai_key: false,
+        pruned: false,
         device: None,
     };
     tracing::info!(key = %key.id, "token_file imported as the admin key {OWNER:?}");
@@ -801,6 +946,62 @@ fn signed_in_name(keys: &KeysFile, device_name: &str) -> String {
         .chain((2..).map(|n| format!("{name}-{n}")))
         .find(|n| !taken(n))
         .expect("an endless list")
+}
+
+/// The list `keys import` reads: `name,key` or `name,sha256:<64 hex>` on each
+/// line, empty lines aside. An error has the line's number and nothing from it.
+/// A second comma is an error, not part of the name: a list with one column too
+/// many would else turn e.g. e-mail addresses into keys.
+pub fn read_list(text: &str) -> Result<Vec<Listed>, String> {
+    let lines = text.lines().enumerate();
+    lines
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| listed(l).map_err(|e| format!("line {}: {e}", i + 1)))
+        .collect()
+}
+
+fn listed(line: &str) -> Result<Listed, String> {
+    let form = "expected name,key or name,sha256:<64 hex digits>, with one comma";
+    let (name, key) = line.split_once(',').ok_or(form)?;
+    let key = key.trim();
+    let hash = match key.split_once(':') {
+        _ if key.contains(',') => return Err(form.into()),
+        Some((kind, hash)) if kind.eq_ignore_ascii_case("sha256") => {
+            if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("sha256: must be followed by 64 hex digits".into());
+            }
+            hash.to_ascii_lowercase()
+        }
+        _ if key.len() < murmur_protocol::MIN_TOKEN_LEN => {
+            return Err(format!(
+                "the key is shorter than {} characters",
+                murmur_protocol::MIN_TOKEN_LEN
+            ))
+        }
+        _ if key.contains('"') || !key.bytes().all(|b| b.is_ascii_graphic()) => {
+            return Err("the key has a space, a quote or another character no key has".into())
+        }
+        _ => sha256_hex(key),
+    };
+    let name = name.into();
+    Ok(Listed { name, hash })
+}
+
+fn hashes(list: &[Listed]) -> HashSet<&str> {
+    list.iter().map(|l| l.hash.as_str()).collect()
+}
+
+/// A listed name as [`check_name`] allows it: dashes for anything else, and
+/// room for a number at the end.
+fn imported_name(name: &str) -> String {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    let words = name.split(|c| !allowed(c)).filter(|w| !w.is_empty());
+    let mut name = words.collect::<Vec<_>>().join("-");
+    name.truncate(58);
+    match name.trim_matches('-') {
+        "" => "imported".into(),
+        n => n.into(),
+    }
 }
 
 /// A client string as kept: at most 128 characters. The client chose it, and
@@ -1097,6 +1298,50 @@ mod tests {
         assert_ne!(k2.id, k.id);
         assert_eq!(s.list().len(), 3);
         assert_eq!(s.active(), 2);
+    }
+
+    #[test]
+    fn imported_names_are_allowed_free_and_stay() {
+        let s = KeyStore::in_memory(TOKEN);
+        s.add("phone", false).unwrap();
+        let key = |n: usize| format!("sk-LEAKCHECK-{n:04}");
+        let import = |names: &[(&str, usize)], prune| {
+            let lines = names.iter().map(|(name, n)| format!("{name},{}", key(*n)));
+            let list = read_list(&lines.collect::<Vec<_>>().join("\n")).unwrap();
+            s.import(&list, false, prune).unwrap()
+        };
+        let long = "n".repeat(80);
+        let names = [
+            ("a.b_c-1", "a.b_c-1"),
+            ("phone", "phone-2"),
+            ("Phone 1 (desk)", "Phone-1-desk"),
+            ("--force", "force"),
+            ("דנה", "imported"),
+            ("", "imported-2"),
+            ("owner", "owner-2"),
+            ("phone", "phone-3"),
+            (&long, &long[..58]),
+            (&long, &format!("{}-2", &long[..58])),
+        ];
+        let listed: Vec<_> = names.iter().enumerate().map(|(i, n)| (n.0, i)).collect();
+        assert_eq!(import(&listed, false).added, names.len());
+        for (i, (_, want)) in names.iter().enumerate() {
+            let k = s.authenticate(&key(i)).unwrap();
+            assert_eq!((k.name.as_str(), k.admin), (*want, false));
+            check_name(&k.name).unwrap();
+        }
+        // The same key twice is one key, and a new name in the list changes nothing.
+        let n = import(&[("renamed", 0), ("again", 0)], false);
+        assert_eq!((n.added, n.already_there), (0, 1));
+        assert_eq!(s.authenticate(&key(0)).unwrap().name, "a.b_c-1");
+        // A person's new key gets the name of the old one, which then has to
+        // come back under another.
+        let n = import(&[("a.b_c-1", 90)], true);
+        assert_eq!((n.added, n.revoked), (1, names.len()));
+        assert_eq!(s.authenticate(&key(90)).unwrap().name, "a.b_c-1");
+        import(&[("a.b_c-1", 0)], false);
+        assert_eq!(s.authenticate(&key(0)).unwrap().name, "a.b_c-1-2");
+        assert_eq!(s.active(), 4, "owner, phone and two imported ones");
     }
 
     #[test]

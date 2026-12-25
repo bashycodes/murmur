@@ -1,0 +1,462 @@
+//! `murmur-server keys import` (D236): another system's keys as Murmur keys,
+//! on the files of a running server, and the LiteLLM example from the docs.
+
+mod common;
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use common::*;
+use murmur_cloud::testing::{MockServer, Reply};
+use murmur_protocol::admin::WhoAmI;
+use murmur_server::keys::{read_list, sha256_hex, Key, KEYS_FILE, OWNER};
+use serde_json::json;
+
+const ANN: &str = "sk-LEAKCHECK-ann-000001";
+const BEN: &str = "sk-LEAKCHECK-ben-000002";
+const EVE: &str = "sk-LEAKCHECK-eve-000003";
+
+/// `name,sha256:…`
+fn hashed(name: &str, key: &str) -> String {
+    format!("{name},sha256:{}", sha256_hex(key))
+}
+
+/// `keys import -` with `list` on stdin: worked, and what it printed. Never a
+/// key or a hash.
+fn import(dir: &Path, list: &str, flags: &[&str]) -> (bool, String) {
+    let file = dir.join("list");
+    std::fs::write(&file, list).unwrap();
+    let stdin = std::fs::File::open(&file).unwrap().into();
+    let (ok, out, err) = run_with(dir, &[&["keys", "import", "-"], flags].concat(), stdin);
+    assert_eq!(out, "");
+    for line in list.lines() {
+        let key = line.rsplit(',').next().unwrap().trim();
+        let key = key.strip_prefix("sha256:").unwrap_or(key);
+        assert!(key.len() < 16 || !err.contains(key), "{err}");
+        assert!(!err.contains(&sha256_hex(key)), "{err}");
+    }
+    (ok, err)
+}
+
+fn imported(dir: &Path, list: &str, flags: &[&str], counts: &str) {
+    let (ok, err) = import(dir, list, flags);
+    assert!(ok, "{err}");
+    let last = err.lines().last().unwrap();
+    assert!(last.starts_with(&format!("{counts} (in ")), "{err}");
+}
+
+fn records(dir: &Path) -> Vec<Key> {
+    cli(dir).list().into_iter().map(|k| k.key).collect()
+}
+
+fn named(dir: &Path, name: &str) -> Key {
+    let mut keys = records(dir).into_iter();
+    keys.find(|k| k.name == name).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_server_takes_imported_keys_and_closes_pruned_ones() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    let s = start(file_cfg(dir)).await;
+    let whoami = |key: &'static str| http_get(s.addr(), "/v1/whoami", Some(key));
+    assert_eq!(whoami(ANN).await.0, 401);
+
+    let both = format!("Ann,{ANN}\r\n\r\n{}\n", hashed("Ben", BEN));
+    imported(
+        dir,
+        &both,
+        &[],
+        "2 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    let mut open = Vec::new();
+    for (key, name) in [(ANN, "Ann"), (BEN, "Ben")] {
+        let mut ws = connect(s.addr(), Some(key)).await.unwrap();
+        hello(&mut ws).await;
+        open.push(ws);
+        // Exactly what clients from before the new field got.
+        let id = named(dir, name).id;
+        let want = format!(r#"{{"id":"{id}","name":"{name}","admin":false}}"#);
+        assert_eq!(whoami(key).await, (200, want));
+    }
+    let [mut ann, mut ben] = <[Ws; 2]>::try_from(open).unwrap();
+    let hash = sha256_hex(BEN);
+    assert_eq!(http_get(s.addr(), "/v1/whoami", Some(&hash)).await.0, 401);
+
+    // Again: nothing new, but the mark follows the last import.
+    let before = records(dir);
+    for (flags, ai_key) in [(&["--ai"][..], true), (&[], false), (&["--ai"], true)] {
+        imported(
+            dir,
+            &both,
+            flags,
+            "0 added, 2 already there, 0 revoked, 0 still revoked",
+        );
+        let me: WhoAmI = serde_json::from_str(&whoami(BEN).await.1).unwrap();
+        assert_eq!((me.ai_key, me.admin), (ai_key, false));
+    }
+    let owner: WhoAmI = serde_json::from_str(&whoami(TOKEN).await.1).unwrap();
+    assert!(owner.admin && !owner.ai_key);
+    let ids = |keys: &[Key]| keys.iter().map(|k| k.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&records(dir)), ids(&before));
+
+    let only_ann = format!("Ann,{ANN}\n");
+    let flags = ["--ai", "--prune", "--yes"];
+    imported(
+        dir,
+        &only_ann,
+        &flags,
+        "0 added, 1 already there, 1 revoked, 0 still revoked",
+    );
+    closed_as_revoked(&mut ben).await;
+    assert!(connect(s.addr(), Some(BEN)).await.is_err());
+    dictate(&mut ann, 1, 300).await;
+
+    // Listed again: the same key as before.
+    imported(
+        dir,
+        &both,
+        &flags,
+        "1 added, 1 already there, 0 revoked, 0 still revoked",
+    );
+    assert!(connect(s.addr(), Some(BEN)).await.is_ok());
+    assert_eq!(ids(&records(dir)), ids(&before));
+    s.kill();
+}
+
+#[test]
+fn an_import_leaves_keys_added_another_way_and_an_admins_revoke_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    run(dir, &["keys", "list"]); // imports the owner's token
+    let (_, phone) = cli(dir).add("phone", false).unwrap();
+    let (_, old) = cli(dir).add("old", false).unwrap();
+    let device = "synthetic-device-id-0001";
+    cli(dir).sign_in(device, "tablet").unwrap();
+    cli(dir).revoke("old", false).unwrap();
+    let others = records(dir);
+    assert_eq!(others.len(), 4);
+
+    let three = format!("ann,{ANN}\nben,{BEN}\neve,{EVE}\n");
+    imported(
+        dir,
+        &three,
+        &[],
+        "3 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    cli(dir).revoke("ben", false).unwrap();
+    // Everybody's own keys in the list, too: known, and as they were.
+    let all = format!("{three}x,{TOKEN}\ny,{phone}\nz,{old}\n");
+    let flags = ["--ai", "--prune", "--yes"];
+    imported(
+        dir,
+        &all,
+        &flags,
+        "0 added, 4 already there, 0 revoked, 2 still revoked",
+    );
+    assert_eq!(records(dir)[..4], others);
+    assert!(!named(dir, "ben").active());
+
+    // An admin's revoke outlives a list without the key; --prune's doesn't.
+    let ann = format!("ann,{ANN}\n");
+    imported(
+        dir,
+        &ann,
+        &flags,
+        "0 added, 1 already there, 1 revoked, 0 still revoked",
+    );
+    assert_eq!(records(dir)[..4], others);
+    imported(
+        dir,
+        &three,
+        &[],
+        "1 added, 1 already there, 0 revoked, 1 still revoked",
+    );
+    assert!(named(dir, "eve").active() && !named(dir, "ben").active());
+}
+
+#[test]
+fn a_bad_line_changes_nothing_and_only_its_number_is_shown() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    imported(
+        dir,
+        &hashed("ann", ANN),
+        &[],
+        "1 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    let before = std::fs::read(dir.join("state").join(KEYS_FILE)).unwrap();
+    let half = &sha256_hex(EVE)[..40];
+    for (bad, why) in [
+        (EVE.to_string(), "expected name,key"),
+        (
+            format!("eve,{EVE},eve.long.address@example.com"),
+            "one comma",
+        ),
+        (hashed("Eve, desk", EVE), "one comma"),
+        ("name,key".into(), "shorter than 16"),
+        ("eve,sk-short-1234".into(), "shorter than 16"),
+        (format!("eve,sha256:{half}"), "64 hex"),
+        (
+            format!("eve,SHA256:{half}zzzzzzzzzzzzzzzzzzzzzzzz"),
+            "64 hex",
+        ),
+        (format!("eve,Bearer {EVE}"), "a space"),
+        (format!("eve,\"{EVE}\""), "a quote"),
+        (format!("eve,{EVE}é"), "another character"),
+    ] {
+        for flags in [&[][..], &["--prune", "--yes"]] {
+            let (ok, err) = import(dir, &format!("ben,{BEN}\n\n{bad}\n"), flags);
+            assert!(!ok && err.contains("nothing changed: line 3: "), "{err}");
+            assert!(err.contains(why), "{why}: {err}");
+            assert!(!err.contains("sk-") && !err.contains(half), "{err}");
+        }
+    }
+    // A key typed where the file belongs, and no admin keys.
+    let (ok, _, err) = run(dir, &["keys", "import", EVE]);
+    assert!(
+        !ok && err.contains("can't read the list") && !err.contains(EVE),
+        "{err}"
+    );
+    let (ok, err) = import(dir, &format!("eve,{EVE}"), &["--admin"]);
+    assert!(!ok && err.contains("expected"), "{err}");
+    let after = std::fs::read(dir.join("state").join(KEYS_FILE)).unwrap();
+    assert!(before == after, "keys.json changed");
+}
+
+#[test]
+fn prune_asks_first_and_refuses_an_empty_list() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    let two = format!("ann,{ANN}\nben,{BEN}\n");
+    imported(
+        dir,
+        &two,
+        &[],
+        "2 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    let before = records(dir);
+    for empty in ["", "\n \n"] {
+        let (ok, err) = import(dir, empty, &["--prune", "--yes"]);
+        assert!(!ok && err.contains("the list is empty"), "{err}");
+    }
+    // The list came through stdin, so there is nobody to ask.
+    let ann_eve = format!("ann,{ANN}\neve,{EVE}\n");
+    let (ok, err) = import(dir, &ann_eve, &["--prune"]);
+    assert!(
+        !ok && err.contains("nothing changed") && err.contains("--yes"),
+        "{err}"
+    );
+    assert_eq!(records(dir), before);
+    // Nothing to revoke: no question.
+    imported(
+        dir,
+        &two,
+        &["--prune"],
+        "0 added, 2 already there, 0 revoked, 0 still revoked",
+    );
+
+    #[cfg(target_os = "linux")]
+    {
+        let list = dir.join("list");
+        std::fs::write(&list, &ann_eve).unwrap();
+        let args = ["keys", "import", list.to_str().unwrap(), "--prune"];
+        let (ok, out) = on_a_terminal(dir, &args, "n\n", || {});
+        assert!(!ok && out.contains("nothing changed"), "{out}");
+        assert_eq!(records(dir), before);
+        let (ok, out) = on_a_terminal(dir, &args, "y\n", || {});
+        assert!(ok && out.contains("no longer in the list: 1 "), "{out}");
+        let counts = "1 added, 1 already there, 1 revoked, 0 still revoked";
+        assert!(out.contains(counts), "{out}");
+        assert!(!named(dir, "ben").active() && named(dir, OWNER).active());
+    }
+}
+
+/// The numbers are printed (`--nocapture`). No limits on them, but numbering
+/// 5000 keys without a name one by one from 2 would show.
+#[tokio::test(flavor = "multi_thread")]
+async fn five_thousand_keys() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    let s = start(file_cfg(dir)).await;
+    let key = |n: usize| format!("sk-LEAKCHECK-{n:010}");
+    let store = s.keys().unwrap().clone();
+    let time = |what: &str| {
+        let times = 100;
+        let t = Instant::now();
+        for _ in 0..times {
+            assert!(store.authenticate(TOKEN).is_some());
+        }
+        let check = t.elapsed() / times;
+        eprintln!("{what}: key check {check:?}");
+    };
+    let connection = |what: &'static str, key: String| {
+        let addr = s.addr();
+        async move {
+            let mut best = std::time::Duration::MAX;
+            for _ in 0..20 {
+                let t = Instant::now();
+                drop(connect(addr, Some(&key)).await.unwrap());
+                best = best.min(t.elapsed());
+            }
+            eprintln!("{what}: connection {best:?} (best of 20)");
+        }
+    };
+    time("1 key");
+    connection("1 key", TOKEN.into()).await;
+    let list: String = (0..5000).map(|n| hashed("", &key(n)) + "\n").collect();
+    let file = dir.join("list");
+    std::fs::write(&file, list).unwrap();
+    for (what, counts) in [
+        ("5000 new keys", "5000 added, 0 already there"),
+        ("the same again", "0 added, 5000 already there"),
+    ] {
+        let stdin = std::fs::File::open(&file).unwrap().into();
+        let t = Instant::now();
+        let (_, _, err) = run_with(dir, &["keys", "import", "-", "--prune"], stdin);
+        eprintln!("{what}: import {:?}", t.elapsed());
+        assert!(err.starts_with(counts), "{err}");
+    }
+    let t = Instant::now();
+    drop(connect(s.addr(), Some(&key(4999))).await.unwrap());
+    eprintln!(
+        "5001 keys: first connection, reads the file {:?}",
+        t.elapsed()
+    );
+    time("5001 keys");
+    connection("5001 keys", key(4999)).await;
+    let (_, body) = http_get(s.addr(), "/v1/admin/keys", Some(TOKEN)).await;
+    eprintln!("5001 keys: the admins' key list {} bytes", body.len());
+    let mut names: Vec<String> = records(dir).into_iter().map(|k| k.name).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 5001);
+    s.kill();
+}
+
+/// The script in the docs, as it stands there, against a LiteLLM that pages.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_litellm_example_imports_every_page_or_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    let docs = include_str!("../../../docs/server-advanced.md");
+    let mut blocks = docs.split("```sh\n").skip(1);
+    let block = blocks.find(|b| b.contains("/key/list")).unwrap();
+    std::fs::write(dir.join("keys.sh"), block.split("```").next().unwrap()).unwrap();
+    // `murmur-server` on the PATH, with this test's config.
+    let bin = dir.join("murmur-server");
+    let exe = env!("CARGO_BIN_EXE_murmur-server");
+    let config = dir.join("config.toml");
+    let wrapper = format!(
+        "#!/bin/sh\nexec '{exe}' \"$@\" --config '{}'\n",
+        config.display()
+    );
+    std::fs::write(&bin, wrapper).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The first page is full, the last three keys come on the second.
+    let key = |n: usize| format!("sk-LEAKCHECK-{n:04}");
+    let mut keys: Vec<_> = (0..103)
+        .map(|n| json!({"token": sha256_hex(&key(n)), "key_alias": format!("user-{n}"), "blocked": null}))
+        .collect();
+    keys[1]["key_alias"] = json!("Ann \"desk\" O'Neil, Haifa");
+    keys[2]["key_alias"] = json!(null);
+    keys[101]["key_alias"] = json!(format!("x\nroot,{EVE}"));
+    keys[102]["key_alias"] = json!("");
+    keys.push(json!({"token": sha256_hex(BEN), "key_alias": "blocked", "blocked": true}));
+    let broken = Arc::new(AtomicBool::new(false));
+    let fails = broken.clone();
+    let litellm = MockServer::start(move |r, _| {
+        let q = |k: &str| r.query_all(k).pop().unwrap_or_default();
+        assert_eq!(
+            (r.path(), q("return_full_object").as_str()),
+            ("/key/list", "true")
+        );
+        if r.header("authorization") != Some("Bearer sk-LEAKCHECK-admin") {
+            return Reply::raw(401, "{}");
+        }
+        let (page, size): (usize, usize) = (q("page").parse().unwrap(), q("size").parse().unwrap());
+        if page == 2 && fails.load(Ordering::SeqCst) {
+            return Reply::raw(500, "{}");
+        }
+        assert!(size <= 100);
+        let listed =
+            |k: &&serde_json::Value| q("status") != "active" || k["blocked"] != json!(true);
+        let keys: Vec<_> = keys.iter().filter(listed).collect();
+        let on_page: Vec<_> = keys.iter().skip((page - 1) * size).take(size).collect();
+        let pages = keys.len().div_ceil(size);
+        Reply::json(
+            200,
+            json!({"keys": on_page, "total_count": keys.len(), "current_page": page, "total_pages": pages}),
+        )
+    });
+    let script = |admin_key: &str| {
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+        let out = Command::new("sh")
+            .arg(dir.join("keys.sh"))
+            .env("PATH", path)
+            .env("LITELLM_URL", litellm.url(""))
+            .env("LITELLM_ADMIN_KEY", admin_key)
+            .env_remove("STATE_DIRECTORY")
+            .stdin(Stdio::null())
+            .output()
+            .expect("sh, curl and jq");
+        let said = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(said).unwrap())
+    };
+    let (ok, said) = script("sk-LEAKCHECK-admin");
+    assert!(ok && said.contains("103 added, 0 already there"), "{said}");
+    assert_eq!(litellm.count(), 2);
+    let store = cli(dir);
+    let name = |n: usize| store.authenticate(&key(n)).unwrap().name;
+    assert_eq!(name(0), "user-0");
+    assert_eq!(name(1), "Ann-desk-O-Neil-Haifa");
+    assert_eq!(
+        (name(2), name(102)),
+        ("imported".into(), "imported-2".into())
+    );
+    // One key, whatever its alias says.
+    assert!(name(101).starts_with("x-root-"), "{}", name(101));
+    assert!(store.authenticate(EVE).is_none() && store.authenticate(BEN).is_none());
+    assert!(records(dir).iter().all(|k| k.ai_key || k.name == OWNER));
+
+    // A page that fails, or a wrong admin key: nobody loses their key.
+    let before = records(dir);
+    broken.store(true, Ordering::SeqCst);
+    for admin_key in ["sk-LEAKCHECK-admin", "wrong"] {
+        let (ok, said) = script(admin_key);
+        assert!(!ok && !said.contains("already there"), "{said}");
+        assert_eq!(records(dir), before);
+    }
+}
+
+#[test]
+fn neither_a_list_nor_a_key_record_shows_a_hash() {
+    let d = tempfile::tempdir().unwrap();
+    write_config(d.path());
+    imported(
+        d.path(),
+        &hashed("ann", ANN),
+        &[],
+        "1 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    let shown = format!("{:?}", cli(d.path()).list());
+    assert!(shown.contains("ann") && shown.contains(OWNER), "{shown}");
+    for key in [ANN, TOKEN] {
+        assert!(!shown.contains(&sha256_hex(key)), "{shown}");
+    }
+    let e = read_list(&format!("ann,{ANN}\neve;{EVE}")).err().unwrap();
+    assert!(e.starts_with("line 2: ") && !e.contains("sk-"), "{e}");
+}

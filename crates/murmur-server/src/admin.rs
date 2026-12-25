@@ -165,6 +165,7 @@ async fn whoami(
                 id: k.id,
                 name: k.name,
                 admin: k.admin,
+                ai_key: k.ai_key,
             },
         ),
         Err(r) => *r,

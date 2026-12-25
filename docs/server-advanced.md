@@ -233,6 +233,7 @@ sudo murmur-server keys list                 # name, id, admin, created, last us
 sudo murmur-server keys revoke phone         # by name or id
 sudo murmur-server keys revoke owner --force # --force: even the last admin key
 sudo murmur-server keys revoke --sign-in-keys # every key made by AI key sign-in, see below
+sudo murmur-server keys import keys.csv      # keys people already have, see below
 ```
 
 With an admin key saved in the Windows app, Settings → **Users & keys** does
@@ -278,6 +279,85 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
   still works on the others.
 * The key id (`k-` + 16 hex digits) is stable and never reused; the log's
   `connected` and `result` lines carry it, never the secret.
+
+### Import keys people already have
+
+If people already have a key for another system of yours, that key can be their
+Murmur key, too (D236). `keys import` reads a list, from a file or with `-` from
+a pipe, and can be run again any time:
+
+```sh
+sudo murmur-server keys import keys.csv           # add the new ones
+sudo murmur-server keys import keys.csv --prune   # and revoke those no longer listed
+```
+
+One key on each line, the key itself or its SHA-256, so nobody has to collect
+real keys when the other system can list hashes:
+
+```text
+alice,the-key-alice-already-has
+bob,sha256:<64 hex digits>
+```
+
+* **A key removed at its source keeps working in Murmur until the next import
+  with `--prune`.** Murmur never asks the other system. The same goes for a key
+  that is blocked or expires there. Run the import on a schedule, and to shut
+  somebody out at once also `keys revoke` them here.
+* **One key on several devices is one key here**: its dictations are counted
+  together, and revoking it cuts off all of them.
+* `--prune` revokes imported keys only, never one added another way. It says how
+  many and asks first; `--yes` skips the question and is needed without a
+  terminal, also when the list comes from a pipe. It refuses an empty list. All
+  imported keys count as one list: with several sources, put them together.
+* A key you revoked by hand stays revoked, listed or not. One that `--prune`
+  revoked comes back, with its usage, when it is listed again.
+* Imported keys are never admin keys. A listed key that was added another way,
+  such as your own, stays as it is.
+* Names: anything but `A-Z a-z 0-9 . _ -` becomes a dash, a name that is taken
+  gets `-2`, `-3` …, and one with nothing left is `imported`. A key keeps the
+  name it was imported with, also when the list has a new one.
+* A line has one comma, so a name can't contain any. One bad line stops the
+  import before it changes anything, and the error has the line's number.
+* Without `sha256:` the text is taken as the key itself, also when it is a hash.
+* A plain key needs at least 16 characters. **A hash can't be checked for that**:
+  make sure the other system's keys are long and random, because anybody who
+  reaches the server may guess (§3 has the limit on wrong keys).
+* `--ai` says that these keys also work on your AI server. Apps can read it as
+  `ai_key` in `GET /v1/whoami`. The last import counts: without `--ai` the mark
+  goes away.
+* A list with plain keys is as secret as the keys: delete it afterwards.
+* *Users & keys* in the apps takes a key list of up to 1 MiB, about 3500 keys in
+  use, revoked ones included. With more, use `keys list` and `keys revoke` here.
+
+It ends with one line:
+`3 added, 41 already there, 1 revoked, 0 still revoked (in …/keys.json)`.
+"Added" includes keys that came back, and "still revoked" are listed keys that
+you revoked by hand.
+
+**Example: LiteLLM.** It keeps the same SHA-256 of its virtual keys and lists
+them to an admin, 100 at a time (checked with 1.115.1). This script imports all
+keys that are neither blocked nor expired. It needs `curl`, `jq`, and
+`LITELLM_URL` and `LITELLM_ADMIN_KEY` in its environment:
+
+```sh
+#!/bin/sh
+# Stops at the first error: a list with a page missing would revoke good keys.
+set -eu
+page=1 pages=1 list=
+while [ "$page" -le "$pages" ]; do
+  answer=$(printf 'Authorization: Bearer %s' "$LITELLM_ADMIN_KEY" |
+    curl -fsS -H @- "$LITELLM_URL/key/list?return_full_object=true&status=active&size=100&page=$page")
+  pages=$(printf '%s' "$answer" | jq -e .total_pages)
+  list="$list$(printf '%s' "$answer" | jq -r '.keys[] |
+    "\(.key_alias // "" | gsub("[,\\s]+"; " ")),sha256:\(.token)"')
+"
+  page=$((page + 1))
+done
+printf '%s' "$list" | murmur-server keys import - --ai --prune --yes
+```
+
+LiteLLM's master key isn't in that list. In Docker and Kubernetes only the last
+line changes: [`docs/container.md`](container.md) §4.
 
 ### AI key sign-in
 

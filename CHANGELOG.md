@@ -39,6 +39,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when your Murmur server has a newer Murmur, the sidebar shows its version and what it adds. One click downloads, checks and installs it and starts Murmur again. It waits for a running dictation or meeting, and you can cancel until it installs. It starts to work with the first release signed with Murmur's release key.
 - Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
+- murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed.
 
 ### Fixed
 
