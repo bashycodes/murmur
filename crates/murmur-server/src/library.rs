@@ -978,7 +978,7 @@ mod tests {
             (ModelKind::Hebrew, Some("he"))
         );
         let names: Vec<&str> = z.files.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["sub/encoder.onnx", "tokens.txt"]);
+        assert_eq!(names, ["sub/encoder.onnx", "tokens.txt", "update.json"]);
     }
 
     #[test]
