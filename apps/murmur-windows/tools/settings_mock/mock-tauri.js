@@ -590,6 +590,10 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   }
   window.__opened = [];
   let stopAsking = null;
+  // ?meetings=blank: noise only, nothing was recognised.
+  if (new URLSearchParams(location.search).get("meetings") === "blank") {
+    meetings.unshift({ id: "m7", started_ms: now - 700e3, duration_ms: 45e3, app: "zoom.exe", status: "done", has_audio: true, language: "auto", routes: { remote: 3 }, turns: [] });
+  }
   // meetings::store::title_of, roughly: the user's, else the summary's first words.
   const meetingTitle = (m) => m.title || (m.summary?.status === "done" ? m.summary.text.split(/[.!?;:\n]/)[0].split(/\s+/).slice(0, 6).join(" ") : "");
   const noteOrder = (a, b) => b.pinned - a.pinned || b.updated_ms - a.updated_ms || (a.id < b.id ? -1 : 1);

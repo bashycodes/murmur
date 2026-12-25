@@ -765,8 +765,13 @@ impl Inner {
             )
         });
         *self.cancel.lock().unwrap() = None;
-        let result =
-            result.and_then(|(new, routes)| Ok((transcript::replacing(&m.turns, new)?, routes)));
+        let result = result.and_then(|(new, mut routes)| {
+            // Nothing recognised leaves no piece to count: the ones tried.
+            if routes.is_empty() {
+                routes = tally.as_ref().map(|t| t.counts()).unwrap_or_default();
+            }
+            Ok((transcript::replacing(&m.turns, new)?, routes))
+        });
         {
             let _io = self.io.lock().unwrap();
             match (&result, self.store.get(id)) {

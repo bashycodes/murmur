@@ -302,7 +302,7 @@ fn a_recorded_meeting_becomes_me_and_others_turns_in_time_order() {
         "own engine per job"
     );
     assert!(r.m.store().has_audio(&id), "the last 3 keep audio");
-    // Which route served the chunks is kept with the meeting.
+    // Which route transcribed the pieces is kept with the meeting.
     let calls = r.asr.calls.load(Ordering::SeqCst) as u32;
     assert!(
         m.routes["local"] >= 1 && m.routes["remote"] >= 1,
@@ -1460,6 +1460,15 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     assert_eq!(redone("תיקון שני").speaker, transcript::Speaker::Others);
     // A redone piece counts once, on the route that redid it.
     assert_eq!((m.routes["remote"], m.routes["local"]), (9, 1));
+}
+
+#[test]
+fn a_meeting_with_nothing_recognised_says_where_it_was_transcribed() {
+    let r = rig("allblank", false);
+    let blank = |n| on(if n < 7 { "remote" } else { "local" }, said(None, ""));
+    let m = r.ten_pieces((0..10).map(blank).collect());
+    assert_eq!((m.status, m.turns.len()), (Status::Done, 0), "{m:?}");
+    assert_eq!((m.routes["remote"], m.routes["local"]), (7, 3));
 }
 
 /// D219: a piece that came back blank (a hum, say) is no part of the piece

@@ -9,9 +9,10 @@ closed menu, Esc (closed or open), the language in use and another window in
 front start nothing. Playwright can't click inside the native list, so a click
 on an option is played by the events Chromium sends for it: input, change,
 mouseup, click. Also: another meeting's progress leaves the pick alone, the
-question about names is asked once, and Copy summary works while the meeting is
-transcribed again.
-Writes meeting-redo-summary-{light,dark}.png to the shots dir (default
+question about names is asked once, Copy summary works while the meeting is
+transcribed again, and a meeting where nothing was recognised says where it was
+transcribed.
+Writes meeting-{blank,redo-summary}-{light,dark}.png to the shots dir (default
 shots/, gitignored). Exits non-zero on a failed check.
 """
 import sys
@@ -193,6 +194,13 @@ with sync_playwright() as p:
         pg.mouse.move(0, 0)
         pg.wait_for_timeout(300)
         pg.screenshot(path=str(out / f"meeting-redo-summary-{scheme}.png"))
+
+        open_meeting("m7", "blank")
+        sub = pg.inner_text("#mt_sub")
+        check("nothing recognised: says where it was transcribed", sub.endswith("Transcribed on the Murmur server") and pg.inner_text("#mt_turns") == "Nothing was said in this meeting.", sub)
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=str(out / f"meeting-blank-{scheme}.png"))
     check("no page errors", errors == [], errors)
     b.close()
 if fails:

@@ -148,8 +148,8 @@ pub struct Meeting {
     /// Which route transcribed the meeting's pieces, as piece counts by
     /// route (`local` = this PC, `remote` = the user's server, `cloud` =
     /// OpenRouter; `none` = a piece no route served). A redone piece counts
-    /// once (D215). Set by the last finished transcription job; empty
-    /// before one.
+    /// once (D215); with nothing recognised, every piece tried counts. Set
+    /// by the last finished transcription job; empty before one.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub routes: std::collections::BTreeMap<String, u32>,
     /// D53: the AI summary; absent in files written before it, and until
