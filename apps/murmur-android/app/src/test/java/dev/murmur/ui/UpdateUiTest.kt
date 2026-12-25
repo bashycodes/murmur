@@ -102,7 +102,7 @@ class UpdateUiTest {
         mobileData(app, true); server.size = 60_100_000
         val a = home().get()
         tap(a, "Update")
-        assertEquals("Use mobile data?" to "Murmur 9.7.0 is a 60 MB download.", shadowOf(dialog()).run { title.toString() to message.toString() })
+        assertEquals("Download 60 MB?" to "This is mobile data or a limited connection.", shadowOf(dialog()).run { title.toString() to message.toString() })
         answer(AlertDialog.BUTTON_NEGATIVE)
         assertEquals(0, server.downloads)
         tap(a, "Update"); answer(AlertDialog.BUTTON_POSITIVE)
@@ -150,6 +150,18 @@ class UpdateUiTest {
         assertEquals(1, installer.committed.size)
     }
 
+    @Test fun aQuestionThatIsGoneComesBackFromTheNotice() {
+        val c = home(); val a = c.get()
+        tap(a, "Update"); installer.prompt()
+        c.pause().resume()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        val line = "Update is ready. Android still needs your yes."
+        assertTrue(texts(a).toString(), line in texts(a))
+        assertEquals(listOf(line), said())
+        tap(a, "Update"); installer.prompt()
+        assertEquals(2, List(2) { shadowOf(a).nextStartedActivity.action }.count { it == FakeInstaller.PROMPT })
+    }
+
     // ---- the owner's screenshots ----
 
     /** The window, and [over] it (dimmed) a dialog. */
@@ -193,8 +205,11 @@ class UpdateUiTest {
         app.dictationBusy.value = false
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         shot(a, "6-installing-$theme.png")
+        installer.prompt()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        shot(a, "7-unanswered-$theme.png")
         installer.answer(android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE); idle()
-        shot(a, "7-failed-$theme.png")
+        shot(a, "8-failed-$theme.png")
         app.history.clear()
     }
 

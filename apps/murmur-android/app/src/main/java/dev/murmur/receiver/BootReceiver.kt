@@ -28,6 +28,8 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         if (action !in ACTIONS) return
         val app = MurmurApp.of(context)
+        // D233: the APK of the version that runs now is done with.
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) app.updates.sweep(all = true)
         // D49: JobScheduler forgets the call-recording triggers across a reboot; arm them again.
         // (App start does it too; this covers a boot where nothing else starts the app.)
         dev.murmur.calls.AutoCalls.arm(context)

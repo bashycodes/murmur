@@ -29,6 +29,8 @@ internal class FakeUpdateCalls : AppUpdates.Calls {
     var during: (ServerLibraryNative.Listener) -> Unit = {}
     /** What stands on the phone by the time it is copied. */
     var onDisk: ByteArray? = null
+    /** Why the copy can't be written, in the system's words. */
+    var copyFails: String? = null
 
     /** The server's answers; `update.json` in short. */
     var kept: JSONObject? = null
@@ -39,6 +41,7 @@ internal class FakeUpdateCalls : AppUpdates.Calls {
 
     override fun check(server: String, cache: String, current: String, fetch: Boolean): String {
         val r = JSONObject().put("ok", true)
+        if (!File(cache).isFile) kept = null
         if (fetch) {
             asked += server
             error?.let { (k, m) -> fail(k, m).run { put("update", kept); return toString() } }
@@ -53,12 +56,12 @@ internal class FakeUpdateCalls : AppUpdates.Calls {
     }
 
     override fun download(server: String, file: String, dest: String, part: String, listener: ServerLibraryNative.Listener): String {
-        downloads++
         val ok = JSONObject().put("ok", true).toString()
         if (File(dest).isFile) return ok
+        downloads++
         File(part).writeBytes(apk.copyOf(apk.size / 2))
         during(listener)
-        if (listener.isCancelled()) { File(part).delete(); return fail("cancelled", "cancelled").toString() }
+        if (listener.isCancelled()) return fail("cancelled", "cancelled").toString()
         error?.let { (k, m) -> return fail(k, m).toString() }
         File(part).delete()
         File(dest).writeBytes(apk)
@@ -67,6 +70,7 @@ internal class FakeUpdateCalls : AppUpdates.Calls {
     }
 
     override fun copy(file: String, src: String, to: OutputStream): String {
+        copyFails?.let { return fail("io", "The update couldn't be saved.").put("detail", it).toString() }
         val b = onDisk ?: File(src).readBytes()
         to.write(b)
         return if (sha(b) == JSONObject(file).getString("sha256")) JSONObject().put("ok", true).toString() else fail("mismatch", CHANGED).toString()
@@ -79,7 +83,6 @@ internal class FakeUpdateCalls : AppUpdates.Calls {
 internal class FakeInstaller : AppUpdates.Installer {
     val sessions = LinkedHashMap<Int, ByteArray>()
     val committed = ArrayList<Int>()
-    var cleared = 0
     var onFill: () -> Unit = {}
     private var next = 1
     private var status: (Int, Intent?, String?) -> Unit = { _, _, _ -> error("nothing committed") }
@@ -97,7 +100,7 @@ internal class FakeInstaller : AppUpdates.Installer {
     }
 
     override fun abandon(session: Int) { sessions.remove(session) }
-    override fun abandonAll() { cleared++; sessions.clear() }
+    override fun abandonAll() = sessions.clear()
 
     fun answer(s: Int, prompt: Intent? = null) = status(s, prompt, null)
     fun prompt() = answer(PackageInstaller.STATUS_PENDING_USER_ACTION, Intent(PROMPT))
@@ -105,6 +108,7 @@ internal class FakeInstaller : AppUpdates.Installer {
     companion object { const val PROMPT = "android.content.pm.action.CONFIRM_INSTALL" }
 }
 
+/** The network in use: mobile data ([on]) or Wi-Fi. */
 internal fun mobileData(app: MurmurApp, on: Boolean) = shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(
     ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.CONNECTED, if (on) ConnectivityManager.TYPE_MOBILE else ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.CONNECTED),
 )

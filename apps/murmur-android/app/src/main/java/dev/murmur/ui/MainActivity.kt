@@ -216,7 +216,7 @@ class MainActivity : Activity() {
     private val updateScreen = object : AppUpdates.Screen {
         override fun updateChanged(v: AppUpdates.View) {
             updateNotices()
-            if (v is AppUpdates.View.Failed || v is AppUpdates.View.NotAllowed || v is AppUpdates.View.Waiting) ui.announce("${v.lead} ${v.text}")
+            if (v is AppUpdates.View.Failed || v is AppUpdates.View.NotAllowed || v is AppUpdates.View.Waiting || v is AppUpdates.View.Unanswered) ui.announce("${v.lead} ${v.text}")
         }
 
         @Suppress("DEPRECATION")
@@ -226,8 +226,8 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)), REQ_INSTALLS)
         }
 
-        override fun askMobileData(version: String, bytes: Long, yes: () -> Unit) {
-            ui.confirm("Use mobile data?", "Murmur $version is a ${ModelPages.size(bytes)} download.", "Download", onYes = yes)
+        override fun askMobileData(bytes: Long, yes: () -> Unit) {
+            ui.confirm("Download ${ModelPages.size(bytes)}?", "This is mobile data or a limited connection.", "Download", onYes = yes)
         }
 
         override fun startActivity(intent: Intent) = this@MainActivity.startActivity(intent)

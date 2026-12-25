@@ -395,11 +395,13 @@ class SettingsActivity : Activity() {
 
     private fun writeBackup(uri: android.net.Uri) {
         Toast.makeText(this, "Exporting…", Toast.LENGTH_SHORT).show()
+        app.backupRunning = true
         thread(name = "backup-export") {
             val r = runCatching {
                 val json = BackupIo(app).export()
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             }
+            app.backupRunning = false
             runOnUiThread {
                 val msg = r.fold({ "Backup saved. API keys and the server token are not in it." }, { "Export failed: ${it.message}" })
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -442,8 +444,10 @@ class SettingsActivity : Activity() {
 
     private fun restore(d: Backup.Data) {
         Toast.makeText(this, "Restoring…", Toast.LENGTH_SHORT).show()
+        app.backupRunning = true
         thread(name = "backup-restore") {
             val r = runCatching { BackupIo(app).run { restore(d); missingKeys() } }
+            app.backupRunning = false
             runOnUiThread {
                 if (r.isSuccess) {
                     Toast.makeText(this, Backup.restored(r.getOrThrow()), Toast.LENGTH_LONG).show()

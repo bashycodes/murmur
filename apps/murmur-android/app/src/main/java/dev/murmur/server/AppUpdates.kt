@@ -50,10 +50,12 @@ internal class AppUpdates(
         data class Downloading(val offer: Offer, val percent: Long) : View("Downloading update.", "Murmur ${offer.version}, $percent%", CANCEL)
         data class Waiting(val offer: Offer, val until: String) : View("Update is ready.", until, CANCEL)
         data class Installing(val offer: Offer) : View("Installing update.", "Say yes to Android, then open Murmur again.", CANCEL)
+        /** Android's question was left without an answer: the button brings it back. */
+        data class Unanswered(val offer: Offer) : View("Update is ready.", "Android still needs your yes.", UPDATE)
         data class Failed(val offer: Offer, val why: String) : View("Update failed.", why, TRY_AGAIN)
 
         /** A tap on Update is being worked on. */
-        val running get() = this is Downloading || this is Waiting || this is Installing
+        val running get() = this is Downloading || this is Waiting || this is Installing || this is Unanswered
     }
 
     /** The app's Home screen, while it is in front. */
@@ -61,7 +63,7 @@ internal class AppUpdates(
         fun updateChanged(v: View)
         /** Open Android's "install unknown apps" page for Murmur; then [answered] and [opened]. */
         fun askToInstall()
-        fun askMobileData(version: String, bytes: Long, yes: () -> Unit)
+        fun askMobileData(bytes: Long, yes: () -> Unit)
         fun startActivity(intent: Intent)
     }
 
@@ -103,11 +105,17 @@ internal class AppUpdates(
     private var stop = AtomicBoolean()
     private var session: Int? = null
     private var ticks = 0
+    /** Android's question was opened; for how many ticks Home has been in front since. */
+    private var asked = false
+    private var front = 0
+    private var startedAt = 0L
     private val ticker = Runnable(::tick)
 
     private fun apk(o: Offer) = File(dir, "${o.file.sha256}.apk")
     private fun part(o: Offer) = File(dir, "${o.file.sha256}.part")
     private fun allowed() = app.packageManager.canRequestPackageInstalls()
+    /** Mobile data or a limited Wi-Fi. With no network at all Android says "metered" as well. */
+    private fun metered() = app.getSystemService(ConnectivityManager::class.java).run { activeNetwork != null && isActiveNetworkMetered }
 
     // ---- looking ----
 
@@ -120,6 +128,15 @@ internal class AppUpdates(
         val d = app.dev.load()
         if (!d.serverConfigured) return found(null)
         val server = d.toServerConfigJson().toString()
+        val from = "${d.host}:${d.port}"
+        if (from != app.dev.updateServer) {
+            // Another server's offer and answers say nothing about this one's.
+            app.dev.updateServer = from
+            app.dev.updateCheckedAt = 0
+            triedAt = 0
+            File(dir, CACHE).delete()
+            found(null)
+        }
         // A server that gave no answer is asked again within the hour: the phone may be away from it.
         val ask = !goOn && now() - app.dev.updateCheckedAt !in 0 until DAY && now() - triedAt !in 0 until DAY / 24
         if (ask) triedAt = now()
@@ -131,12 +148,16 @@ internal class AppUpdates(
             }
             if (ask) {
                 val (latest, heard) = look(server, fetch = true)
-                main.post { if (heard) app.dev.updateCheckedAt = now(); found(latest) }
+                main.post {
+                    if (from != app.dev.updateServer) return@post
+                    if (heard) app.dev.updateCheckedAt = now()
+                    found(latest)
+                }
             }
         }
     }
 
-    fun closed(s: Screen) { if (screen === s) screen = null }
+    fun closed(s: Screen) { if (screen === s) { screen = null; front = 0 } }
 
     /** The person is back from [Screen.askToInstall]: [opened], which follows, goes on. */
     fun answered() { answered = true }
@@ -145,7 +166,7 @@ internal class AppUpdates(
     private fun look(server: String, fetch: Boolean): Pair<Offer?, Boolean> {
         val r = JSONObject(calls.check(server, File(dir, CACHE).path, AppVersion.current.version, fetch))
         if (r.has("refused")) log("refused: ${r.getString("refused")}")
-        if (!r.getBoolean("ok")) log("check: ${r.optString("message")}")
+        if (!r.getBoolean("ok")) log("check: ${r.optString("detail", r.optString("message"))}")
         val o = r.optJSONObject("update")?.let { u ->
             val f = u.getJSONObject("file")
             val notes = u.getJSONArray("notes")
@@ -168,17 +189,32 @@ internal class AppUpdates(
         if (!dir.exists()) return
         installer.abandonAll()
         for (f in dir.listFiles().orEmpty()) {
-            val keep = f.name == CACHE || o != null && (f == apk(o) || f == part(o)) && now() - f.lastModified() < DAY
+            val keep = f.name == CACHE || o != null && (f == apk(o) || f == part(o)) && fresh(f)
             if (!keep) f.delete()
         }
     }
 
+    /**
+     * [found]'s clean-up for somebody who never opens Home: at app start what is older than a day,
+     * and [all] once Android has replaced the app. Sessions go by themselves: Android drops old ones.
+     */
+    fun sweep(all: Boolean = false) = work {
+        for (f in dir.listFiles().orEmpty()) if (f.name != CACHE && (all || !fresh(f))) f.delete()
+    }
+
+    private fun fresh(f: File) = now() - f.lastModified() < DAY
+
     // ---- one tap ----
 
     /** The notice's button. */
-    fun press() = when (view) {
-        is View.Available, is View.NotAllowed, is View.Failed -> update()
-        else -> cancel()
+    fun press() {
+        val v = view
+        when {
+            v is View.Unanswered -> { drop(); view = View.Available(v.offer); update() }
+            !v.running -> update()
+            // The second half of a double tap: Cancel is now where Update was.
+            now() - startedAt !in 0 until 500 -> cancel()
+        }
     }
 
     fun update() {
@@ -187,9 +223,8 @@ internal class AppUpdates(
         if (view.running) return
         if (!allowed()) return s.askToInstall()
         val left = o.file.size - maxOf(apk(o).length(), part(o).length())
-        if (left > 0 && app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) {
-            s.askMobileData(o.version, left) { if (offer == o && !view.running) download(o) }
-        } else download(o)
+        if (left > 0 && metered()) s.askMobileData(left) { if (offer == o && !view.running) download(o, meteredToo = true) }
+        else download(o, meteredToo = false)
     }
 
     private fun cancel() {
@@ -201,15 +236,19 @@ internal class AppUpdates(
         view = View.Available(o)
     }
 
-    private fun download(o: Offer) {
+    private fun download(o: Offer, meteredToo: Boolean) {
         val back = AtomicBoolean().also { stop = it }
+        startedAt = now()
+        // The network became a metered one, and nobody has said yes to that.
+        var ask = false
         val server = app.dev.load().toServerConfigJson().toString()
         view = View.Downloading(o, 0)
         val listener = object : ServerLibraryNative.Listener {
             override fun onProgress(bytesOnDisk: Long) {
+                if (!meteredToo && bytesOnDisk < o.file.size && metered()) ask = true
                 main.post { if (view is View.Downloading && !back.get()) view = View.Downloading(o, bytesOnDisk * 100 / o.file.size.coerceAtLeast(1)) }
             }
-            override fun isCancelled() = back.get()
+            override fun isCancelled() = back.get() || ask
         }
         work {
             dir.mkdirs()
@@ -218,13 +257,15 @@ internal class AppUpdates(
             val r = if (room) JSONObject(calls.download(server, o.file.toJson(), apk(o).path, part(o).path, listener)) else null
             val bad = if (r == null) NO_SPACE else if (r.getBoolean("ok")) null else r.getString("message")
             val kind = r?.optString("error")
-            if (bad != null && !back.get()) log("download: $kind: $bad")
+            if (bad != null && !back.get()) log("download: $kind: ${r?.optString("detail", bad) ?: bad}")
             // Another file, or none: the server may have another release by now.
             val other = if (kind == "not_found" || kind == "mismatch") look(server, fetch = true).first else null
             main.post {
                 when {
                     back.get() -> view = View.Available(o)
                     bad == null -> install(o)
+                    // What is here stays; a yes goes on with it.
+                    ask || kind == "network" && !meteredToo && metered() -> { view = View.Available(o); update() }
                     else -> { view = View.Failed(o, bad); if (other != null && other != o) found(other) }
                 }
             }
@@ -237,7 +278,7 @@ internal class AppUpdates(
     private fun busy(): String? = when {
         app.dictationBusy.value || app.retrying.value.isNotEmpty() -> "Installs after your dictation."
         app.calls.state.value.busy -> "Installs after the call is transcribed."
-        ServerDownloads.job != null || app.importingModel || app.org.busy -> "Installs after the model download."
+        ServerDownloads.job != null || app.importingModel || app.backupRunning || app.org.busy -> "Installs when the current task is done."
         else -> null
     }
 
@@ -249,16 +290,15 @@ internal class AppUpdates(
             val filled = runCatching {
                 installer.fill(o.file.size) { out ->
                     val r = JSONObject(calls.copy(o.file.toJson(), apk(o).path, out))
-                    if (!r.getBoolean("ok")) throw Refused(r.getString("message"))
+                    if (r.optString("error") == "mismatch") { apk(o).delete(); throw Refused(r.getString("message")) }
+                    check(r.getBoolean("ok")) { r.optString("detail") }
                 }
             }
             main.post {
                 val id = filled.getOrNull()
                 when {
-                    id == null -> if (!back.get()) {
-                        apk(o).delete()
-                        failed(o, filled.exceptionOrNull())
-                    }
+                    // The file is as signed, unless it was refused: the next try needs no download.
+                    id == null -> if (!back.get()) failed(o, filled.exceptionOrNull())
                     back.get() -> installer.abandon(id)
                     else -> hand(o, id)
                 }
@@ -278,7 +318,7 @@ internal class AppUpdates(
     private fun hand(o: Offer, id: Int) {
         if (mustWait(o)) return installer.abandon(id)
         session = id
-        ticks = 0
+        ticks = 0; front = 0; asked = false
         later()
         runCatching {
             installer.commit(id) { status, prompt, message -> if (session == id) answer(o, status, prompt, message) }
@@ -290,7 +330,7 @@ internal class AppUpdates(
         if (status == PackageInstaller.STATUS_SUCCESS) return
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && prompt != null) {
             val s = screen
-            if (s == null) { drop(); mustWait(o) } else runCatching { s.startActivity(prompt) }.onFailure { drop(); failed(o, it) }
+            if (s == null) { drop(); mustWait(o) } else runCatching { s.startActivity(prompt); asked = true }.onFailure { drop(); failed(o, it) }
             return
         }
         drop()
@@ -299,7 +339,7 @@ internal class AppUpdates(
             // The person said no.
             PackageInstaller.STATUS_FAILURE_ABORTED -> view = View.Available(o)
             PackageInstaller.STATUS_FAILURE_STORAGE -> view = View.Failed(o, NO_SPACE)
-            PackageInstaller.STATUS_FAILURE_CONFLICT -> view = View.Failed(o, "It has another signature. Install it by hand.")
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> view = View.Failed(o, "This Murmur has another signing key, so it can't update here.")
             else -> failed(o, null)
         }
     }
@@ -316,16 +356,23 @@ internal class AppUpdates(
 
     private fun later() { main.removeCallbacks(ticker); main.postDelayed(ticker, 1_000) }
 
-    /** Install once nothing is in the way; take the prompt back when a dictation starts under it, or after ten minutes. */
+    /**
+     * Install once nothing is in the way; take the prompt back when a dictation starts under it, or
+     * after ten minutes. Home in front of it means that it is gone unanswered (Murmur was opened from
+     * its icon) or was just answered with yes, so the session stays: only a new tap ends it.
+     */
     private fun tick() {
         val o = offer ?: return
         when (view) {
             // With Home closed, [opened] goes on.
             is View.Waiting -> if (screen != null) install(o)
-            is View.Installing -> if (session != null) when {
+            is View.Installing, is View.Unanswered -> if (session != null) when {
                 busy() != null -> { drop(); mustWait(o) }
                 ++ticks > 600 -> { drop(); view = View.Available(o) }
-                else -> later()
+                else -> {
+                    if (asked && screen != null && ++front >= 5) view = View.Unanswered(o)
+                    later()
+                }
             }
             else -> Unit
         }
