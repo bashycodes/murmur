@@ -223,6 +223,54 @@ async fn a_busy_key_store_holds_up_and_disconnects_nobody() {
     s.kill();
 }
 
+/// The same with connections that come in meanwhile, more than the server has
+/// threads: a running dictation gets its text. Only a key being taken away
+/// waits to hear what became of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_save_and_new_connections_leave_a_running_dictation_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(file_cfg(d.path())).await;
+    let store = s.keys().unwrap().clone();
+    let (_, secret) = store.add("phone", false).unwrap();
+    let file = d.path().join("state").join(LOCK_FILE);
+    for revoke in [false, true] {
+        let mut running = session(s.addr()).await;
+        begin(&mut running, 1).await;
+        let lock = std::fs::File::create(&file).unwrap();
+        lock.lock().unwrap();
+        // Lets go by itself, as in the test above.
+        let (answered, all) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = all.recv_timeout(murmur_server::keys::RECHECK * 5);
+            drop(lock);
+        });
+        let store = store.clone();
+        let save = std::thread::spawn(move || match revoke {
+            true => store.revoke("phone", false).map(drop),
+            false => store.add("laptop", false).map(drop),
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let (addr, secret) = (s.addr(), secret.clone());
+        let new = [(); 4].map(|()| {
+            let secret = secret.clone();
+            tokio::spawn(async move { connect(addr, Some(&secret)).await.is_ok() })
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        send_audio(&mut running, &speech(300)).await;
+        finish(&mut running, 1).await;
+        assert!(!save.is_finished(), "the store is still waiting");
+        for c in &new {
+            assert_eq!(c.is_finished(), !revoke, "revoke: {revoke}");
+        }
+        answered.send(()).expect("the text before the lock let go");
+        save.join().unwrap().unwrap();
+        for c in new {
+            assert_eq!(c.await.unwrap(), !revoke, "revoke: {revoke}");
+        }
+    }
+    s.kill();
+}
+
 /// Connections opened together ask at the same moment and find each other in
 /// the store: none of them may miss its turn again and again.
 #[tokio::test(flavor = "multi_thread")]

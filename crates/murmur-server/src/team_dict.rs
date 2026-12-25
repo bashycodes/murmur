@@ -213,13 +213,13 @@ fn edit_error(e: EditError) -> Response {
 }
 
 /// The store, or the refusal (`auth_off` / 401 / 429 / 403, as the admin API).
-fn store(
+async fn store(
     state: &AppState,
     peer: SocketAddr,
     headers: &HeaderMap,
     need_admin: bool,
 ) -> Result<(crate::keys::KeyRef, Arc<TeamDictStore>), Box<Response>> {
-    let (key, _) = crate::admin::caller(state, peer, headers, need_admin)?;
+    let (key, _) = crate::admin::caller(state, peer, headers, need_admin).await?;
     // Auth on always opens the store (see `serve_with_pool`).
     let s = state.team_dict.clone().ok_or_else(|| {
         Box::new(crate::admin::error(
@@ -236,7 +236,7 @@ async fn read(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    let (_, s) = match store(&state, peer, &headers, false) {
+    let (_, s) = match store(&state, peer, &headers, false).await {
         Ok(x) => x,
         Err(r) => return *r,
     };
@@ -278,6 +278,7 @@ async fn add(
 ) -> Response {
     // Auth first: a stranger's bad body is a 401, not a 400.
     let ((me, s), e) = match store(&state, peer, &headers, true)
+        .await
         .and_then(|x| Ok((x, parse::<TeamEntry>(&body)?)))
     {
         Ok(x) => x,
@@ -293,6 +294,7 @@ async fn remove(
     body: Bytes,
 ) -> Response {
     let ((me, s), r) = match store(&state, peer, &headers, true)
+        .await
         .and_then(|x| Ok((x, parse::<RemoveTeamEntry>(&body)?)))
     {
         Ok(x) => x,

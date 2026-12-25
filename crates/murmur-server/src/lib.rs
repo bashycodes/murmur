@@ -547,7 +547,7 @@ impl IntoResponse for Denied {
 /// out for failed attempts (D112) is refused before its key is compared.
 /// The key store compares hashes in constant time and re-reads
 /// `keys.json` when the CLI changed it.
-pub(crate) fn authorize(
+pub(crate) async fn authorize(
     state: &AppState,
     peer: IpAddr,
     headers: &HeaderMap,
@@ -555,6 +555,8 @@ pub(crate) fn authorize(
     let Some(store) = &state.keys else {
         return Ok(None);
     };
+    // Before the throttle: guesses that waited here must not all be past it.
+    store.settled().await;
     state.throttle.check(peer).map_err(Denied::Throttled)?;
     let got = headers
         .get(axum::http::header::AUTHORIZATION)
@@ -585,7 +587,7 @@ async fn stream_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let key = match authorize(&state, peer.ip(), &headers) {
+    let key = match authorize(&state, peer.ip(), &headers).await {
         Ok(key) => key,
         Err(d) => {
             tracing::info!(%peer, "rejected: {}", match d {
