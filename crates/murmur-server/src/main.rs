@@ -168,7 +168,7 @@ fn main() -> ExitCode {
                     println!(
                         "debug capture: on, {} (newest {} files, {} h)",
                         c.debug
-                            .resolve_dir(c.default_state_dir())
+                            .resolve_dir(c.keys_dir())
                             .expect("validated")
                             .display(),
                         c.debug.max_files,

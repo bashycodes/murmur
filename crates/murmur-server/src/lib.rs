@@ -304,6 +304,13 @@ pub async fn serve_with_pool(
             max_age_h = cfg.debug.max_age_h,
             "[debug] capture = true: received audio and transcripts are saved to disk"
         );
+        if let Some(old) = store.old_dir() {
+            tracing::warn!(
+                dir = %old.display(),
+                max_age_h = cfg.debug.max_age_h,
+                "[debug] capture: recordings in the default folder, where older versions saved them, are deleted after max_age_h too"
+            );
+        }
         let s = Arc::new(store);
         let p = s.clone();
         // Prune at start (off the async threads).
@@ -546,8 +553,9 @@ impl IntoResponse for Denied {
 /// is off, `Ok(Some(key))` for an active key, else why not. A peer locked
 /// out for failed attempts (D112) is refused before its key is compared.
 /// The key store compares hashes in constant time and re-reads
-/// `keys.json` when the CLI changed it.
-pub(crate) fn authorize(
+/// `keys.json` when the CLI changed it. While a revoke is being saved, a key
+/// that works waits for the outcome; nobody else does.
+pub(crate) async fn authorize(
     state: &AppState,
     peer: IpAddr,
     headers: &HeaderMap,
@@ -555,26 +563,29 @@ pub(crate) fn authorize(
     let Some(store) = &state.keys else {
         return Ok(None);
     };
-    state.throttle.check(peer).map_err(Denied::Throttled)?;
     let got = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    let key = if got.is_empty() {
-        None
-    } else {
-        store.authenticate(got)
-    };
-    match key {
-        Some(key) => {
-            state.throttle.succeeded(peer);
-            Ok(Some(key))
-        }
-        None => {
+    loop {
+        state.throttle.check(peer).map_err(Denied::Throttled)?;
+        // Before the look at the key: a change saved in between is waited for.
+        let ending = store.is_ending();
+        let key = if got.is_empty() {
+            None
+        } else {
+            store.authenticate(got)
+        };
+        let Some(key) = key else {
             state.throttle.failed(peer);
-            Err(Denied::Unauthorized)
+            return Err(Denied::Unauthorized);
+        };
+        if !ending {
+            state.throttle.succeeded(peer);
+            return Ok(Some(key));
         }
+        store.settled().await;
     }
 }
 
@@ -585,7 +596,7 @@ async fn stream_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let key = match authorize(&state, peer.ip(), &headers) {
+    let key = match authorize(&state, peer.ip(), &headers).await {
         Ok(key) => key,
         Err(d) => {
             tracing::info!(%peer, "rejected: {}", match d {

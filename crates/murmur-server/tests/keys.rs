@@ -34,6 +34,20 @@ fn cli(dir: &Path) -> KeyStore {
     KeyStore::open(&dir.join("state"), None).unwrap()
 }
 
+/// Makes every save of the keys wait, as a slow disk or another process does,
+/// until something is sent. Lets go by itself after a while: a server that
+/// waits on its async threads stops this test's timers too.
+fn stuck_saves(dir: &Path) -> std::sync::mpsc::Sender<()> {
+    let lock = std::fs::File::create(dir.join("state").join(LOCK_FILE)).unwrap();
+    lock.lock().unwrap();
+    let (let_go, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = asked.recv_timeout(murmur_server::keys::RECHECK * 5);
+        drop(lock);
+    });
+    let_go
+}
+
 async fn begin(ws: &mut Ws, sid: u64) {
     let config = SessionConfig::default();
     send(ws, &ClientMsg::Start { sid, config }).await;
@@ -188,14 +202,7 @@ async fn a_busy_key_store_holds_up_and_disconnects_nobody() {
     let d = tempfile::tempdir().unwrap();
     let s = start(file_cfg(d.path())).await;
     let mut open = [session(s.addr()).await, session(s.addr()).await];
-    let lock = std::fs::File::create(d.path().join("state").join(LOCK_FILE)).unwrap();
-    lock.lock().unwrap();
-    // Lets go by itself: checks that wait would stop this test's timers too.
-    let (answered, all) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = all.recv_timeout(murmur_server::keys::RECHECK * 5);
-        drop(lock);
-    });
+    let let_go = stuck_saves(d.path());
     let store = s.keys().unwrap().clone();
     let add = std::thread::spawn(move || store.add("laptop", false).unwrap());
     after_the_check().await;
@@ -214,12 +221,106 @@ async fn a_busy_key_store_holds_up_and_disconnects_nobody() {
         tokio::time::timeout(limit, answer).await.expect("a pong");
     }
     assert!(!add.is_finished(), "the store is still waiting");
-    answered.send(()).expect("answers before the lock let go");
+    let_go.send(()).expect("answers before the lock let go");
     add.join().unwrap();
     after_the_check().await;
     for ws in &mut open {
         dictate(ws, 1, 300).await;
     }
+    s.kill();
+}
+
+/// The same with connections that come in meanwhile, more than the server has
+/// threads: a running dictation gets its text. Only a key that works, and that
+/// the change could end, waits to hear what became of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_save_and_new_connections_leave_a_running_dictation_alone() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(file_cfg(d.path())).await;
+    let store = s.keys().unwrap().clone();
+    let (_, phone) = store.add("phone", false).unwrap();
+    let add: fn(&KeyStore) -> bool = |s| s.add("laptop", false).is_ok();
+    let refused: fn(&KeyStore) -> bool =
+        |s| matches!(s.revoke(OWNER, false), Err(KeyError::LastAdmin(_)));
+    let revoke: fn(&KeyStore) -> bool = |s| s.revoke("phone", false).is_ok();
+    for (case, change, key, waits, gets_in) in [
+        ("add", add, phone.as_str(), false, true),
+        ("a revoke that fails", refused, TOKEN, true, true),
+        ("revoke", revoke, phone.as_str(), true, false),
+    ] {
+        let mut running = session(s.addr()).await;
+        begin(&mut running, 1).await;
+        let let_go = stuck_saves(d.path());
+        let store = store.clone();
+        let save = std::thread::spawn(move || change(&store));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let new = [(); 4].map(|()| {
+            let (addr, key) = (s.addr(), key.to_string());
+            tokio::spawn(async move { connect(addr, Some(&key)).await.is_ok() })
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(connect(s.addr(), Some("wrong")).await.is_err(), "{case}");
+        send_audio(&mut running, &speech(300)).await;
+        finish(&mut running, 1).await;
+        assert!(!save.is_finished(), "{case}: the store is still waiting");
+        for c in &new {
+            assert_eq!(c.is_finished(), !waits, "{case}");
+        }
+        let sent = let_go.send(());
+        sent.expect("the text, and the wrong key's no, before the lock let go");
+        assert!(save.join().unwrap(), "{case}");
+        for c in new {
+            assert_eq!(c.await.unwrap(), gets_in, "{case}");
+        }
+    }
+    s.kill();
+}
+
+/// A key that waited for its revoke counts as one wrong key, and a locked-out
+/// address hears so at once (D112).
+#[tokio::test(flavor = "multi_thread")]
+async fn waiting_for_a_revoke_is_no_way_round_the_lockout() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = file_cfg(d.path());
+    c.auth_throttle.max_failures = 3;
+    c.auth_throttle.exempt_loopback = false;
+    let s = start(c).await;
+    let store = s.keys().unwrap().clone();
+    let (_, phone) = store.add("phone", false).unwrap();
+    store.add("laptop", false).unwrap();
+    let health = |key: &str| {
+        let (addr, key) = (s.addr(), key.to_string());
+        async move { http_get(addr, "/v1/health", Some(&key)).await.0 }
+    };
+    let revoke = |name: &'static str| {
+        let store = store.clone();
+        std::thread::spawn(move || store.revoke(name, false).unwrap())
+    };
+
+    let let_go = stuck_saves(d.path());
+    let save = revoke("phone");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let waiting = tokio::spawn(health(&phone));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(health("wrong").await, 401);
+    assert!(!waiting.is_finished());
+    let_go.send(()).expect("a wrong key is refused at once");
+    save.join().unwrap();
+    assert_eq!(waiting.await.unwrap(), 401);
+    assert_eq!(
+        health("wrong").await,
+        401,
+        "the third failure, not the fourth"
+    );
+
+    let let_go = stuck_saves(d.path());
+    let save = revoke("laptop");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(health(TOKEN).await, 429);
+    let_go
+        .send(())
+        .expect("a locked-out address is refused at once");
+    save.join().unwrap();
     s.kill();
 }
 

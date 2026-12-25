@@ -65,7 +65,7 @@ pub(crate) async fn handler(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(d) = crate::authorize(&state, peer.ip(), &headers) {
+    if let Err(d) = crate::authorize(&state, peer.ip(), &headers).await {
         return d.into_response();
     }
     let body = serde_json::to_string(&hello_ok(&state, murmur_protocol::PROTO_MAX)).unwrap();

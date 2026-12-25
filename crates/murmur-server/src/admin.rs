@@ -89,7 +89,7 @@ pub(crate) fn locked_out(wait: Duration) -> Response {
 /// The caller's key and the store, or the refusal: 404 `auth_off`, 429
 /// `throttled` (D112), 401, or (with `need_admin`) 403. The team
 /// dictionary routes (`team_dict.rs`) share it.
-pub(crate) fn caller(
+pub(crate) async fn caller(
     state: &AppState,
     peer: SocketAddr,
     headers: &HeaderMap,
@@ -102,7 +102,7 @@ pub(crate) fn caller(
             "this server runs without keys (auth = \"none\")",
         )));
     };
-    let key = match crate::authorize(state, peer.ip(), headers) {
+    let key = match crate::authorize(state, peer.ip(), headers).await {
         Ok(Some(key)) => key,
         Ok(None) | Err(crate::Denied::Unauthorized) => {
             return Err(Box::new(error(
@@ -158,7 +158,7 @@ async fn whoami(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    match caller(&state, peer, &headers, false) {
+    match caller(&state, peer, &headers, false).await {
         Ok((k, _)) => json(
             StatusCode::OK,
             &WhoAmI {
@@ -176,7 +176,7 @@ async fn list(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    let (me, store) = match caller(&state, peer, &headers, true) {
+    let (me, store) = match caller(&state, peer, &headers, true).await {
         Ok(x) => x,
         Err(r) => return *r,
     };
@@ -197,7 +197,7 @@ async fn create(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let (me, store) = match caller(&state, peer, &headers, true) {
+    let (me, store) = match caller(&state, peer, &headers, true).await {
         Ok(x) => x,
         Err(r) => return *r,
     };
@@ -227,7 +227,7 @@ async fn revoke(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let (me, store) = match caller(&state, peer, &headers, true) {
+    let (me, store) = match caller(&state, peer, &headers, true).await {
         Ok(x) => x,
         Err(r) => return *r,
     };

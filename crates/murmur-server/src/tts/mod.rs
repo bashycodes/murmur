@@ -186,7 +186,7 @@ async fn handler(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    if let Err(d) = crate::authorize(&state, peer.ip(), &headers) {
+    if let Err(d) = crate::authorize(&state, peer.ip(), &headers).await {
         return d.into_response();
     }
     let Some(voice) = state.tts.clone() else {

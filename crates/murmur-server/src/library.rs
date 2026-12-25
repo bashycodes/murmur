@@ -543,7 +543,7 @@ async fn list_handler(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(d) = crate::authorize(&state, peer.ip(), &headers) {
+    if let Err(d) = crate::authorize(&state, peer.ip(), &headers).await {
         return d.into_response();
     }
     let list = state
@@ -641,7 +641,7 @@ async fn file_handler(
     UrlPath((id, name)): UrlPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let key = match crate::authorize(&state, peer.ip(), &headers) {
+    let key = match crate::authorize(&state, peer.ip(), &headers).await {
         Ok(key) => key,
         Err(d) => return d.into_response(),
     };
