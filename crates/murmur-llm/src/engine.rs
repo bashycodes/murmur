@@ -658,7 +658,9 @@ impl State<'_> {
         let mut tok = sampler.sample(&self.ctx, -1);
         // Accept one token; false = generation is over.
         let accept = |t: LlamaToken, gen: &mut Vec<LlamaToken>, bytes: &mut Vec<u8>| -> bool {
-            if vocab.is_eog(t) {
+            // `<|im_start|>` is no EOG token and renders as nothing below: the
+            // model would answer again after a bare "assistant" (D230).
+            if vocab.is_eog(t) || is_stop(&vocab.token_to_piece(t, true, None)) {
                 return false;
             }
             gen.push(t);
@@ -773,6 +775,11 @@ pub fn max_new_tokens(input_tokens: usize) -> usize {
     2 * input_tokens + 32
 }
 
+/// Is `token`, written out, one of [`STOP_STRINGS`]?
+fn is_stop(token: &[u8]) -> bool {
+    STOP_STRINGS.iter().any(|s| s.as_bytes() == token)
+}
+
 fn find_stop(bytes: &[u8]) -> Option<usize> {
     STOP_STRINGS
         .iter()
@@ -789,6 +796,16 @@ mod tests {
         assert_eq!(find_stop(b"Hello.<|im_end|>junk"), Some(6));
         assert_eq!(find_stop(b"Hi.\nTRANSCRIPT: more\nAPP:"), Some(3));
         assert_eq!(find_stop(b"Plain text."), None);
+    }
+
+    #[test]
+    fn a_new_chat_turn_ends_the_answer_but_the_word_assistant_does_not() {
+        assert!(is_stop(b"<|im_start|>"));
+        assert!(!is_stop(b"assistant") && !is_stop(b""));
+        assert_eq!(
+            find_stop("Roles:\nuser\nassistant\neditor".as_bytes()),
+            None
+        );
     }
 
     #[test]
