@@ -344,7 +344,6 @@ async fn throttled_peers_get_429_before_the_key_is_checked() {
 #[tokio::test(flavor = "multi_thread")]
 async fn auth_off_has_no_team_dictionary() {
     let mut c = mock_cfg("hello");
-    c.token = None;
     c.auth = murmur_server::config::AuthMode::None;
     let s = start(c).await;
     assert!(s.team_dictionary().is_none());

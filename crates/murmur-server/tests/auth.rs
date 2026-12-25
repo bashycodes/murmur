@@ -48,7 +48,6 @@ async fn health_needs_the_token_too() {
 #[tokio::test(flavor = "multi_thread")]
 async fn auth_none_only_on_loopback() {
     let mut c = mock_cfg("x");
-    c.token = None;
     c.auth = murmur_server::config::AuthMode::None;
     let s = start(c.clone()).await;
     assert!(connect(s.addr(), None).await.is_ok());

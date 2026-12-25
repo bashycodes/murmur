@@ -778,6 +778,8 @@ struct FakeLlm {
     prompts: Mutex<Vec<Option<String>>>,
     /// The meeting's context each call carried (D221).
     contexts: Mutex<Vec<Option<String>>>,
+    /// Whether each call was told that the others are told apart (D223).
+    numbered: Mutex<Vec<bool>>,
     /// As a server from before D221: it ignores the context.
     no_context: AtomicBool,
     /// While set, a call waits, until it is cancelled.
@@ -798,6 +800,10 @@ impl Cleaner for FakeLlm {
             .lock()
             .unwrap()
             .push(p.source.as_ref().unwrap().summary_context.clone());
+        self.numbered
+            .lock()
+            .unwrap()
+            .push(p.source.as_ref().unwrap().numbered_speakers);
         Ok(self.answer.lock().unwrap().clone())
     }
     fn clean_cancellable(
@@ -839,6 +845,7 @@ fn fake_llm(answer: &str) -> Arc<FakeLlm> {
         seen: Mutex::default(),
         prompts: Mutex::default(),
         contexts: Mutex::default(),
+        numbered: Mutex::default(),
         no_context: AtomicBool::new(false),
         hold: AtomicBool::new(false),
     })
@@ -1425,7 +1432,8 @@ fn a_summary_still_owed_is_made_when_transcribing_again_fails() {
 
 #[test]
 fn one_language_and_mixed_meetings_cost_no_extra_calls() {
-    let llm = fake_llm(ANSWER);
+    // In Hebrew, like the meeting: an English one is asked for again.
+    let llm = fake_llm("SUMMARY:\nשיחת תכנון.\nACTION ITEMS:\n- אני: לשלוח תוכנית");
     let r = rig_with("mixed", false, summaries_on(Some(llm.clone())));
     let m = r.ten_pieces(ten_hebrew());
     assert_eq!((m.turns.len(), r.calls()), (10, 10));
@@ -1596,7 +1604,7 @@ fn others_are_told_apart_and_a_returning_speaker_keeps_the_number() {
     let r = rig("speakers", false);
     r.hear(hears(&THREE_VOICES));
     let m = r.three_on_the_call();
-    let who: Vec<String> = m.turns.iter().map(|t| t.who()).collect();
+    let who: Vec<String> = m.turns.iter().map(|t| t.who(&m.speaker_names)).collect();
     assert_eq!(
         who,
         ["Me", "Speaker 1", "Speaker 2", "Speaker 3", "Speaker 1"]
@@ -1613,7 +1621,7 @@ fn others_are_told_apart_and_a_returning_speaker_keeps_the_number() {
         text.contains("\n[0:08] Speaker 2: caller sentence"),
         "{text}"
     );
-    assert!(summary_input(&m.turns).contains("\nSpeaker 3: caller"));
+    assert!(summary_input(&m).0.contains("\nSpeaker 3: caller"));
 }
 
 /// Without the model, when it fails, and with one voice on the call, the
@@ -1646,7 +1654,7 @@ fn a_noise_heard_as_a_voice_is_no_speaker() {
     r.hear(hears(&[(4, 8_000), (2, 4_000), (4, 7_000)]));
     r.script(["me", "first", "", "second"].map(|t| said(Some("en"), t)));
     let m = r.three_on_the_call();
-    let who: Vec<String> = m.turns.iter().map(|t| t.who()).collect();
+    let who: Vec<String> = m.turns.iter().map(|t| t.who(&m.speaker_names)).collect();
     assert_eq!(who, ["Me", "Others", "Others"], "{:?}", m.turns);
 }
 
@@ -1662,12 +1670,138 @@ fn a_redone_turn_keeps_its_speaker() {
     r.script(answers);
     let m = r.three_on_the_call();
     assert_eq!(
-        (m.turns[2].who(), m.turns[2].text.as_str()),
+        (m.turns[2].who(&m.speaker_names), m.turns[2].text.as_str()),
         ("Speaker 2".into(), "תיקון")
     );
     let heard = r.asr.heard.lock().unwrap().clone();
     assert_eq!(heard.len(), 6);
     assert!(is_only(heard[5].1, 450.0), "its own words only: {heard:?}");
+}
+
+// ---- D226: a speaker's name -------------------------------------------------
+
+/// Every line of that speaker and of no other changes, in the copied text and
+/// in the next summary, which no rename makes by itself.
+#[test]
+fn a_speaker_gets_a_name_shares_it_and_gets_the_number_back() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("speakername", false, summaries_on(Some(llm.clone())));
+    r.hear(hears(&THREE_VOICES));
+    let id = r.three_on_the_call().id;
+    let first = r.wait_summary(&id);
+    let turns = r.m.get(&id).unwrap().turns;
+    let who = || -> Vec<String> {
+        let text = r.m.text(&id).unwrap();
+        let name = |l: &str| {
+            l.split_once("] ")
+                .unwrap()
+                .1
+                .split_once(": ")
+                .unwrap()
+                .0
+                .into()
+        };
+        text.lines().map(name).collect()
+    };
+    let name = |n, name: &str| r.m.name_speaker(&id, n, name);
+
+    name(1, " דנה לוי ").unwrap();
+    assert_eq!(
+        who(),
+        ["Me", "דנה לוי", "Speaker 2", "Speaker 3", "דנה לוי"]
+    );
+    assert_eq!(r.m.list("דנה").len(), 1, "found by the name");
+    name(3, "דנה לוי").unwrap();
+    assert_eq!(who(), ["Me", "דנה לוי", "Speaker 2", "דנה לוי", "דנה לוי"]);
+    // Undone: the numbers were kept.
+    name(3, "").unwrap();
+    assert_eq!(
+        who(),
+        ["Me", "דנה לוי", "Speaker 2", "Speaker 3", "דנה לוי"]
+    );
+    name(2, "Omer").unwrap();
+    name(3, &"Very long ".repeat(9)).unwrap();
+    assert_eq!(who()[3].len(), 39);
+
+    // Refused, and nothing changes: another's label, nobody's number, Me.
+    let before = r.m.get(&id).unwrap();
+    for (n, typed) in [(1, "Me"), (1, "speaker 2"), (4, "Dana"), (0, "Dana")] {
+        assert!(name(n, typed).is_err(), "{n} {typed}");
+    }
+    assert!(r.m.name_speaker("m404", 1, "Dana").is_err());
+    assert_eq!(r.m.get(&id).unwrap(), before);
+    assert_eq!(before.turns, turns, "the numbers stay in the file");
+
+    // The summary waits for Regenerate, which is told of the names, and that
+    // they are separate people though no number is left.
+    assert_eq!(before.summary, Some(first));
+    assert_eq!(llm.seen.lock().unwrap().len(), 1);
+    r.m.summarise(&id).unwrap();
+    r.wait_summary(&id);
+    let seen = llm.seen.lock().unwrap();
+    assert!(seen[1].contains("\nדנה לוי: caller"), "{}", seen[1]);
+    assert!(seen[1].contains("\nOmer: caller"), "{}", seen[1]);
+    assert!(!seen[1].contains("Speaker"), "{}", seen[1]);
+    assert_eq!(*llm.numbered.lock().unwrap(), [true, true]);
+}
+
+/// Names belong to one set of numbers: they stay while the meeting is
+/// transcribed again and when that fails, and go with the old transcript.
+#[test]
+fn a_new_transcript_starts_with_fresh_labels() {
+    let r = rig("speakerfresh", false);
+    r.hear(hears(&THREE_VOICES));
+    let id = r.three_on_the_call().id;
+    r.m.name_speaker(&id, 1, "Dana").unwrap();
+    let names = || r.m.get(&id).unwrap().speaker_names;
+    let dana = names();
+    assert_eq!(dana, transcript::Names::from([(1, "Dana".into())]));
+
+    r.script((0..5).map(|_| broken()));
+    r.m.set_language(&id, AUTO).unwrap();
+    assert!(r.wait_done(&id).error.is_some());
+    assert_eq!(names(), dana, "the old transcript is still there");
+
+    r.script([]); // it gave up before the last two
+    r.asr.hold.store(1, Ordering::SeqCst);
+    r.m.set_language(&id, AUTO).unwrap();
+    assert_eq!(names(), dana);
+    let late = r.m.name_speaker(&id, 2, "Omer");
+    assert!(late.is_err(), "it would be lost");
+    r.asr.hold.store(0, Ordering::SeqCst);
+    let m = r.wait_done(&id);
+    assert_eq!((m.error, m.turns.len()), (None, 5));
+    assert_eq!(m.speaker_names, transcript::Names::new());
+}
+
+/// A name given while the summary is written: both are kept. And a file from
+/// before names opens, and stays as it was until there is one.
+#[test]
+fn a_name_and_a_summary_saved_together_are_both_kept() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("speakerboth", false, summaries_on(Some(llm.clone())));
+    r.hear(hears(&THREE_VOICES));
+    llm.hold.store(true, Ordering::SeqCst);
+    let id = r.three_on_the_call().id;
+    asked(&llm, 1);
+    let file = r.dir.join(format!("{id}.json"));
+    assert!(!std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("speaker_names"));
+    r.m.rename(&id, "Fair").unwrap();
+    r.m.set_context(&id, NOTE).unwrap();
+    r.m.name_speaker(&id, 2, "Dana").unwrap();
+    llm.hold.store(false, Ordering::SeqCst);
+    assert_eq!(r.wait_summary(&id).text, "A made-up planning call.");
+    let m = r.m.get(&id).unwrap();
+    assert_eq!(m.speaker_names[&2], "Dana");
+    assert_eq!(
+        (m.title.as_deref(), m.context.as_deref()),
+        (Some("Fair"), Some(NOTE))
+    );
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains(r#""2": "Dana""#));
 }
 
 #[test]
@@ -1751,7 +1885,7 @@ fn a_hebrew_meeting_on_a_real_engine() {
         .unwrap();
         let n = turns.iter().filter(|t| !is_hebrew(t)).count();
         eprintln!("{pick}: {n} of {} turns in Latin letters", turns.len());
-        eprintln!("{}", transcript::to_text(&turns));
+        eprintln!("{}", transcript::to_text(&turns, &Default::default()));
         n
     };
     let (before, after) = (latin(MIXED), latin(AUTO));

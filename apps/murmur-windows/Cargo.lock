@@ -2669,6 +2669,7 @@ dependencies = [
  "murmur-router",
  "murmur-server",
  "murmur-tls",
+ "regex",
  "reqwest 0.12.28",
  "rusqlite",
  "serde",

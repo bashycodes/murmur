@@ -59,7 +59,7 @@ class PluginShareTest {
     private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
     private val all = listOf(notes, lights, card, paste, ai, off)
 
-    @Before fun sync() { PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
+    @Before fun sync() { UiTestKit.awaitStartUp(); PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
     @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore }
 
     private fun share(text: CharSequence?, shortcut: String? = null) = Intent(ctx, PluginShareActivity::class.java)

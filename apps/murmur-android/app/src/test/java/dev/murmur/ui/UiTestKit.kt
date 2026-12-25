@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.TextView
+import dev.murmur.MurmurApp
 import org.junit.Assert.assertTrue
 
 /** View-tree helpers shared by the Robolectric screen tests (MainUiTest, DictionaryUiTest, HistoryUiTest, ModelImportUiTest). */
@@ -55,6 +56,23 @@ internal object UiTestKit {
         if (pick != null) org.robolectric.Shadows.shadowOf(m).onMenuItemClickListener.onMenuItemClick(items.first { it.title == pick })
         idle()
         return items.map { it.title.toString() }
+    }
+
+    private val START_UP_THREADS = setOf("murmur-team-dict", "murmur-shortcuts", "murmur-calls-arm")
+
+    /**
+     * Creates the app if the test has not used it yet, and waits for its start-up threads (the names in
+     * [MurmurApp.onCreate]). Call it first in a test that reads or changes what they write: the launcher shortcuts,
+     * the team dictionary or the queue of new call recordings. The shortcuts are empty after it: Robolectric keeps
+     * every test's in one map without a lock, and a thread left over from an earlier test can have damaged it.
+     */
+    fun awaitStartUp() {
+        org.robolectric.RuntimeEnvironment.getApplication()
+        for (t in Thread.getAllStackTraces().keys.filter { it.name in START_UP_THREADS }) {
+            t.join(10_000)
+            check(!t.isAlive) { "${t.name} is still running" }
+        }
+        org.robolectric.shadows.ShadowShortcutManager.reset()
     }
 
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
