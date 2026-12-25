@@ -37,7 +37,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::asr::AbortFlag;
@@ -709,6 +709,35 @@ pub struct Options {
     /// D223: the transcript tells the Others apart, by number or by the name
     /// the user gave (D226). The caller knows; the text need not show it.
     pub numbered_speakers: bool,
+    /// D229: shared by every clone of these options.
+    pub line: Line,
+}
+
+/// The calls that wait for the engine; the first one runs. A summary and a
+/// question may go on at once, but their calls take turns: a server with one
+/// worker answers a second call "busy" after 30 s, and queues the user's next
+/// dictation behind both.
+#[derive(Clone, Default)]
+pub struct Line(Arc<Mutex<Vec<Arc<AtomicBool>>>>);
+
+/// A call's place in the [`Line`], known by its abort flag and left on drop.
+struct Place {
+    line: Line,
+    call: Arc<AtomicBool>,
+}
+
+impl Place {
+    fn is_first(&self) -> bool {
+        let line = self.line.0.lock().unwrap();
+        line.first().is_some_and(|c| Arc::ptr_eq(c, &self.call))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut line = self.line.0.lock().unwrap();
+        line.retain(|c| !Arc::ptr_eq(c, &self.call));
+    }
 }
 
 impl Default for Options {
@@ -721,6 +750,7 @@ impl Default for Options {
             prompt: None,
             context: None,
             numbered_speakers: false,
+            line: Line::default(),
         }
     }
 }
@@ -736,10 +766,16 @@ impl Options {
             .is_some_and(|b| b.load(Ordering::SeqCst))
     }
 
-    /// Wait while a dictation runs (bounded by `max_yield`).
-    fn wait_idle(&self) -> Result<(), SummaryError> {
+    /// Join the [`Line`] and wait for the first place, and while a dictation
+    /// runs (bounded by `max_yield`).
+    fn wait_turn(&self, call: &Arc<AtomicBool>) -> Result<Place, SummaryError> {
+        self.line.0.lock().unwrap().push(call.clone());
+        let place = Place {
+            line: self.line.clone(),
+            call: call.clone(),
+        };
         let t0 = Instant::now();
-        while self.dictating() && t0.elapsed() < self.max_yield {
+        while (self.dictating() || !place.is_first()) && t0.elapsed() < self.max_yield {
             if self.cancelled() {
                 return Err(SummaryError::Cancelled);
             }
@@ -748,7 +784,7 @@ impl Options {
         if self.cancelled() {
             return Err(SummaryError::Cancelled);
         }
-        Ok(())
+        Ok(place)
     }
 }
 
@@ -953,8 +989,8 @@ fn call(
 ) -> Result<(String, CleanUsage), SummaryError> {
     let mut preempted = 0u32;
     loop {
-        opts.wait_idle()?;
         let flag = Arc::new(AtomicBool::new(false));
+        let place = opts.wait_turn(&flag)?;
         let abort = AbortFlag(Some(flag.clone()));
         let deadline = Instant::now() + opts.call_timeout;
         let (tx, rx) = mpsc::channel();
@@ -963,6 +999,8 @@ fn call(
             .name("murmur-summary-call".into())
             .spawn(move || {
                 let _ = tx.send(engine.clean_metered(&call_prompt, deadline, &abort));
+                // Not before: a server finishes a call that was cancelled here.
+                drop(place);
             })
             .map_err(|e| SummaryError::Failed(e.to_string()))?;
         let mut yielded = false;

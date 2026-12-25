@@ -1275,6 +1275,26 @@ fn a_question_needs_the_summaries_engine() {
     assert_eq!(r.m.ask(&done(&r), "Who?"), Err(SUMMARIES_OFF_MSG.into()));
 }
 
+/// The page's question and the queue's summary share one line to the engine.
+#[test]
+fn a_question_and_a_running_summary_take_turns() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("ask-turns", false, summaries_on(Some(llm.clone())));
+    let id = r.record_two_party();
+    r.wait_summary(&id);
+    llm.hold.store(true, Ordering::SeqCst);
+    r.m.summarise(&id).unwrap();
+    asked(&llm, 2);
+    std::thread::scope(|s| {
+        let answer = s.spawn(|| r.m.ask(&id, "Who?"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(llm.seen.lock().unwrap().len(), 2, "one call at a time");
+        llm.hold.store(false, Ordering::SeqCst);
+        assert!(answer.join().unwrap().unwrap().is_some());
+    });
+    assert_eq!(r.wait_summary(&id).status, SummaryStatus::Done);
+}
+
 /// Cancel, deleting the meeting and quitting: no answer, and nothing written.
 #[test]
 fn a_question_can_be_stopped() {

@@ -325,3 +325,56 @@ fn a_note_of_none_is_kept() {
     let notes = "- Objections: none\n- Dana: nothing\n- התנגדויות: אין";
     assert_eq!(f.0.lock().unwrap()[0], [notes; 2].join("\n"));
 }
+
+/// murmur-server with one worker: a call that comes while it works on another
+/// is told "busy", and one that was cancelled is worked on to its end.
+struct OneWorker(AtomicBool);
+
+impl Cleaner for OneWorker {
+    fn clean(&self, _: &CleanPrompt, _: Instant) -> Result<String, CleanError> {
+        if self.0.swap(true, Ordering::SeqCst) {
+            return Err(CleanError::Unavailable("busy".into()));
+        }
+        std::thread::sleep(Duration::from_millis(150));
+        self.0.store(false, Ordering::SeqCst);
+        Ok("- We met.".into())
+    }
+    fn engine(&self) -> &'static str {
+        "server"
+    }
+}
+
+#[test]
+fn a_question_and_a_summary_take_turns_on_one_worker() {
+    let server = Arc::new(OneWorker(AtomicBool::new(false)));
+    let long = talk(300, "Me: hello");
+    let o = Options::default();
+    let started = || {
+        while !server.0.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    std::thread::scope(|s| {
+        let summary = s.spawn(|| summarise(Some(server.clone()), &long, &o));
+        started();
+        let a = ask(Some(server.clone()), "Me: hello", ASKED, &o);
+        assert!(a.is_ok(), "{a:?}");
+        assert!(!summary.is_finished(), "in between, not behind all of it");
+        let summary = summary.join().unwrap();
+        assert!(summary.is_ok(), "{summary:?}");
+    });
+
+    // Cancelled, and the next one asked while the server still works on it.
+    let first = Options {
+        cancel: Arc::default(),
+        ..o.clone()
+    };
+    std::thread::scope(|s| {
+        let cancelled = s.spawn(|| ask(Some(server.clone()), "Me: hello", ASKED, &first));
+        started();
+        first.cancel.store(true, Ordering::SeqCst);
+        assert_eq!(cancelled.join().unwrap(), Err(SummaryError::Cancelled));
+        let a = ask(Some(server.clone()), "Me: hello", ASKED, &o);
+        assert!(a.is_ok(), "{a:?}");
+    });
+}
