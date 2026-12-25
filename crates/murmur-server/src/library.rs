@@ -282,10 +282,10 @@ fn log(dir: &Path, idx: &Index) {
 }
 
 /// Canonicalise `p`; it must lie inside `root` (and not be `root`).
-fn resolve(root: &Path, p: &Path) -> Result<(PathBuf, std::fs::Metadata), String> {
+pub(crate) fn resolve(root: &Path, p: &Path) -> Result<(PathBuf, std::fs::Metadata), String> {
     let c = std::fs::canonicalize(p).map_err(|e| e.to_string())?;
     if c == root || !c.starts_with(root) {
-        return Err("a symlink that leads out of the library".into());
+        return Err("a symlink that leads out of the folder".into());
     }
     let m = std::fs::metadata(&c).map_err(|e| e.to_string())?;
     Ok((c, m))
@@ -320,8 +320,13 @@ fn scan(dir: &Path, cache: &mut BTreeMap<String, CacheEntry>) -> (Index, bool) {
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
         // A loose .toml is no model: the organization setup file (D214) may
-        // sit in the models folder.
-        if name.starts_with('.') || (name.ends_with(".toml") && e.path().is_file()) {
+        // sit in the models folder. So may the app update's folder (D232).
+        if name.starts_with('.')
+            || (name.ends_with(".toml") && e.path().is_file())
+            || e.path()
+                .join(murmur_protocol::updates::UPDATE_FILE)
+                .is_file()
+        {
             continue;
         }
         let mut s = Scan {
@@ -679,7 +684,19 @@ async fn file_handler(
         )
             .into_response();
     }
-    let size = st.size;
+    send_file(&state, key, file, st.size, &sha, &headers).await
+}
+
+/// `file` (`size` bytes, SHA-256 `sha`) to a request that may ask for a part
+/// of it, counted on `key` and cut off when that is revoked.
+pub(crate) async fn send_file(
+    state: &AppState,
+    key: Option<crate::keys::KeyRef>,
+    file: std::fs::File,
+    size: u64,
+    sha: &str,
+    headers: &HeaderMap,
+) -> Response {
     let etag = format!("\"{sha}\"");
     let range_h = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     // If-Range with another validator: the client's partial copy is of
@@ -1066,7 +1083,7 @@ mod tests {
         assert!(idx
             .skipped
             .iter()
-            .all(|s| s.reason.contains("out of the library")));
+            .all(|s| s.reason.contains("out of the folder")));
     }
 
     #[test]

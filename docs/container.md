@@ -78,6 +78,7 @@ ubuntu tar czf /b/murmur_data.tgz -C /data .`); the models are your folder.
 | `MURMUR_AI_SIGN_IN` | off | `ai_sign_in`: `1` lets people sign in with their own key for `MURMUR_AI_URL` (D220, see `docs/server-setup.md` §"Sign in with an AI key") |
 | `MURMUR_ORG_SETUP` | none | `org_setup`: the path in the container of the organization setup file, e.g. `/models/org-setup.toml` (D214, see `docs/server-setup.md` §"Hand new apps their settings") |
 | `MURMUR_PLUGINS` | none | `plugins`: the path in the container of the plugins file, e.g. `/models/plugins.json` (D224, see `docs/server-setup.md` §"Offer plugins") |
+| `MURMUR_UPDATES` | none | `updates`: the path in the container of the folder with a release's `update.json` and installer, e.g. `/models/updates` (D232, see `docs/server-setup.md` §"Offer app updates") |
 | `MURMUR_THREADS` | CPUs, at most 4 | `[model] threads` |
 | `MURMUR_PORT` | `7313` | port inside the container |
 | `MURMUR_CONTAINER_NAME` | `murmur-server` | the container name in the hints the log prints |

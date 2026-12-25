@@ -110,6 +110,9 @@ pub struct Config {
     /// ([`crate::plugins`]). Env `MURMUR_PLUGINS` when the config sets none.
     /// A missing or broken file never stops the server.
     pub plugins: Option<PathBuf>,
+    /// D232: the folder with a release's files that the apps can update from
+    /// ([`crate::updates`]). Env `MURMUR_UPDATES` when the config sets none.
+    pub updates: Option<PathBuf>,
     /// D220: people sign in with their own key for `ai_url`
     /// ([`crate::sign_in`]). Env `MURMUR_AI_SIGN_IN` when the config doesn't
     /// say; unset = off.
@@ -150,6 +153,7 @@ impl Default for Config {
             ai_url: None,
             org_setup: None,
             plugins: None,
+            updates: None,
             ai_sign_in: None,
             tts: Default::default(),
         }
@@ -189,6 +193,14 @@ impl Config {
     pub fn apply_plugins_env(&mut self, env: Option<String>) {
         if self.plugins.is_none() {
             self.plugins = env.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        }
+    }
+
+    /// `updates` when the config sets none: the `MURMUR_UPDATES` variable
+    /// (D232). An empty value is none.
+    pub fn apply_updates_env(&mut self, env: Option<String>) {
+        if self.updates.is_none() {
+            self.updates = env.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
         }
     }
 
@@ -352,6 +364,9 @@ impl Config {
         if let Some(p) = self.plugins.as_ref().filter(|p| !p.is_absolute()) {
             return Err(format!("plugins {} must be absolute", p.display()));
         }
+        if let Some(d) = self.updates.as_ref().filter(|d| !d.is_absolute()) {
+            return Err(format!("updates {} must be absolute", d.display()));
+        }
         if let Some(d) = self.library.dir.as_ref().filter(|d| !d.is_absolute()) {
             return Err(format!("[library] dir {} must be absolute", d.display()));
         }
@@ -504,6 +519,21 @@ mod tests {
         assert_eq!(c.plugins, None);
         c.apply_plugins_env(Some("b.json".into()));
         assert!(c.validate().unwrap_err().contains("plugins"));
+    }
+
+    #[test]
+    fn updates_fall_back_to_env_and_must_be_absolute() {
+        let mut c = Config::from_toml("updates = \"/srv/a\"\n").unwrap();
+        c.apply_updates_env(Some("/srv/b".into()));
+        assert_eq!(c.updates.as_deref(), Some(Path::new("/srv/a")));
+        let mut c = Config {
+            token: Some("0123456789abcdef".into()),
+            ..Config::default()
+        };
+        c.apply_updates_env(Some(" ".into()));
+        assert_eq!(c.updates, None);
+        c.apply_updates_env(Some("b".into()));
+        assert!(c.validate().unwrap_err().contains("updates"));
     }
 
     #[test]

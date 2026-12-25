@@ -100,6 +100,7 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
     c.apply_ai_url_env(std::env::var("MURMUR_AI_URL").ok());
     c.apply_org_setup_env(std::env::var("MURMUR_ORG_SETUP").ok());
     c.apply_plugins_env(std::env::var("MURMUR_PLUGINS").ok());
+    c.apply_updates_env(std::env::var("MURMUR_UPDATES").ok());
     c.apply_ai_sign_in_env(std::env::var("MURMUR_AI_SIGN_IN").ok());
     Ok(c)
 }
@@ -162,6 +163,16 @@ fn main() -> ExitCode {
                         Err(e) => format!("error: {e}"),
                     };
                     println!("plugins {}: {state}", p.display());
+                }
+                if let Some(d) = &c.updates {
+                    use murmur_protocol::updates::UPDATE_FILE;
+                    let found = murmur_server::updates::read(&d.join(UPDATE_FILE));
+                    let state = match found.and_then(|u| u.map(|u| u.form()).transpose()) {
+                        Ok(Some(m)) => format!("ok, {} (signature not checked)", m.version),
+                        Ok(None) => format!("no {UPDATE_FILE}"),
+                        Err(e) => format!("error: {e}"),
+                    };
+                    println!("app update {}: {state}", d.display());
                 }
                 println!("AI key sign-in: {}", murmur_server::sign_in::state(&c));
                 if c.debug.capture {

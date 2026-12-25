@@ -320,6 +320,10 @@ model steps offer it too, D79) and the app never contacts Hugging Face.
 model, AI cleanup) has **From your server**: tap *Show models on your
 server*, then Download. A cut-off download resumes; Cancel keeps nothing.
 
+**Newer versions.** Put a release's `update.json` and Windows installer in a
+folder on the server, and the Windows apps offer it with one click
+(`docs/server-setup.md` "Offer app updates").
+
 ## 6. No server reachable: copy models by hand
 
 If a device can't reach the server, copy the model files to it yourself:

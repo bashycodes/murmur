@@ -327,6 +327,44 @@ file.
 * A plugin somebody added is theirs. It keeps working without the server, and
   stays when you take it out of the file.
 
+## Offer app updates
+
+People's Windows apps can update themselves from your server, without
+internet (D232). You copy a release into a folder; the app then shows "Update
+available" with the version and what it adds. One click downloads it, checks
+it, installs it and opens Murmur again.
+
+1. From the release on GitHub take `update.json` and
+   `Murmur_X.Y.Z_x64-setup_hybrid.exe`, and put both in one folder, e.g.
+   `updates` in your models folder. Keep the names.
+2. Name the folder:
+
+```sh
+docker run … -e MURMUR_UPDATES=/models/updates …
+docker exec murmur-server murmur-server check-config     # says the version, or what is wrong
+```
+
+With Compose, set `MURMUR_UPDATES`. Without Docker, put
+`updates = "/srv/murmur-updates"` at the top of `config.toml` (it wins over
+the environment). For the next release, copy the new files over; no restart.
+
+* **Who checks what.** The server checks only the form: `update.json` can be
+  read, and each file it names is there with the right size. It doesn't check
+  the signature, and `check-config` says so. The app does, against the key
+  built into it, and it checks the installer's hash as well. A folder that
+  isn't right is skipped with one log line, and apps keep getting the last
+  good release until the server restarts.
+* Apps look at start and once a day. A server that is away, too old, or
+  refuses the key shows nothing; one that is away is asked again each hour.
+* **During a dictation or a meeting** the click downloads and then waits: it
+  installs after the dictation, or when the meeting is recorded, transcribed
+  and summarised. Settings, history, models and saved keys stay.
+* The installer shows its progress and asks nothing. Windows apps installed
+  from the `.msi`, or copied by hand, don't look for updates. Android doesn't
+  yet either.
+* A release without an `update.json` can't be offered (`docs/versioning.md`
+  §8).
+
 ## Safety
 
 * `-p 0.0.0.0:7313:7313` opens the port on every IPv4 address of the
