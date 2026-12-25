@@ -171,7 +171,9 @@ pub fn ask(
             // Not "NONE": an answer from the other parts would hide it.
             return Err(SummaryError::Failed("empty answer".into()));
         }
-        let said = notes.lines().filter(|l| !is_none(&strip_bullet(l)));
+        // The bare word alone: "- Objections: none" is a note.
+        let none = |l: &str| matches!(strip_bullet(l).to_lowercase().trim(), "none" | "none.");
+        let said = notes.lines().filter(|l| !none(l));
         Ok(said.collect::<Vec<_>>().join("\n"))
     })?;
     if text.is_empty() {

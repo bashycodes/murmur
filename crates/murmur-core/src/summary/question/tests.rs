@@ -301,3 +301,27 @@ fn the_longest_question_fits_the_small_context() {
         assert!(tokens + 64 + 500 <= 4096, "{task:?}: ~{tokens} tokens");
     }
 }
+
+/// A note that ends in "none" says something; only the bare word says nothing.
+#[test]
+fn a_note_of_none_is_kept() {
+    struct Notes(Mutex<Vec<String>>);
+    impl Cleaner for Notes {
+        fn clean(&self, p: &CleanPrompt, _: Instant) -> Result<String, CleanError> {
+            let req = p.source.as_ref().unwrap();
+            if req.task == CleanTask::MeetingQuestion {
+                self.0.lock().unwrap().push(req.text.clone());
+                return Ok("Nobody objected.".into());
+            }
+            Ok("- Objections: none\n- None.\n- Dana: nothing\nNONE\n- התנגדויות: אין".into())
+        }
+        fn engine(&self) -> &'static str {
+            "local"
+        }
+    }
+    let f = Arc::new(Notes(Mutex::default()));
+    let t = talk(60, "Me: any objections?");
+    ask(Some(f.clone()), &t, "Any objections?", &with(None, false)).unwrap();
+    let notes = "- Objections: none\n- Dana: nothing\n- התנגדויות: אין";
+    assert_eq!(f.0.lock().unwrap()[0], [notes; 2].join("\n"));
+}
