@@ -115,6 +115,16 @@ additive core fields need no protocol change. The server never sets
   tells the model that each number is one person and "Others" an unclear voice;
   of the names it says nothing. Absent = false; an older server ignores it
   (fixture `client_clean_summary_speakers.json`).
+* A question about a meeting (D229, additive): `task: "question_notes"` (what
+  one part of a long meeting says on the question, or `NONE`) or
+  `"meeting_question"` (the answer, from the transcript or from those notes),
+  each with the user's `question` (text, at most 500 characters) and, as the
+  meeting tasks above, `summary_context` and `numbered_speakers`. The server
+  builds the prompt (`murmur_core::summary::question::build_prompt`); question,
+  text and context are data in it. The answer is plain text in the question's
+  language. The server lists `"meeting_question"` in `hello_ok.features` next
+  to `"clean"`; an older one would clean the text, so clients send a question
+  only to a server that lists it (fixture `client_clean_question.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server
   builds `murmur_core::translate::build_prompt` (clean and translate in one
@@ -174,6 +184,7 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 | `clean.req.text` | ≤ 32 KiB (`MAX_CLEAN_TEXT_BYTES`), else `cleaned{error:"too_large"}` |
 | `clean.req.summary_prompt` | ≤ 1 500 characters (`murmur_core::summary::MAX_PROMPT_CHARS`), else `too_large` |
 | `clean.req.summary_context` | ≤ 1 000 characters (`murmur_core::summary::MAX_CONTEXT_CHARS`), else `too_large` |
+| `clean.req.question` | ≤ 500 characters (`murmur_core::summary::question::MAX_QUESTION_CHARS`), else `too_large` |
 | `clean.req.timeout_ms` | ≤ 120 000, else `too_large`; `0` = the session default |
 | `partial_interval_ms` | raised to at least 100 |
 | `context` | `before`/`selected`/`after`/`app_id`/`url_host` ≤ 8 KiB each; `screen_words` + `file_names` ≤ 1 000 entries, else `too_large` |
