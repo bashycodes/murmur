@@ -23,15 +23,16 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.assistant.Assistant
 import dev.murmur.core.AsrEngine
-import dev.murmur.core.HealthReport
 import dev.murmur.data.AppStyles
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
 import dev.murmur.data.Carousel
-import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevPages
+import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
+import dev.murmur.data.FunctionStatus
+import dev.murmur.data.Functions.Engine
 import dev.murmur.data.LanguageDefault
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.Retention
@@ -53,8 +54,8 @@ import kotlin.math.roundToInt
 /**
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
  * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title):
- *   hub       Engines & functions first (D193: Engines with the Murmur server's state from the router's
- *             health probe; Functions), General (language, theme, Style (opens the Style tab, which opens style
+ *   hub       Engines & functions first (D193: Engines with the set-up engines' names, or what is wrong
+ *             with one in use (D235); Functions), General (language, theme, Style (opens the Style tab, which opens style
  *             per app), Bubble & Carousel, excluded apps, timing), Data & privacy (keep history, learn from my edits, debug log), back up &
  *             restore, Server & diagnostics, About (version, build on tap; source on GitHub).
  *             Warnings sit in a callout at the top.
@@ -81,8 +82,7 @@ class SettingsActivity : Activity() {
     private var status: (() -> Unit)? = null
     /** The Voice page's play-sample player, stopped when the page is left (onPause). */
     private var sampler: SpeechPlayer? = null
-    /** The router's last server health probe (Murmur server row, Speech to text, AI cleanup's Engines). */
-    private var health: HealthReport? = null
+    /** A probe of the saved server runs ([checkServer]). */
     private var checking = false
     private val main = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
@@ -159,38 +159,39 @@ class SettingsActivity : Activity() {
     /** One short "Saved" once a burst of changes (a slider drag) settles. */
     private fun saved() { main.removeCallbacks(showSaved); main.postDelayed(showSaved, SAVED_DELAY_MS) }
 
+    /** The engines whose last check failed, with its error code: the Murmur server's newest probe, the others' Tests. */
+    private fun engineErrors(d: DevSettings): Map<Engine, String> {
+        val now = System.currentTimeMillis()
+        return listOfNotNull(
+            app.serverReport(d)?.takeIf { !it.ok }?.let { Engine.SERVER to it.error.orEmpty() },
+            app.engineTests.error(EnginesActivity.OWN_AI, app.ownAiSetup(d), now)?.let { Engine.OWN_AI to it },
+            app.engineTests.error(OpenRouter.NAME, app.cloudKeys.masked(OpenRouter.ID), now)?.let { Engine.OPENROUTER to it },
+        ).toMap()
+    }
+
     /**
-     * The Murmur server's state: the newer of the shared probe ([MurmurApp.serverHealth]: Test connection,
-     * a server save in Engines) and the router's own health when recent, else one probe of the saved
-     * config (off the main thread; a few bytes over your LAN / VPN). A shared probe shows at once,
-     * also while the router is still reopening after a save.
+     * Refreshes the Murmur server's state for the Engines row ([MurmurApp.serverReport]): one probe of the
+     * saved config when the last one is old (off the main thread; a few bytes over your LAN / VPN).
      */
     private fun checkServer() {
         val d = app.dev.load()
-        // Also when only AI cleanup uses the server (its Engines row shows this state too).
-        val used = d.allowServer || d.cleanupOn(dev.murmur.data.DevSettings.CleanupRoute.SERVER)
+        // Any function counts: Read aloud alone leaves the old switches off.
+        val used = d.allowServer || FunctionStatus.usedBy(d, Engine.SERVER).isNotEmpty()
         if (!used || !d.serverConfigured || checking) return
         val e = d.effective()
-        val shared = app.serverHealth.fresh(e, System.currentTimeMillis())
-        shared?.let { health = it.report }
-        val r = app.engine.router()
-        if (r == null) { refreshServer(); return }
+        val r = app.engine.router() ?: return
         checking = true
-        refreshServer()
         thread(name = "settings-health") {
             // probeSaved reaches the router's config: share it only while that is still the saved one.
-            val p = app.serverHealth.check(e, runCatching { r.routeStatus().health }.getOrNull(), System::currentTimeMillis, r::probeSaved) {
+            app.serverHealth.check(e, runCatching { r.routeStatus().health }.getOrNull(), System::currentTimeMillis, r::probeSaved) {
                 app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), e)
             }
             runOnUiThread {
                 checking = false
-                p?.let { health = it.report }
-                if (alive()) refreshServer()
+                if (alive()) refresh()
             }
         }
     }
-
-    private fun refreshServer() = refresh()
 
     // =====================================================================================
     // Hub (AndroidSettings.dc.html)
@@ -268,10 +269,7 @@ class SettingsActivity : Activity() {
                 theme.setSubtitle(THEMES.first { it.value == s.theme }.title)
                 assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
                 functions.setSubtitle(SettingsSummary.functions(d, app.serverModels(d)))
-                engines.setSubtitle(
-                    "Murmur server: " + SettingsSummary.serverUse(d, health, checking) + "\n" +
-                        SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
-                )
+                engines.setSubtitle(SettingsSummary.engines(d, app.functionsSetup(s), engineErrors(d)))
                 history.setSubtitle(SettingsSummary.keepHistory(s.retention))
                 if (debug.isChecked != app.dev.debugLog) debug.isChecked = app.dev.debugLog
             }

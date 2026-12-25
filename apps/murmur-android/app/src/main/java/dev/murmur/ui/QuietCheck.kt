@@ -73,11 +73,11 @@ class QuietCheck(
 
     /** The AI server's model list for [setup], from a check started at [startedAt] (Test's too). */
     fun ownResult(setup: String, startedAt: Long, m: CustomModels) =
-        tests.record(OWN_AI, setup, m.error == null, CloudText.customModelsLine(m), startedAt, probes::ownSetup)
+        tests.record(OWN_AI, setup, m.error == null, CloudText.customModelsLine(m), m.error, startedAt, probes::ownSetup)
 
     /** OpenRouter's key info for [setup], from a check started at [startedAt] (Test's too). */
     fun keyResult(setup: String, startedAt: Long, k: CloudKeyInfo) =
-        tests.record(OpenRouter.NAME, setup, k.error == null, DevText.keyInfo(k), startedAt) { probes.openRouterSetup().orEmpty() }
+        tests.record(OpenRouter.NAME, setup, k.error == null, DevText.keyInfo(k), k.error, startedAt) { probes.openRouterSetup().orEmpty() }
 
     private fun run(engine: String, changed: () -> Unit, check: () -> Unit) =
         launch { if (tests.quietly(engine) { changed(); check() }) changed() }

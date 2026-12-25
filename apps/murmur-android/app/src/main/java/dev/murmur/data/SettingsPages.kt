@@ -233,45 +233,36 @@ object SettingsSummary {
         listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d, server) }
 
     /**
-     * "Murmur server" row from the router's last health probe ([h], null = none; [checking] while one runs):
-     * "Connected · 41 ms" / "Not reachable" / "Not set up" / "Off".
+     * Settings hub "Engines" row (D235): the set-up engines' names ("Murmur server · OpenRouter"; none: "This phone").
+     * With a problem in one that a function uses, only that ("Murmur server: not reachable"; the first, in the Engines
+     * page's order). [errors]: the engines whose last check failed, with its code.
      */
-    fun server(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String = when {
-        !d.serverConfigured -> "Not set up"
-        !d.allowServer -> "Off · ${d.host}"
-        h == null -> if (checking) "Checking…" else "Not checked yet"
-        h.ok -> "Connected" + (h.rttMs?.let { " · ${it.median} ms" } ?: "")
-        h.error == dev.murmur.core.Lockout.CODE -> dev.murmur.core.Lockout.text(h)
-        else -> "Not reachable"
+    fun engines(d: DevSettings, setup: Functions.Setup, errors: Map<Functions.Engine, String> = emptyMap()): String {
+        val engines = listOf(Functions.Engine.SERVER, Functions.Engine.OWN_AI, Functions.Engine.OPENROUTER)
+        return engines.firstNotNullOfOrNull { e -> problem(d, setup, e, errors[e])?.let { "${e.label}: $it" } }
+            ?: engines.filter { EngineStatus.setUp(d, it, setup.openRouterKey) }.joinToString(" · ") { it.label }
+                .ifEmpty { Functions.Engine.DEVICE.label }
     }
 
-    /** Settings hub Engines row: what uses the Murmur server, then its state ("Used by Read aloud · Connected · 41 ms"), never the old "Off". */
-    fun serverUse(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
-        if (!d.serverConfigured) "Not set up"
-        else FunctionStatus.usage(d, Functions.Engine.SERVER) + " · " + server(d.copy(allowServer = true), h, checking)
-
-    /**
-     * D98: Speech to text's "Murmur server" engine row: [server], then the server's speech models once
-     * connected ("Connected · 41 ms · Parakeet · Hebrew: Zipformer"). An older server names none: [server] as is.
-     */
-    fun serverEngine(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
-        withModel(server(d, h, checking), h.serverModelNames().speechLabel())
+    /** What keeps [e] from running a function that is on it, in a word or two; null = nothing known. */
+    private fun problem(d: DevSettings, setup: Functions.Setup, e: Functions.Engine, error: String?): String? {
+        val noKey = if (e == Functions.Engine.SERVER) d.token.isBlank() else e == Functions.Engine.OWN_AI && !setup.ownAiKey
+        val fns = FunctionStatus.usedBy(d, e)
+        return when {
+            fns.isEmpty() -> null
+            // The Murmur server with an address lacks only the key Read aloud needs; OpenRouter is only a key.
+            fns.any { Functions.missing(d, setup, it, e) != null } ->
+                if (e == Functions.Engine.OPENROUTER || (e == Functions.Engine.SERVER && d.serverConfigured)) "no key" else "not set up"
+            // The saved key is another AI server's (D228).
+            e == Functions.Engine.OWN_AI && CloudPage.keyElsewhere(d, setup.ownAiKey) != null -> "no key"
+            error == "auth_failed" && noKey -> "no key"
+            else -> error?.let(EngineStatus::short)
+        }
+    }
 
     /** OpenRouter's own line (Engines › OpenRouter › Models & limits): "OpenRouter · key saved · $0.42 this month". */
     fun openRouter(hasKey: Boolean, usage: CloudUsage) =
         "${OpenRouter.NAME} · ${if (hasKey) "key saved" else "no key"} · ${CloudText.usd(usage.budgetCostUsd)} this month"
-
-    /**
-     * The cloud line of Settings › Engines, named by AI cleanup's cloud engine (usage counted on this phone only):
-     * "OpenRouter · key saved · $0.42 this month" (OpenRouter's spend, what the budget counts) or
-     * "LiteLLM · 10.0.0.5 · $4.00 this month" (the proxy's reported cost, once it reported one).
-     */
-    fun cloud(d: DevSettings, hasKey: Boolean, usage: CloudUsage): String {
-        val c = d.cloud
-        if (!c.customProvider) return openRouter(hasKey, usage)
-        if (c.customNotSetUp) return "${LiteLLM.NAME} · not set up"
-        return "${LiteLLM.NAME} · ${c.customCleanup.host}" + if (usage.customCostUsd > 0) " · ${CloudText.usd(usage.customCostUsd)} this month" else ""
-    }
 
     /** "This phone" engine line: the on-device engine that runs ("Parakeet · works offline"). */
     fun phoneEngine(s: Settings, whisper: String?, parakeet: String?): String = when {

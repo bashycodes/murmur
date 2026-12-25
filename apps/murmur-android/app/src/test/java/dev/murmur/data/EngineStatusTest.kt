@@ -59,6 +59,20 @@ class EngineStatusTest {
         assertEquals("a known result wins over Checking", Badge.ERROR, EngineStatus.of(true, false, checking = true))
     }
 
+    /** D235: Settings' Engines row, which checks only the Murmur server itself. */
+    @Test fun aFailuresCodeCountsWhileItIsRecent() {
+        val t = EngineStatus.Tests()
+        assertNull("never checked", t.error("own", "a", 1_000))
+        t.record("own", "a", false, "Failed: key rejected", "auth_failed", atMs = 1_000)
+        assertEquals("auth_failed", t.error("own", "a", 1_000 + EngineStatus.CHECK_MAX_AGE_MS))
+        assertNull("it may work again by now", t.error("own", "a", 1_001 + EngineStatus.CHECK_MAX_AGE_MS))
+        assertNull("of another setup", t.error("own", "b", 1_000))
+        t.record("own", "a", false, atMs = 2_000)
+        assertEquals("a failure without a code is still one", "", t.error("own", "a", 2_000))
+        t.record("own", "a", true, atMs = 3_000)
+        assertNull(t.error("own", "a", 3_000))
+    }
+
     @Test fun oneQuietCheckPerEngineAtATime() {
         val t = EngineStatus.Tests()
         var inner = true

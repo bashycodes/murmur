@@ -35,10 +35,6 @@ object FunctionStatus {
     /** The functions that run on [e], in page order. */
     fun usedBy(d: DevSettings, e: Engine): List<Fn> = Fn.entries.filter { engine(d, it) == e }
 
-    /** An engine row's usage: "Used by Read aloud" / "Not used". */
-    fun usage(d: DevSettings, e: Engine): String =
-        usedBy(d, e).let { fs -> if (fs.isEmpty()) "Not used" else "Used by " + Prose.list(fs.map { it.title }) }
-
     private fun where(e: Engine): String? = when (e) {
         Engine.DEVICE -> "on this phone"
         Engine.SERVER -> "on the Murmur server"

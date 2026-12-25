@@ -4,8 +4,8 @@ import dev.murmur.core.HealthReport
 
 /**
  * The process's last server health probe (one per app, [dev.murmur.MurmurApp.serverHealth]):
- * Server → Test connection and the probe after Save record it, the Settings pages read it, so
- * a test that just passed shows as "Connected · N ms" on return instead of "Not checked yet".
+ * Test connection, the probe after Save and Settings' own check record it, every page reads it, so
+ * they agree on the server's state.
  *
  * A probe counts only for the server it reached: host, port, TLS, pin and token must match the
  * settings asked about, so testing unsaved values never colours the saved server's row.
@@ -20,13 +20,6 @@ class ServerHealth {
 
     /** [d] = the effective settings of the server that was probed. */
     fun record(d: DevSettings, h: HealthReport, nowMs: Long) { last = Entry(key(d), Probe(h, nowMs)) }
-
-    /**
-     * The recorded probe of the server [d] names, when younger than [maxAgeMs]; else null. D112: a
-     * lockout (`throttled`) stays fresh for the server's whole wait, so no page re-probes inside it.
-     */
-    fun fresh(d: DevSettings, nowMs: Long, maxAgeMs: Long = MAX_AGE_MS): Probe? =
-        last?.takeIf { it.key == key(d) && isFresh(it.probe.atMs, nowMs, maxAge(it.probe.report, maxAgeMs)) }?.probe
 
     /**
      * The newest known state of the server [d] names, whatever its age: this process's recorded probe
@@ -48,7 +41,7 @@ class ServerHealth {
     }
 
     companion object {
-        /** A probe younger than this is shown as is (else the Settings page probes once). */
+        /** A probe younger than this is not repeated ([needsProbe]). */
         const val MAX_AGE_MS = 60_000L
 
         /** [a] and [b] reach the same server (the fields a probe depends on). */

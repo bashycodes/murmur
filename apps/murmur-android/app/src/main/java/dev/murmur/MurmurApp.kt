@@ -1,5 +1,6 @@
 package dev.murmur
 
+import dev.murmur.core.HealthReport
 import dev.murmur.core.ServerModelNames
 import dev.murmur.data.serverModelNames
 import dev.murmur.admin.TeamDictionary
@@ -413,6 +414,13 @@ class MurmurApp : Application() {
         val st = engine.router()?.cleanupStatus()
         return serverHealth.latest(d.effective(), null)?.report.serverModelNames(st?.serverLlmModel)
     }
+
+    /** The newest probe of the saved server: a Test of other values never counts for it. */
+    fun serverReport(d: DevSettings): HealthReport? =
+        serverHealth.latest(d.effective(), engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
+
+    /** What can be seen of the AI server's saved setup (a masked key at most): a Test counts for it ([engineTests]). */
+    fun ownAiSetup(d: DevSettings) = d.cloud.customCleanup.baseUrl + "|" + cloudKeys.masked(LiteLLM.ID)
 
     fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
         openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
