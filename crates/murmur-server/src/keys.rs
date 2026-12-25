@@ -253,8 +253,9 @@ impl KeyStore {
             Some(_) => Some(lock_file(dir)?),
             None => None,
         };
-        let existing = read_json::<KeysFile>(&path)?;
+        // In this order, as in `refresh`: a change in between is read again.
         let st = stamp(&path);
+        let existing = read_json::<KeysFile>(&path)?;
         let mut keys = existing.unwrap_or(KeysFile {
             version: FORMAT_VERSION,
             ..Default::default()
