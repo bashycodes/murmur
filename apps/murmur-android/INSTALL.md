@@ -2,8 +2,9 @@
 
 Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
 model on the phone, with your own `murmur-server` (your LAN or a VPN, falling back to the phone's
-model), or, opt-in, with a cloud provider. Its only network permission is INTERNET, used only
-for the server address you enter and a cloud provider you turn on yourself.
+model), or, opt-in, with a cloud provider. It uses the internet only for the server address you
+enter and a cloud provider you turn on yourself. It can also see whether the phone is on mobile
+data, to ask before an app update uses it.
 
 Older releases also had `local` (no network) and `remote` (server only) APKs; they are retired.
 Installing this APK over either one is an in-place update that keeps settings, dictionary and
@@ -225,7 +226,8 @@ tools/check_native_so.sh app/build/outputs/apk/debug/app-debug.apk
 
 `--no-parakeet` / `--no-llm` build smaller libraries. The output is
 `app/build/outputs/apk/debug/app-debug.apk`, debug-signed. The build fails if the merged
-manifest asks for any network permission but INTERNET (`verifyDebugOnlyInternetPermission`).
+manifest asks for any network permission but INTERNET and ACCESS_NETWORK_STATE
+(`verifyDebugOnlyInternetPermission`).
 `check_native_so.sh` also requires the cloud STT client in the native library (D18).
 
 If you skip `build-native.sh`, the APK still installs, but the *Server & diagnostics* page's *Native engine* row
@@ -277,6 +279,12 @@ Do one of these:
 
 Coming from a retired `local` or `remote` APK: install this one over it (same signature).
 Settings, dictionary, history and the developer settings survive.
+
+**Later versions** can come from your Murmur server, if its admin offers them
+(`docs/server-setup.md` "Offer app updates"). Home then says "Update available" with the version
+and what it adds; tap *Update*. The first time, Android opens the page where you turn on *Allow
+from this source* for Murmur. Go back, and Android asks before it installs. Say yes, then open
+Murmur again.
 
 Updating keeps your data. Uninstalling deletes the imported model, the dictionary and the
 history.
