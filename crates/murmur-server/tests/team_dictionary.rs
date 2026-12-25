@@ -7,6 +7,7 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use common::*;
 use murmur_protocol::admin::{code, AdminError, CreatedKey};
@@ -293,6 +294,47 @@ async fn the_list_survives_a_restart_in_the_state_dir() {
     let r = get(s.addr(), Some(TOKEN), None).await;
     assert_eq!(list(&r), vec![e("Velloria", Some("Velloria Inc"))]);
     assert_eq!(r.etag, Some(tag), "same list, same etag across a restart");
+    s.kill();
+}
+
+/// While edits wait for a slow disk, the apps still get the list, more of them
+/// than the server has threads, and a running dictation its text. Both edits
+/// then land.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_save_holds_up_no_reader_and_no_dictation() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = mock_cfg("hello");
+    c.state_dir = Some(d.path().join("state"));
+    let s = start(c).await;
+    let a = s.addr();
+    let before = add(a, TOKEN, "Quillon", None).await;
+    let mut running = session(a).await;
+    begin(&mut running, 1).await;
+
+    let let_go = stuck_saves(d.path());
+    let edits = ["Velloria", "Brixwell"].map(|w| tokio::spawn(add(a, TOKEN, w, None)));
+    // Nothing outside the server shows that an edit has come to its save.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let reads = (0..4).map(|_| get(a, Some(TOKEN), None));
+    for r in futures_util::future::join_all(reads).await {
+        assert_eq!((r.status, &r.etag), (200, &before.etag));
+        assert_eq!(list(&r), vec![e("Quillon", None)]);
+    }
+    send_audio(&mut running, &speech(300)).await;
+    finish(&mut running, 1).await;
+    assert!(edits.iter().all(|e| !e.is_finished()), "both still wait");
+    let sent = let_go.send(());
+    sent.expect("the list and the text before the lock let go");
+
+    let mut last = None;
+    for r in edits {
+        let r = r.await.unwrap();
+        assert_eq!(r.status, 200, "{}", r.body);
+        last = last.or((list(&r).len() == 3).then_some(r));
+    }
+    let last = last.expect("the later edit kept the other one");
+    let now = get(a, Some(TOKEN), None).await;
+    assert_eq!((now.etag, now.body), (last.etag, last.body));
     s.kill();
 }
 

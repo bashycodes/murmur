@@ -2,11 +2,13 @@
 #![allow(dead_code)]
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use murmur_core::config::{AsrBackend, ModelConfig};
+use murmur_core::config::{AsrBackend, ModelConfig, SessionConfig};
 use murmur_protocol::{ClientMsg, Hello, HelloOk, ServerMsg};
+use murmur_server::keys::LOCK_FILE;
 use murmur_server::{Config, ServerHandle};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -164,6 +166,40 @@ pub async fn session(addr: SocketAddr) -> Ws {
     let mut ws = connect(addr, Some(TOKEN)).await.unwrap();
     hello(&mut ws).await;
     ws
+}
+
+/// Makes every save of the keys and of the team dictionary wait, as a slow disk
+/// or another process does, until something is sent. Lets go by itself after a
+/// while: a server that waits on its async threads stops this test's timers too.
+pub fn stuck_saves(dir: &Path) -> std::sync::mpsc::Sender<()> {
+    let lock = std::fs::File::create(dir.join("state").join(LOCK_FILE)).unwrap();
+    lock.lock().unwrap();
+    let (let_go, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = asked.recv_timeout(murmur_server::keys::RECHECK * 5);
+        drop(lock);
+    });
+    let_go
+}
+
+pub async fn begin(ws: &mut Ws, sid: u64) {
+    let config = SessionConfig::default();
+    send(ws, &ClientMsg::Start { sid, config }).await;
+    assert!(matches!(recv(ws).await, Some(ServerMsg::Started { .. })));
+}
+
+pub async fn dictate(ws: &mut Ws, sid: u64, ms: usize) {
+    begin(ws, sid).await;
+    send_audio(ws, &speech(ms)).await;
+    finish(ws, sid).await;
+}
+
+pub async fn finish(ws: &mut Ws, sid: u64) {
+    send(ws, &ClientMsg::Commit { sid }).await;
+    match recv_final(ws).await {
+        Some(ServerMsg::Result { sid: got, .. }) => assert_eq!(got, sid),
+        other => panic!("expected a result, got {other:?}"),
+    }
 }
 
 /// Plain HTTP GET; returns (status, body).
