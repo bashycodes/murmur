@@ -96,9 +96,10 @@ pub fn clean(req: &murmur_core::cleanup::CleanRequest) -> Result<(), String> {
             murmur_protocol::MAX_CLEAN_TEXT_BYTES
         ));
     }
-    // D216, D221: they must fit the LLM's context next to the text.
+    // D216, D221, D229: they must fit the LLM's context next to the text.
     murmur_core::summary::check_prompt(req.summary_prompt.as_deref().unwrap_or_default())?;
     murmur_core::summary::check_context(req.summary_context.as_deref().unwrap_or_default())?;
+    murmur_core::summary::question::check(req.question.as_deref().unwrap_or_default())?;
     if req.timeout_ms > MAX_LLM_TIMEOUT_MS {
         return Err(format!(
             "timeout_ms over the server limit of {MAX_LLM_TIMEOUT_MS}"
@@ -224,6 +225,11 @@ mod tests {
         r.summary_context.as_mut().unwrap().push('x');
         assert!(clean(&r).is_err());
         r.summary_context = None;
+        r.question = Some("x".repeat(murmur_core::summary::question::MAX_QUESTION_CHARS));
+        assert!(clean(&r).is_ok());
+        r.question.as_mut().unwrap().push('x');
+        assert!(clean(&r).is_err());
+        r.question = None;
         r.ctx.before = "x".repeat(MAX_CONTEXT_TEXT_BYTES + 1);
         assert!(clean(&r).is_err());
     }
