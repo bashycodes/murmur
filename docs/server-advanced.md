@@ -476,9 +476,17 @@ max_age_h = 72   # older ones deleted (default 72)
 # dir = "/var/lib/murmur-server/debug"   # default: <state dir>/debug
 ```
 
-* State dir: `$STATE_DIRECTORY` (the system unit's `StateDirectory=`, i.e.
+* State dir: `state_dir` in the config or `--state-dir`, else
+  `$STATE_DIRECTORY` (the system unit's `StateDirectory=`, i.e.
   `/var/lib/murmur-server`), else `$XDG_STATE_HOME/murmur-server`, else
   `~/.local/state/murmur-server` (user install).
+* Up to 2.6.3 the recordings ignored `state_dir` and went to the `debug` folder
+  in the default state dir. While capture is on, with `state_dir` and without
+  `[debug] dir`, the server still deletes the ones there that are older than
+  `max_age_h`, and names the folder in its startup log. That folder can belong
+  to another server, whose recordings then go after this server's `max_age_h`
+  too; give this one its own `[debug] dir` to prevent that. In every other
+  case nothing deletes them: delete that folder yourself.
 * Layout, same as the phone's `files/debug/`:
   `debug/audio/<ts>.wav` (16 kHz mono PCM16, every sample the client sent,
   named by the session start in UTC with colons as dashes, e.g.
@@ -497,7 +505,8 @@ max_age_h = 72   # older ones deleted (default 72)
   `dir` absolute) and prints the capture directory when it is on. Startup
   logs a warning while it is on.
 * To stop: set `capture = false` and restart; delete the `debug` folder to
-  remove what was kept.
+  remove what was kept, and the one in the default state dir if an older
+  version recorded there.
 
 ## 10. Model library (serve models to the apps, D40)
 

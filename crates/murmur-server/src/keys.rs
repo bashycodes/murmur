@@ -22,13 +22,13 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
+//! [`KeyStore::is_ending`], [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
 //! [`KeyStore::revoke_signed_in`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, TryLockError};
+use std::sync::{Mutex, RwLock, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -49,9 +49,10 @@ const FORMAT_VERSION: u32 = 1;
 pub const MAX_SIGNED_IN: usize = 1000;
 /// How often an open connection asks whether its key still works (D227).
 pub const RECHECK: Duration = Duration::from_secs(2);
-/// How soon it asks again when the store was busy ([`KeyStore::is_active`]).
-/// Connections opened together ask at the same moment and keep each other
-/// out, so waiting for the next [`RECHECK`] could go wrong every time.
+/// How soon to ask again when the store was busy ([`KeyStore::is_active`],
+/// [`KeyStore::settled`]). Connections opened together ask at the same moment
+/// and keep each other out, so waiting for the next [`RECHECK`] could go wrong
+/// every time.
 pub const RECHECK_BUSY: Duration = Duration::from_millis(100);
 
 /// One key record as stored in `keys.json`.
@@ -231,7 +232,12 @@ struct Inner {
 /// ([`KeyStore::in_memory`], for in-process servers and tests).
 pub struct KeyStore {
     dir: Option<PathBuf>,
+    /// Never held while a file is written: the async threads wait for it.
     inner: Mutex<Inner>,
+    /// Held while a change that ends a secret is saved ([`KeyStore::settled`]).
+    ending: RwLock<()>,
+    /// One [`KeyStore::flush`] at a time: an older copy must not land last.
+    flushing: Mutex<()>,
 }
 
 impl KeyStore {
@@ -247,8 +253,9 @@ impl KeyStore {
             Some(_) => Some(lock_file(dir)?),
             None => None,
         };
-        let existing = read_json::<KeysFile>(&path)?;
+        // In this order, as in `refresh`: a change in between is read again.
         let st = stamp(&path);
+        let existing = read_json::<KeysFile>(&path)?;
         let mut keys = existing.unwrap_or(KeysFile {
             version: FORMAT_VERSION,
             ..Default::default()
@@ -273,11 +280,12 @@ impl KeyStore {
                 dirty: false,
                 unreadable: false,
             }),
+            ending: RwLock::default(),
+            flushing: Mutex::default(),
         };
         if changed {
-            let mut g = s.lock();
-            let keys = g.keys.clone();
-            s.save_keys(&mut g, keys)?;
+            let keys = s.lock().keys.clone();
+            s.save_keys(&path, keys)?;
         }
         Ok(s)
     }
@@ -298,6 +306,8 @@ impl KeyStore {
                 dirty: false,
                 unreadable: false,
             }),
+            ending: RwLock::default(),
+            flushing: Mutex::default(),
         }
     }
 
@@ -312,24 +322,47 @@ impl KeyStore {
 
     /// Run a read-modify-write of `keys.json`: under the writers' file
     /// lock, re-read the file (whatever its stamp says), apply `f`, save
-    /// when `f` succeeds. This store changes only once the file has. In
-    /// memory there is no file and no lock.
+    /// when `f` succeeds. This store changes only once the file has, and
+    /// goes on answering until then. In memory there is no file and no lock.
     fn write_locked<T>(
         &self,
         f: impl FnOnce(&mut KeysFile) -> Result<T, KeyError>,
     ) -> Result<T, KeyError> {
-        let mut g = self.lock();
-        let (_lock, mut keys) = match &self.dir {
-            Some(d) => {
-                let l = lock_file(d).map_err(KeyError::Io)?;
-                let keys = read_json::<KeysFile>(&d.join(KEYS_FILE)).map_err(KeyError::Io)?;
-                (Some(l), keys.unwrap_or_default())
-            }
-            None => (None, g.keys.clone()),
+        let Some(dir) = &self.dir else {
+            let mut g = self.lock();
+            let mut keys = g.keys.clone();
+            let r = f(&mut keys)?;
+            g.keys = keys;
+            return Ok(r);
         };
+        let path = dir.join(KEYS_FILE);
+        let _lock = lock_file(dir).map_err(KeyError::Io)?;
+        let keys = read_json::<KeysFile>(&path).map_err(KeyError::Io)?;
+        let mut keys = keys.unwrap_or_default();
         let r = f(&mut keys)?;
-        self.save_keys(&mut g, keys).map_err(KeyError::Io)?;
+        self.save_keys(&path, keys).map_err(KeyError::Io)?;
         Ok(r)
+    }
+
+    /// Take before [`Self::write_locked`] when the change ends a secret.
+    fn end_a_secret(&self) -> std::sync::RwLockWriteGuard<'_, ()> {
+        self.ending.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Is a change that ends a secret being saved? Until it is, nobody can say
+    /// whether a key that works now still does: accepted, it could be one just
+    /// revoked; refused, the change could still fail. Ask before
+    /// [`Self::authenticate`], then wait ([`Self::settled`]) and look again.
+    pub fn is_ending(&self) -> bool {
+        matches!(self.ending.try_read(), Err(TryLockError::WouldBlock))
+    }
+
+    /// Wait until [`Self::is_ending`] says no. Takes no thread, as on a slow
+    /// disk many new connections may wait here for long.
+    pub async fn settled(&self) {
+        while self.is_ending() {
+            tokio::time::sleep(RECHECK_BUSY).await;
+        }
     }
 
     /// Pick up changes another process (the CLI) made to `keys.json`.
@@ -394,8 +427,8 @@ impl KeyStore {
     /// Does this key still work? For a connection that is already open
     /// (D227): not a use of the key. Costs a `stat` and a look through the
     /// ids; the file is read only when it changed. Never waits: `None` while
-    /// the store is busy (saving, or waiting for another process's lock),
-    /// because every open connection asks on the async threads.
+    /// somebody else is in the store, because every open connection asks on
+    /// the async threads.
     pub fn is_active(&self, id: &str) -> Option<bool> {
         let mut g = match self.inner.try_lock() {
             Ok(g) => g,
@@ -485,6 +518,10 @@ impl KeyStore {
         let secret = crate::config::gen_token();
         let hash = sha256_hex(&secret);
         let mut dropped = None;
+        // shortcut: a new device ends no secret, but only `keys.json` under its
+        // lock says which it is. Tell them apart when sign-ins on a very slow
+        // disk keep new connections waiting.
+        let _ending = self.end_a_secret();
         let key = self.write_locked(|keys| {
             let mut active = keys.keys.iter_mut().filter(|k| k.active() && !k.admin);
             if let Some(k) = active.find(|k| k.device == device) {
@@ -549,6 +586,7 @@ impl KeyStore {
     /// Revoke every key [`Key::active_sign_in`] at the time of the write, and say
     /// how many that were. Open connections close as in [`KeyStore::revoke`].
     pub fn revoke_signed_in(&self) -> Result<usize, KeyError> {
+        let _ending = self.end_a_secret();
         self.write_locked(|keys| {
             let mut n = 0;
             for k in keys.keys.iter_mut().filter(|k| k.active_sign_in()) {
@@ -565,6 +603,7 @@ impl KeyStore {
         find: impl FnOnce(&[Key]) -> Option<usize>,
         not_found: impl FnOnce() -> String,
     ) -> Result<KeyRef, KeyError> {
+        let _ending = self.end_a_secret();
         self.write_locked(|keys| {
             let i = find(&keys.keys).ok_or_else(|| KeyError::NotFound(not_found()))?;
             let k = &keys.keys[i];
@@ -604,25 +643,31 @@ impl KeyStore {
     /// Write the usage counters if they changed (no-op in memory).
     pub fn flush(&self) -> Result<(), String> {
         let Some(dir) = &self.dir else { return Ok(()) };
+        let _flushing = self.flushing.lock().unwrap_or_else(|e| e.into_inner());
         let mut g = self.lock();
-        if !g.dirty {
+        if !std::mem::take(&mut g.dirty) {
             return Ok(());
         }
         let f = UsageFile {
             version: FORMAT_VERSION,
             usage: g.usage.clone(),
         };
-        write_json(&dir.join(USAGE_FILE), &f)?;
-        g.dirty = false;
-        Ok(())
+        drop(g);
+        let r = write_json(&dir.join(USAGE_FILE), &f);
+        if r.is_err() {
+            self.lock().dirty = true;
+        }
+        r
     }
 
-    fn save_keys(&self, g: &mut Inner, mut keys: KeysFile) -> Result<(), String> {
+    /// Write `keys` to `path`, then take them over. Under the file lock, so
+    /// that no other writer's list comes between the two.
+    fn save_keys(&self, path: &Path, mut keys: KeysFile) -> Result<(), String> {
         keys.version = FORMAT_VERSION;
-        if let Some(path) = self.keys_path() {
-            write_json(&path, &keys)?;
-            g.stamp = stamp(&path);
-        }
+        write_json(path, &keys)?;
+        let st = stamp(path);
+        let mut g = self.lock();
+        g.stamp = st;
         g.keys = keys;
         Ok(())
     }
@@ -1128,6 +1173,44 @@ mod tests {
         assert!(u.last_connected.is_some());
     }
 
+    /// They are saved every 30 s: on a slow disk nobody may wait for that, and
+    /// what is counted meanwhile, or after a failed save, is saved later.
+    #[test]
+    fn saving_the_counters_holds_up_nobody_and_loses_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let s = KeyStore::open(d.path(), Some(TOKEN)).unwrap();
+        let id = s.list()[0].key.id.clone();
+        let file = d.path().join(USAGE_FILE);
+        let mut counted = 0;
+        // The store answers and the file isn't there yet: a short moment, so
+        // more than one try.
+        let answered = (0..20).any(|_| {
+            let _ = std::fs::remove_file(&file);
+            s.record_dictation(&id, 1);
+            counted += 1;
+            std::thread::scope(|t| {
+                let save = t.spawn(|| s.flush().unwrap());
+                let mut free = false;
+                while !free && !save.is_finished() {
+                    free = s.inner.try_lock().is_ok_and(|g| !g.dirty) && !file.exists();
+                }
+                if free {
+                    s.record_dictation(&id, 1);
+                    counted += 1;
+                }
+                free
+            })
+        });
+        assert!(answered, "the store was locked during every save");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(s.flush().is_err(), "a folder is in the way");
+        std::fs::remove_dir(&file).unwrap();
+        s.flush().unwrap();
+        let saved = KeyStore::open(d.path(), None).unwrap();
+        assert_eq!(saved.list()[0].usage.dictations, counted);
+    }
+
     #[test]
     fn authenticate_connects_but_does_not_use() {
         let s = KeyStore::in_memory(TOKEN);
@@ -1234,15 +1317,18 @@ mod tests {
 
     #[test]
     fn concurrent_writers_lose_nothing() {
-        // Several stores on one dir (the server and CLI runs), each adding
-        // keys from its own thread: every add must survive.
+        // Several stores on one dir (the server and CLI runs), and several
+        // threads on one store (the admin API), all adding keys: every add
+        // must survive.
         let d = tempfile::tempdir().unwrap();
-        KeyStore::open(d.path(), Some(TOKEN)).unwrap();
+        let server = std::sync::Arc::new(KeyStore::open(d.path(), Some(TOKEN)).unwrap());
         let threads: Vec<_> = (0..4)
             .map(|t| {
-                let dir = d.path().to_path_buf();
+                let s = match t {
+                    0 | 1 => server.clone(),
+                    _ => KeyStore::open(d.path(), None).unwrap().into(),
+                };
                 std::thread::spawn(move || {
-                    let s = KeyStore::open(&dir, None).unwrap();
                     for i in 0..10 {
                         s.add(&format!("k{t}-{i}"), false).unwrap();
                     }
@@ -1252,6 +1338,7 @@ mod tests {
         for t in threads {
             t.join().unwrap();
         }
+        assert_eq!(server.active(), 41);
         let s = KeyStore::open(d.path(), Some(TOKEN)).unwrap();
         assert_eq!(s.active(), 41);
         // A store whose cached copy is stale still writes on top of the
