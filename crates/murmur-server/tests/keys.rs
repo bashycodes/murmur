@@ -5,7 +5,7 @@
 mod common;
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use common::*;
@@ -13,26 +13,7 @@ use futures_util::{SinkExt, StreamExt};
 use murmur_core::config::SessionConfig;
 use murmur_protocol::{ClientMsg, ServerMsg};
 use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, OWNER, USAGE_FILE};
-use murmur_server::Config;
 use tokio_tungstenite::tungstenite::Message;
-
-/// A config as an upgraded install has it: `token_file` + a state dir.
-fn file_cfg(dir: &Path) -> Config {
-    let token = dir.join("token");
-    if !token.exists() {
-        std::fs::write(&token, format!("{TOKEN}\n")).unwrap();
-    }
-    let mut c = mock_cfg("hello");
-    c.token = None;
-    c.token_file = Some(token);
-    c.state_dir = Some(dir.join("state"));
-    c
-}
-
-/// The CLI is another process with its own store on the same directory.
-fn cli(dir: &Path) -> KeyStore {
-    KeyStore::open(&dir.join("state"), None).unwrap()
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn old_token_becomes_admin_owner_and_unchanged_client_connects() {
@@ -358,37 +339,6 @@ async fn keys_file_without_token_file_is_enough() {
     s.kill();
 }
 
-/// `config.toml` for the CLI, on the files of [`file_cfg`].
-fn write_config(dir: &Path) {
-    let (token, state) = (dir.join("token"), dir.join("state"));
-    std::fs::write(&token, format!("{TOKEN}\n")).unwrap();
-    std::fs::write(
-        dir.join("config.toml"),
-        format!("bind = [\"127.0.0.1:0\"]\ntoken_file = {token:?}\nstate_dir = {state:?}\n"),
-    )
-    .unwrap();
-}
-
-fn run(dir: &Path, args: &[&str]) -> (bool, String, String) {
-    run_with(dir, args, Stdio::null())
-}
-
-fn run_with(dir: &Path, args: &[&str], stdin: Stdio) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_murmur-server"))
-        .args(["--config"])
-        .arg(dir.join("config.toml"))
-        .args(args)
-        .env_remove("STATE_DIRECTORY")
-        .stdin(stdin)
-        .output()
-        .unwrap();
-    (
-        out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
-}
-
 #[test]
 fn keys_cli_add_list_revoke() {
     let d = tempfile::tempdir().unwrap();
@@ -514,37 +464,6 @@ async fn revoking_the_sign_in_keys_leaves_every_other_key() {
     s.kill();
 }
 
-/// `keys revoke --sign-in-keys` on a terminal, which `script` makes. Types
-/// `reply` once the question is there and `meanwhile` is done.
-#[cfg(target_os = "linux")]
-fn on_a_terminal(dir: &Path, reply: &str, meanwhile: impl FnOnce()) -> (bool, String) {
-    use std::io::{Read, Write};
-    let bin = env!("CARGO_BIN_EXE_murmur-server");
-    let config = dir.join("config.toml");
-    let line = format!("{bin:?} --config {config:?} {}", REVOKE_SIGNED_IN.join(" "));
-    let mut child = Command::new("timeout")
-        .args(["30", "script", "-qec", &line, "/dev/null"])
-        .env("SHELL", "/bin/sh")
-        .env_remove("STATE_DIRECTORY")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut out = child.stdout.take().unwrap();
-    let mut seen = String::new();
-    while !seen.contains("[y/N]") {
-        let mut b = [0; 256];
-        let n = out.read(&mut b).unwrap();
-        assert!(n > 0, "it never asked: {seen}");
-        seen += &String::from_utf8_lossy(&b[..n]);
-    }
-    meanwhile();
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(reply.as_bytes()).unwrap();
-    out.read_to_string(&mut seen).unwrap();
-    (child.wait().unwrap().success(), seen)
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn on_a_terminal_it_asks_first_and_counts_at_the_write() {
@@ -552,12 +471,14 @@ fn on_a_terminal_it_asks_first_and_counts_at_the_write() {
     write_config(d.path());
     let first = sign_in(d.path(), 1);
     for no in ["\n", "n\n", "yep\n"] {
-        let (ok, out) = on_a_terminal(d.path(), no, || {});
+        let (ok, out) = on_a_terminal(d.path(), &REVOKE_SIGNED_IN, no, || {});
         assert!(!ok && out.contains("nothing revoked"), "{out}");
     }
     assert!(cli(d.path()).authenticate(&first).is_some());
     let mut late = String::new();
-    let (ok, out) = on_a_terminal(d.path(), "y\n", || late = sign_in(d.path(), 2));
+    let (ok, out) = on_a_terminal(d.path(), &REVOKE_SIGNED_IN, "y\n", || {
+        late = sign_in(d.path(), 2)
+    });
     assert!(ok && out.contains("active sign-in keys: 1 "), "{out}");
     assert!(out.contains("revoked sign-in keys: 2 "), "{out}");
     let keys = cli(d.path());
