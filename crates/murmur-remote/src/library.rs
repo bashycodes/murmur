@@ -464,7 +464,7 @@ pub(crate) fn net(m: impl Into<String>) -> LibraryError {
     LibraryError::new(ErrorKind::Network, m)
 }
 
-fn io_err(what: &str, e: std::io::Error) -> LibraryError {
+pub(crate) fn io_err(what: &str, e: std::io::Error) -> LibraryError {
     LibraryError::new(ErrorKind::Io, format!("could not {what}: {e}"))
 }
 
@@ -532,7 +532,7 @@ fn parse_list(body: &[u8]) -> serde_json::Result<ModelList> {
     })
 }
 
-fn hex(d: &[u8]) -> String {
+pub(crate) fn hex(d: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 

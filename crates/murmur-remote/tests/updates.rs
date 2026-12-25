@@ -9,14 +9,15 @@ use std::process::Command;
 
 use murmur_core::config::{AsrBackend, ModelConfig};
 use murmur_protocol::library::LibraryFile;
-use murmur_protocol::updates::{SignedUpdate, WINDOWS_X64};
+use murmur_protocol::updates::{SignedUpdate, ANDROID_ARM64, WINDOWS_X64};
 use murmur_remote::library::{ErrorKind, LibraryClient};
-use murmur_remote::updates::{verify, UpdateKey};
+use murmur_remote::updates::{newer, verify, UpdateKey};
 use murmur_router::ServerConfig;
 use murmur_server::Config;
 
 const TOKEN: &str = "test-token-0123456789abcdef";
 const SETUP: &str = "Murmur_9.1.0_x64-setup_hybrid.exe";
+const APK: &str = "murmur-android-9.1.0-debug.apk";
 
 /// A release folder, signed by the script with a THROWAWAY TEST KEY.
 struct Release {
@@ -37,11 +38,12 @@ fn make_key(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
     (key, public)
 }
 
-/// The script, as the workflow runs it; its exit status and output.
+/// The script, as the workflow runs it (with the APK when it is there); its
+/// exit status and output.
 fn sign(dir: &Path, key: &str, public: &Path) -> (bool, String) {
     let log =
         "# Changelog\n\n## [Unreleased]\n\n- Not yet.\n\n## [9.1.0] - 2030-01-02\n\n### Added\n\n\
-               - Windows: a “new” button.\n\n## [9.0.0] - 2030-01-01\n\n- Old.\n";
+               - Windows: a “new” button.\n- Android: a tile.\n\n## [9.0.0] - 2030-01-01\n\n- Old.\n";
     std::fs::write(dir.join("CHANGELOG.md"), log).unwrap();
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -50,6 +52,10 @@ fn sign(dir: &Path, key: &str, public: &Path) -> (bool, String) {
     let o = Command::new("python3")
         .args(["-I", script, "9.1.0"])
         .arg(format!("{WINDOWS_X64}={}", dir.join(SETUP).display()))
+        .args(dir.join(APK).exists().then(|| {
+            let apk = dir.join(APK);
+            format!("{ANDROID_ARM64}={}", apk.display())
+        }))
         .arg("--out")
         .arg(dir.join("update.json"))
         .arg("--changelog")
@@ -63,10 +69,13 @@ fn sign(dir: &Path, key: &str, public: &Path) -> (bool, String) {
     (o.status.success(), String::from_utf8(text).unwrap())
 }
 
-fn release(setup: &[u8]) -> Release {
+fn release(setup: &[u8], apk: Option<&[u8]>) -> Release {
     let dir = tempfile::tempdir().unwrap();
     let keys = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(SETUP), setup).unwrap();
+    if let Some(apk) = apk {
+        std::fs::write(dir.path().join(APK), apk).unwrap();
+    }
     let (key, public) = make_key(keys.path(), "throwaway-test-key");
     let secret = std::fs::read_to_string(key).unwrap();
     let (ok, said) = sign(dir.path(), &secret, &public);
@@ -126,11 +135,14 @@ fn get(c: &LibraryClient, f: &LibraryFile, dest: &Path) -> Result<(), ErrorKind>
 
 #[test]
 fn what_the_workflow_signs_the_app_takes_from_the_server() {
-    let r = release(&setup());
+    let r = release(&setup(), None);
     let (_s, c) = serve(Some(r.dir.path()));
     let m = verify(&c.update(&|| false).unwrap(), &r.key).unwrap();
     assert_eq!(m.version, "9.1.0");
-    assert_eq!(m.notes, "### Added\n\n- Windows: a “new” button.");
+    assert_eq!(
+        m.notes,
+        "### Added\n\n- Windows: a “new” button.\n- Android: a tile."
+    );
     let f = &m.files[0];
     assert_eq!(
         (f.platform.as_str(), f.file.name.as_str()),
@@ -167,8 +179,36 @@ fn what_the_workflow_signs_the_app_takes_from_the_server() {
 }
 
 #[test]
+fn one_manifest_serves_windows_and_android() {
+    let apk = vec![7; 100_000];
+    let r = release(&setup(), Some(&apk));
+    let (_s, c) = serve(Some(r.dir.path()));
+    let u = c.update(&|| false).unwrap();
+    for (platform, name, bytes) in [(WINDOWS_X64, SETUP, setup()), (ANDROID_ARM64, APK, apk)] {
+        let (m, f) = newer(&u, &r.key, "9.0.0", platform).unwrap().unwrap();
+        assert_eq!((m.files.len(), f.name.as_str()), (2, name));
+        let out = tempfile::tempdir().unwrap();
+        assert_eq!(get(&c, &f, &out.path().join("file")), Ok(()));
+        assert_eq!(std::fs::read(out.path().join("file")).unwrap(), bytes);
+    }
+    let (m, _) = newer(&u, &r.key, "9.0.0", ANDROID_ARM64).unwrap().unwrap();
+    assert_eq!(m.notes_for("Android"), ["a tile."]);
+    assert_eq!(m.notes_for("Windows"), ["a “new” button."]);
+    for current in ["9.1.0", "10.0.0"] {
+        assert_eq!(newer(&u, &r.key, current, ANDROID_ARM64), Ok(None));
+    }
+
+    // The Android build failed or was late: Windows alone is still offered.
+    let r = release(&setup(), None);
+    let text = std::fs::read_to_string(r.dir.path().join("update.json")).unwrap();
+    let u: SignedUpdate = serde_json::from_str(&text).unwrap();
+    assert!(newer(&u, &r.key, "9.0.0", WINDOWS_X64).unwrap().is_some());
+    assert_eq!(newer(&u, &r.key, "9.0.0", ANDROID_ARM64), Ok(None));
+}
+
+#[test]
 fn a_changed_manifest_or_another_key_is_refused() {
-    let r = release(b"setup");
+    let r = release(b"setup", None);
     let text = std::fs::read_to_string(r.dir.path().join("update.json")).unwrap();
     let good: SignedUpdate = serde_json::from_str(&text).unwrap();
     assert!(verify(&good, &r.key).is_ok());
@@ -182,7 +222,7 @@ fn a_changed_manifest_or_another_key_is_refused() {
     for bad in [&newer, &no_sig, &not_base64] {
         assert!(verify(bad, &r.key).unwrap_err().contains("signature"));
     }
-    let other = release(b"setup");
+    let other = release(b"setup", None);
     assert!(verify(&good, &other.key).is_err());
     // What this build ships with never takes a test's signature.
     assert!(UpdateKey::built_in().is_none_or(|k| verify(&good, &k).is_err()));

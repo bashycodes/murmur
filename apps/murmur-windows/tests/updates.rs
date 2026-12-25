@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 const TOKEN: &str = "test-token-0123456789abcdef";
 const NOW: &str = "2.0.0";
 const SETUP: &str = "Murmur_x64-setup.exe";
+const APK: &str = "murmur-android.apk";
 
 type OnShow = Box<dyn Fn(&View) + Send>;
 
@@ -184,10 +185,16 @@ impl World {
     }
 
     fn sign(&self, version: &str, platform: &str, size: usize, sha: &str) {
+        std::fs::write(self.dir.join("release").join(APK), b"apk").unwrap();
+        let sha_of_apk = self::sha(b"apk");
         let manifest = json!({
             "version": version,
             "notes": "### Added\n\n- Windows: a new button (D1).\n- Android: phone only.\n- Both: more.",
-            "files": [{"platform": platform, "name": SETUP, "size": size, "sha256": sha}],
+            // Other apps' files and fields from the future are skipped.
+            "files": [
+                {"platform": "android-arm64", "name": APK, "size": 3, "sha256": sha_of_apk, "x": 1},
+                {"platform": platform, "name": SETUP, "size": size, "sha256": sha},
+            ],
         })
         .to_string();
         let signature = STANDARD.encode(self.signer.sign(manifest.as_bytes()));
