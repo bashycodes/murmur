@@ -221,10 +221,14 @@ impl LibraryClient {
             ));
         }
         let path = file_path(model_id, &file.name);
-        self.download_path(&path, file, dest, part, progress, cancel)
+        let r = self.download_path(&path, file, dest, part, progress, cancel);
+        if matches!(&r, Err(e) if e.kind == ErrorKind::Cancelled) {
+            let _ = std::fs::remove_file(part);
+        }
+        r
     }
 
-    /// [`Self::download`] from the URL path `path`.
+    /// [`Self::download`] from the URL path `path`; `part` outlives a cancel.
     pub(crate) fn download_path(
         &self,
         path: &str,
@@ -247,7 +251,14 @@ impl LibraryClient {
         match &r {
             Ok(()) => {}
             // Kept for the next try (resume), also after a lockout (D112).
-            Err(e) if matches!(e.kind, ErrorKind::Network | ErrorKind::Throttled) => return r,
+            Err(e)
+                if matches!(
+                    e.kind,
+                    ErrorKind::Network | ErrorKind::Throttled | ErrorKind::Cancelled
+                ) =>
+            {
+                return r
+            }
             Err(_) => {
                 let _ = std::fs::remove_file(part);
                 return r;
@@ -464,7 +475,7 @@ pub(crate) fn net(m: impl Into<String>) -> LibraryError {
     LibraryError::new(ErrorKind::Network, m)
 }
 
-fn io_err(what: &str, e: std::io::Error) -> LibraryError {
+pub(crate) fn io_err(what: &str, e: std::io::Error) -> LibraryError {
     LibraryError::new(ErrorKind::Io, format!("could not {what}: {e}"))
 }
 
@@ -532,7 +543,7 @@ fn parse_list(body: &[u8]) -> serde_json::Result<ModelList> {
     })
 }
 
-fn hex(d: &[u8]) -> String {
+pub(crate) fn hex(d: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 

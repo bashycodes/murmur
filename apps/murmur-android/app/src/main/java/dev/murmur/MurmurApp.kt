@@ -43,6 +43,7 @@ import dev.murmur.data.DevStore
 import dev.murmur.data.EngineStatus
 import dev.murmur.data.ServerHealth
 import dev.murmur.admin.OrgSetup
+import dev.murmur.server.AppUpdates
 import dev.murmur.server.ModelDirs
 import dev.murmur.server.Slot
 import android.app.Application
@@ -172,6 +173,15 @@ class MurmurApp : Application() {
      */
     lateinit var calls: CallJobs
 
+    /** D233: a newer version from the Murmur server. Tests swap it. */
+    internal lateinit var updates: AppUpdates
+
+    /** A model is being copied from a picked file (ModelImportActivity sets it). */
+    @Volatile var importingModel = false
+
+    /** A backup is being written or restored (SettingsActivity sets it). */
+    @Volatile var backupRunning = false
+
     /** D49: the auto-transcribe opt-in and queue of new call recordings (`files/calls-auto.json`). Tests swap it. */
     var autoCalls: AutoQueue
         get() = autoCallsRef ?: synchronized(this) {
@@ -275,6 +285,7 @@ class MurmurApp : Application() {
             },
             recordingSize = { req -> MediaStoreRecordings.size(this, req.uri) },
         )
+        updates = AppUpdates(this).also { it.sweep() }
         // D49: watch for new call recordings again (when the owner opted in); off the main thread.
         Thread({ AutoCalls.arm(this) }, "murmur-calls-arm").apply { isDaemon = true }.start()
         debugAudio = DebugAudioStore.inFilesDir(filesDir)

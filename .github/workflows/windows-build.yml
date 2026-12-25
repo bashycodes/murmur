@@ -16,7 +16,7 @@
 # A pushed tag vX.Y.Z (tools/release.sh, D26) also checks the tag against
 # VERSION/CHANGELOG and attaches the installers to the GitHub release vX.Y.Z
 # (their names already carry the version: Murmur_X.Y.Z_x64-setup_hybrid.exe),
-# plus update.json, the signed manifest the app's updates need (D232), when the
+# plus update.json, the signed manifest both apps' updates need (D232, D233), when the
 # environment `release` has the secret MURMUR_UPDATE_KEY (docs/versioning.md
 # §8). The one secret here, and only the job `sign` gets it.
 # That signature says "this workflow built it", so what the workflow runs is
@@ -424,6 +424,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -431,13 +432,34 @@ jobs:
           pattern: murmur-windows-hybrid-*
           path: assets
           merge-multiple: true
+      # D233: the APK android-build built for this tag and this commit, out of
+      # that run, not whatever is on the release. Without it (failed, late,
+      # another debug key than the phones have) the manifest offers Windows
+      # only. Once it is there, run this job again.
+      - name: The APK of this tag
+        continue-on-error: true
+        timeout-minutes: 90
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          run="$(gh run list --workflow android-build.yml --event push --branch "$tag" --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId')"
+          [[ "$run" =~ ^[0-9]+$ ]]
+          until state="$(gh run view "$run" --json status,conclusion --jq '.status + " " + .conclusion')"; [ "${state% *}" = completed ]; do sleep 30; done
+          echo "android-build $run: $state"
+          [ "$state" = "completed success" ]
+          gh run download "$run" --name "murmur-android-debug-apks-$tag" --dir apk
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner" apps/murmur-android/tools/check-apk-cert.sh apk/murmur-debug.apk
+          mv apk/murmur-debug.apk "assets/murmur-android-${tag#v}-debug.apk"
       - name: Signed update manifest (D232)
         env:
           MURMUR_UPDATE_KEY: ${{ secrets.MURMUR_UPDATE_KEY }}
         run: |
           v="${GITHUB_REF_NAME#v}"
-          python3 -I tools/update-manifest.py "$v" --out update.json \
-            "windows-x64=assets/Murmur_${v}_x64-setup_hybrid.exe"
+          files=("windows-x64=assets/Murmur_${v}_x64-setup_hybrid.exe")
+          apk="assets/murmur-android-$v-debug.apk"
+          if [ -f "$apk" ]; then files+=("android-arm64=$apk"); else echo "::warning::No APK, so update.json offers Windows only. Run this job again when android-build is done."; fi
+          python3 -I tools/update-manifest.py "$v" --out update.json "${files[@]}"
       - name: Release upload
         env:
           GH_TOKEN: ${{ github.token }}

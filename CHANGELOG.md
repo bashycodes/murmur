@@ -35,12 +35,13 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Plugins from your Murmur server, on Windows and Android: an admin puts a plugins file on the server (`plugins` / `MURMUR_PLUGINS`), and the Plugins page has "From your Murmur server" to pick one, see what it does and add it, switched off. When the server's copy changes, the page offers the update.
 - Windows and Android: the import preview says what each plugin does, and on Windows which address or program it uses.
 - Windows: when your Murmur server has a newer Murmur, the sidebar shows its version and what it adds. One click downloads, checks and installs it and starts Murmur again. It waits for a running dictation or meeting, and you can cancel until it installs. It starts to work with the first release signed with Murmur's release key.
+- Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
 
 ### Fixed
 
 - Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
-- Meetings: a summary no longer shows up twice, or with a task called "assistant", when a small AI model starts its answer over.
+- Windows, Meetings: a summary no longer shows up twice, or with a task called "assistant", when a small AI model starts its answer over.
 - Windows, Meetings: with a larger AI model on a Murmur server, a long meeting's notes are shortened as often as needed, instead of failing as "the meeting is too long" after three rounds.
 - Plugins: importing a file over a plugin that is on now switches it off, unless only its icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
 - Windows Plugins: saving a plugin in the editor keeps an AI field's contact mark from the phone, unless you rename the field.
@@ -58,7 +59,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: with `state_dir` set, debug recordings (`[debug] capture`) now go to `<state dir>/debug`, as documented, not to the default state folder. Recordings already there are still deleted after `max_age_h` while capture is on; when you turn it off, delete them yourself.
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
-- Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
+- Windows, Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
 - Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
 - Android: restoring a backup no longer sends your saved AI key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.

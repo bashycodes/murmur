@@ -85,7 +85,7 @@ The one plugins file on a **Murmur server** that its admin offers to the apps si
 _Avoid_: plugin store, marketplace, managed plugins
 
 **App update**:
-A newer Murmur release that the admin put in a folder on a **Murmur server**, offered to the apps signed in to it (D232). The app takes it only with a signature by Murmur's release key, and installs it on a click, never by itself.
+A newer Murmur release that the admin put in a folder on a **Murmur server**, offered to the apps signed in to it (D232, D233). The app takes it only with a signature by Murmur's release key, and installs it on a click, never by itself; on Android the phone asks as well.
 _Avoid_: auto-update, upgrade
 
 **OpenRouter**:

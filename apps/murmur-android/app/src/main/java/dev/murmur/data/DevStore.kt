@@ -446,6 +446,16 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         get() = kv.getBoolean(DEBUG_LOG, false)
         set(v) = kv.edit { putBoolean(DEBUG_LOG, v) }
 
+    /** D233: when the Murmur server last answered whether it has an app update. */
+    var updateCheckedAt: Long
+        get() = kv.getLong("update_checked_at", 0)
+        set(v) = kv.edit { putLong("update_checked_at", v) }
+
+    /** The server (`host:port`) [updateCheckedAt] is about. */
+    var updateServer: String
+        get() = kv.getString("update_server").orEmpty()
+        set(v) = kv.edit { putString("update_server", v) }
+
     /** D121: the Home card "Set up AI cleanup" was dismissed. */
     var setupCleanupDismissed: Boolean
         get() = kv.getBoolean("setup_cleanup_dismissed", false)

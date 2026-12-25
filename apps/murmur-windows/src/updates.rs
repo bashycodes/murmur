@@ -23,9 +23,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use murmur_protocol::library::LibraryFile;
-use murmur_protocol::updates::{parse_version, WINDOWS_X64};
+use murmur_protocol::updates::WINDOWS_X64;
 use murmur_remote::library::{ErrorKind, LibraryClient, LibraryError};
-use murmur_remote::updates::{verify, UpdateKey};
+use murmur_remote::updates::{explain, newer, UpdateKey, CHANGED};
 use murmur_router::ServerConfig;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -172,29 +172,17 @@ impl Updates {
     /// The server's release, if it is signed, newer and for this platform.
     fn look(&self, cancel: &dyn Fn() -> bool) -> Result<Option<Release>, LibraryError> {
         let u = match self.client()?.update(cancel) {
-            Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Protocol) => {
-                return Ok(None);
-            }
+            Err(e) if e.kind == ErrorKind::NotFound => return Ok(None),
             r => r?,
         };
-        let m = match verify(&u, &self.key) {
-            Ok(m) => m,
-            Err(e) => {
-                log(&format!("the server's update is refused: {e}"));
-                return Ok(None);
-            }
-        };
-        if parse_version(&m.version) <= parse_version(&self.current) {
-            return Ok(None);
-        }
-        let file = m.files.into_iter().find(|f| f.platform == WINDOWS_X64);
-        Ok(file.map(|f| Release {
-            notes: crate::whats_new::releases(&format!("## [{}]\n{}", m.version, m.notes), 1)
-                .into_iter()
-                .flat_map(|r| r.items)
-                .collect(),
+        let found = newer(&u, &self.key, &self.current, WINDOWS_X64).unwrap_or_else(|e| {
+            log(&format!("the server's update is refused: {e}"));
+            None
+        });
+        Ok(found.map(|(m, file)| Release {
+            notes: m.notes_for("Windows"),
             version: m.version,
-            file: f.file,
+            file,
         }))
     }
 
@@ -278,7 +266,7 @@ impl Updates {
         // "Try again": the server may have another release by now. That one
         // gets a click of its own.
         if again {
-            let now = self.look(&|| self.cancelled()).map_err(|e| say(&e))?;
+            let now = self.look(&|| self.cancelled()).map_err(|e| why(&e))?;
             if now.as_ref() != Some(r) {
                 let mut i = self.inner.lock().unwrap();
                 (i.release, i.cancelled) = (now, true);
@@ -304,7 +292,12 @@ impl Updates {
         let cancel = || self.cancelled();
         self.client()
             .and_then(|c| c.download_update(&r.file, &dest, &part, &mut progress, &cancel))
-            .map_err(|e| say(&e))?;
+            .map_err(|e| {
+                if e.kind == ErrorKind::Cancelled {
+                    let _ = std::fs::remove_file(&part);
+                }
+                why(&e)
+            })?;
         Ok(dest)
     }
 
@@ -373,17 +366,10 @@ fn keep_only(dir: &Path, keep: &[&Path]) {
     }
 }
 
-const CHANGED: &str = "The file isn't the signed one, so nothing was installed.";
-
-/// Why it failed, in one line.
-fn say(e: &LibraryError) -> String {
-    match e.kind {
-        ErrorKind::Auth => "The Murmur server refused your key.".into(),
-        ErrorKind::Mismatch => CHANGED.into(),
-        ErrorKind::NotFound => "The Murmur server no longer has this version.".into(),
-        ErrorKind::Io => e.message.clone(),
-        _ => "The Murmur server can't be reached.".into(),
-    }
+/// The line to show for `e`; its own words go to the log.
+fn why(e: &LibraryError) -> String {
+    log(&format!("{:?}: {e}", e.kind));
+    explain(e)
 }
 
 fn log(what: &str) {

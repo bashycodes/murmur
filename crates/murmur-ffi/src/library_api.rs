@@ -57,7 +57,7 @@ fn lib_error(e: &LibraryError) -> String {
     j.to_string()
 }
 
-fn client(server_json: &str) -> Result<LibraryClient, String> {
+pub(crate) fn client(server_json: &str) -> Result<LibraryClient, String> {
     let cfg: ServerConfig = serde_json::from_str(server_json)
         .map_err(|e| error_json("bad_config", &format!("server config: {e}")))?;
     LibraryClient::new(cfg, &client_name()).map_err(|e| lib_error(&e))

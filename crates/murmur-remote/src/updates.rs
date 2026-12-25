@@ -7,19 +7,21 @@
 //! option names another one; a caller's tests pass the key they made. Without
 //! a built-in key there are no updates.
 
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine;
 use murmur_protocol::library::LibraryFile;
 use murmur_protocol::updates::{
-    update_file_path, Manifest, SignedUpdate, MAX_UPDATE_BYTES, PATH_UPDATES,
+    parse_version, update_file_path, Manifest, SignedUpdate, MAX_UPDATE_BYTES, PATH_UPDATES,
 };
 use ring::signature::{UnparsedPublicKey, ED25519};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::SubjectPublicKeyInfoDer;
+use sha2::{Digest, Sha256};
 
-use crate::library::{net, unless, ErrorKind, LibraryClient, LibraryError};
+use crate::library::{hex, io_err, net, unless, ErrorKind, LibraryClient, LibraryError};
 
 /// All the time the manifest may take: one that comes a byte at a time never
 /// looks stalled.
@@ -63,9 +65,70 @@ pub fn verify(u: &SignedUpdate, key: &UpdateKey) -> Result<Manifest, String> {
     u.form()
 }
 
+/// What `u` has for this app: the manifest and its file for `platform`, when
+/// `key` signed it and it is newer than `current`. `Err` = [`verify`]'s.
+pub fn newer(
+    u: &SignedUpdate,
+    key: &UpdateKey,
+    current: &str,
+    platform: &str,
+) -> Result<Option<(Manifest, LibraryFile)>, String> {
+    let m = verify(u, key)?;
+    if parse_version(&m.version) <= parse_version(current) {
+        return Ok(None);
+    }
+    let file = m.files.iter().find(|f| f.platform == platform);
+    let file = file.map(|f| f.file.clone());
+    Ok(file.map(|f| (m, f)))
+}
+
+/// Copy the downloaded `file` at `src` to `out`, checking the very bytes that
+/// go out. After an `Err` whoever reads `out` must throw away what it got.
+pub fn copy_checked(
+    src: &Path,
+    file: &LibraryFile,
+    out: &mut dyn Write,
+) -> Result<(), LibraryError> {
+    let read = |e| io_err("read the file", e);
+    let src = std::fs::File::open(src).map_err(read)?;
+    // One byte more than signed is enough to see that it is another file.
+    let mut src = src.take(file.size.saturating_add(1));
+    let (mut hash, mut n) = (Sha256::new(), 0);
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let got = src.read(&mut buf).map_err(read)?;
+        if got == 0 {
+            break;
+        }
+        hash.update(&buf[..got]);
+        n += got as u64;
+        out.write_all(&buf[..got])
+            .map_err(|e| io_err("hand the file over", e))?;
+    }
+    if n != file.size || hex(&hash.finalize()) != file.sha256 {
+        return Err(LibraryError::new(ErrorKind::Mismatch, CHANGED));
+    }
+    Ok(())
+}
+
+/// The line for a file that isn't the signed one.
+pub const CHANGED: &str = "The file isn't the signed one, so nothing was installed.";
+
+/// Why a click on Update failed, in one line to show. `e` itself is for the log.
+pub fn explain(e: &LibraryError) -> String {
+    match e.kind {
+        ErrorKind::Auth => "The Murmur server refused your key.".into(),
+        ErrorKind::Mismatch => CHANGED.into(),
+        ErrorKind::NotFound => "The Murmur server no longer has this version.".into(),
+        ErrorKind::Io => "The update couldn't be saved. Is there enough space?".into(),
+        _ => "The Murmur server can't be reached.".into(),
+    }
+}
+
 impl LibraryClient {
     /// The server's app update (`GET /v1/updates`), **not** verified.
-    /// [`ErrorKind::NotFound`] = none, or a server older than the feature.
+    /// [`ErrorKind::NotFound`] = none, or a server older than the feature;
+    /// any other error says nothing about updates (a proxy's 502 or its page).
     pub fn update(&self, cancel: &dyn Fn() -> bool) -> Result<SignedUpdate, LibraryError> {
         let read = self.read(PATH_UPDATES, "app update", MAX_UPDATE_BYTES as usize);
         let body = self.rt.block_on(unless(cancel, async {
@@ -76,7 +139,8 @@ impl LibraryClient {
             .map_err(|e| LibraryError::new(ErrorKind::Protocol, format!("bad app update: {e}")))
     }
 
-    /// [`LibraryClient::download`] for `file` of a verified manifest.
+    /// [`LibraryClient::download`] for `file` of a verified manifest. A
+    /// cancelled one keeps `part`, to go on with.
     pub fn download_update(
         &self,
         file: &LibraryFile,

@@ -188,6 +188,8 @@ val networkPermissions = setOf(
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_STATE",
 )
+// ACCESS_NETWORK_STATE: an app update asks before it uses mobile data (D233).
+val allowedNetworkPermissions = setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE")
 
 abstract class VerifyManifestNetwork : DefaultTask() {
     @get:InputFile abstract val manifest: RegularFileProperty
@@ -206,7 +208,7 @@ abstract class VerifyManifestNetwork : DefaultTask() {
         report.get().asFile.apply { parentFile.mkdirs() }
             .writeText("declared=${declared.sorted()}\nforbidden=${bad.sorted()}\nmissing=${missing.sorted()}\n")
         if (bad.isNotEmpty()) throw GradleException(
-            "Merged manifest declares network permissions $bad that the app must not have (only INTERNET).",
+            "Merged manifest declares network permissions $bad that the app must not have (only ${required.get()}).",
         )
         if (missing.isNotEmpty()) throw GradleException("Merged manifest lacks $missing")
         if (Regex("""usesCleartextTraffic="true"""").containsMatchIn(xml)) throw GradleException("usesCleartextTraffic=true in merged manifest")
@@ -277,8 +279,8 @@ androidComponents {
         val manifestGate = tasks.register<VerifyManifestNetwork>("verify${cap}OnlyInternetPermission") {
             manifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
             report.set(layout.buildDirectory.file("reports/network-permissions/${variant.name}.txt"))
-            required.set(setOf("android.permission.INTERNET"))
-            forbidden.set(networkPermissions - "android.permission.INTERNET")
+            required.set(allowedNetworkPermissions)
+            forbidden.set(networkPermissions - allowedNetworkPermissions)
         }
         // D81: PolicyLists reads app-groups.json, the app groups murmur-core and the Windows app use.
         val appGroups = tasks.register<CopyAppGroups>("copy${cap}AppGroups") {

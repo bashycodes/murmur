@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::changelog::releases;
 use crate::library::{is_safe_name, LibraryFile};
 
 pub const PATH_UPDATES: &str = "/v1/updates";
@@ -25,6 +26,11 @@ pub const MAX_UPDATE_BYTES: u64 = 256 * 1024;
 
 /// [`UpdateFile::platform`] of the Windows installer.
 pub const WINDOWS_X64: &str = "windows-x64";
+
+/// [`UpdateFile::platform`] of the Android app's one APK (D123): arm64-v8a,
+/// signed with the fixed debug key (D56). Another flavour, ABI or key would
+/// be another platform: an app compares the whole name.
+pub const ANDROID_ARM64: &str = "android-arm64";
 
 /// `update.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,10 +52,22 @@ pub struct Manifest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateFile {
-    /// Which app it is for ([`WINDOWS_X64`]); an app skips the others.
+    /// Which app it is for ([`WINDOWS_X64`], [`ANDROID_ARM64`]); an app
+    /// skips the others.
     pub platform: String,
     #[serde(flatten)]
     pub file: LibraryFile,
+}
+
+impl Manifest {
+    /// What the release adds for the users of `app` (`"Windows"`,
+    /// `"Android"`), one plain text per entry.
+    pub fn notes_for(&self, app: &str) -> Vec<String> {
+        releases(&format!("## [{}]\n{}", self.version, self.notes), app, 1)
+            .into_iter()
+            .flat_map(|r| r.items)
+            .collect()
+    }
 }
 
 impl SignedUpdate {
@@ -119,6 +137,15 @@ mod tests {
         // It is written the way it is read.
         let text = serde_json::to_value(&m).unwrap();
         assert_eq!(text["files"][0]["sha256"], "a".repeat(64));
+    }
+
+    #[test]
+    fn each_app_gets_its_own_notes() {
+        let mut m = manifest("a.exe");
+        m["notes"] = "### Added\n\n- Windows: a.\n- Android: b.\n- Both apps: c.".into();
+        let m = signed(m).form().unwrap();
+        assert_eq!(m.notes_for("Windows"), ["a.", "Both apps: c."]);
+        assert_eq!(m.notes_for("Android"), ["b.", "Both apps: c."]);
     }
 
     #[test]

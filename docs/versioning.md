@@ -131,7 +131,7 @@ as usual, and a `release` job (tags only, `contents: write`) attaches
 installers to the GitHub release `vX.Y.Z` (GitHub shows each file's sha256; D206), creating it
 from the CHANGELOG section if the other workflow has not yet. The APKs are
 debug-signed and the installers unsigned, as in every CI build. The Windows
-workflow adds `update.json` once there is a release key (§8).
+workflow adds `update.json`, for both apps, once there is a release key (§8).
 
 The same tag makes `server-image.yml` and `server-image-cuda.yml` run the
 same version gate, build and check the server images, and push them (a
@@ -155,14 +155,19 @@ separate `publish` job, the only one with `packages: write`, using
 
 ## 8. App updates through the server
 
-An installed Windows app offers a newer release when its Murmur server has one
-(D232; the admin's side is `docs/server-setup.md` "Offer app updates"). The
-release proves itself with a signature, not with where it came from:
+An installed app offers a newer release when its Murmur server has one
+(Windows D232, Android D233; the admin's side is `docs/server-setup.md` "Offer
+app updates"). The release proves itself with a signature, not with where it
+came from:
 
 * `update.json` = `{"manifest": "<JSON text>", "signature": "<base64>"}`. The
   manifest has the version, its CHANGELOG section, and each file's platform,
   name, size and SHA-256. The signature is Ed25519 over the exact bytes of
   that text. Format: `crates/murmur-protocol/src/updates.rs`.
+* An app takes only the file of its own platform and skips names it doesn't
+  know: `windows-x64` = `Murmur_X.Y.Z_x64-setup_hybrid.exe`, `android-arm64` =
+  `murmur-android-X.Y.Z-debug.apk`, the one APK a release has (D123). Another
+  APK, for other processors say, needs a platform name of its own.
 * The public key is `crates/murmur-remote/update-key.pem`, built into the app.
   No setting, variable or build option names another one. Tests make their own
   keys as they run; the repo has none.
@@ -173,6 +178,12 @@ release proves itself with a signature, not with where it came from:
   read a repo secret. Without the secret or the environment the release goes on
   and the log says so in one line. A secret that isn't the other half of the
   built-in key fails that job, after the installers are up.
+* The job takes the APK from the `android-build.yml` run of the same tag and
+  commit, not from the release, and waits up to 90 minutes for it. If that run
+  failed, is late, or signed with another debug key than D56's, the job says
+  so and `update.json` offers Windows only. Get the run green, then run the
+  job `sign` again. Do that after every new run of `android-build.yml` for the
+  tag, too: it uploads another APK than the one that was signed.
 
 The key was made on 2026-12-25, after v2.6.3: the first release from then on is
 the first that can update itself. In a build whose `update-key.pem` holds no
@@ -212,6 +223,23 @@ with the real key for this: its signature would never expire.
    dictation", then the installer's progress shows, and Murmur starts as Y.
 3. The setting, the history, the models and the AI key are still there, and
    Windows lists one Murmur under Installed apps.
+
+And on one Android phone, as CI installs no APK over another:
+
+1. Install X, turn the Accessibility service on, dictate once.
+2. Put Y's APK and `update.json` in the server's folder and open Murmur. Home
+   says "Update available". Tap Update, allow it in Android's page, go back.
+3. It downloads, and Android asks to update. Say yes and open Murmur again.
+4. The menu's last line says Y. The history, the models, the server's key and
+   the Accessibility service are still there, and the notice is gone.
+5. Once more with a later release: on mobile data (it asks first, with the
+   size), with Wi-Fi turned off during the download (it stops and asks, then
+   goes on where it was), and with a dictation started after the tap (it
+   waits).
+6. When Android asks, press Home and tap Murmur's icon. The question is gone;
+   after about five seconds Murmur's Home says "Update is ready", and Update
+   brings the question back without a download. After a yes this must not show
+   before Murmur is replaced.
 
 A new key, because the old one was lost or got out: run the same command, set
 the secret again and release. Apps take only the key they were built with, so

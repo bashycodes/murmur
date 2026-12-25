@@ -47,6 +47,11 @@ impl LibraryServer {
 
     /// `my-whisper` (custom, `ggml-custom.bin` = [`weights`]).
     pub fn start() -> Self {
+        Self::with_updates(None)
+    }
+
+    /// The same, with the release in the folder `updates` on offer.
+    pub fn with_updates(updates: Option<&Path>) -> Self {
         let d = tempfile::tempdir().unwrap();
         let lib = d.path().join("lib");
         put(
@@ -62,6 +67,7 @@ impl LibraryServer {
                 ..Default::default()
             },
             state_dir: Some(d.path().join("state")),
+            updates: updates.map(Path::to_path_buf),
             library: murmur_server::library::LibraryConfig {
                 dir: Some(lib),
                 rescan_s: 0,

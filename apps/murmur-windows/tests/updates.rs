@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 const TOKEN: &str = "test-token-0123456789abcdef";
 const NOW: &str = "2.0.0";
 const SETUP: &str = "Murmur_x64-setup.exe";
+const APK: &str = "murmur-android.apk";
 
 type OnShow = Box<dyn Fn(&View) + Send>;
 
@@ -184,10 +185,16 @@ impl World {
     }
 
     fn sign(&self, version: &str, platform: &str, size: usize, sha: &str) {
+        std::fs::write(self.dir.join("release").join(APK), b"apk").unwrap();
+        let sha_of_apk = self::sha(b"apk");
         let manifest = json!({
             "version": version,
             "notes": "### Added\n\n- Windows: a new button (D1).\n- Android: phone only.\n- Both: more.",
-            "files": [{"platform": platform, "name": SETUP, "size": size, "sha256": sha}],
+            // Other apps' files and fields from the future are skipped.
+            "files": [
+                {"platform": "android-arm64", "name": APK, "size": 3, "sha256": sha_of_apk, "x": 1},
+                {"platform": platform, "name": SETUP, "size": size, "sha256": sha},
+            ],
         })
         .to_string();
         let signature = STANDARD.encode(self.signer.sign(manifest.as_bytes()));
@@ -566,6 +573,31 @@ fn a_server_that_is_away_too_old_or_refuses_the_key_is_quiet() {
     assert!(!w.updates.check());
     assert_eq!(w.updates.view(), View::None);
     assert!(w.app.shown.lock().unwrap().is_empty());
+}
+
+/// A proxy's error or its page is no word on updates: the offer and what is
+/// downloaded stay, and the server is asked again within the hour.
+#[test]
+fn a_broken_answer_is_a_server_that_is_away() {
+    let w = world();
+    let setup = installer();
+    w.release("2.1.0", &setup);
+    w.updates.check();
+    let part = format!("{}.part", sha(&setup));
+    std::fs::create_dir_all(w.dir.join("updates")).unwrap();
+    std::fs::write(w.dir.join("updates").join(&part), &setup[..10]).unwrap();
+    for status in [500, 502, 200] {
+        let (port, _) = fake_server(move |_| (status, b"<html>Bad gateway</html>".to_vec()));
+        w.use_server(port, TOKEN);
+        assert!(!w.updates.check(), "{status}");
+        assert!(w.offered("2.1.0"), "{status}");
+    }
+    assert_eq!(w.kept(), [part]);
+    let (none, _) = fake_server(|_| (404, Vec::new()));
+    w.use_server(none, TOKEN);
+    assert!(w.updates.check());
+    assert_eq!(w.updates.view(), View::None);
+    assert!(w.kept().is_empty());
 }
 
 /// Offered, then the server goes away: the offer stays, the click says why.

@@ -43,6 +43,8 @@ pub mod meeting_api;
 #[cfg(feature = "admin")]
 pub mod org_api;
 pub mod plugins_api;
+#[cfg(feature = "library")]
+pub mod updates_api;
 
 /// Opaque handle: a bare engine or the router (D17 §6.2).
 pub enum MurmurHandle {
