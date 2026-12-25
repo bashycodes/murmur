@@ -260,6 +260,8 @@ struct State {
     cloud_key: Option<SecretString>,
     /// D52: the optional key of the custom cleanup server (memory only).
     custom_key: Option<SecretString>,
+    /// D228: the address `custom_key` was saved for, when the shell says.
+    custom_key_from: Option<String>,
     /// Legacy provider ids whose key now belongs to `openrouter`
     /// (`set_cloud_key("<old id>")` from a not-yet-migrated shell).
     key_aliases: Vec<String>,
@@ -308,6 +310,14 @@ impl State {
         self.lazy.clone()
     }
 
+    /// The AI server's key for a call to `url`: none when it was saved for
+    /// another server (D228).
+    fn custom_key_for(&self, url: &str) -> Option<SecretString> {
+        let from = self.custom_key_from.as_deref();
+        let fits = from.is_none_or(|from| crate::cloud::key_may_go(from, url));
+        self.custom_key.clone().filter(|_| fits)
+    }
+
     /// Where cloud speech goes and its key, or why the cloud route must
     /// be skipped (C1: consent + key + budget; `allow_cloud` and `order`
     /// are checked by the caller). Counters of a past month count as zero.
@@ -330,7 +340,8 @@ impl State {
                     "no consent recorded for sending audio to the proxy",
                 ));
             }
-            return Ok(CloudGate::LiteLlm(c, self.custom_key.clone()));
+            let key = self.custom_key_for(&c.base_url);
+            return Ok(CloudGate::LiteLlm(c, key));
         }
         let o = self.cfg.cloud.openrouter.clone();
         o.validate().map_err(|e| not_cfg(&e))?;
@@ -722,6 +733,7 @@ impl Router {
                 last_dictionary: Dictionary::default(),
                 cloud_key: None,
                 custom_key: None,
+                custom_key_from: None,
                 key_aliases: rep.key_from.clone().into_iter().collect(),
                 notice: rep.notice.clone(),
                 migration: rep.migrated.then(|| rep.clone()),

@@ -4,20 +4,24 @@
 # nativeOpenRouter, nativeMigrateCloud, nativeCloudCatalog, nativeCleanupStatus,
 # nativeSetCloudModel / nativeSetCleanup, nativeCloudKeyInfo) against the real router +
 # murmur-cloud. The OpenRouter address is fixed, so the test never sets a key: every cloud call is
-# refused up front. No keys, no network.
+# refused up front. No keys, no network. KeyAddressHostTest: which AI server on this machine gets
+# the saved key when it changes during an engine load (D228).
 # Usage: tools/host_cloud/run.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$here/../.." && pwd)"
 repo="$(cd "$app/../.." && pwd)"
 (cd "$repo" && cargo build -q -p murmur-ffi --release --features jni,cloud --lib)
-lib="$repo/target/release"
+lib="${CARGO_TARGET_DIR:-$repo/target}/release"
 test -f "$lib/libmurmur_ffi.so"
 cd "$app"
-./gradlew testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" --tests 'dev.murmur.core.NativeMurmurCoreCloudHostTest'
-python3 -I - "$app" <<'PY'
+# One run each: a process loads the library for one test class loader only, the other would skip.
+for t in NativeMurmurCoreCloudHostTest KeyAddressHostTest; do
+  ./gradlew testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" --tests "dev.murmur.core.$t"
+  python3 -I - "$app" "$t" <<'PY'
 import sys, xml.etree.ElementTree as ET, pathlib
-p = pathlib.Path(sys.argv[1], "app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreCloudHostTest.xml")
+p = pathlib.Path(sys.argv[1], f"app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.{sys.argv[2]}.xml")
 r = ET.parse(p).getroot()
-print(f"host cloud test: {r.get('tests')} run, {int(r.get('failures'))+int(r.get('errors'))} failed, {r.get('skipped')} skipped")
+print(f"{sys.argv[2]}: {r.get('tests')} run, {int(r.get('failures'))+int(r.get('errors'))} failed, {r.get('skipped')} skipped")
 PY
+done

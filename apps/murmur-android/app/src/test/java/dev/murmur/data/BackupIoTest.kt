@@ -21,12 +21,29 @@ import org.robolectric.annotation.Config
 class BackupIoTest {
     private val app get() = RuntimeEnvironment.getApplication() as MurmurApp
     private fun prefs(n: String) = app.getSharedPreferences(n, Context.MODE_PRIVATE)
+    private val check = LiteLLM.check
     private val sealed = "aXZpdml2aXY=:Y2lwaGVydGV4dGNpcGhlcg=="
 
     @After fun cleanup() {
         app.history.close()
         app.deleteDatabase("history.db")
+        FakeAndroidKeystore.remove()
+        LiteLLM.check = check
     }
+
+    /** An AI server at [ai] and a Murmur server at [host], each with its own saved key. */
+    private fun useServers(ai: String, aiKey: String, host: String, token: String) {
+        app.cloudKeys.set(LiteLLM.ID, aiKey, ai)
+        app.dev.save(
+            CloudPage.withCustom(app.dev.load().copy(host = host, port = 8765, token = token, functions = mapOf(Functions.Fn.CLEANUP to Functions.Engine.OWN_AI))) {
+                copy(baseUrl = ai, model = "example-chat").withConsent(1_792_540_900_000)
+            },
+        )
+    }
+
+    private fun backup() = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+
+    private fun DevSettings.ownAi() = cloud.customCleanup
 
     private fun seed() {
         app.settings.save(
@@ -162,5 +179,84 @@ class BackupIoTest {
         assertEquals("new:token", prefs(DevStore.FILE).getString("server.token_sealed", null))
         assertEquals(sealed, prefs(DevStore.FILE).getString(CloudKeyStore.PREFIX + "openrouter", null))
         assertEquals("/data/models/other.bin", app.settings.modelPath)
+    }
+
+    /** D228: a backup brings its servers back, not the keys. The ones saved here since are for other servers. */
+    @Test fun aRestoredServerNeverGetsTheKeySavedForAnother() {
+        FakeAndroidKeystore.install(); FakeCustomAddress.install()
+        useServers("https://old.example.com/v1", "sk-LEAKCHECK-old", "192.0.2.1", "LEAKCHECK-old-token-1")
+        val old = backup()
+        useServers("https://new.example.com/v1", "sk-LEAKCHECK-new", "192.0.2.2", "LEAKCHECK-new-token-2")
+        val new = backup()
+
+        BackupIo(app).restore(old)
+        val d = app.dev.load()
+        assertEquals("https://old.example.com/v1" to "192.0.2.1", d.ownAi().baseUrl to d.host)
+        assertFalse("nothing runs there", d.ownAi().consentOk)
+        assertFalse("the Murmur key", "LEAKCHECK" in d.routerJson())
+        assertEquals("and it is said", CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)))
+        assertEquals("Restored. Enter again: Murmur server token and AI server key.", Backup.restored(BackupIo(app).missingKeys()))
+
+        // Any page that saves its settings now changes nothing about that.
+        app.dev.save(d.copy(commitTimeoutBaseMs = 7_000))
+        assertFalse(app.dev.load().ownAi().consentOk)
+        assertFalse("LEAKCHECK" in app.dev.load().routerJson())
+
+        // No key was lost: with their servers back they work again.
+        BackupIo(app).restore(new)
+        val back = app.dev.load()
+        assertEquals("LEAKCHECK-new-token-2", back.token)
+        assertTrue(back.ownAi().consentOk)
+        assertEquals("sk-LEAKCHECK-new", app.cloudKeys.get(LiteLLM.ID))
+        assertEquals("nothing to enter", "Restored.", Backup.restored(BackupIo(app).missingKeys()))
+    }
+
+    @Test fun aBackupRestoredWithTheSameServersNeedsNoKeyTyped() {
+        FakeAndroidKeystore.install(); FakeCustomAddress.install()
+        useServers("https://ai.example.com/v1", "sk-LEAKCHECK-one", "Desktop.example.com", "LEAKCHECK-token-one-1")
+        val before = app.dev.load()
+        val b = backup()
+        // Typed again since, spelled another way and with a new key each.
+        useServers("https://AI.example.com:443/v1/", "sk-LEAKCHECK-two", "desktop.example.com", "LEAKCHECK-token-two-2")
+        BackupIo(app).restore(b)
+        val d = app.dev.load()
+        assertEquals(before.copy(token = "LEAKCHECK-token-two-2").routerJson(), d.routerJson())
+        assertTrue(d.ownAi().consentOk)
+        assertEquals(null, CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)))
+    }
+
+    /** On a new phone no key is there. The AI server may work without one. */
+    @Test fun aRestoreNamesTheKeysThatAreMissing() {
+        FakeAndroidKeystore.install(); FakeCustomAddress.install()
+        useServers("https://ai.example.com/v1", "sk-LEAKCHECK-one", "192.0.2.1", "LEAKCHECK-token-one-1")
+        app.dev.save(app.dev.load().run { copy(functions = functions + (Functions.Fn.TRANSLATE to Functions.Engine.OPENROUTER)) })
+        val b = backup()
+        prefs(DevStore.FILE).edit().clear().commit()
+        BackupIo(app).restore(b)
+        assertEquals(
+            "Restored. Enter again: Murmur server token, OpenRouter key and AI server key, if it needs one.",
+            Backup.restored(BackupIo(app).missingKeys()),
+        )
+        app.dev.save(app.dev.load().run { copy(cloud = cloud.copy(customCleanup = cloud.customCleanup.copy(baseUrl = ""))) })
+        assertEquals("no AI server", listOf("Murmur server token", "OpenRouter key"), BackupIo(app).missingKeys())
+    }
+
+    /** An update binds the keys at its first start, so a restore after it finds whose they are. */
+    @Test fun aKeyFromBeforeAddressesWereSavedIsNotTheBackupsEither() {
+        FakeAndroidKeystore.install(); FakeCustomAddress.install()
+        useServers("https://old.example.com/v1", "sk-LEAKCHECK-old", "192.0.2.1", "LEAKCHECK-old-token-1")
+        val old = backup()
+        useServers("https://new.example.com/v1", "sk-LEAKCHECK-new", "192.0.2.2", "LEAKCHECK-new-token-2")
+        val sp = prefs(DevStore.FILE)
+        val keys = listOf("server.token_sealed", CloudKeyStore.PREFIX + LiteLLM.ID)
+        sp.edit().apply { for (k in keys) putString(k, sp.getString(k, null)!!.substringBefore('\n')) }.commit()
+        app.dev.bindOldKeys()
+        val now = app.dev.load()
+        assertEquals("nothing to type after the update", "LEAKCHECK-new-token-2" to true, now.token to now.ownAi().consentOk)
+
+        BackupIo(app).restore(old)
+        app.dev.bindOldKeys() // the next start
+        val d = app.dev.load()
+        assertEquals("" to false, d.token to d.ownAi().consentOk)
     }
 }

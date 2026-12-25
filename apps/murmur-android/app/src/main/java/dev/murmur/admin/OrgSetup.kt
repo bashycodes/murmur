@@ -242,7 +242,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
                 fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
             } finally {
                 app.engine.applyDevSettings(app.dev.load())
-                app.cloudKeys.get(LiteLLM.ID)?.let { app.engine.setCloudKey(it, LiteLLM.ID) }
+                app.engine.keyChanged(LiteLLM.ID)
             }
         }
         at = address()
@@ -252,15 +252,13 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /**
-     * The AI server at [url] with the key typed for it. Saved in this order so that no key is ever
-     * allowed at an address it isn't for, and a save that fails or a crash loses none: the address
-     * with no consent, then the key over the old one, then the consent.
+     * The AI server at [url] with the key typed for it. Both keys are sealed before anything is stored:
+     * when the phone can't seal one, the old servers and their keys stay as they were (D228).
      */
     private fun saveWithKey(d: DevSettings, url: String, key: String) {
-        app.engine.setCloudKey(null, LiteLLM.ID)
-        app.dev.save(CloudPage.withCustom(d) { copy(baseUrl = url, consentHost = "", consentAtMs = 0) })
-        app.cloudKeys.set(LiteLLM.ID, key)
-        app.dev.save(CloudPage.withCustom(app.dev.load()) { withConsent(System.currentTimeMillis()) })
+        val storeKey = app.cloudKeys.sealed(LiteLLM.ID, key, url)
+        app.dev.save(CloudPage.withCustom(d) { copy(baseUrl = url).withConsent(System.currentTimeMillis()) })
+        storeKey()
     }
 
     /** No key was typed for the AI server at [url]: a saved one stays with the host it was typed for (D121). */

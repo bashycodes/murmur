@@ -273,7 +273,7 @@ pub(super) fn dev_or_set_cleanup(
 }
 
 /// D52: the AI server's base URL,
-/// model and time limit (D121: the typed host is the consent unless a key is
+/// model and time limit (D121: the typed address is the consent unless a key is
 /// saved for another one).
 #[tauri::command]
 pub(super) fn dev_or_set_custom_cleanup(
@@ -281,8 +281,10 @@ pub(super) fn dev_or_set_custom_cleanup(
     state: tauri::State<'_, AppState>,
     mut form: crate::openrouter::CustomCleanupForm,
 ) -> Result<crate::openrouter::OrView, String> {
-    form.key_saved = credentials::key_state(&*state.creds, credentials::CUSTOM).set;
     edit_cloud(&app, &state, |d| {
+        let cc = &d.cloud.custom_cleanup;
+        form.key_withheld =
+            credentials::saved_custom_key_withheld(&*state.creds, cc, &form.base_url);
         crate::openrouter::apply_custom_cleanup(d, &form, now_unix_ms())
     })
 }
@@ -412,8 +414,8 @@ pub(super) struct CleanupTest {
 }
 
 /// "Test cleanup" on AI cleanup's cloud engine (D52): OpenRouter with its key,
-/// or the custom server with its optional key (the saved one only for the
-/// consented host). Never the OpenRouter key on a custom server.
+/// or the custom server with its optional key (only the one saved for it).
+/// Never the OpenRouter key on a custom server.
 #[tauri::command]
 pub(super) async fn dev_or_test_cleanup(app: AppHandle) -> Result<CleanupTest, String> {
     let state = app.state::<AppState>();
@@ -421,12 +423,7 @@ pub(super) async fn dev_or_test_cleanup(app: AppHandle) -> Result<CleanupTest, S
     let cloud = state.prefs.read().unwrap().developer.cleanup_cloud();
     if !cloud.provider.is_openrouter() {
         let cc = cloud.custom_cleanup;
-        let key = credentials::custom_key_for(
-            None,
-            || credentials::custom_key(&*state.creds),
-            &cc,
-            &cc.base_url,
-        )?;
+        let key = credentials::custom_key_to(&*state.creds, &cc, &cc.base_url);
         return tauri::async_runtime::spawn_blocking(move || test_custom_cleanup(&cc, key))
             .await
             .map_err(|e| e.to_string());
@@ -580,13 +577,20 @@ pub(super) fn dev_cloud_set_custom_key(
 ) -> Result<KeyState, String> {
     let key = credentials::normalize_key(&key)?;
     // D121: the key goes only to the address it was typed (and tested) with.
-    edit_cloud(&app, &state, |d| {
-        crate::openrouter::bind_custom_key(d, &base_url, now_unix_ms())
-    })?;
-    credentials::store_custom_key(&*state.creds, &key)?;
-    if let Some(r) = state.router.get() {
-        r.load_cloud_keys(&*state.creds);
-    }
+    let dev = state.prefs.read().unwrap().developer.clone();
+    crate::openrouter::save_custom_key(
+        dev,
+        &base_url,
+        now_unix_ms(),
+        |d| save_cloud(&app, &state, d),
+        |at| {
+            credentials::store_custom_key(&*state.creds, &key, at)?;
+            if let Some(r) = state.router.get() {
+                r.load_cloud_keys(&*state.creds);
+            }
+            Ok(())
+        },
+    )?;
     let dev = state.prefs.read().unwrap().developer.clone();
     refresh_debug_secrets(&state, &dev);
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
@@ -594,18 +598,28 @@ pub(super) fn dev_cloud_set_custom_key(
 
 #[tauri::command]
 pub(super) fn dev_cloud_clear_custom_key(
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<KeyState, String> {
-    state.creds.delete(credentials::CUSTOM)?;
-    if let Some(r) = state.router.get() {
-        r.router().set_cloud_key(credentials::CUSTOM, None);
-    }
+    let dev = state.prefs.read().unwrap().developer.clone();
+    crate::openrouter::clear_custom_key(
+        dev,
+        now_unix_ms(),
+        |d| save_cloud(&app, &state, d),
+        || {
+            state.creds.delete(credentials::CUSTOM)?;
+            if let Some(r) = state.router.get() {
+                r.router().set_cloud_key(credentials::CUSTOM, None);
+            }
+            Ok(())
+        },
+    )?;
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
 }
 
 /// D52 "Load models" / "Test connection": `GET {base_url}/models` with the
-/// typed key, else the saved one only when `base_url`'s host is the
-/// consented one ([`credentials::custom_key_for`]), else none. A saved key
+/// typed key, else the saved one if it is for `base_url`
+/// ([`credentials::custom_key_for`]), else none. A saved key
 /// held back is `{error: "consent_needed"}`, not a keyless call: the page
 /// asks for this server's key (D121), it never moves the saved one.
 /// `murmur_cloud::custom::models_with_speech_json`: `{models,
@@ -619,7 +633,6 @@ pub(super) async fn dev_or_custom_models(
 ) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     let typed = key.as_deref().is_some_and(|k| !k.trim().is_empty());
-    let has_saved = credentials::key_state(&*state.creds, credentials::CUSTOM).set;
     let cc = state
         .prefs
         .read()
@@ -628,19 +641,14 @@ pub(super) async fn dev_or_custom_models(
         .cloud
         .custom_cleanup
         .clone();
-    if credentials::saved_custom_key_withheld(typed, has_saved, &cc, &base_url) {
+    if !typed && credentials::saved_custom_key_withheld(&*state.creds, &cc, &base_url) {
         // Calling without the key would only get a 401 that hides why.
         return Ok(serde_json::json!({
             "error": "consent_needed",
             "message": "the saved key is for another address",
         }));
     }
-    let key = credentials::custom_key_for(
-        key.as_deref(),
-        || credentials::custom_key(&*state.creds),
-        &cc,
-        &base_url,
-    )?;
+    let key = credentials::custom_key_for(key.as_deref(), &*state.creds, &cc, &base_url)?;
     tauri::async_runtime::spawn_blocking(move || custom_models(&base_url, key))
         .await
         .map_err(|e| e.to_string())
