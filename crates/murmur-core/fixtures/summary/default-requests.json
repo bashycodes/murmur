@@ -8,11 +8,11 @@
       ],
       [
         "user",
-        "<meeting>\nOthers: So we agree the launch moves to next week?\nMe: Yes, I'll tell the client by Tuesday.\nOthers: Great, I'll prepare the slides. Do we still need the legal review?\nMe: Not sure, let's check later.\n</meeting>"
+        "<meeting>\nOthers: So we agree that <decision>?\nMe: Yes, I'll <do task A> by Tuesday.\nOthers: Great, I'll <do task B>. Do we still need <topic>?\nMe: Not sure, let's check later.\n</meeting>"
       ],
       [
         "assistant",
-        "SUMMARY:\nA short check-in on the launch date.\n\nDecisions:\n- The launch moves to next week.\n\nOpen questions:\n- Is the legal review still needed?\nACTION ITEMS:\n- Me: tell the client (by Tuesday)\n- Others: prepare the slides"
+        "SUMMARY:\nA talk about <what it was about>.\n\nKey points:\n- <fact that was said>\n\nDecisions:\n- <decision>.\n\nOpen questions:\n- Is <topic> still needed?\nACTION ITEMS:\n- Me: <do task A> (by Tuesday)\n- Others: <do task B>"
       ],
       [
         "user",
@@ -30,11 +30,11 @@
       ],
       [
         "user",
-        "<meeting>\nOthers: אז סגרנו שההשקה זזה לשבוע הבא?\nMe: כן, אני אעדכן את הלקוח עד יום שלישי.\nOthers: מעולה, ואני אכין את המצגת. צריך עוד בדיקה משפטית?\nMe: לא בטוח, נבדוק בהמשך.\n</meeting>"
+        "<meeting>\nOthers: אז סגרנו את <החלטה>?\nMe: כן, אני <אכין דבר א> עד יום שלישי.\nOthers: מעולה, ואני <אבדוק דבר ב>. צריך עוד את <נושא>?\nMe: לא בטוח, נבדוק בהמשך.\n</meeting>"
       ],
       [
         "assistant",
-        "SUMMARY:\nתיאום קצר על מועד ההשקה.\n\nהחלטות:\n- ההשקה זזה לשבוע הבא.\n\nשאלות פתוחות:\n- האם עדיין צריך בדיקה משפטית?\nACTION ITEMS:\n- אני: לעדכן את הלקוח (עד יום שלישי)\n- אחרים: להכין את המצגת"
+        "SUMMARY:\nהפגישה עסקה ב<נושא הפגישה>.\n\nנקודות עיקריות:\n- <עובדה שנאמרה>\n\nהחלטות:\n- סגרנו את <החלטה>.\n\nשאלות פתוחות:\n- האם עדיין צריך את <נושא>?\nACTION ITEMS:\n- אני: <להכין דבר א> (עד יום שלישי)\n- אחרים: <לבדוק דבר ב>"
       ],
       [
         "user",
@@ -52,11 +52,11 @@
       ],
       [
         "user",
-        "<meeting>\nOthers: So we agree the launch moves to next week?\nMe: Yes, I'll tell the client by Tuesday.\nOthers: Great, I'll prepare the slides. Do we still need the legal review?\nMe: Not sure, let's check later.\n</meeting>"
+        "<meeting>\nOthers: So we agree that <decision>?\nMe: Yes, I'll <do task A> by Tuesday.\nOthers: Great, I'll <do task B>. Do we still need <topic>?\nMe: Not sure, let's check later.\n</meeting>"
       ],
       [
         "assistant",
-        "SUMMARY:\nA short check-in on the launch date.\n\nDecisions:\n- The launch moves to next week.\n\nOpen questions:\n- Is the legal review still needed?\nACTION ITEMS:\n- Me: tell the client (by Tuesday)\n- Others: prepare the slides"
+        "SUMMARY:\nA talk about <what it was about>.\n\nKey points:\n- <fact that was said>\n\nDecisions:\n- <decision>.\n\nOpen questions:\n- Is <topic> still needed?\nACTION ITEMS:\n- Me: <do task A> (by Tuesday)\n- Others: <do task B>"
       ],
       [
         "user",

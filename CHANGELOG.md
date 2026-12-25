@@ -36,6 +36,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
 - Windows, Meetings: with a larger AI model on a Murmur server, a long meeting's notes are shortened as often as needed, instead of failing as "the meeting is too long" after three rounds.
 - Plugins: importing a file over a plugin that is on now switches it off, unless only its icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
 - Windows Plugins: saving a plugin in the editor keeps an AI field's contact mark from the phone, unless you rename the field.

@@ -291,7 +291,7 @@ fn a_hebrew_meeting_is_summarised_in_hebrew() {
     assert_eq!(s.language.as_deref(), Some("he"));
     let p = &f.prompts.lock().unwrap()[0];
     assert!(p.system.contains("the section headings too, in Hebrew"));
-    assert!(p.examples[0].1.contains("להכין את המצגת"), "Hebrew example");
+    assert!(p.examples[0].1.contains("החלטות:"), "Hebrew example");
     assert!(p
         .user
         .ends_with("Write the answer in Hebrew, like the meeting."));
@@ -435,11 +435,16 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
 - Ship on May 4\n\nOpen questions:\n- Who owns QA?"
     );
     assert_eq!(i, ["Dana: draft the plan (by Friday)", "Me: book the room"]);
-    // The prompt's own examples parse into the same contract.
+    // The prompt's own examples parse into the same contract. D230: a line of
+    // them that a model copies is no task or fact somebody could believe.
     for lang in [Some("en"), Some("he")] {
         let (_, answer) = summary_example(lang);
         let (s, i) = parse(&answer);
         assert_eq!(i.len(), 2, "{answer}");
+        let filled = |l: &&str| !l.is_empty() && !l.ends_with(':');
+        for line in s.lines().filter(filled).chain(i.iter().map(|t| &**t)) {
+            assert!(line.contains('<'), "{line}");
+        }
         assert!(s.contains("\n\n") && s.contains(":\n- "), "{s}");
         assert!(
             !i.iter().any(|t| t.contains('?')),
