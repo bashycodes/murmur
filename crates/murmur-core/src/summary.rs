@@ -46,6 +46,8 @@ use crate::cleanup::{
 };
 use crate::script_lock::{self, Script};
 
+pub mod question;
+
 /// Characters of transcript (or notes) one call may carry on the
 /// on-device LLM and the server: both run murmur-llm with a 4096-token
 /// context, which must hold the prompt, the text and the answer. Measured
@@ -64,10 +66,10 @@ pub const CLOUD_CHUNK_CHARS: usize = 24_000;
 /// characters whatever the part's length (Llama 3.3 70B, English; D221), so
 /// an hour of talk needs more rounds than this.
 pub const MAX_ROUNDS: usize = 3;
-/// Cost cap: OpenRouter calls one summary may make (about 480k characters
-/// of transcript). A meeting whose plan needs more fails before the first
-/// call instead of spending; the on-device LLM and the server are free and
-/// have no cap.
+/// Cost cap: cloud calls one summary or question may make (about 480k
+/// characters of transcript). A meeting whose plan needs more fails before
+/// the first call instead of spending; the on-device LLM and the server are
+/// free and have no cap.
 pub const MAX_CLOUD_CALLS: usize = 20;
 /// Time one LLM call may take (the server's `clean` limit is 120 s).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -784,6 +786,49 @@ pub fn summarise(
     Err(last)
 }
 
+/// `text` cut down to at most `max` characters, what the last call can carry:
+/// while it is longer, its parts become notes and the notes the next text.
+/// `note` makes one part's notes, in one call; blank = nothing to keep. So is
+/// the result when no part had any.
+fn condense(
+    hop: &Arc<dyn Cleaner>,
+    text: &str,
+    max: usize,
+    calls: &mut u32,
+    mut note: impl FnMut(&str) -> Result<String, SummaryError>,
+) -> Result<String, SummaryError> {
+    let mut text = text.trim().to_string();
+    let (mut round, mut before) = (0, usize::MAX);
+    while text.chars().count() > max {
+        let now = text.chars().count();
+        if now > before || (round >= MAX_ROUNDS && now > before / 4 * 3) {
+            return Err(SummaryError::Failed("the meeting is too long".into()));
+        }
+        round += 1;
+        before = now;
+        let parts = chunks(&text, chunk_chars(hop.engine()));
+        // This round's notes plus the last call.
+        let planned = *calls as usize + parts.len() + 1;
+        if hop.engine() == "cloud" && planned > MAX_CLOUD_CALLS {
+            // Also the user's own AI server (D229).
+            let engine = crate::engines::failed_name(&crate::cleanup::FailedBy::of(&**hop));
+            return Err(SummaryError::Failed(format!(
+                "the meeting is too long for {engine}'s limit of {MAX_CLOUD_CALLS} calls"
+            )));
+        }
+        let mut notes = Vec::new();
+        for part in parts {
+            let n = note(&part)?;
+            *calls += 1;
+            if !n.trim().is_empty() {
+                notes.push(n.trim().to_string());
+            }
+        }
+        text = notes.join("\n");
+    }
+    Ok(text)
+}
+
 /// The whole summary on one engine.
 fn summarise_on_engine(
     hop: &Arc<dyn Cleaner>,
@@ -797,40 +842,15 @@ fn summarise_on_engine(
     let prompt = |task, text: &str| build_prompt(task, text, language, custom, context, numbered);
     let max = text_chars(hop.engine(), custom, context);
     let mut calls = 0u32;
-    let mut text = transcript.trim().to_string();
-    let (mut round, mut before) = (0, usize::MAX);
-    while text.chars().count() > max {
-        let now = text.chars().count();
-        if now > before || (round >= MAX_ROUNDS && now > before / 4 * 3) {
-            return Err(SummaryError::Failed("the meeting is too long".into()));
-        }
-        round += 1;
-        before = now;
-        let parts = chunks(&text, chunk_chars(hop.engine()));
-        // This round's notes plus the summary call.
-        let planned = calls as usize + parts.len() + 1;
-        if hop.engine() == "cloud" && planned > MAX_CLOUD_CALLS {
-            return Err(SummaryError::Failed(format!(
-                "the meeting is too long for OpenRouter's limit of {MAX_CLOUD_CALLS} calls per summary"
-            )));
-        }
-        let mut notes = Vec::new();
-        for part in parts {
-            let p = prompt(CleanTask::MeetingNotes, &part);
-            let (answer, usage) = call(hop, &p, opts)?;
-            calls += 1;
-            let n = match custom {
-                Some(_) if !usage.prompt_ignored => unwrapped(&answer),
-                _ => crate::command::sanitize(&answer, None),
-            };
-            if !n.trim().is_empty() {
-                notes.push(n.trim().to_string());
-            }
-        }
-        if notes.is_empty() {
-            return Err(SummaryError::Failed("empty answer".into()));
-        }
-        text = notes.join("\n");
+    let text = condense(hop, transcript, max, &mut calls, |part| {
+        let (answer, usage) = call(hop, &prompt(CleanTask::MeetingNotes, part), opts)?;
+        Ok(match custom {
+            Some(_) if !usage.prompt_ignored => unwrapped(&answer),
+            _ => crate::command::sanitize(&answer, None),
+        })
+    })?;
+    if text.is_empty() {
+        return Err(SummaryError::Failed("empty answer".into()));
     }
     let mut prompt = prompt(CleanTask::MeetingSummary, &text);
     let (answer, usage) = call(hop, &prompt, opts)?;

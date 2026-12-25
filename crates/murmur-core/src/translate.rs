@@ -958,6 +958,8 @@ mod tests {
             CleanTask::Cleanup,
             CleanTask::MeetingNotes,
             CleanTask::MeetingSummary,
+            CleanTask::QuestionNotes,
+            CleanTask::MeetingQuestion,
             CleanTask::Translate,
         ] {
             assert_eq!(serde_json::to_value(t).unwrap(), t.as_str());

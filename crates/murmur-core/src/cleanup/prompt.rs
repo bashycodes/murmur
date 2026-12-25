@@ -576,6 +576,7 @@ pub fn build_prompt_versioned(
             summary_prompt: None,
             summary_context: None,
             numbered_speakers: false,
+            question: None,
             scope,
         })),
     }
