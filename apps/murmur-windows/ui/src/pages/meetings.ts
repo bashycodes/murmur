@@ -9,9 +9,10 @@
 // order, `meeting_summarise` = Regenerate. The open meeting shows three
 // tabs, Transcript (first), Summary and Ask, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
-// language, while its audio is kept. The search box filters the list
-// (`meeting_list`) and marks its matches in the open meeting. The Summary
-// tab's Context box (D221) saves while typing; the next summary uses it.
+// language, once the pick is final (D231) and while its audio is kept. The
+// search box filters the list (`meeting_list`) and marks its matches in the
+// open meeting. The Summary tab's Context box (D221) saves while typing; the
+// next summary uses it.
 // A click on Speaker 1, 2, 3 in the transcript names that speaker (D226).
 // The Ask tab (D229) answers one question at a time from the meeting, and
 // keeps each with its answer until it is deleted.
@@ -97,7 +98,7 @@ export interface Meeting {
   turns: Turn[];
   /** The names the user gave the voices of `turns` (D226). */
   speaker_names?: Record<number, string>;
-  /** Chunks per route that transcribed it (`local` / `remote` / `cloud`). */
+  /** Pieces per route that transcribed it (`local` / `remote` / `cloud`). */
   routes?: Record<string, number>;
   summary?: MeetingSummary;
   /** The user's title or the default one (`meeting_get`). */
@@ -573,7 +574,8 @@ function showSummary(m: Meeting): void {
   const s = m.summary;
   const running = view.summarising === m.id;
   const done = m.status === "done";
-  shownSummary = done && !running && s?.status === "done" ? s : undefined;
+  // Also while it is transcribed again: the old summary is still shown.
+  shownSummary = !running && s?.status === "done" ? s : undefined;
   $<HTMLButtonElement>("mt_copy_summary").disabled = !shownSummary;
   const state = done ? summaryState(s, running) : "The summary is written once the transcript is ready.";
   const st = $<HTMLElement>("mt_summary_state");
@@ -728,7 +730,7 @@ function routeName(r: string): string {
 }
 
 /** "Transcribed on this PC"; with several routes, the most used first with
- * its share of chunks ("7 parts on the Murmur server, 1 on this PC"). */
+ * its share of pieces ("7 parts on the Murmur server, 1 on this PC"). */
 export function routesText(routes: Record<string, number> | undefined): string {
   const used = Object.entries(routes ?? {})
     .filter(([r, n]) => n > 0 && ["local", "remote", "cloud"].includes(r))
@@ -752,8 +754,17 @@ export function languageRows(own: string[], picked: string): [string, string][] 
   return picked ? rows : [["", "Language"], ...rows];
 }
 
+/** The language menu shows a pick that isn't final yet. */
+let picking = false;
+
 function showLanguage(m: Meeting): void {
   const sel = $<HTMLSelectElement>("mt_lang");
+  const settled = m.status === "done" || m.status === "failed";
+  sel.disabled = !settled || !m.has_audio;
+  $<HTMLElement>("mt_lang_why").hidden = !settled || m.has_audio;
+  // A redraw (another meeting's progress, say) leaves the pick alone.
+  if (picking && !sel.disabled) return;
+  picking = false;
   const picked = m.language ?? "";
   const rows = languageRows(prefsStore.get()?.languages ?? [], picked);
   // Another meeting's progress comes here too: leave an open menu alone.
@@ -762,9 +773,49 @@ function showLanguage(m: Meeting): void {
     if (!picked) sel.options[0].disabled = true;
   }
   if (sel.value !== picked) sel.value = picked;
-  const settled = m.status === "done" || m.status === "failed";
-  sel.disabled = !settled || !m.has_audio;
-  $<HTMLElement>("mt_lang_why").hidden = !settled || m.has_audio;
+}
+
+/** The pick is final: transcribe again, unless it is the language in use. */
+function takeLanguage(): void {
+  if (!picking) return;
+  picking = false;
+  const { value } = $<HTMLSelectElement>("mt_lang");
+  if (openId && value !== (shown?.language ?? "")) void setLanguage(openId, value);
+}
+
+/** The language in use again. */
+function dropLanguage(): void {
+  if (!picking) return;
+  picking = false;
+  if (shown) showLanguage(shown);
+}
+
+/** An arrow key or a letter changes the closed menu at once, and so does Esc
+ *  after arrow keys in the open list. So no `change` is final by itself: the
+ *  event after it says how the pick was made. */
+function wireLanguage(): void {
+  const sel = $<HTMLSelectElement>("mt_lang");
+  sel.addEventListener("change", () => {
+    picking = true;
+    if (document.activeElement !== sel) takeLanguage(); // no more events to come
+  });
+  // The browser sends the menu a click after one on an option.
+  sel.addEventListener("click", takeLanguage);
+  // The press that opens the list ends in a click too: it takes no pick along.
+  sel.addEventListener("mousedown", dropLanguage);
+  sel.addEventListener("keydown", (e) => {
+    if (picking && e.key === "Enter") e.preventDefault(); // else it opens the list
+  });
+  // Not on keydown: the open list keeps that one, and a held Enter would go on
+  // to press a button of the dialog.
+  sel.addEventListener("keyup", (e) => {
+    if (e.key === "Enter" || e.key === "Tab") takeLanguage();
+    if (e.key === "Escape") dropLanguage();
+  });
+  // Another window in front is not leaving the menu.
+  sel.addEventListener("blur", () => {
+    if (document.activeElement !== sel) takeLanguage();
+  });
 }
 
 function showDetail(m: Meeting): void {
@@ -975,6 +1026,7 @@ async function openMeeting(id: string, click = false): Promise<void> {
       tab = "transcript";
       pickTab("transcript");
       $<HTMLElement>("mt_ask_said").textContent = "";
+      picking = false;
     }
     openId = id;
     shown = m;
@@ -1143,9 +1195,7 @@ export const meetingsPage: Page = {
     $<HTMLButtonElement>("mt_copy").addEventListener("click", () => openId && void copy(openId));
     $<HTMLButtonElement>("mt_delete").addEventListener("click", () => openId && void remove(openId));
     $<HTMLButtonElement>("mt_retry").addEventListener("click", () => openId && void retry(openId));
-    $<HTMLSelectElement>("mt_lang").addEventListener("change", (e) => {
-      if (openId) void setLanguage(openId, (e.target as HTMLSelectElement).value);
-    });
+    wireLanguage();
     $<HTMLButtonElement>("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
     $<HTMLButtonElement>("mt_copy_summary").addEventListener("click", () => shownSummary && void copyText(summaryCopyText(shownSummary)));
     const title = $<HTMLInputElement>("mt_title");
