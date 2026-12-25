@@ -101,7 +101,10 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
     c.apply_org_setup_env(std::env::var("MURMUR_ORG_SETUP").ok());
     c.apply_plugins_env(std::env::var("MURMUR_PLUGINS").ok());
     c.apply_updates_env(std::env::var("MURMUR_UPDATES").ok());
-    c.apply_ai_sign_in_env(std::env::var("MURMUR_AI_SIGN_IN").ok());
+    c.apply_ai_sign_in_env(
+        std::env::var("MURMUR_AI_SIGN_IN").ok(),
+        std::env::var("MURMUR_AI_SIGN_IN_PLAIN_HTTP").ok(),
+    );
     Ok(c)
 }
 

@@ -31,6 +31,8 @@
 #                      for AI cleanup: only its address, e.g. http://ai.example.lan:4000
 #   MURMUR_AI_SIGN_IN    1 = people sign in with their own key for that AI server
 #                      (docs/server-setup.md, "Sign in with an AI key"); default off
+#   MURMUR_AI_SIGN_IN_PLAIN_HTTP  1 = that sign-in also with an http:// AI server on the
+#                      internet: people's AI keys travel to it unencrypted; default off
 #   MURMUR_ORG_SETUP     the organization setup file, its path in the container: save it in
 #                      your models folder and set /models/org-setup.toml
 #   MURMUR_PLUGINS       the plugins file people can add plugins from, the same way:
@@ -69,6 +71,7 @@ x-server: &server
     MURMUR_TTS: ${MURMUR_TTS:-}
     MURMUR_AI_URL: ${MURMUR_AI_URL:-}
     MURMUR_AI_SIGN_IN: ${MURMUR_AI_SIGN_IN:-}
+    MURMUR_AI_SIGN_IN_PLAIN_HTTP: ${MURMUR_AI_SIGN_IN_PLAIN_HTTP:-}
     MURMUR_ORG_SETUP: ${MURMUR_ORG_SETUP:-}
     MURMUR_PLUGINS: ${MURMUR_PLUGINS:-}
     MURMUR_UPDATES: ${MURMUR_UPDATES:-}

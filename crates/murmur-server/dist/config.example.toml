@@ -14,6 +14,7 @@ token_file = "/etc/murmur-server/token"  # create with: murmur-server gen-token 
 # updates = "/srv/murmur-updates"  # a folder with a release's files, for the apps to update (D232; docs/server-setup.md); else $MURMUR_UPDATES
 # ai_url = "https://ai.example.lan"  # an AI server the apps offer (D121; docs/server-setup.md); else $MURMUR_AI_URL
 # ai_sign_in = true               # people sign in with their own key for ai_url (D220; docs/server-setup.md); else $MURMUR_AI_SIGN_IN
+# ai_sign_in_plain_http = true    # also with an http:// ai_url on the internet: people's AI keys travel to it unencrypted (D234); else $MURMUR_AI_SIGN_IN_PLAIN_HTTP
 workers = 1            # MurmurCore instances; each holds its models (Parakeet ~0.9 GB RSS)
 max_queue = 2          # sessions waiting for a worker
 queue_timeout_ms = 30000
