@@ -401,6 +401,7 @@ body.lw-ob-open .lw-settings {
 .lw-ob-status {
   font: 400 14px/20px var(--font-sans);
   color: var(--foreground-tertiary);
+  overflow-wrap: anywhere;
 }
 .lw-ob-detail .lw-ob-status:not(:empty) {
   padding: 0 0 12px;

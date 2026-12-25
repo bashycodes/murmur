@@ -236,6 +236,13 @@ def walk(pg, theme):
     settled(pg, "Finish")
     check("only Connect anyway is the yes to the AI server", sent() == [("", ""), ("", ""), ("", AI)], str(sent()))
 
+    # A very long address wraps.
+    fresh(pg)
+    pg.evaluate("t => { window.__orgAiPlain = t; }", "http://" + "a" * 60 + "." + "b" * 60 + ".example.com:4000/v1")
+    to_form(pg).click(NEXT)
+    settled(pg, "Try again")
+    check("a long address stays on the page", pg.evaluate("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('#ob_org_status'))"))
+
     # Cancel: nothing after the question runs, and the yes isn't kept.
     fresh(pg)
     pg.evaluate("t => { window.__orgAiPlain = t; }", AI)
