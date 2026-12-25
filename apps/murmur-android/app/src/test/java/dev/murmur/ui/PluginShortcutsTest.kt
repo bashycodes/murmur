@@ -46,6 +46,7 @@ class PluginShortcutsTest {
     private val setupBefore = PluginTrampolineActivity.setup
 
     @Before fun limits() {
+        UiTestKit.awaitStartUp()
         shadowOf(sm).setMaxShortcutCountPerActivity(15)
         shadowOf(sm).setIsRequestPinShortcutSupported(true)
         PluginTrampolineActivity.setup = { ready }
