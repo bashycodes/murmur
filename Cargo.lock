@@ -1350,6 +1350,7 @@ dependencies = [
 name = "murmur-ffi"
 version = "2.6.3"
 dependencies = [
+ "base64 0.22.1",
  "jni",
  "murmur-build-info",
  "murmur-cloud",
@@ -1359,6 +1360,7 @@ dependencies = [
  "murmur-router",
  "murmur-server",
  "murmur-tls",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

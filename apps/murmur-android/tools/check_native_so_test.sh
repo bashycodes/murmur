@@ -18,7 +18,7 @@ libs="$tmp/jniLibs"
 mkdir -p "$bin" "$libs"
 for l in libmurmur_ffi libmurmur_llm libsherpa-onnx-c-api libc++_shared libonnxruntime; do : > "$libs/$l.so"; done
 printf 'murmur-cloud\0reqwest\0' > "$libs/libmurmur_ffi.so"
-grep -o 'Java_dev_murmur_\(core_NativeMurmurCore\|admin_NativeAdmin\|server_ServerLibraryNative\)_native[A-Za-z]*' "$app/JNI_CONTRACT.md" | sort -u > "$tmp/contract"
+grep -o 'Java_dev_murmur_\(core_NativeMurmurCore\|admin_NativeAdmin\|server_ServerLibraryNative\|server_AppUpdateNative\)_native[A-Za-z]*' "$app/JNI_CONTRACT.md" | sort -u > "$tmp/contract"
 sherpa_syms="SherpaOnnxCreateOnlineRecognizer SherpaOnnxCreateOnlineStream SherpaOnnxOnlineStreamAcceptWaveform SherpaOnnxDecodeOnlineStream SherpaOnnxOnlineStreamInputFinished SherpaOnnxGetOnlineStreamResultAsJson"
 
 cat > "$bin/llvm-nm" <<EOF

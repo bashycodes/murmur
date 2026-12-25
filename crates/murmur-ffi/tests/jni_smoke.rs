@@ -209,6 +209,7 @@ fn contract_symbols_exported() {
         .filter(|w| {
             w.starts_with("Java_dev_murmur_core_NativeMurmurCore_native")
                 || w.starts_with("Java_dev_murmur_server_ServerLibraryNative_native")
+                || w.starts_with("Java_dev_murmur_server_AppUpdateNative_native")
         })
         .collect();
     // D28: +10 OpenRouter natives; +1 Command Mode; +1 nativeBenchClean; D41: +2 model library (feature `library`);
@@ -216,8 +217,8 @@ fn contract_symbols_exported() {
     // timings / keep LLM / release it; D55: +1 local-only start; D90: +1 translate;
     // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins;
     // D155: +3 plugins file; D156: +1 plugin AI step; D162: +1 trusted roots;
-    // D170: +1 Auto's pick; D213: +1 dictionary use count.
-    assert_eq!(want.len(), 72, "{want:?}");
+    // D170: +1 Auto's pick; D213: +1 dictionary use count; D233: +3 app updates.
+    assert_eq!(want.len(), 75, "{want:?}");
     let src = include_str!("../src/jni_api.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')

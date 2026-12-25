@@ -54,3 +54,7 @@ murmur-cloud = { path = "../murmur-cloud", features = ["mock-server"] }
 # tests/library.rs, jni_library: an in-process murmur-server with a temp model library.
 tempfile = "3"
 sha2 = "0.10"
+# tests/updates.rs signs its own releases, with a key made for one test.
+ring = "0.17"
+base64 = "0.22"
+murmur-protocol = { path = "../murmur-protocol" }

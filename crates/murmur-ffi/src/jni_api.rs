@@ -1503,9 +1503,39 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeList(
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
-/// `listener`: any object with `void onProgress(long bytesOnDisk)` and
-/// `boolean isCancelled()` (`ServerLibraryNative.Listener`). A listener
-/// method that throws is cleared; a throwing `isCancelled` counts as false.
+/// A download's listener: null, or any object with `void onProgress(long
+/// bytesOnDisk)` and `boolean isCancelled()` (`ServerLibraryNative.Listener`).
+/// A method that throws is cleared; a throwing `isCancelled` counts as false.
+#[cfg(feature = "library")]
+struct Listener<'a, 'l>(&'a RefCell<JNIEnv<'l>>, &'a jni::objects::JObject<'a>);
+
+#[cfg(feature = "library")]
+impl Listener<'_, '_> {
+    fn progress(&self, n: u64) {
+        if self.1.is_null() {
+            return;
+        }
+        let n = jni::objects::JValue::Long(n as i64);
+        let mut env = self.0.borrow_mut();
+        if env.call_method(self.1, "onProgress", "(J)V", &[n]).is_err() {
+            clear(&mut env);
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        if self.1.is_null() {
+            return false;
+        }
+        let mut env = self.0.borrow_mut();
+        let r = env.call_method(self.1, "isCancelled", "()Z", &[]);
+        r.and_then(|v| v.z()).unwrap_or_else(|_| {
+            clear(&mut env);
+            false
+        })
+    }
+}
+
+/// `listener`: a [`Listener`].
 #[cfg(feature = "library")]
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
@@ -1519,7 +1549,6 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeDownload
     part: JString,
     listener: jni::objects::JObject,
 ) -> jstring {
-    use jni::objects::JValue;
     let args = guard(None, || {
         Some((
             jstr(&mut env, &server, "server config")?,
@@ -1541,45 +1570,155 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeDownload
     let r = guard(
         crate::library_api::error_json("protocol", "panic in library download"),
         || {
-            let mut progress = |n: u64| {
-                if listener.is_null() {
-                    return;
-                }
-                let mut env = cell.borrow_mut();
-                if env
-                    .call_method(&listener, "onProgress", "(J)V", &[JValue::Long(n as i64)])
-                    .is_err()
-                {
-                    clear(&mut env);
-                }
-            };
-            let cancel = || {
-                if listener.is_null() {
-                    return false;
-                }
-                let mut env = cell.borrow_mut();
-                match env
-                    .call_method(&listener, "isCancelled", "()Z", &[])
-                    .and_then(|v| v.z())
-                {
-                    Ok(b) => b,
-                    Err(_) => {
-                        clear(&mut env);
-                        false
-                    }
-                }
-            };
+            let l = Listener(&cell, &listener);
             crate::library_api::download(
                 &server,
                 &model_id,
                 &file,
                 &dest,
                 &part,
-                &mut progress,
-                &cancel,
+                &mut |n| l.progress(n),
+                &|| l.cancelled(),
             )
         },
     );
     let mut env = cell.into_inner();
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+// ---- D233 app updates (JNI_CONTRACT.md "App updates"; feature `library`) ----
+// Static natives on `dev.murmur.server.AppUpdateNative`, all blocking. The
+// key a release must be signed with is the one built into this library.
+
+/// [`crate::updates_api::check`].
+#[cfg(feature = "library")]
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_server_AppUpdateNative_nativeCheck(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    cache: JString,
+    current: JString,
+    fetch: jboolean,
+) -> jstring {
+    let r = guard(PANIC_IN_UPDATE.into(), || {
+        let args = (
+            jstr(&mut env, &server, "server config"),
+            jstr(&mut env, &cache, "cache path"),
+            jstr(&mut env, &current, "version"),
+        );
+        let (Some(server), Some(cache), Some(current)) = args else {
+            return crate::library_api::error_json("bad_config", "null argument");
+        };
+        let key = murmur_remote::updates::UpdateKey::built_in();
+        crate::updates_api::check(&server, cache.as_ref(), &current, fetch != 0, key.as_ref())
+    });
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[cfg(feature = "library")]
+const PANIC_IN_UPDATE: &str =
+    r#"{"ok":false,"error":"protocol","message":"Something went wrong in Murmur."}"#;
+
+/// [`crate::updates_api::download`]; `listener`: a [`Listener`].
+#[cfg(feature = "library")]
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_server_AppUpdateNative_nativeDownload(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    file: JString,
+    dest: JString,
+    part: JString,
+    listener: jni::objects::JObject,
+) -> jstring {
+    let args = guard((None, None, None, None), || {
+        (
+            jstr(&mut env, &server, "server config"),
+            jstr(&mut env, &file, "file"),
+            jstr(&mut env, &dest, "dest"),
+            jstr(&mut env, &part, "part"),
+        )
+    });
+    let cell = RefCell::new(env);
+    let r = guard(PANIC_IN_UPDATE.into(), || {
+        let (Some(server), Some(file), Some(dest), Some(part)) = args else {
+            return crate::library_api::error_json("bad_config", "null argument");
+        };
+        let l = Listener(&cell, &listener);
+        crate::updates_api::download(
+            &server,
+            &file,
+            dest.as_ref(),
+            part.as_ref(),
+            &mut |n| l.progress(n),
+            &|| l.cancelled(),
+        )
+    });
+    let mut env = cell.into_inner();
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+/// A `java.io.OutputStream` as a [`std::io::Write`].
+#[cfg(feature = "library")]
+struct JavaOut<'a, 'l> {
+    env: &'a mut JNIEnv<'l>,
+    to: &'a jni::objects::JObject<'a>,
+    /// Bytes on their way, [`Self::CHUNK`] long.
+    buf: jni::objects::JByteArray<'l>,
+}
+
+#[cfg(feature = "library")]
+impl JavaOut<'_, '_> {
+    const CHUNK: usize = 1 << 18;
+}
+
+#[cfg(feature = "library")]
+impl std::io::Write for JavaOut<'_, '_> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        let n = b.len().min(Self::CHUNK);
+        let bytes: Vec<i8> = b[..n].iter().map(|b| *b as i8).collect();
+        let sent = self
+            .env
+            .set_byte_array_region(&self.buf, 0, &bytes)
+            .and_then(|()| {
+                let args = [(&self.buf).into(), 0.into(), (n as i32).into()];
+                self.env.call_method(self.to, "write", "([BII)V", &args)
+            });
+        sent.map(|_| n).map_err(|_| {
+            clear(self.env);
+            std::io::Error::other("Android didn't take it")
+        })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// [`crate::updates_api::copy`]; `to`: a `java.io.OutputStream`, left open.
+#[cfg(feature = "library")]
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_server_AppUpdateNative_nativeCopy(
+    mut env: JNIEnv,
+    _c: JClass,
+    file: JString,
+    src: JString,
+    to: jni::objects::JObject,
+) -> jstring {
+    let r = guard(PANIC_IN_UPDATE.into(), || {
+        let args = (
+            jstr(&mut env, &file, "file"),
+            jstr(&mut env, &src, "src"),
+            env.new_byte_array(JavaOut::CHUNK as i32),
+        );
+        let (Some(file), Some(src), Ok(buf), false) = (args.0, args.1, args.2, to.is_null()) else {
+            clear(&mut env);
+            return crate::library_api::error_json("bad_config", "null argument");
+        };
+        let env = &mut env;
+        let to = &to;
+        crate::updates_api::copy(&file, src.as_ref(), &mut JavaOut { env, to, buf })
+    });
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }

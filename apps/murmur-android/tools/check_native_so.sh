@@ -31,8 +31,8 @@ trap 'echo "FAIL [internal]: line $LINENO: \`$BASH_COMMAND\` exited $?"; echo "n
 has_word() { grep -qw -- "$2" <<<"$1"; }
 
 want=$(grep -o 'Java_dev_murmur_core_NativeMurmurCore_native[A-Za-z]*' "$app/JNI_CONTRACT.md" | sort -u)
-# D39 / D41: also the admin API (`admin`) and the model library (`library`).
-want=$(printf '%s\n%s\n' "$want" "$(grep -o 'Java_dev_murmur_\(admin_NativeAdmin\|server_ServerLibraryNative\)_native[A-Za-z]*' "$app/JNI_CONTRACT.md")" | sort -u)
+# D39 / D41 / D233: also the admin API (`admin`), the model library and app updates (`library`).
+want=$(printf '%s\n%s\n' "$want" "$(grep -o 'Java_dev_murmur_\(admin_NativeAdmin\|server_ServerLibraryNative\|server_AppUpdateNative\)_native[A-Za-z]*' "$app/JNI_CONTRACT.md")" | sort -u)
 so_def=$("$bin/llvm-nm" -D --defined-only "$so")
 so_undef=$("$bin/llvm-nm" -D --undefined-only "$so")
 have=$(awk '$2=="T" && $3 ~ /^Java_/ {print $3}' <<<"$so_def" | sort -u)
