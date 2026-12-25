@@ -1388,6 +1388,7 @@ dependencies = [
 name = "murmur-remote"
 version = "2.6.3"
 dependencies = [
+ "base64 0.22.1",
  "futures-util",
  "http-body-util",
  "hyper",
@@ -1397,6 +1398,7 @@ dependencies = [
  "murmur-router",
  "murmur-server",
  "murmur-tls",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

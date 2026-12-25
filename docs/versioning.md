@@ -130,8 +130,8 @@ as usual, and a `release` job (tags only, `contents: write`) attaches
 `murmur-android-X.Y.Z-debug.apk` and the Windows MSI/NSIS
 installers to the GitHub release `vX.Y.Z` (GitHub shows each file's sha256; D206), creating it
 from the CHANGELOG section if the other workflow has not yet. The APKs are
-debug-signed and the installers unsigned, as in every CI build (no secrets
-in CI).
+debug-signed and the installers unsigned, as in every CI build. The Windows
+workflow adds `update.json` once there is a release key (§8).
 
 The same tag makes `server-image.yml` and `server-image-cuda.yml` run the
 same version gate, build and check the server images, and push them (a
@@ -152,3 +152,56 @@ separate `publish` job, the only one with `packages: write`, using
   = `VERSION`), `murmur-server` `ws_protocol::hello_ok_describes_the_server`,
   Android `AppVersionTest` + `DebugLogTest.everyLineNamesTheBuild`, Windows
   `debug_log` schema tests.
+
+## 8. App updates through the server
+
+An installed Windows app offers a newer release when its Murmur server has one
+(D232; the admin's side is `docs/server-setup.md` "Offer app updates"). The
+release proves itself with a signature, not with where it came from:
+
+* `update.json` = `{"manifest": "<JSON text>", "signature": "<base64>"}`. The
+  manifest has the version, its CHANGELOG section, and each file's platform,
+  name, size and SHA-256. The signature is Ed25519 over the exact bytes of
+  that text. Format: `crates/murmur-protocol/src/updates.rs`.
+* The public key is `crates/murmur-remote/update-key.pem`, built into the app.
+  No setting, variable or build option names another one. Tests make their own
+  keys as they run; the repo has none.
+* On a release tag `windows-build.yml` runs `tools/update-manifest.py`, which
+  signs with the secret `MURMUR_UPDATE_KEY` and attaches `update.json` to the
+  release. Without the secret the release goes on and the log says so in one
+  line. A secret that isn't the other half of the built-in key fails the step.
+
+**The key doesn't exist yet**, so app updates are off: no check, no message.
+To turn them on, once, on a machine you trust, in the repo's folder:
+
+```sh
+openssl genpkey -algorithm ed25519 -out ~/murmur-update.key && openssl pkey -in ~/murmur-update.key -pubout -out crates/murmur-remote/update-key.pem
+```
+
+Then:
+
+1. `gh secret set MURMUR_UPDATE_KEY < ~/murmur-update.key`
+2. Commit `crates/murmur-remote/update-key.pem` (the public half).
+3. Keep `~/murmur-update.key` somewhere safe and offline, and delete it here.
+
+The first release built with the key can't be offered to older apps, which
+have no key: install that one by hand. Later ones come by themselves.
+
+Before relying on it, try one update on a Windows PC, as no CI job runs the
+installer:
+
+1. Make two builds with the key in, X and a newer Y, and sign Y's installer:
+   `MURMUR_UPDATE_KEY="$(cat ~/murmur-update.key)" python3 -I
+   tools/update-manifest.py Y --out update.json windows-x64=<Y's installer>`
+   (Y needs a CHANGELOG section). Two releases do as well.
+2. Install X, change a setting, dictate once, save an AI key.
+3. Put Y's installer and `update.json` in the server's folder, start X, and
+   click Update during a dictation. The card says "Installs after your
+   dictation", then the installer's progress shows, and Murmur opens as Y.
+4. The setting, the history, the models and the AI key are still there, and
+   Windows lists one Murmur under Installed apps.
+
+A new key, because the old one was lost or got out: run the same command and
+release. Apps take only the key they were built with, so everybody installs
+that release by hand once. If the key got out, do it at once: whoever has it
+and a place on a Murmur server can make apps run their file.

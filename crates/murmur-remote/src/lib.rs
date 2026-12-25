@@ -21,6 +21,8 @@ pub mod plugins;
 pub mod team_dict;
 #[cfg(feature = "tls")]
 mod tls;
+#[cfg(all(feature = "library", feature = "tls"))]
+pub mod updates;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

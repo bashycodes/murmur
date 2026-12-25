@@ -11,11 +11,13 @@
 # one runs on the CPU itself. Whisper gets the same treatment (D42):
 # murmur_whisper_vulkan.dll (whisper.cpp on the GPU through Vulkan) is loaded
 # first; without vulkan-1.dll or a usable GPU the app uses its built-in CPU
-# whisper. No secrets, no signing: the installers are unsigned, so
-# SmartScreen warns on first run (README "Live test on Windows").
+# whisper. The installers are unsigned, so SmartScreen warns on first run
+# (README "Live test on Windows").
 # A pushed tag vX.Y.Z (tools/release.sh, D26) also checks the tag against
 # VERSION/CHANGELOG and attaches the installers to the GitHub release vX.Y.Z
-# (their names already carry the version: Murmur_X.Y.Z_x64-setup_hybrid.exe).
+# (their names already carry the version: Murmur_X.Y.Z_x64-setup_hybrid.exe),
+# plus update.json, the signed manifest the app's updates need (D232), when the
+# secret MURMUR_UPDATE_KEY is set (docs/versioning.md §8). The one secret here.
 name: windows-build
 
 on:
@@ -395,3 +397,13 @@ jobs:
             || gh release create "$tag" --verify-tag --title "Murmur $v" --notes-file notes.md \
             || gh release view "$tag" >/dev/null   # lost the race to android-build: fine
           gh release upload "$tag" assets/* --clobber
+      # Without the secret it says so in one line and there is no update.json.
+      - name: Signed update manifest (D232)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MURMUR_UPDATE_KEY: ${{ secrets.MURMUR_UPDATE_KEY }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          python3 -I tools/update-manifest.py "$v" --out update.json \
+            "windows-x64=assets/Murmur_${v}_x64-setup_hybrid.exe"
+          if [ -f update.json ]; then gh release upload "$GITHUB_REF_NAME" update.json --clobber; fi
