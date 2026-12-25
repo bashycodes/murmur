@@ -9,7 +9,7 @@
 // order, `meeting_summarise` = Regenerate. The open meeting shows three
 // tabs, Transcript (first), Summary and Ask, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
-// language, while its audio is kept. The search box filters the list
+// language, once the pick is final (D231) and while its audio is kept. The search box filters the list
 // (`meeting_list`) and marks its matches in the open meeting. The Summary
 // tab's Context box (D221) saves while typing; the next summary uses it.
 // A click on Speaker 1, 2, 3 in the transcript names that speaker (D226).
@@ -645,8 +645,17 @@ export function languageRows(own, picked) {
     const rows = [["auto", "Automatic"], ...list.map((c, i) => [c, names[i]]), ["mixed", "Mixed"]];
     return picked ? rows : [["", "Language"], ...rows];
 }
+/** The language menu shows a pick that isn't final yet. */
+let picking = false;
 function showLanguage(m) {
     const sel = $("mt_lang");
+    const settled = m.status === "done" || m.status === "failed";
+    sel.disabled = !settled || !m.has_audio;
+    $("mt_lang_why").hidden = !settled || m.has_audio;
+    // A redraw (another meeting's progress, say) leaves the pick alone.
+    if (picking && !sel.disabled)
+        return;
+    picking = false;
     const picked = m.language ?? "";
     const rows = languageRows(prefsStore.get()?.languages ?? [], picked);
     // Another meeting's progress comes here too: leave an open menu alone.
@@ -657,9 +666,55 @@ function showLanguage(m) {
     }
     if (sel.value !== picked)
         sel.value = picked;
-    const settled = m.status === "done" || m.status === "failed";
-    sel.disabled = !settled || !m.has_audio;
-    $("mt_lang_why").hidden = !settled || m.has_audio;
+}
+/** The pick is final: transcribe again, unless it is the language in use. */
+function takeLanguage() {
+    if (!picking)
+        return;
+    picking = false;
+    const { value } = $("mt_lang");
+    if (openId && value !== (shown?.language ?? ""))
+        void setLanguage(openId, value);
+}
+/** The language in use again. */
+function dropLanguage() {
+    if (!picking)
+        return;
+    picking = false;
+    if (shown)
+        showLanguage(shown);
+}
+/** An arrow key or a letter changes the closed menu at once, and so does Esc
+ *  after arrow keys in the open list. So no `change` is final by itself: the
+ *  event after it says how the pick was made. */
+function wireLanguage() {
+    const sel = $("mt_lang");
+    sel.addEventListener("change", () => {
+        picking = true;
+        if (document.activeElement !== sel)
+            takeLanguage(); // no more events to come
+    });
+    // The browser sends the menu a click after one on an option.
+    sel.addEventListener("click", takeLanguage);
+    // The press that opens the list ends in a click too: it takes no pick along.
+    sel.addEventListener("mousedown", dropLanguage);
+    sel.addEventListener("keydown", (e) => {
+        if (picking && e.key === "Enter")
+            e.preventDefault(); // else it opens the list
+    });
+    // Not on keydown: the open list keeps that one, and a held Enter would go on
+    // to press a button of the dialog.
+    sel.addEventListener("keyup", (e) => {
+        if (e.key === "Enter" || e.key === "Tab")
+            takeLanguage();
+        if (e.key === "Escape")
+            dropLanguage();
+    });
+    // Another window in front is not leaving the menu.
+    sel.addEventListener("blur", () => {
+        if (document.activeElement !== sel)
+            takeLanguage();
+    });
 }
 function showDetail(m) {
     const title = $("mt_title");
@@ -881,6 +936,7 @@ async function openMeeting(id, click = false) {
             tab = "transcript";
             pickTab("transcript");
             $("mt_ask_said").textContent = "";
+            picking = false;
         }
         openId = id;
         shown = m;
@@ -1056,10 +1112,7 @@ export const meetingsPage = {
         $("mt_copy").addEventListener("click", () => openId && void copy(openId));
         $("mt_delete").addEventListener("click", () => openId && void remove(openId));
         $("mt_retry").addEventListener("click", () => openId && void retry(openId));
-        $("mt_lang").addEventListener("change", (e) => {
-            if (openId)
-                void setLanguage(openId, e.target.value);
-        });
+        wireLanguage();
         $("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
         $("mt_copy_summary").addEventListener("click", () => shownSummary && void copyText(summaryCopyText(shownSummary)));
         const title = $("mt_title");
