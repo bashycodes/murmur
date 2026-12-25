@@ -48,6 +48,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows and Android: a dictation the Murmur server cuts off now says why, such as a refused key, instead of a lost connection.
 - murmur-server: when the key list can't be saved (a full or read-only disk), a failed add or revoke no longer takes effect until the next restart.
 - murmur-server: a slow disk no longer holds up running dictations while the server saves its keys or usage counts and new connections come in.
+- murmur-server: with `state_dir` set, debug recordings (`[debug] capture`) now go to `<state dir>/debug`, as documented, not to the default state folder. Recordings already there stay, and are still deleted after `max_age_h` while capture is on.
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.

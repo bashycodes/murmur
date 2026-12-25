@@ -42,7 +42,8 @@ pub struct DebugConfig {
     pub capture: bool,
     pub max_files: usize,
     pub max_age_h: u64,
-    /// Where to write; default `<state dir>/debug` (see [`state_dir`]).
+    /// Where to write; default `<state dir>/debug`
+    /// ([`crate::Config::keys_dir`]).
     pub dir: Option<PathBuf>,
 }
 
@@ -58,21 +59,18 @@ impl Default for DebugConfig {
 }
 
 impl DebugConfig {
-    /// The capture directory: `dir`, else `<default_state>/debug`
-    /// ([`crate::Config::default_state_dir`]).
-    pub fn resolve_dir(&self, default_state: Option<PathBuf>) -> Result<PathBuf, String> {
-        if let Some(d) = &self.dir {
-            if !d.is_absolute() {
-                return Err(format!("[debug] dir {} must be absolute", d.display()));
-            }
-            return Ok(d.clone());
+    /// The capture directory: `dir`, else `<state>/debug`
+    /// ([`crate::Config::keys_dir`]).
+    pub fn resolve_dir(&self, state: Option<PathBuf>) -> Result<PathBuf, String> {
+        let dir = self.dir.clone().or(state.map(|d| d.join("debug")));
+        let d = dir.ok_or("[debug] capture: no state directory (set [debug] dir)")?;
+        if !d.is_absolute() {
+            return Err(format!("[debug] dir {} must be absolute", d.display()));
         }
-        default_state
-            .map(|d| d.join("debug"))
-            .ok_or_else(|| "[debug] capture: no state directory (set [debug] dir)".into())
+        Ok(d)
     }
 
-    pub fn validate(&self, default_state: Option<PathBuf>) -> Result<(), String> {
+    pub fn validate(&self, state: Option<PathBuf>) -> Result<(), String> {
         if self.max_files == 0 {
             return Err("[debug] max_files must be >= 1".into());
         }
@@ -80,7 +78,7 @@ impl DebugConfig {
             return Err("[debug] max_age_h must be >= 1".into());
         }
         if self.capture {
-            self.resolve_dir(default_state)?;
+            self.resolve_dir(state)?;
         }
         Ok(())
     }
@@ -128,6 +126,10 @@ pub struct CaptureStore {
     dir: PathBuf,
     max_files: usize,
     max_age: Duration,
+    /// The default folder, when this server records elsewhere because of its
+    /// `state_dir`. Up to 2.6.3 it recorded there all the same; what is left
+    /// is speech, so it still goes after `max_age`.
+    old: Option<Box<CaptureStore>>,
     /// Strings that must never reach disk (the bearer token).
     secrets: Vec<String>,
     lock: Mutex<()>,
@@ -139,6 +141,7 @@ impl CaptureStore {
             dir,
             max_files: max_files.max(1),
             max_age,
+            old: None,
             secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(),
             lock: Mutex::new(()),
         }
@@ -146,12 +149,15 @@ impl CaptureStore {
 
     pub fn from_config(cfg: &crate::Config, token: Option<&str>) -> Result<Self, String> {
         let c = &cfg.debug;
-        Ok(Self::new(
-            c.resolve_dir(cfg.default_state_dir())?,
-            c.max_files,
-            Duration::from_secs(c.max_age_h.saturating_mul(3600)),
-            token.map(str::to_string).into_iter().collect(),
-        ))
+        let dir = c.resolve_dir(cfg.keys_dir())?;
+        let max_age = Duration::from_secs(c.max_age_h.saturating_mul(3600));
+        let old = cfg.default_state_dir().map(|d| d.join("debug"));
+        let old = old.filter(|d| c.dir.is_none() && *d != dir);
+        let secrets = token.map(str::to_string).into_iter().collect();
+        Ok(Self {
+            old: old.map(|d| Self::new(d, usize::MAX, max_age, Vec::new()).into()),
+            ..Self::new(dir, c.max_files, max_age, secrets)
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -202,6 +208,9 @@ impl CaptureStore {
     }
 
     fn prune_locked(&self, now: SystemTime) -> io::Result<()> {
+        if let Some(Err(e)) = self.old.as_ref().map(|o| o.prune(now)) {
+            tracing::warn!("debug capture prune, default folder: {e}");
+        }
         let cutoff = now.checked_sub(self.max_age).unwrap_or(UNIX_EPOCH);
         let mut kept = std::collections::HashSet::new();
         for (i, (name, mtime)) in self.wavs().into_iter().enumerate() {

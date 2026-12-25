@@ -476,9 +476,12 @@ max_age_h = 72   # older ones deleted (default 72)
 # dir = "/var/lib/murmur-server/debug"   # default: <state dir>/debug
 ```
 
-* State dir: `$STATE_DIRECTORY` (the system unit's `StateDirectory=`, i.e.
+* State dir: `state_dir` in the config or `--state-dir`, else
+  `$STATE_DIRECTORY` (the system unit's `StateDirectory=`, i.e.
   `/var/lib/murmur-server`), else `$XDG_STATE_HOME/murmur-server`, else
-  `~/.local/state/murmur-server` (user install).
+  `~/.local/state/murmur-server` (user install). Up to 2.6.3 the recordings
+  ignored `state_dir`; those left in the default folder still go after
+  `max_age_h`, unless `[debug] dir` is set.
 * Layout, same as the phone's `files/debug/`:
   `debug/audio/<ts>.wav` (16 kHz mono PCM16, every sample the client sent,
   named by the session start in UTC with colons as dashes, e.g.
