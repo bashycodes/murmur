@@ -319,6 +319,7 @@ model steps offer it too, D79) and the app never contacts Hugging Face.
 **Android.** Each model screen (Speech model, Parakeet, Hebrew
 model, AI cleanup) has **From your server**: tap *Show models on your
 server*, then Download. A cut-off download resumes; Cancel keeps nothing.
+With a server set, the app never contacts Hugging Face.
 
 **Newer versions.** Put a release's `update.json`, Windows installer and APK in
 a folder on the server, and the apps offer it with one click

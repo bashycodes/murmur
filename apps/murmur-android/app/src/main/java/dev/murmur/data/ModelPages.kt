@@ -4,8 +4,9 @@ import java.util.Locale
 
 /**
  * Model import screens (ui/ModelImportActivity) in the Settings look: status card (active model,
- * size, engine), Import as the primary action, recommended files with their download links (the
- * app never downloads: D9), and the imported list. The import itself stays in [ModelFiles].
+ * size, engine), Import as the primary action, recommended files with their download links, and the
+ * imported list; without a Murmur server the app's own downloads take the links' place (D238). The
+ * import itself stays in [ModelFiles].
  */
 object ModelPages {
     enum class Screen { WHISPER, PARAKEET, LLM, HEBREW }
@@ -15,6 +16,7 @@ object ModelPages {
 
     private const val WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
     private const val SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+    private const val FROM = "Models download from huggingface.co."
     /** Pinned revisions (docs/findings/2026-10-30-hebrew-model-pins.md). */
     const val ZIPFORMER_HE = "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/tree/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx"
     const val PARAKEET_HE = "https://huggingface.co/krut42/voice-parakeet-he-int8/tree/39de3b473bed626c7796c156d71adc66161ebfe1"
@@ -58,14 +60,14 @@ object ModelPages {
         Screen.LLM -> p.cleanup
     }
 
-    /**
-     * Whether whisper base means the English-only file: the dictation language when it is a fixed
-     * code, else (Automatic, Keyboard / Phone language) the phone's language [phone].
-     */
-    fun englishWhisper(language: String, phone: String): Boolean {
+    /** The language to choose a model for: [language] when it is a fixed code, else (Automatic, Keyboard / Phone language) the phone's, [phone]. */
+    fun language(language: String, phone: String): String? {
         val fixed = language.takeUnless { it == Settings.LANGUAGE_AUTO || it == Settings.LANGUAGE_KEYBOARD || it.isBlank() }
-        return LanguageDefault.normalize(fixed ?: phone)?.substringBefore('-')?.substringBefore('_') == "en"
+        return LanguageDefault.normalize(fixed ?: phone)?.substringBefore('-')?.substringBefore('_')
     }
+
+    /** Whether whisper base means the English-only file. */
+    fun englishWhisper(language: String, phone: String): Boolean = language(language, phone) == "en"
 
     /** The Hebrew page's row for an imported model's kind. */
     fun hebrewModel(k: HebrewModels.Kind): ModelFit.Model = when (k) {
@@ -130,8 +132,12 @@ object ModelPages {
         else -> "Import model file…"
     }
 
-    /** [server]: this build can also download from the set server's library (D41, hybrid / remote). */
-    fun intro(s: Screen, server: Boolean = false) = when (s) {
+    /** [server]: this build can also download from the set server's library (D41, hybrid / remote); [own]: it offers its own list (D238). */
+    fun intro(s: Screen, server: Boolean = false, own: Boolean = false) = if (own) when (s) {
+        Screen.PARAKEET -> "English only. $FROM"
+        Screen.HEBREW -> "Used when you dictate in Hebrew. $FROM"
+        else -> FROM
+    } else when (s) {
         Screen.WHISPER -> if (server) "Import a whisper.cpp model, or download one from your own server."
         else "Import a whisper.cpp model (ggml-*.bin)."
         Screen.PARAKEET -> "English only. Import the unpacked model folder."

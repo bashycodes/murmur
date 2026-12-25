@@ -2,9 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network: the app talks to the user's own murmur-server and the opt-in cloud provider, so it
-         adds INTERNET, and ACCESS_NETWORK_STATE to ask before an app update uses mobile data (D233; a
-         normal permission, no prompt); verifyDebug/ReleaseOnlyInternetPermission check the merged
+    <!-- Network: the app talks to the user's own murmur-server, the opt-in cloud provider and, for a
+         speech model tapped on a phone without a server, huggingface.co (D238), so it adds INTERNET,
+         and ACCESS_NETWORK_STATE to ask before an app update or such a model uses mobile data (D233;
+         a normal permission, no prompt); verifyDebug/ReleaseOnlyInternetPermission check the merged
          manifest. Every connection to the server is a native (Rust) socket, which Android's
          cleartext policy does not cover, so ws:// to the user's server works at any address (D111). -->
     <uses-permission android:name="android.permission.INTERNET" />

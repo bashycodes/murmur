@@ -14,6 +14,7 @@ import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelFiles
 import dev.murmur.data.ModelFit
 import dev.murmur.data.ModelPages
+import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerModels
 import dev.murmur.server.Slot
 import java.io.File
@@ -23,13 +24,14 @@ import kotlin.concurrent.thread
  * Model import in the Settings look (ui/DevUi, [ModelPages]): status card (active model, size,
  * engine), Import as the primary action with its result / rejection right under it, recommended
  * files with copyable download links, and the imported list with Use / Delete (asks first).
- * Model import via the Storage Access Framework (no download, no INTERNET): the user picks
+ * Model import via the Storage Access Framework (no download): the user picks
  * a file they copied to the phone; we sniff its magic (ggml vs GGUF), copy it into
  * app-private storage and point the engine at it. Two kinds share this screen:
  * - speech (whisper.cpp ggml-*.bin) → `files/models/`;
  * - AI cleanup (llama.cpp *.gguf) → `files/llm/`.
  * D41: "From the Murmur server" ([ServerModelsSection]): the same slots, downloaded from the set
- * server's library on a tap.
+ * server's library on a tap. D238: without a server the speech screens download from the app's own
+ * list ([PhoneModels]) instead; it comes first then, and the download links are left out.
  */
 class ModelImportActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -87,10 +89,11 @@ class ModelImportActivity : Activity() {
         } else if (hebrew) {
             app.engine.hebrewDir().listFiles()?.filter { !it.name.endsWith(".part") && HebrewModels.installed(it) != null }?.sortedBy { it.name }.orEmpty()
         } else dir().listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.sortedBy { it.name }.orEmpty()
+        val own = PhoneModels.on(app, screen).isNotEmpty()
         fun bytes(f: File) = if (f.isDirectory) f.walk().filter { it.isFile }.sumOf { it.length() } else f.length()
         rebuild {
             topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish)
-            note(ModelPages.intro(screen, server = true))
+            note(ModelPages.intro(screen, server = true, own = own))
             sectionLabel("STATUS")
             card {
                 val active = current?.let(::File)
@@ -98,7 +101,8 @@ class ModelImportActivity : Activity() {
                 if (active != null && active.exists()) infoRow("Size", ModelPages.size(bytes(active)))
                 infoRow("Engine", ModelPages.engine(screen))
             }
-            importButton = action(ModelPages.importLabel(screen, busy), DevUi.Style.PRIMARY) {
+            if (own) server.render(this)
+            importButton = action(ModelPages.importLabel(screen, busy), if (own) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
                 @Suppress("DEPRECATION")
                 if (busy) Unit else if (folder) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE) else pick()
             }
@@ -107,28 +111,10 @@ class ModelImportActivity : Activity() {
                 if (!busy) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"), REQ_ZIP)
             }
             statusLine = result().also { r -> status?.let { r.show(it, tone) } }
-            server.render(this)
-
-            sectionLabel("RECOMMENDED")
-            card {
-                val machine = machine()
-                val names = items.map { it.name }
-                val hebrewKinds = if (hebrew) items.mapNotNull { HebrewModels.kindOf(it)?.let(ModelPages::hebrewModel) }.toSet() else emptySet()
-                val english = ModelPages.englishWhisper(app.settings.load().language, java.util.Locale.getDefault().language)
-                for (m in ModelPages.recommended(screen)) {
-                    val copyLink = { copyLink(m.file, m.url) }
-                    val fit = ModelPages.rowFit(screen, m, machine, ModelPages.installed(screen, m, names, hebrewKinds), english)
-                    listRow(
-                        m.file, ModelPages.subtitle(m),
-                        badge = if (fit?.recommended == true) "Recommended" else "",
-                        flag = fit?.line, flagTone = if (fit?.fits == false) Tone.WARN else Tone.OK,
-                        trailing = iconButton(R.drawable.ic_scr_copy, "Copy download link for ${m.file}") { copyLink() },
-                        actions = listOf("Copy download link" to copyLink),
-                    ) { copyLink() }
-                    selectableText(m.url, 12f, p.muted)
-                }
+            if (!own) {
+                server.render(this)
+                recommended(items)
             }
-            note(ModelPages.recommendedNote(folder, server = true))
 
             sectionLabel("IMPORTED")
             card {
@@ -145,16 +131,38 @@ class ModelImportActivity : Activity() {
         }
     }
 
+    /** The files to fetch by hand, with their download links. */
+    private fun android.widget.LinearLayout.recommended(items: List<File>) = with(ui) {
+        sectionLabel("RECOMMENDED")
+        card {
+            val machine = machine()
+            val names = items.map { it.name }
+            val hebrewKinds = if (hebrew) items.mapNotNull { HebrewModels.kindOf(it)?.let(ModelPages::hebrewModel) }.toSet() else emptySet()
+            val english = ModelPages.englishWhisper(app.settings.load().language, java.util.Locale.getDefault().language)
+            for (m in ModelPages.recommended(screen)) {
+                val copyLink = { copyLink(m.file, m.url) }
+                val fit = ModelPages.rowFit(screen, m, machine, ModelPages.installed(screen, m, names, hebrewKinds), english)
+                listRow(
+                    m.file, ModelPages.subtitle(m),
+                    badge = if (fit?.recommended == true) "Recommended" else "",
+                    flag = fit?.line, flagTone = if (fit?.fits == false) Tone.WARN else Tone.OK,
+                    trailing = iconButton(R.drawable.ic_scr_copy, "Copy download link for ${m.file}") { copyLink() },
+                    actions = listOf("Copy download link" to copyLink),
+                ) { copyLink() }
+                selectableText(m.url, 12f, p.muted)
+            }
+        }
+        note(ModelPages.recommendedNote(folder, server = true))
+    }
+
     /**
-     * This phone for the machine-class table (D117): total RAM (ActivityManager) and the free
-     * space where this screen saves its models. The phone runs no model on a GPU.
+     * This phone for the machine-class table (D117), with the free space where this screen saves
+     * its models.
      */
     private fun machine(): ModelFit.Machine {
-        val mem = android.app.ActivityManager.MemoryInfo()
-        runCatching { getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(mem) }
         val where = if (parakeet) app.engine.parakeetDir() else if (hebrew) app.engine.hebrewDir() else dir()
         val free = runCatching { generateSequence(where) { it.parentFile }.first { it.exists() }.usableSpace }.getOrNull()
-        return ModelFit.Machine(totalRam = mem.totalMem, freeDisk = free?.takeIf { it > 0 })
+        return PhoneModels.machine(this).copy(freeDisk = free?.takeIf { it > 0 })
     }
 
     /** Progress while copying: only the status line and the button change. */

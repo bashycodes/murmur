@@ -863,6 +863,13 @@ class EngineHolder(
         reload()
     }
 
+    /** [use] for a model that was downloaded to dictate with: whisper is then the engine too, as Parakeet always is. */
+    fun dictateWith(slot: Slot, target: File) {
+        val s = app.settings.load()
+        if (slot == Slot.STT_WHISPER && s.asrEngine != AsrEngine.WHISPER) app.settings.save(s.copy(asrEngine = AsrEngine.WHISPER))
+        use(slot, target)
+    }
+
     /**
      * A freshly opened router gets the stored OpenRouter and custom-server keys (keys never travel in the config
      * JSON) and this month's persisted usage counters. A notice from a legacy config the router

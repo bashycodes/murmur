@@ -11,8 +11,11 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.DevSettings
+import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsSummary
+import dev.murmur.server.PhoneModels
+import dev.murmur.server.ServerSlots
 import java.io.File
 
 /**
@@ -42,6 +45,8 @@ internal class PhonePage(
     private var modelSub: TextView? = null
     private var modelRow: View? = null
     private var importButton: android.widget.Button? = null
+    /** What [importButton] opens. */
+    private var modelPage = Screen.WHISPER
     private var hebrewRow: DevUi.NavRow? = null
     private var keepWarm: DevUi.ToggleRow? = null
     private var keepBoth: DevUi.ToggleRow? = null
@@ -98,8 +103,11 @@ internal class PhonePage(
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         val button = outlinedButton("Import another model") {
-            val pk = app.settings.load().asrEngine == AsrEngine.PARAKEET
-            activity.startActivity(if (pk) ModelImportActivity.parakeetIntent(activity) else Intent(activity, ModelImportActivity::class.java))
+            activity.startActivity(when (modelPage) {
+                Screen.PARAKEET -> ModelImportActivity.parakeetIntent(activity)
+                Screen.HEBREW -> ModelImportActivity.hebrewIntent(activity)
+                else -> Intent(activity, ModelImportActivity::class.java)
+            })
         }
         // One block in the card (no divider between the model and its button).
         addView(LinearLayout(ctx).apply {
@@ -134,16 +142,26 @@ internal class PhonePage(
     private fun keepBothSummary(s: Settings = app.settings.load()) =
         SettingsSummary.keepBothLanguages(app.engine.hebrewModel() != null, app.engine.defaultModelInstalled(s))
 
+    /** Without a Murmur server, the page with the model to begin with (D238); null: nothing to download. */
+    private fun offered(): Screen? {
+        if (app.dev.load().serverConfigured) return null
+        val page = PhoneModels.recommended(app)?.let(ServerSlots::screenOf)
+        return if (page == Screen.HEBREW && app.engine.hebrewModel() != null) Screen.WHISPER else page
+    }
+
     private fun refreshModel(s: Settings) {
         val title = modelTitle ?: return
         val pk = s.asrEngine == AsrEngine.PARAKEET && app.settings.parakeetPath != null
         val path = if (pk) app.settings.parakeetPath else app.settings.modelPath
         val f = path?.let(::File)?.takeIf { it.exists() }
         val engine = if (pk) AsrEngine.PARAKEET else AsrEngine.WHISPER
+        modelPage = if (s.asrEngine == AsrEngine.PARAKEET) Screen.PARAKEET else Screen.WHISPER
         if (f == null) {
-            title.text = "No model imported"
-            modelSub?.text = "Import one to dictate without the Murmur server or the internet"
-            importButton?.text = "Import a model"
+            val offered = offered()
+            offered?.let { modelPage = it }
+            title.text = if (offered != null) "No model yet" else "No model imported"
+            modelSub?.text = if (offered != null) "Download one to dictate on this phone, offline" else "Import one to dictate without the Murmur server or the internet"
+            importButton?.text = if (offered != null) "Choose a model" else "Import a model"
         } else {
             title.text = (if (pk) "Parakeet" else "Whisper") + " · " + (SettingsSummary.shortModel(f.name) ?: f.name)
             val bytes = if (f.isDirectory) f.walk().filter { it.isFile }.sumOf { it.length() } else f.length()

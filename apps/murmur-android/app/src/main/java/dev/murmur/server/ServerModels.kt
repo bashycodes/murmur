@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.EnginesActivity
@@ -17,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** D41: model screens get a "From the Murmur server" block. */
+/** D41: model screens get a "From the Murmur server" block, or without one the app's own list (D238). */
 internal object ServerModels {
     fun section(host: ServerModelsHost): ServerModelsSection = ServerModelsUi(host)
 }
@@ -25,7 +26,8 @@ internal object ServerModels {
 /**
  * One download at a time for the whole app (like Windows' one-job slot). It outlives the screen
  * that started it (rotation, back): a screen showing its slot again picks the progress up, and a
- * finished model is waiting as "Downloaded" (Use) if no screen was there to apply it.
+ * finished model is waiting as "Downloaded" (Use) if no screen was there to apply it. A model of
+ * the app's own list is in use at once, with or without a screen (D238).
  */
 internal object ServerDownloads {
     class Job(val modelId: String, val title: String, val screen: ModelPages.Screen) {
@@ -48,7 +50,7 @@ internal object ServerDownloads {
     private fun notifyMain() = main.post { listeners.forEach { it() } }
 
     /** Replaced in JVM tests. */
-    @Volatile var transport: (String) -> LibraryTransport = ::NativeLibraryTransport
+    @Volatile var transport: (String?) -> LibraryTransport = ::NativeLibraryTransport
 
     /** Why [plan]'s missing bytes don't fit on the phone, or null when they do. */
     fun noSpace(plan: Plan): String? {
@@ -58,29 +60,45 @@ internal object ServerDownloads {
         return if (dir.usableSpace < left + 100_000_000) ServerModelPages.noSpace(left, dir.usableSpace) else null
     }
 
-    /** [onEnd]: whoever started it takes the result there, on the download's thread, and there is no [last]. */
+    /**
+     * [serverJson]: null = a model of the app's own list ([PhoneModels]). [meteredToo] false: it stops
+     * when the network becomes a metered one, and what arrived is kept.
+     * [onEnd]: whoever started it takes the result there, on the download's thread, and there is no [last].
+     */
     @Synchronized
     fun start(
-        app: MurmurApp, model: LibraryModel, plan: Plan, screen: ModelPages.Screen, serverJson: String,
+        app: MurmurApp, model: LibraryModel, plan: Plan, screen: ModelPages.Screen, serverJson: String?, meteredToo: Boolean = true,
         onEnd: ((ServerInstaller.Outcome) -> Unit)? = null,
     ): Boolean {
         if (job != null) return false
-        val j = Job(model.id, model.title, screen)
+        val own = serverJson == null
+        val j = Job(model.id, model.title, screen).apply { done = plan.bytesOnDisk; total = plan.bytes }
         job = j
         last = null
+        notifyMain()
         thread(name = "server-model-download") {
             var lastShown = 0L
-            val outcome = ServerInstaller(transport(serverJson)).install(model, plan, { done, total ->
+            var paused = false
+            var outcome = ServerInstaller(transport(serverJson)).install(model, plan, { done, total ->
                 j.done = done; j.total = total
                 val now = System.currentTimeMillis()
-                if (now - lastShown >= 500) { lastShown = now; notifyMain() }
-            }, { j.cancel.get() })
+                if (now - lastShown >= 500) {
+                    lastShown = now
+                    notifyMain()
+                    if (!meteredToo && done < total && metered(app)) paused = true
+                }
+            }, { j.cancel.get() || paused })
+            if (outcome == ServerInstaller.Outcome.Cancelled) {
+                if (j.cancel.get()) plan.fetches.forEach { it.part.delete() }
+                else outcome = ServerInstaller.Outcome.Failed(LibraryFailure("network", "this is mobile data now"), resumable = true)
+            }
             if (outcome is ServerInstaller.Outcome.Failed) app.debugLog.event("model_download", "${model.id}: ${outcome.failure.kind}: ${outcome.failure.message}")
             if (onEnd == null) last = when (outcome) {
-                is ServerInstaller.Outcome.Done -> Last(screen, model.id, "${model.title} is ready.", Tone.OK, outcome.plan.target)
+                is ServerInstaller.Outcome.Done -> Last(screen, model.id, "${model.title} is ready.", Tone.OK, plan.target.takeUnless { own })
                 ServerInstaller.Outcome.Cancelled -> Last(screen, model.id, "Download cancelled; nothing of the unfinished file was kept.", Tone.NEUTRAL, null)
-                is ServerInstaller.Outcome.Failed -> Last(screen, model.id, ServerModelPages.failed(outcome.failure, outcome.resumable), Tone.BAD, null)
+                is ServerInstaller.Outcome.Failed -> Last(screen, model.id, if (own) ServerModelPages.ownFailed(outcome.failure, outcome.resumable) else ServerModelPages.failed(outcome.failure, outcome.resumable), Tone.BAD, null)
             }
+            if (own && outcome is ServerInstaller.Outcome.Done) main.post { app.engine.dictateWith(plan.slot, plan.target) }
             job = null
             onEnd?.invoke(outcome)
             notifyMain()
@@ -95,11 +113,20 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     private val ui: DevUi get() = host.ui
     private var models: List<LibraryModel>? = null
     private var listing = false
-    private var message: Pair<String, Tone>? = null
+    private var message: Message? = null
     private var progressLine: DevUi.Result? = null
+    /** The own list's, in its model's row. */
+    private var progress: DevUi.Progress? = null
     private val listener: () -> Unit = ::onJobChange
 
-    init { ServerDownloads.listen(listener) }
+    /** [modelId]: the row of the own list it belongs to. */
+    private class Message(val text: String, val tone: Tone, val modelId: String? = null)
+
+    init {
+        ServerDownloads.listen(listener)
+        // It ended while no page was there to say so.
+        if (ServerDownloads.last?.target == null) ended()
+    }
 
     override fun detach() = ServerDownloads.unlisten(listener)
 
@@ -108,21 +135,31 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     private fun onJobChange() {
         if (host.activity.isDestroyed) return
         val j = ServerDownloads.job
-        if (j != null && j.screen == host.screen && progressLine != null) {
-            progressLine?.show(ServerModelPages.progress(j.title, j.done, j.total))
-            return
+        if (j != null && j.screen == host.screen) {
+            progress?.let { return it.show(j) }
+            progressLine?.let { return it.show(ServerModelPages.progress(j.title, j.done, j.total)) }
         }
-        val l = ServerDownloads.last
-        if (j == null && l != null && l.screen == host.screen) {
-            ServerDownloads.last = null
-            message = l.text to l.tone
-            if (l.target != null) host.use(l.target) else host.refresh()
-            return
-        }
-        host.refresh()
+        val target = ended()?.target
+        if (target != null) host.use(target) else host.refresh()
     }
 
+    /** Takes the message of this screen's ended download. */
+    private fun ended(): ServerDownloads.Last? {
+        val l = ServerDownloads.last?.takeIf { ServerDownloads.job == null && it.screen == host.screen } ?: return null
+        ServerDownloads.last = null
+        message = Message(l.text, l.tone, l.modelId)
+        // The own list says it with the row's state alone.
+        if (l.tone == Tone.OK && l.target == null) ui.announce(l.text)
+        return l
+    }
+
+    private fun DevUi.Progress.show(j: ServerDownloads.Job) =
+        set(if (j.total > 0) j.done.toFloat() / j.total else 0f, ServerModelPages.progress(j.title, j.done, j.total))
+
     override fun render(parent: LinearLayout): Unit = with(ui) {
+        progress = null
+        progressLine = null
+        PhoneModels.on(app, host.screen).takeIf { it.isNotEmpty() }?.let { return parent.own(it) }
         val s = server()
         parent.sectionLabel("FROM THE MURMUR SERVER")
         if (!s.serverConfigured) {
@@ -145,7 +182,39 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         }
         progressLine = parent.result().also { r ->
             if (job != null && job.screen == host.screen) r.show(ServerModelPages.progress(job.title, job.done, job.total))
-            else message?.let { (t, tone) -> r.show(t, tone) }
+            else message?.let { r.show(it.text, it.tone) }
+        }
+    }
+
+    /** The app's own list (D238), the recommended model first. */
+    private fun LinearLayout.own(models: List<LibraryModel>): Unit = with(ui) {
+        val best = if (host.screen == ModelPages.Screen.HEBREW) PhoneModels.recommended(app, HebrewModels.LANGUAGE) else PhoneModels.recommended(app)
+        sectionLabel("DOWNLOAD")
+        card { for (m in models.sortedBy { it != best }) ownRow(m, m == best) }
+    }
+
+    private fun LinearLayout.ownRow(m: LibraryModel, best: Boolean) = with(ui) {
+        val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
+        val job = ServerDownloads.job
+        val downloading = job?.modelId == m.id
+        val inUse = plan.installed && plan.target.absolutePath == host.activePath()
+        val state = ServerModelPages.state(plan, inUse, downloading).ifEmpty { if (best) "Recommended" else "" }
+        item {
+            val r = stateRow(
+                if (plan.slot.fileExt != null) R.drawable.ic_scr_file else R.drawable.ic_scr_folder,
+                m.title, m.about.orEmpty(), state, if (plan.installed && !downloading) Tone.OK else Tone.NEUTRAL,
+            )
+            r.view.setPadding(r.view.paddingLeft, r.view.paddingTop, r.view.paddingRight, dp(4))
+            if (downloading) progress = progress(0f).also { it.view.setPadding(dp(20), dp(4), dp(20), dp(4)); it.show(job!!) }
+            else message?.takeIf { it.modelId == m.id && it.tone != Tone.OK }?.let { result().show(it.text, it.tone) }
+            val button = if (downloading) chip("Cancel") { job?.cancel?.set(true) }.apply { contentDescription = "Cancel downloading ${m.title}" }
+            else ServerModelPages.ownAction(plan, inUse)?.let { a ->
+                chip(a) {
+                    message = PhoneModels.download(ui, m)?.let { Message(it, Tone.BAD, m.id) }
+                    host.refresh()
+                }.apply { isEnabled = job == null; alpha = if (job == null) 1f else 0.5f; contentDescription = "$a, ${m.title}" }
+            }
+            button?.let { chipRow(it) }
         }
     }
 
@@ -191,7 +260,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
                     is ListResult.Ok -> models = r.models
                     is ListResult.Failed -> {
                         app.debugLog.event("model_list", "${r.failure.kind}: ${r.failure.message}")
-                        message = ServerModelPages.listFailed(r.failure) to Tone.BAD
+                        message = Message(ServerModelPages.listFailed(r.failure), Tone.BAD)
                     }
                 }
                 if (!host.activity.isDestroyed) host.refresh()
@@ -204,7 +273,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         // Use: re-verify what is on disk (no bytes when intact) and point the slot at it.
         if (plan.installed) return start(m, plan)
         ServerDownloads.noSpace(plan)?.let {
-            message = it to Tone.BAD
+            message = Message(it, Tone.BAD)
             return host.refresh()
         }
         ui.confirm(ServerModelPages.confirmTitle(m), ServerModelPages.confirmMessage(m, plan, server().host), "Download", onYes = { start(m, plan) })

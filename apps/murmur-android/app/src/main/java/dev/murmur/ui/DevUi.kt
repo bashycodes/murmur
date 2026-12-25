@@ -33,6 +33,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import dev.murmur.R
+import dev.murmur.data.ModelPages
 
 /**
  * Colour roles every screen uses, mapped onto the design tokens ([Tokens], from
@@ -837,6 +838,11 @@ internal class DevUi(val activity: Activity) {
             .setOnCancelListener { onNo?.invoke() }
             .setPositiveButton(positive) { _, _ -> onYes() }
             .show()
+
+    /** Before [bytes] are downloaded over a metered connection. */
+    fun askMobileData(bytes: Long, yes: () -> Unit) {
+        confirm("Download ${ModelPages.size(bytes)}?", "This is mobile data or a limited connection.", "Download", onYes = yes)
+    }
 
     /** Status row: icon + title + explanation, and on the right its state badge ("Granted") or the fixing action ("Grant"). */
     class StateRow(val view: LinearLayout, val title: TextView, val subtitle: TextView, val state: TextView)

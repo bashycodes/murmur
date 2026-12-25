@@ -188,7 +188,7 @@ val networkPermissions = setOf(
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_STATE",
 )
-// ACCESS_NETWORK_STATE: an app update asks before it uses mobile data (D233).
+// ACCESS_NETWORK_STATE: an app update (D233) and a speech model (D238) ask before they use mobile data.
 val allowedNetworkPermissions = setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE")
 
 abstract class VerifyManifestNetwork : DefaultTask() {

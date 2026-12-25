@@ -39,9 +39,9 @@ enum class Slot(val screen: ModelPages.Screen, val label: String) {
 data class CatalogueModel(val id: String, val title: String, val slot: Slot, val dest: String, val pins: List<LibraryFile>)
 
 /**
- * The catalogue ids (same as Windows' `model_download::CATALOG`) and their pinned files.
- * The Hebrew pins are [HebrewModels]' (import uses them too); ServerCatalogTest checks every
- * pin against the Windows catalogue, so the two apps can't drift apart. The Hebrew entries'
+ * The catalogue ids (same as `murmur_core::catalogue`, Windows' and [PhoneModels]' list) and their
+ * pinned files. The Hebrew pins are [HebrewModels]' (import uses them too); ServerCatalogTest checks
+ * every pin against that list, so the two apps can't drift apart. The Hebrew entries'
  * language-ID extra ([HebrewModels.LID]) is fetched when the server has it ([ServerSlots.plan]).
  */
 object ServerCatalog {
@@ -148,6 +148,9 @@ data class Plan(val slot: Slot, val catalogue: CatalogueModel?, val target: File
 
     /** Every file is in place with its size (each was verified before it was renamed there). */
     val installed: Boolean get() = fetches.all { it.dest.isFile && it.dest.length() == it.file.size }
+
+    /** An earlier try left something. The Hebrew folder's language-ID file alone may have come with another model. */
+    val started: Boolean get() = fetches.any { it.arrived > 0 || it.dest.length() == it.file.size && it.dest.startsWith(target) }
 
     /** Bytes already on the phone (finished files and `.part` prefixes: a download resumes after them). */
     val bytesOnDisk: Long get() = fetches.sumOf { f ->
