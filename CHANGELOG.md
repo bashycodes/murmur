@@ -62,6 +62,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows, Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
 - Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
+- Android: at the largest font size, the names of the tabs at the bottom (Home, Dictionary, Style, Snippets) are no longer cut off.
 - Android: restoring a backup no longer sends your saved AI key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.
 - Android: changing your AI server and its key while a model loads no longer sends the new key to the old server.
 - Windows: changing your AI server and its key just as a meeting or a Local API request starts no longer sends the new key to the old server.
