@@ -575,6 +575,31 @@ fn a_server_that_is_away_too_old_or_refuses_the_key_is_quiet() {
     assert!(w.app.shown.lock().unwrap().is_empty());
 }
 
+/// A proxy's error or its page is no word on updates: the offer and what is
+/// downloaded stay, and the server is asked again within the hour.
+#[test]
+fn a_broken_answer_is_a_server_that_is_away() {
+    let w = world();
+    let setup = installer();
+    w.release("2.1.0", &setup);
+    w.updates.check();
+    let part = format!("{}.part", sha(&setup));
+    std::fs::create_dir_all(w.dir.join("updates")).unwrap();
+    std::fs::write(w.dir.join("updates").join(&part), &setup[..10]).unwrap();
+    for status in [500, 502, 200] {
+        let (port, _) = fake_server(move |_| (status, b"<html>Bad gateway</html>".to_vec()));
+        w.use_server(port, TOKEN);
+        assert!(!w.updates.check(), "{status}");
+        assert!(w.offered("2.1.0"), "{status}");
+    }
+    assert_eq!(w.kept(), [part]);
+    let (none, _) = fake_server(|_| (404, Vec::new()));
+    w.use_server(none, TOKEN);
+    assert!(w.updates.check());
+    assert_eq!(w.updates.view(), View::None);
+    assert!(w.kept().is_empty());
+}
+
 /// Offered, then the server goes away: the offer stays, the click says why.
 #[test]
 fn a_click_without_the_server_says_so_and_can_be_repeated() {

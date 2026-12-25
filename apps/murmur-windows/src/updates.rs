@@ -172,9 +172,7 @@ impl Updates {
     /// The server's release, if it is signed, newer and for this platform.
     fn look(&self, cancel: &dyn Fn() -> bool) -> Result<Option<Release>, LibraryError> {
         let u = match self.client()?.update(cancel) {
-            Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Protocol) => {
-                return Ok(None);
-            }
+            Err(e) if e.kind == ErrorKind::NotFound => return Ok(None),
             r => r?,
         };
         let found = newer(&u, &self.key, &self.current, WINDOWS_X64).unwrap_or_else(|e| {
@@ -268,7 +266,7 @@ impl Updates {
         // "Try again": the server may have another release by now. That one
         // gets a click of its own.
         if again {
-            let now = self.look(&|| self.cancelled()).map_err(|e| explain(&e))?;
+            let now = self.look(&|| self.cancelled()).map_err(|e| why(&e))?;
             if now.as_ref() != Some(r) {
                 let mut i = self.inner.lock().unwrap();
                 (i.release, i.cancelled) = (now, true);
@@ -294,7 +292,12 @@ impl Updates {
         let cancel = || self.cancelled();
         self.client()
             .and_then(|c| c.download_update(&r.file, &dest, &part, &mut progress, &cancel))
-            .map_err(|e| explain(&e))?;
+            .map_err(|e| {
+                if e.kind == ErrorKind::Cancelled {
+                    let _ = std::fs::remove_file(&part);
+                }
+                why(&e)
+            })?;
         Ok(dest)
     }
 
@@ -361,6 +364,12 @@ fn keep_only(dir: &Path, keep: &[&Path]) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+}
+
+/// The line to show for `e`; its own words go to the log.
+fn why(e: &LibraryError) -> String {
+    log(&format!("{:?}: {e}", e.kind));
+    explain(e)
 }
 
 fn log(what: &str) {

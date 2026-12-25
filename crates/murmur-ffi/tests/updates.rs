@@ -202,13 +202,19 @@ fn another_file_than_the_signed_one_never_gets_through() {
     std::fs::remove_file(&apk).unwrap();
     let r = parse(&copy(&file.to_string(), &apk, &mut Vec::new()));
     assert_eq!(r["error"], "io", "{r}");
+    // The system's words are for the log only.
+    assert!(r["detail"].as_str().unwrap().contains("os error"), "{r}");
+    assert!(!r["message"].as_str().unwrap().contains("os error"), "{r}");
 }
 
 #[test]
 fn a_server_that_sends_another_size_is_refused() {
     let w = world();
     for (size, error) in [(3_000_001, "mismatch"), (2_999_999, "network")] {
-        let server = answering(size);
+        let mut body = weights();
+        body.push(0);
+        let head = format!("200 OK\r\ncontent-length: {size}");
+        let server = answering(&head, &body[..size]);
         let r = parse(&download(
             &server,
             &apk_file().to_string(),
@@ -222,29 +228,31 @@ fn a_server_that_sends_another_size_is_refused() {
     }
 }
 
-/// A server that answers one request with the first `size` bytes of
-/// [`weights`] and a zero.
-fn answering(size: usize) -> String {
+/// A server that answers one request.
+fn answering(head: &str, body: &[u8]) -> String {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
+    let answer = [format!("HTTP/1.1 {head}\r\n\r\n").as_bytes(), body].concat();
     std::thread::spawn(move || {
         let (mut s, _) = l.accept().unwrap();
         let _ = s.read(&mut [0; 4096]);
-        let mut body = weights();
-        body.push(0);
-        let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
-        let _ = s.write_all(&body[..size]);
+        let _ = s.write_all(&answer);
     });
     json!({"host": "127.0.0.1", "port": port, "tls": false, "token": TOKEN}).to_string()
 }
 
 #[test]
-fn a_cancelled_download_keeps_nothing() {
+fn a_cancelled_download_goes_on_later() {
     let w = world();
     w.release("9.1.0", ANDROID_ARM64);
-    let (r, _) = w.get(&apk_file(), &|| true);
+    let part = w.path("app/new.part");
+    let got = || std::fs::metadata(&part).map_or(0, |m| m.len());
+    let (r, _) = w.get(&apk_file(), &|| got() > 0);
     assert_eq!(r["error"], "cancelled", "{r}");
-    assert!(!w.path("app/new.part").exists());
+    let kept = got();
+    assert!(kept > 0 && !w.path("app/new.apk").exists());
+    let (r, seen) = w.get(&apk_file(), &|| false);
+    assert_eq!((r, seen[0]), (json!({"ok": true}), kept));
 }
 
 #[test]
@@ -272,6 +280,13 @@ fn a_server_away_too_old_or_refusing_the_key_changes_no_offer() {
         );
         assert_eq!(r["update"]["version"], "9.1.0", "{r}");
         assert!(!r.to_string().contains("token-0123456789"), "{r}");
+    }
+    // A proxy's error, or its page, says nothing about updates.
+    for head in ["500 X", "502 Bad Gateway", "200 OK"] {
+        let head = format!("{head}\r\ncontent-length: 6");
+        let r = w.look_at(&answering(&head, b"<html>"), true, Some(&w.key));
+        assert_eq!(r["error"], "protocol", "{r}");
+        assert_eq!(r["update"]["version"], "9.1.0", "{r}");
     }
     // Without asking, and once the server has none any more.
     assert_eq!(w.look(false)["update"]["version"], "9.1.0");

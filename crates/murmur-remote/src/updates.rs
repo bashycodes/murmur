@@ -114,20 +114,21 @@ pub fn copy_checked(
 /// The line for a file that isn't the signed one.
 pub const CHANGED: &str = "The file isn't the signed one, so nothing was installed.";
 
-/// Why a click on Update failed, in one line.
+/// Why a click on Update failed, in one line to show. `e` itself is for the log.
 pub fn explain(e: &LibraryError) -> String {
     match e.kind {
         ErrorKind::Auth => "The Murmur server refused your key.".into(),
         ErrorKind::Mismatch => CHANGED.into(),
         ErrorKind::NotFound => "The Murmur server no longer has this version.".into(),
-        ErrorKind::Io => e.message.clone(),
+        ErrorKind::Io => "The update couldn't be saved. Is there enough space?".into(),
         _ => "The Murmur server can't be reached.".into(),
     }
 }
 
 impl LibraryClient {
     /// The server's app update (`GET /v1/updates`), **not** verified.
-    /// [`ErrorKind::NotFound`] = none, or a server older than the feature.
+    /// [`ErrorKind::NotFound`] = none, or a server older than the feature;
+    /// any other error says nothing about updates (a proxy's 502 or its page).
     pub fn update(&self, cancel: &dyn Fn() -> bool) -> Result<SignedUpdate, LibraryError> {
         let read = self.read(PATH_UPDATES, "app update", MAX_UPDATE_BYTES as usize);
         let body = self.rt.block_on(unless(cancel, async {
@@ -138,7 +139,8 @@ impl LibraryClient {
             .map_err(|e| LibraryError::new(ErrorKind::Protocol, format!("bad app update: {e}")))
     }
 
-    /// [`LibraryClient::download`] for `file` of a verified manifest.
+    /// [`LibraryClient::download`] for `file` of a verified manifest. A
+    /// cancelled one keeps `part`, to go on with.
     pub fn download_update(
         &self,
         file: &LibraryFile,

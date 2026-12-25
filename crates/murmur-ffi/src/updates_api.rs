@@ -8,7 +8,8 @@
 //! * [`copy`]: the downloaded file into Android's install session. The bytes
 //!   written are the bytes hashed, so nothing can change in between.
 //!
-//! Failures are [`crate::library_api`]'s, with a `message` to show as it is.
+//! Failures are [`crate::library_api`]'s, with a `message` to show as it is and
+//! a `detail` for the log.
 //! All of them block. The key is the built-in one; tests pass their own.
 
 use std::path::Path;
@@ -46,7 +47,7 @@ pub fn check(
         let saved = match c.update(&|| false) {
             Ok(u) => save(cache, &u),
             // None, or a server older than the feature.
-            Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Protocol) => {
+            Err(e) if e.kind == ErrorKind::NotFound => {
                 let _ = std::fs::remove_file(cache);
                 Ok(())
             }
@@ -87,7 +88,7 @@ fn save(cache: &Path, u: &SignedUpdate) -> Result<(), LibraryError> {
 }
 
 fn failure(e: &LibraryError) -> Value {
-    json!({"ok": false, "error": kind_str(e.kind), "message": explain(e)})
+    json!({"ok": false, "error": kind_str(e.kind), "message": explain(e), "detail": e.message})
 }
 
 fn done(r: Result<(), LibraryError>) -> String {
@@ -100,7 +101,7 @@ fn file(json: &str) -> Result<LibraryFile, String> {
 }
 
 /// Download [`check`]'s `file` into `dest` through `part`, as
-/// [`crate::library_api::download`] does.
+/// [`crate::library_api::download`] does, but a cancelled one keeps `part`.
 pub fn download(
     server_json: &str,
     file_json: &str,
