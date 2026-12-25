@@ -2,20 +2,26 @@
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
-    python3 tools/settings_mock/check_meeting_language.py [port]
+    python3 tools/settings_mock/check_meeting_language.py [port] [shots dir]
 Transcribing again can cost money, so it starts once, when the pick is final:
 Enter, a click on an option, or leaving the menu. Arrow keys and letters on the
 closed menu, Esc (closed or open), the language in use and another window in
 front start nothing. Playwright can't click inside the native list, so a click
 on an option is played by the events Chromium sends for it: input, change,
 mouseup, click. Also: another meeting's progress leaves the pick alone, the
-question about names is asked once. Exits non-zero on a failed check.
+question about names is asked once, and Copy summary works while the meeting is
+transcribed again.
+Writes meeting-redo-summary-{light,dark}.png to the shots dir (default
+shots/, gitignored). Exits non-zero on a failed check.
 """
 import sys
+from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
+out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "shots"
+out.mkdir(parents=True, exist_ok=True)
 fails = []
 errors = []
 
@@ -169,6 +175,24 @@ with sync_playwright() as p:
     pg.click("#mt_again_ok")
     check("leaving asks too, OK starts exactly 1", starts() == ["he"], starts())
 
+    # The old summary can be copied while a new transcript is made.
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        open_meeting()
+        pg.click("#mt_tab_summary")
+        pg.evaluate("window.__copied = null")
+        pg.select_option("#mt_lang", "he")
+        pg.wait_for_timeout(100)
+        check("transcribing again", "Transcribing… 40%" in pg.inner_text("#mt_sub") and pg.is_visible("#mt_summary_text"), pg.inner_text("#mt_sub"))
+        check("Copy summary is on", pg.is_enabled("#mt_copy_summary"))
+        if pg.is_enabled("#mt_copy_summary"):
+            pg.click("#mt_copy_summary")
+            pg.wait_for_timeout(50)
+        copied = pg.evaluate("window.__copied") or ""
+        check("and copies the summary shown", copied.startswith("The release plan was reviewed") and "Action items:" in copied, copied)
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=str(out / f"meeting-redo-summary-{scheme}.png"))
     check("no page errors", errors == [], errors)
     b.close()
 if fails:

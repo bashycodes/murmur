@@ -467,7 +467,8 @@ function showSummary(m) {
     const s = m.summary;
     const running = view.summarising === m.id;
     const done = m.status === "done";
-    shownSummary = done && !running && s?.status === "done" ? s : undefined;
+    // Also while it is transcribed again: the old summary is still shown.
+    shownSummary = !running && s?.status === "done" ? s : undefined;
     $("mt_copy_summary").disabled = !shownSummary;
     const state = done ? summaryState(s, running) : "The summary is written once the transcript is ready.";
     const st = $("mt_summary_state");
