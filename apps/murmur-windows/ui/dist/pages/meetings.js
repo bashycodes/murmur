@@ -6,13 +6,15 @@
 // events `meetings:changed` (src/meetings/mod.rs `View`). Meeting
 // detection (D48): `prefs.meeting_detection` = off / ask / auto. AI
 // summary + action items (D53): made after the transcript on the cleanup
-// order, `meeting_summarise` = Regenerate. The open meeting shows two
-// tabs, Transcript (first) and Summary, each keeping its scroll position.
+// order, `meeting_summarise` = Regenerate. The open meeting shows three
+// tabs, Transcript (first), Summary and Ask, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
 // language, while its audio is kept. The search box filters the list
 // (`meeting_list`) and marks its matches in the open meeting. The Summary
 // tab's Context box (D221) saves while typing; the next summary uses it.
 // A click on Speaker 1, 2, 3 in the transcript names that speaker (D226).
+// The Ask tab (D229) answers one question at a time from the meeting, and
+// keeps each with its answer until it is deleted.
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { Drafts } from "../lib/drafts.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
@@ -87,6 +89,7 @@ const TEMPLATE = `
       <div class="fl-tabs-list" role="tablist" aria-label="Meeting" id="mt_tabs">
         <button type="button" role="tab" class="fl-tab is-active" id="mt_tab_transcript" data-tab="transcript" aria-selected="true" aria-controls="mt_panel_transcript">Transcript</button>
         <button type="button" role="tab" class="fl-tab" id="mt_tab_summary" data-tab="summary" aria-selected="false" aria-controls="mt_panel_summary" tabindex="-1">Summary</button>
+        <button type="button" role="tab" class="fl-tab" id="mt_tab_ask" data-tab="ask" aria-selected="false" aria-controls="mt_panel_ask" tabindex="-1">Ask</button>
       </div>
       <div class="fl-tabs-actions">
         <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_copy">Copy transcript</button>
@@ -109,6 +112,18 @@ const TEMPLATE = `
       <h4 class="lw-mt-summary-sub" id="mt_items_title" hidden>Action items</h4>
       <ul class="lw-mt-items" id="mt_items" dir="auto"></ul>
     </div>
+    <div class="lw-mt-panel lw-mt-summary" role="tabpanel" id="mt_panel_ask" aria-labelledby="mt_tab_ask" tabindex="0" hidden>
+      <div class="lw-mt-ask">
+        <textarea id="mt_question" class="fl-input lw-mt-question" rows="1" dir="auto" placeholder="Ask about this meeting" aria-label="Ask about this meeting"></textarea>
+        <button type="button" class="fl-btn fl-btn-primary" id="mt_ask">Ask</button>
+      </div>
+      <div class="lw-mt-summary-head" id="mt_ask_row" hidden>
+        <p class="lw-mt-summary-state" id="mt_ask_state" dir="auto"></p>
+        <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_ask_cancel">Cancel</button>
+      </div>
+      <div class="lw-mt-answers" id="mt_answers"></div>
+    </div>
+    <span class="lw-sr" id="mt_ask_said" role="status"></span>
   </section>
 
   <p class="fl-help"><span id="mt_status" role="status"></span></p>
@@ -135,11 +150,11 @@ let view = { recording: null, transcribing: null, queued: 0, warning: "" };
 let openId = null;
 let liveTimer = 0;
 let statusTimer = 0;
-const TABS = ["transcript", "summary"];
+const TABS = ["transcript", "summary", "ask"];
 /** The open meeting's tab (Transcript first, owner's choice) and where
  *  each tab was scrolled to, so switching back lands in the same place. */
 let tab = "transcript";
-let tabScroll = { transcript: 0, summary: 0 };
+let tabScroll = { transcript: 0, summary: 0, ask: 0 };
 /** 65_000 → "1:05", 3_725_000 → "1:02:05". */
 export function clock(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
@@ -341,10 +356,10 @@ function showMarked(e, text) {
     }
     e.replaceChildren(...out, text.slice(from));
 }
-/** The open meeting's matches, transcript then summary, and the current one. */
+/** The open meeting's matches, tab after tab, and the current one. */
 let marks = [];
 let current = 0;
-const tabOf = (mark) => ($("mt_panel_summary").contains(mark) ? "summary" : "transcript");
+const tabOf = (mark) => TABS.find((t) => $(`mt_panel_${t}`).contains(mark)) ?? "transcript";
 /** After a redraw: which match is the current one, and "2 of 7". */
 function showMatches() {
     marks = [...$("mt_detail").querySelectorAll("mark")];
@@ -474,6 +489,129 @@ function showSummary(m) {
     btn.textContent = s ? "Regenerate" : "Summarise";
     btn.disabled = running || s?.status === "pending";
 }
+// ------------------------------------------------------------ questions (D229)
+/** What is typed in the question box and why the last question has no answer,
+ *  by meeting: both stay until an answer is saved or another is asked. */
+const typedQuestions = new Map();
+const askErrors = new Map();
+/** The answers' rows, newest first, and what they were built from. */
+let answerRows = [];
+let answersFrom = "";
+function showAsk(m) {
+    const box = $("mt_question");
+    const typed = typedQuestions.get(m.id) ?? "";
+    if (box.value !== typed)
+        box.value = typed;
+    const running = view.asking === m.id;
+    const error = askErrors.get(m.id) ?? "";
+    let state = error;
+    if (running)
+        state = "Answering…";
+    else if (m.status !== "done")
+        state = "You can ask once the transcript is ready.";
+    else if (view.asking)
+        state = "Another question is still being answered";
+    $("mt_ask").disabled = !!view.asking || m.status !== "done";
+    $("mt_ask_cancel").hidden = !running;
+    $("mt_ask_row").hidden = !state;
+    const st = $("mt_ask_state");
+    st.textContent = state;
+    st.classList.toggle("is-err", state !== "" && state === error);
+    // New rows only for new answers, or a redraw takes the focus off a button.
+    const from = JSON.stringify([m.id, m.questions]);
+    if (from !== answersFrom) {
+        answersFrom = from;
+        answerRows = [...(m.questions ?? [])].reverse().map((q) => {
+            const [asked, said] = [el("h4", "lw-mt-summary-sub"), el("p", "lw-mt-summary-text")];
+            asked.dir = said.dir = direction(q.question);
+            return { q, asked, said };
+        });
+        const rows = answerRows.map(({ q, asked, said }) => {
+            const head = el("div", "lw-mt-answer-head");
+            const actions = el("div", "lw-mt-actions");
+            actions.append(iconButton("Copy question and answer", ICON.copy, () => void copyText(questionCopyText(q))), iconButton("Delete question and answer", ICON.trash, () => void deleteQuestion(m.id, q)));
+            head.append(asked, actions);
+            const r = el("div", "lw-mt-answer");
+            r.append(head, said);
+            return r;
+        });
+        $("mt_answers").replaceChildren(...rows);
+    }
+    for (const { q, asked, said } of answerRows) {
+        showMarked(asked, q.question);
+        showMarked(said, q.answer);
+    }
+}
+/** The way most letters of `text` run. The answer is in the question's language,
+ *  and may start with a name in another: `dir="auto"` goes by that name. */
+export function direction(text) {
+    const letters = text.match(/\p{L}/gu) ?? [];
+    const rtl = letters.filter((c) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(c));
+    return rtl.length * 2 > letters.length ? "rtl" : "ltr";
+}
+/** Copy on an answer: the question, then the answer. */
+export function questionCopyText(q) {
+    return `${q.question}\n\n${q.answer}`;
+}
+/** Counts the questions; one that was cancelled may end after the next began. */
+let lastAsk = 0;
+/** Ask what is typed about meeting `id`; the box is free for the next one. */
+async function ask(id) {
+    const question = typedQuestions.get(id)?.trim();
+    if (!question)
+        return;
+    const aloud = $("mt_ask_said");
+    if ($("mt_ask").disabled) {
+        aloud.textContent = $("mt_ask_state").textContent;
+        return;
+    }
+    if (!(await contexts.save(id)) || view.asking)
+        return;
+    const n = ++lastAsk;
+    // For a screen reader; nothing about a meeting that is no longer open.
+    const announce = (text) => {
+        if (openId === id && n === lastAsk)
+            aloud.textContent = text;
+    };
+    view = { ...view, asking: id };
+    askErrors.delete(id);
+    if (shown?.id === id)
+        showAsk(shown);
+    announce("Answering…");
+    let said = "Cancelled";
+    try {
+        const got = await invoke("meeting_ask", { id, question });
+        if (got) {
+            said = got.answer;
+            if (typedQuestions.get(id)?.trim() === question)
+                typedQuestions.delete(id);
+        }
+    }
+    catch (e) {
+        said = String(e);
+        askErrors.set(id, said);
+    }
+    await refresh();
+    announce(said);
+}
+async function cancelQuestion() {
+    try {
+        await invoke("meeting_ask_cancel");
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+async function deleteQuestion(id, q) {
+    try {
+        await invoke("meeting_question_delete", { id, atMs: q.at_ms });
+        $("mt_question").focus(); // its button is gone
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+    await refresh();
+}
 /** A meeting route inside a sentence; the cloud route by speech's engine (D96). */
 function routeName(r) {
     if (r === "local")
@@ -543,6 +681,7 @@ function showDetail(m) {
     showTurns(m);
     showContext(m);
     showSummary(m);
+    showAsk(m);
     showMatches();
 }
 /** The transcript's rows, and what they were built from. */
@@ -738,9 +877,10 @@ async function openMeeting(id, click = false) {
         newest = n;
         if (openId !== id) {
             // Another meeting: start again on its Transcript, at the top.
-            tabScroll = { transcript: 0, summary: 0 };
+            tabScroll = { transcript: 0, summary: 0, ask: 0 };
             tab = "transcript";
             pickTab("transcript");
+            $("mt_ask_said").textContent = "";
         }
         openId = id;
         shown = m;
@@ -777,11 +917,9 @@ async function copy(id) {
         say(String(e), false);
     }
 }
-async function copySummary() {
-    if (!shownSummary)
-        return;
+async function copyText(text) {
     try {
-        await invoke("clipboard_copy", { text: summaryCopyText(shownSummary) });
+        await invoke("clipboard_copy", { text });
         say("Copied");
     }
     catch (e) {
@@ -923,7 +1061,7 @@ export const meetingsPage = {
                 void setLanguage(openId, e.target.value);
         });
         $("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
-        $("mt_copy_summary").addEventListener("click", () => void copySummary());
+        $("mt_copy_summary").addEventListener("click", () => shownSummary && void copyText(summaryCopyText(shownSummary)));
         const title = $("mt_title");
         title.addEventListener("change", () => void rename());
         title.addEventListener("keydown", (e) => {
@@ -933,6 +1071,25 @@ export const meetingsPage = {
         const context = $("mt_context");
         context.addEventListener("input", () => openId && contexts.type(openId, context.value));
         context.addEventListener("change", () => openId && void contexts.save(openId));
+        const question = $("mt_question");
+        question.addEventListener("input", () => openId && typedQuestions.set(openId, question.value));
+        question.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.isComposing)
+                return;
+            e.preventDefault();
+            if (openId)
+                void ask(openId);
+        });
+        // Both buttons go away under the click: the box takes the focus.
+        $("mt_ask").addEventListener("click", () => {
+            question.focus();
+            if (openId)
+                void ask(openId);
+        });
+        $("mt_ask_cancel").addEventListener("click", () => {
+            question.focus();
+            void cancelQuestion();
+        });
         wireTabs();
         let searchTimer = 0;
         const runSearch = () => {

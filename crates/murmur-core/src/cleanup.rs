@@ -91,6 +91,12 @@ pub enum CleanTask {
     /// A meeting's summary and action items, from its transcript or from
     /// notes on its parts (the reduce step).
     MeetingSummary,
+    /// D229: what one part of a long meeting says on
+    /// [`CleanRequest::question`] (the map step).
+    QuestionNotes,
+    /// D229: the answer to [`CleanRequest::question`], from a meeting's
+    /// transcript or from [`CleanTask::QuestionNotes`].
+    MeetingQuestion,
     /// D90: clean a dictation and translate it into
     /// [`CleanRequest::target_language`], in one call
     /// ([`crate::translate`]).
@@ -100,6 +106,11 @@ pub enum CleanTask {
 impl CleanTask {
     pub fn is_cleanup(&self) -> bool {
         *self == CleanTask::Cleanup
+    }
+
+    /// D229: one of the two steps of a question about a meeting.
+    pub fn is_question(&self) -> bool {
+        matches!(self, CleanTask::QuestionNotes | CleanTask::MeetingQuestion)
     }
 
     /// Does the answer keep the dictation's language? Every task but
@@ -116,6 +127,8 @@ impl CleanTask {
             CleanTask::Cleanup => "cleanup",
             CleanTask::MeetingNotes => "meeting_notes",
             CleanTask::MeetingSummary => "meeting_summary",
+            CleanTask::QuestionNotes => "question_notes",
+            CleanTask::MeetingQuestion => "meeting_question",
             CleanTask::Translate => "translate",
         }
     }
@@ -166,6 +179,12 @@ pub struct CleanRequest {
     /// never written. An older server ignores it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub numbered_speakers: bool,
+    /// D229: what the user asks about the meeting, for a question task
+    /// ([`CleanTask::is_question`]); `None` for every other task, and then
+    /// never written. Only a server that advertises `"meeting_question"` gets
+    /// one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     /// What the context was narrowed to (not sent: a receiver builds with
     /// its own scope over the context it got).
     #[serde(skip)]
@@ -188,14 +207,24 @@ impl CleanRequest {
         }
         if !self.task.is_cleanup() {
             // D53: a meeting summary step carries no field context.
-            let mut p = crate::summary::build_prompt(
-                self.task,
-                &self.text,
-                self.language.as_deref(),
-                self.summary_prompt.as_deref(),
-                self.summary_context.as_deref(),
-                self.numbered_speakers,
-            );
+            let mut p = if self.task.is_question() {
+                crate::summary::question::build_prompt(
+                    self.task,
+                    &self.text,
+                    self.question.as_deref().unwrap_or_default(),
+                    self.summary_context.as_deref(),
+                    self.numbered_speakers,
+                )
+            } else {
+                crate::summary::build_prompt(
+                    self.task,
+                    &self.text,
+                    self.language.as_deref(),
+                    self.summary_prompt.as_deref(),
+                    self.summary_context.as_deref(),
+                    self.numbered_speakers,
+                )
+            };
             if let Some(src) = p.source.as_mut() {
                 Arc::make_mut(src).timeout_ms = self.timeout_ms;
             }

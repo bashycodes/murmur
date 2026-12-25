@@ -148,8 +148,12 @@ A short AI summary plus action items of one meeting transcript, written by the A
 _Avoid_: minutes, recap, notes (the per-chunk notes a long meeting is first condensed into)
 
 **Meeting context**:
-What the user wrote about one meeting in the Context box of its Summary tab: what it was about and who was there. Only the engine that writes the meeting's summary gets it (D221).
+What the user wrote about one meeting in the Context box of its Summary tab: what it was about and who was there. Only the engine that writes the meeting's summary and answers questions about it gets it (D221, D229).
 _Avoid_: field context (the text around the cursor, for AI cleanup), attendee list, meeting notes
+
+**Meeting question**:
+One question the user typed on a meeting's Ask tab and its answer, written by the engine for Summaries from that meeting's transcript and context alone, and kept with the meeting (D229). It knows nothing of earlier questions.
+_Avoid_: chat, conversation, assistant
 
 **Meeting detection**:
 The Notetaker's watch for a Zoom, Webex or Jabber call (a meeting window, the app's microphone and speaker together, or its microphone alone for longer; not the app merely running) that asks to record it or records it, and stops that recording when the call ends.

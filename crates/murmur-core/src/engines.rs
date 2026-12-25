@@ -262,6 +262,7 @@ pub fn why(code: &str) -> Option<&'static str> {
         "provider_error" => "returned an error",
         "server_no_llm" => "has no AI model",
         "server_no_summary" => "is too old to write summaries",
+        "server_no_question" => "is too old to answer questions",
         "server_no_translate" => "is too old to translate",
         "cloud_consent_required" => "needs your consent first",
         _ => return None,

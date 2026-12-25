@@ -589,6 +589,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       summary: { v: 1, status: "done", text: "The open day is on the ninth; the food stall may need a permit.", action_items: ["Speaker 2: bring forty chairs", "Speaker 3: ask the town office about a permit on Monday", "Speaker 1: print the posters"], language: "en", engine: "local", made_ms: now - 800e3 } });
   }
   window.__opened = [];
+  let stopAsking = null;
   // meetings::store::title_of, roughly: the user's, else the summary's first words.
   const meetingTitle = (m) => m.title || (m.summary?.status === "done" ? m.summary.text.split(/[.!?;:\n]/)[0].split(/\s+/).slice(0, 6).join(" ") : "");
   const noteOrder = (a, b) => b.pinned - a.pinned || b.updated_ms - a.updated_ms || (a.id < b.id ? -1 : 1);
@@ -619,7 +620,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     meeting_state: () => ({ ...meetingView }),
     meeting_list: ({ query }) => meetings.filter((m) => {
       const fold = (t) => t.replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, "").toLowerCase();
-      return [meetingTitle(m), ...m.turns.map((t) => t.text), ...Object.values(m.speaker_names ?? {}), m.summary?.text ?? "", ...(m.summary?.action_items ?? [])].some((t) => fold(t).includes(fold(query.trim())));
+      return [meetingTitle(m), ...m.turns.map((t) => t.text), ...Object.values(m.speaker_names ?? {}), m.summary?.text ?? "", ...(m.summary?.action_items ?? []), ...(m.questions ?? []).flatMap((q) => [q.question, q.answer])].some((t) => fold(t).includes(fold(query.trim())));
     }).map((m) => ({
       id: m.id, started_ms: m.started_ms, duration_ms: m.duration_ms, app: m.app ?? null, status: m.status,
       error: m.error ?? null, title: meetingTitle(m), turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
@@ -701,6 +702,48 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         meetingView = { ...meetingView, summarising: null };
         window.__emit("meetings:changed", meetingView);
       }, 800);
+    },
+    // D229: a question; window.__answers has the answers by question, and
+    // window.__askFail the reason there is none (check_meeting_ask.py). With
+    // window.__askSlow a cancelled one ends 300 ms later, its place free at once.
+    meeting_ask: ({ id, question }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      if (stopAsking) throw "Another question is still being answered";
+      const asking = (on) => {
+        meetingView = { ...meetingView, asking: on };
+        window.__emit("meetings:changed", meetingView);
+      };
+      asking(id);
+      return new Promise((resolve, reject) => {
+        const end = (settle, v) => {
+          clearTimeout(timer);
+          stopAsking = null;
+          asking(null);
+          settle(v);
+        };
+        const timer = setTimeout(() => {
+          if (window.__askFail) return end(reject, window.__askFail);
+          const q = { at_ms: Date.now(), question, answer: window.__answers?.[question] ?? "The meeting does not cover this." };
+          m.questions = [...(m.questions ?? []), q];
+          end(resolve, q);
+        }, 800);
+        const slow = window.__askSlow;
+        stopAsking = () => {
+          if (!slow) return end(resolve, null);
+          clearTimeout(timer);
+          stopAsking = null;
+          asking(null);
+          setTimeout(() => resolve(null), 300);
+        };
+      });
+    },
+    meeting_ask_cancel: () => stopAsking?.(),
+    meeting_question_delete: ({ id, atMs }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      m.questions = m.questions.filter((q) => q.at_ms !== atMs);
+      window.__emit("meetings:changed", meetingView);
     },
     meeting_toggle: () => {
       if (meetingView.recording) {

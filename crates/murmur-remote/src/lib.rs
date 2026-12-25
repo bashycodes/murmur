@@ -406,8 +406,9 @@ impl Backend for RemoteBackend {
 /// Why a `clean` request is not sent to a server with this hello:
 /// `no_llm` (no `clean` feature), `no_summary` (a meeting task, D53, to a
 /// server without the `summary` feature, which would clean the text
-/// instead), `no_translate` (the same for a translation, D90, without the
-/// `translate` feature), or `None` = send it.
+/// instead), `no_question` (a question about a meeting, D229, without the
+/// `meeting_question` feature), `no_translate` (the same for a translation,
+/// D90, without the `translate` feature), or `None` = send it.
 pub(crate) fn clean_refusal(
     hello: &murmur_protocol::HelloOk,
     req: &murmur_core::cleanup::CleanRequest,
@@ -417,6 +418,8 @@ pub(crate) fn clean_refusal(
         Some("no_llm")
     } else if req.task == murmur_core::cleanup::CleanTask::Translate {
         (!has(murmur_protocol::FEATURE_TRANSLATE)).then_some("no_translate")
+    } else if req.task.is_question() {
+        (!has(murmur_protocol::FEATURE_MEETING_QUESTION)).then_some("no_question")
     } else if !req.task.is_cleanup() && !has(murmur_protocol::FEATURE_SUMMARY) {
         Some("no_summary")
     } else {
@@ -510,6 +513,26 @@ mod tests {
         assert_eq!(clean_refusal(&hello(&[c]), &clean), None);
         assert_eq!(clean_refusal(&hello(&[c]), &notes), Some("no_summary"));
         assert_eq!(clean_refusal(&hello(&[c, s]), &notes), None);
+    }
+
+    #[test]
+    fn a_question_needs_its_own_feature() {
+        let (c, s, q) = (
+            murmur_protocol::FEATURE_CLEAN,
+            murmur_protocol::FEATURE_SUMMARY,
+            murmur_protocol::FEATURE_MEETING_QUESTION,
+        );
+        for task in [CleanTask::QuestionNotes, CleanTask::MeetingQuestion] {
+            let ask = CleanRequest {
+                task,
+                question: Some("When is the review?".into()),
+                ..Default::default()
+            };
+            assert_eq!(clean_refusal(&hello(&[]), &ask), Some("no_llm"));
+            // An older server writes summaries, but can't read these tasks.
+            assert_eq!(clean_refusal(&hello(&[c, s]), &ask), Some("no_question"));
+            assert_eq!(clean_refusal(&hello(&[c, s, q]), &ask), None);
+        }
     }
 
     #[test]

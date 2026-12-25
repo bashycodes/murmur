@@ -215,6 +215,12 @@ pub const FEATURE_SUMMARY_PROMPT: &str = "summary_prompt";
 /// Advertised with [`FEATURE_SUMMARY`]. An older server ignores the field;
 /// the client then says so next to the summary.
 pub const FEATURE_SUMMARY_CONTEXT: &str = "summary_context";
+/// [`HelloOk::features`] value: the server's `clean` also answers questions
+/// about a meeting (`CleanRequest::task` = `question_notes` or
+/// `meeting_question` with `question`, D229). Advertised with
+/// [`FEATURE_SUMMARY`]. An older server can't read the tasks, so a client
+/// sends one only to a server that lists this.
+pub const FEATURE_MEETING_QUESTION: &str = "meeting_question";
 /// [`HelloOk::features`] value: the server's `clean` also runs the
 /// translate task (`CleanRequest::task` = `translate` with
 /// `target_language`, D90). Advertised with [`FEATURE_CLEAN`]. An older

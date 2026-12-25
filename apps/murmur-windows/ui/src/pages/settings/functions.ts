@@ -109,7 +109,7 @@ const FUNCTIONS: Fn[] = [
     page: "settings-fn-summaries",
     icon: ICON.summary,
     title: "Summaries",
-    desc: "Writes the summary of a meeting or note.",
+    desc: "Writes meeting summaries and answers questions about meetings.",
     options: row(
       `<label for="summary_prompt">Summary prompt</label>`,
       `What a meeting summary should contain. <span id="summary_prompt_msg" class="hint" role="status"></span>`,
