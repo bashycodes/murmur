@@ -47,6 +47,13 @@ pub(crate) fn hello_ok(state: &AppState, proto: u32) -> murmur_protocol::HelloOk
                 .llm
                 .then_some(murmur_protocol::FEATURE_SUMMARY_CONTEXT),
         )
+        // D229: questions about a meeting.
+        .chain(
+            state
+                .pool
+                .llm
+                .then_some(murmur_protocol::FEATURE_MEETING_QUESTION),
+        )
         // D90: and the translate task.
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_TRANSLATE))
         // D137: Read aloud at /v1/audio/speech.

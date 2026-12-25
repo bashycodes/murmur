@@ -37,7 +37,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::asr::AbortFlag;
@@ -45,6 +45,8 @@ use crate::cleanup::{
     CleanError, CleanPrompt, CleanRequest, CleanTask, CleanUsage, Cleaner, PromptScope,
 };
 use crate::script_lock::{self, Script};
+
+pub mod question;
 
 /// Characters of transcript (or notes) one call may carry on the
 /// on-device LLM and the server: both run murmur-llm with a 4096-token
@@ -64,10 +66,10 @@ pub const CLOUD_CHUNK_CHARS: usize = 24_000;
 /// characters whatever the part's length (Llama 3.3 70B, English; D221), so
 /// an hour of talk needs more rounds than this.
 pub const MAX_ROUNDS: usize = 3;
-/// Cost cap: OpenRouter calls one summary may make (about 480k characters
-/// of transcript). A meeting whose plan needs more fails before the first
-/// call instead of spending; the on-device LLM and the server are free and
-/// have no cap.
+/// Cost cap: cloud calls one summary or question may make (about 480k
+/// characters of transcript). A meeting whose plan needs more fails before
+/// the first call instead of spending; the on-device LLM and the server are
+/// free and have no cap.
 pub const MAX_CLOUD_CALLS: usize = 20;
 /// Time one LLM call may take (the server's `clean` limit is 120 s).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -763,6 +765,35 @@ pub struct Options {
     /// D223: the transcript tells the Others apart, by number or by the name
     /// the user gave (D226). The caller knows; the text need not show it.
     pub numbered_speakers: bool,
+    /// D229: shared by every clone of these options.
+    pub line: Line,
+}
+
+/// The calls that wait for the engine; the first one runs. A summary and a
+/// question may go on at once, but their calls take turns: a server with one
+/// worker answers a second call "busy" after 30 s, and queues the user's next
+/// dictation behind both.
+#[derive(Clone, Default)]
+pub struct Line(Arc<Mutex<Vec<Arc<AtomicBool>>>>);
+
+/// A call's place in the [`Line`], known by its abort flag and left on drop.
+struct Place {
+    line: Line,
+    call: Arc<AtomicBool>,
+}
+
+impl Place {
+    fn is_first(&self) -> bool {
+        let line = self.line.0.lock().unwrap();
+        line.first().is_some_and(|c| Arc::ptr_eq(c, &self.call))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut line = self.line.0.lock().unwrap();
+        line.retain(|c| !Arc::ptr_eq(c, &self.call));
+    }
 }
 
 impl Default for Options {
@@ -775,6 +806,7 @@ impl Default for Options {
             prompt: None,
             context: None,
             numbered_speakers: false,
+            line: Line::default(),
         }
     }
 }
@@ -790,10 +822,16 @@ impl Options {
             .is_some_and(|b| b.load(Ordering::SeqCst))
     }
 
-    /// Wait while a dictation runs (bounded by `max_yield`).
-    fn wait_idle(&self) -> Result<(), SummaryError> {
+    /// Join the [`Line`] and wait for the first place, and while a dictation
+    /// runs (bounded by `max_yield`).
+    fn wait_turn(&self, call: &Arc<AtomicBool>) -> Result<Place, SummaryError> {
+        self.line.0.lock().unwrap().push(call.clone());
+        let place = Place {
+            line: self.line.clone(),
+            call: call.clone(),
+        };
         let t0 = Instant::now();
-        while self.dictating() && t0.elapsed() < self.max_yield {
+        while (self.dictating() || !place.is_first()) && t0.elapsed() < self.max_yield {
             if self.cancelled() {
                 return Err(SummaryError::Cancelled);
             }
@@ -802,7 +840,7 @@ impl Options {
         if self.cancelled() {
             return Err(SummaryError::Cancelled);
         }
-        Ok(())
+        Ok(place)
     }
 }
 
@@ -840,6 +878,49 @@ pub fn summarise(
     Err(last)
 }
 
+/// `text` cut down to at most `max` characters, what the last call can carry:
+/// while it is longer, its parts become notes and the notes the next text.
+/// `note` makes one part's notes, in one call; blank = nothing to keep. So is
+/// the result when no part had any.
+fn condense(
+    hop: &Arc<dyn Cleaner>,
+    text: &str,
+    max: usize,
+    calls: &mut u32,
+    mut note: impl FnMut(&str) -> Result<String, SummaryError>,
+) -> Result<String, SummaryError> {
+    let mut text = text.trim().to_string();
+    let (mut round, mut before) = (0, usize::MAX);
+    while text.chars().count() > max {
+        let now = text.chars().count();
+        if now > before || (round >= MAX_ROUNDS && now > before / 4 * 3) {
+            return Err(SummaryError::Failed("the meeting is too long".into()));
+        }
+        round += 1;
+        before = now;
+        let parts = chunks(&text, chunk_chars(hop.engine()));
+        // This round's notes plus the last call.
+        let planned = *calls as usize + parts.len() + 1;
+        if hop.engine() == "cloud" && planned > MAX_CLOUD_CALLS {
+            // Also the user's own AI server (D229).
+            let engine = crate::engines::failed_name(&crate::cleanup::FailedBy::of(&**hop));
+            return Err(SummaryError::Failed(format!(
+                "the meeting is too long for {engine}'s limit of {MAX_CLOUD_CALLS} calls"
+            )));
+        }
+        let mut notes = Vec::new();
+        for part in parts {
+            let n = note(&part)?;
+            *calls += 1;
+            if !n.trim().is_empty() {
+                notes.push(n.trim().to_string());
+            }
+        }
+        text = notes.join("\n");
+    }
+    Ok(text)
+}
+
 /// The whole summary on one engine.
 fn summarise_on_engine(
     hop: &Arc<dyn Cleaner>,
@@ -854,40 +935,15 @@ fn summarise_on_engine(
     let heard = asks_names(language, custom, numbered);
     let max = text_chars(hop.engine(), custom, context, heard);
     let mut calls = 0u32;
-    let mut text = transcript.trim().to_string();
-    let (mut round, mut before) = (0, usize::MAX);
-    while text.chars().count() > max {
-        let now = text.chars().count();
-        if now > before || (round >= MAX_ROUNDS && now > before / 4 * 3) {
-            return Err(SummaryError::Failed("the meeting is too long".into()));
-        }
-        round += 1;
-        before = now;
-        let parts = chunks(&text, chunk_chars(hop.engine()));
-        // This round's notes plus the summary call.
-        let planned = calls as usize + parts.len() + 1;
-        if hop.engine() == "cloud" && planned > MAX_CLOUD_CALLS {
-            return Err(SummaryError::Failed(format!(
-                "the meeting is too long for OpenRouter's limit of {MAX_CLOUD_CALLS} calls per summary"
-            )));
-        }
-        let mut notes = Vec::new();
-        for part in parts {
-            let p = prompt(CleanTask::MeetingNotes, &part);
-            let (answer, usage) = call(hop, &p, opts)?;
-            calls += 1;
-            let n = match custom {
-                Some(_) if !usage.prompt_ignored => unwrapped(&answer),
-                _ => crate::command::sanitize(&answer, None),
-            };
-            if !n.trim().is_empty() {
-                notes.push(n.trim().to_string());
-            }
-        }
-        if notes.is_empty() {
-            return Err(SummaryError::Failed("empty answer".into()));
-        }
-        text = notes.join("\n");
+    let text = condense(hop, transcript, max, &mut calls, |part| {
+        let (answer, usage) = call(hop, &prompt(CleanTask::MeetingNotes, part), opts)?;
+        Ok(match custom {
+            Some(_) if !usage.prompt_ignored => unwrapped(&answer),
+            _ => crate::command::sanitize(&answer, None),
+        })
+    })?;
+    if text.is_empty() {
+        return Err(SummaryError::Failed("empty answer".into()));
     }
     let mut prompt = prompt(CleanTask::MeetingSummary, &text);
     let (answer, usage) = call(hop, &prompt, opts)?;
@@ -990,8 +1046,8 @@ fn call(
 ) -> Result<(String, CleanUsage), SummaryError> {
     let mut preempted = 0u32;
     loop {
-        opts.wait_idle()?;
         let flag = Arc::new(AtomicBool::new(false));
+        let place = opts.wait_turn(&flag)?;
         let abort = AbortFlag(Some(flag.clone()));
         let deadline = Instant::now() + opts.call_timeout;
         let (tx, rx) = mpsc::channel();
@@ -1000,6 +1056,8 @@ fn call(
             .name("murmur-summary-call".into())
             .spawn(move || {
                 let _ = tx.send(engine.clean_metered(&call_prompt, deadline, &abort));
+                // Not before: a server finishes a call that was cancelled here.
+                drop(place);
             })
             .map_err(|e| SummaryError::Failed(e.to_string()))?;
         let mut yielded = false;

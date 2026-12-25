@@ -106,6 +106,17 @@ impl MeetingSummary {
     }
 }
 
+/// A question about a meeting and its answer (D229).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Question {
+    /// Wall clock (ms since the Unix epoch) when it was answered; no two of
+    /// one meeting share it, so it also says which one to delete.
+    pub at_ms: u64,
+    pub question: String,
+    pub answer: String,
+}
+
 /// One meeting (`<id>.json`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,8 +148,8 @@ pub struct Meeting {
     /// Which route transcribed the meeting's pieces, as piece counts by
     /// route (`local` = this PC, `remote` = the user's server, `cloud` =
     /// OpenRouter; `none` = a piece no route served). A redone piece counts
-    /// once (D215). Set by the last finished transcription job; empty
-    /// before one.
+    /// once (D215); with nothing recognised, every piece tried counts. Set
+    /// by the last finished transcription job; empty before one.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub routes: std::collections::BTreeMap<String, u32>,
     /// D53: the AI summary; absent in files written before it, and until
@@ -149,9 +160,13 @@ pub struct Meeting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// D221: what the user wrote about it (its topic, who was there), for
-    /// its summary only: no plugin gets it and no search reads it.
+    /// its summary and answers only: no plugin gets it and no search reads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
+    /// D229: what the user asked about it, oldest first; a new transcript
+    /// leaves them as they are.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Question>,
     /// D217: the plugins that were on for "When a meeting ends" when it
     /// ended, waiting or run. Set once; then only each one's state changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -260,8 +275,8 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// `folded` is in the meeting's title, transcript, summary or a speaker's
-/// name, as the page shows them. Not in "Speaker 1", "Me" or "Others": every
+/// `folded` is in the meeting's title, transcript, summary, a speaker's name
+/// or a question and its answer (D229), as the page shows them. Not in "Speaker 1", "Me" or "Others": every
 /// meeting has those.
 fn matches(m: &Meeting, folded: &str) -> bool {
     let has = |s: &str| fold(s).contains(folded);
@@ -273,6 +288,9 @@ fn matches(m: &Meeting, folded: &str) -> bool {
         || m.summary
             .as_ref()
             .is_some_and(|s| has(&s.text) || s.action_items.iter().any(|a| has(a)))
+        || m.questions
+            .iter()
+            .any(|q| has(&q.question) || has(&q.answer))
 }
 
 pub struct MeetingStore {
@@ -362,7 +380,7 @@ impl MeetingStore {
     }
 
     /// The Meetings list, newest first: the meetings whose title, transcript,
-    /// summary or speakers' names contain `query` (blank = all).
+    /// summary, speakers' names or questions contain `query` (blank = all).
     pub fn list(&self, query: &str) -> Vec<MeetingMeta> {
         let q = fold(query.trim());
         self.all()
@@ -535,6 +553,11 @@ mod tests {
         m.turns[1].voice = Some(2);
         // No turn has the 3: the page can't mark that name.
         m.speaker_names = Names::from([(1, "Dana Levi".into()), (3, "Omer".into())]);
+        m.questions = vec![Question {
+            at_ms: 1,
+            question: "Who brings the ladder?".into(),
+            answer: "Nobody took it on.".into(),
+        }];
         s.save(&m).unwrap();
         let mut m = meeting(&s, 2_000, Status::Done);
         // "Shalom, meeting tomorrow", with vowel marks.
@@ -556,6 +579,8 @@ mod tests {
         assert_eq!(found("dana"), [1_000], "a speaker's name");
         assert_eq!(found("people MET"), [3_000], "summary");
         assert_eq!(found("lanterns"), [3_000], "action items");
+        assert_eq!(found("the LADDER"), [1_000], "a question");
+        assert_eq!(found("nobody took"), [1_000], "an answer");
         assert_eq!(found("מחר"), [3_000, 2_000], "Hebrew without vowel marks");
         assert_eq!(found("מָחָר"), [3_000, 2_000], "Hebrew with vowel marks");
         assert_eq!(found("פגישה"), [2_000]);
@@ -688,7 +713,9 @@ mod tests {
         assert_eq!((m.status, m.summary.as_ref()), (Status::Done, None));
         assert_eq!(m.context, None);
         let same = serde_json::to_string(&m).unwrap();
-        assert!(!same.contains("summary") && !same.contains("context"));
+        for unused in ["summary", "context", "questions"] {
+            assert!(!same.contains(unused), "{same}");
+        }
         // With one, and a field from a later version that this build skips.
         let new = r#"{"id":"m10","started_ms":10,"status":"done","turns":[],
             "summary":{"v":2,"status":"done","text":"A short sync.","action_items":["Me: book it"],

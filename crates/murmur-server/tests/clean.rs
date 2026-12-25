@@ -11,8 +11,8 @@ use murmur_core::cleanup::{CleanError, CleanPrompt, CleanRequest, Cleaner};
 use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
-    ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_CODE, FEATURE_SUMMARY, FEATURE_SUMMARY_CONTEXT,
-    FEATURE_SUMMARY_PROMPT, MAX_CLEAN_TEXT_BYTES,
+    ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_CODE, FEATURE_MEETING_QUESTION, FEATURE_SUMMARY,
+    FEATURE_SUMMARY_CONTEXT, FEATURE_SUMMARY_PROMPT, MAX_CLEAN_TEXT_BYTES,
 };
 use murmur_server::{Pool, ServerHandle};
 
@@ -85,7 +85,11 @@ async fn llm_server_advertises_and_cleans() {
     assert!(h.llm);
     assert!(h.features.iter().any(|f| f == FEATURE_CLEAN), "{h:?}");
     assert!(h.features.iter().any(|f| f == FEATURE_SUMMARY), "{h:?}");
-    for wanted in [FEATURE_SUMMARY_PROMPT, FEATURE_SUMMARY_CONTEXT] {
+    for wanted in [
+        FEATURE_SUMMARY_PROMPT,
+        FEATURE_SUMMARY_CONTEXT,
+        FEATURE_MEETING_QUESTION,
+    ] {
         assert!(h.features.iter().any(|f| f == wanted), "{h:?}");
     }
     send(
@@ -159,6 +163,7 @@ async fn no_llm_server_refuses() {
     let h = hello(&mut ws).await;
     assert!(!h.features.iter().any(|f| f == FEATURE_CLEAN));
     assert!(!h.features.iter().any(|f| f == FEATURE_SUMMARY));
+    assert!(!h.features.iter().any(|f| f == FEATURE_MEETING_QUESTION));
     // D134: any server reads the Code group's category and style.
     assert!(h.features.iter().any(|f| f == FEATURE_CODE), "{h:?}");
     send(
@@ -367,6 +372,18 @@ async fn meeting_tasks_build_the_summary_prompt() {
         send(&mut ws, &ClientMsg::Clean { id: 5, req }).await;
         let c = cleaned(&mut ws).await;
         assert_eq!(c.text.as_deref(), Some("Dana was there"), "{c:?}");
+    }
+    // D229: a question about the meeting.
+    for (task, want) in [
+        (CleanTask::QuestionNotes, "You read one part"),
+        (CleanTask::MeetingQuestion, "You answer one question"),
+    ] {
+        let asked = "When is the review?";
+        let p = murmur_core::summary::question::build_prompt(task, "Me: hello", asked, None, false);
+        let req = Box::new((*p.source.unwrap()).clone());
+        send(&mut ws, &ClientMsg::Clean { id: 6, req }).await;
+        let c = cleaned(&mut ws).await;
+        assert_eq!(c.text.as_deref(), Some(want), "{c:?}");
     }
     // A cleanup request is unchanged.
     send(

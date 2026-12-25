@@ -248,6 +248,13 @@ impl Backend for Server {
                 });
             }
         }
+        // And of a question about a meeting (D229): older than that one here.
+        else if req.task.is_question() {
+            return Ok(Cleaned {
+                error: Some("no_question".into()),
+                ..Default::default()
+            });
+        }
         // murmur-remote's refusal of a meeting task to an older server.
         else if !req.task.is_cleanup() && !*self.summary.lock().unwrap() {
             return Ok(Cleaned {
@@ -1101,6 +1108,27 @@ fn an_older_server_fails_summaries() {
     assert_eq!(k.cloud_calls(), 0, "D167: no other engine");
     // Still a good server for dictations: no circuit opened.
     assert!(!k.router.cleanup_status().server_circuit.unwrap().open);
+}
+
+/// D229: a question runs on the Summaries engine, a server too old for it
+/// says so, and no other engine is asked.
+#[test]
+fn a_question_runs_on_the_summaries_engine_and_an_older_server_says_so() {
+    let ask = |e| {
+        let mut c = cfg(&[L, C]);
+        c.functions = Functions([(Function::Summaries, e)].into());
+        let k = rig(c);
+        let base = Some(k.local.clone() as Arc<dyn Cleaner>);
+        let cleaner = k.router.function_cleaner(Function::Summaries, base);
+        let o = murmur_core::summary::Options::default();
+        let r = murmur_core::summary::question::ask(cleaner, SUMMARY_IN, "Who sends it?", &o);
+        let calls = (k.local_calls(), k.cloud_calls());
+        (r.map(|a| a.engine).map_err(|e| e.to_string()), calls)
+    };
+    assert_eq!(ask(Engine::Device), (Ok("local".into()), (1, 0)));
+    assert_eq!(ask(Engine::OpenRouter), (Ok("cloud".into()), (0, 1)));
+    let old = "Summaries is set to the Murmur server, which is too old to answer questions.";
+    assert_eq!(ask(Engine::Server), (Err(old.into()), (0, 0)));
 }
 
 #[test]

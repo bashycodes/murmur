@@ -259,7 +259,8 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
   client string, dictation count, audio milliseconds; written by
   the server every 30 s and at shutdown). Both mode 0600, replaced
   atomically. No text or audio, ever. `keys.json.lock` (empty) serialises
-  the CLI and the server (admin API) when both change keys at once.
+  the CLI and the server (admin API) when both change keys at once, and
+  the server's edits of the team dictionary.
 * With the config under `/etc`, `keys` defaults to `/var/lib/murmur-server`
   even though root has no `$STATE_DIRECTORY`; it hands the files to the
   service user so the service can read them.

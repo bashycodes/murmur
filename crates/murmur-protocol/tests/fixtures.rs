@@ -229,6 +229,19 @@ fn client_cases() -> Vec<(&'static str, ClientMsg)> {
                 }),
             },
         ),
+        (
+            "client_clean_question",
+            ClientMsg::Clean {
+                id: 10,
+                req: Box::new(CleanRequest {
+                    text: "Me: the review moves to Monday\nOthers: I will send the agenda".into(),
+                    timeout_ms: 120_000,
+                    task: CleanTask::MeetingQuestion,
+                    question: Some("When is the review?".into()),
+                    ..Default::default()
+                }),
+            },
+        ),
         ("client_commit", ClientMsg::Commit { sid: 7 }),
         ("client_cancel", ClientMsg::Cancel { sid: 7 }),
         ("client_ping", ClientMsg::Ping { n: 3 }),

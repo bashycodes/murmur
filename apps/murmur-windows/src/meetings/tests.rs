@@ -302,7 +302,7 @@ fn a_recorded_meeting_becomes_me_and_others_turns_in_time_order() {
         "own engine per job"
     );
     assert!(r.m.store().has_audio(&id), "the last 3 keep audio");
-    // Which route served the chunks is kept with the meeting.
+    // Which route transcribed the pieces is kept with the meeting.
     let calls = r.asr.calls.load(Ordering::SeqCst) as u32;
     assert!(
         m.routes["local"] >= 1 && m.routes["remote"] >= 1,
@@ -780,6 +780,8 @@ struct FakeLlm {
     contexts: Mutex<Vec<Option<String>>>,
     /// Whether each call was told that the others are told apart (D223).
     numbered: Mutex<Vec<bool>>,
+    /// The question each call carried (D229).
+    questions: Mutex<Vec<Option<String>>>,
     /// As a server from before D221: it ignores the context.
     no_context: AtomicBool,
     /// While set, a call waits, until it is cancelled.
@@ -804,6 +806,10 @@ impl Cleaner for FakeLlm {
             .lock()
             .unwrap()
             .push(p.source.as_ref().unwrap().numbered_speakers);
+        self.questions
+            .lock()
+            .unwrap()
+            .push(p.source.as_ref().unwrap().question.clone());
         Ok(self.answer.lock().unwrap().clone())
     }
     fn clean_cancellable(
@@ -846,6 +852,7 @@ fn fake_llm(answer: &str) -> Arc<FakeLlm> {
         prompts: Mutex::default(),
         contexts: Mutex::default(),
         numbered: Mutex::default(),
+        questions: Mutex::default(),
         no_context: AtomicBool::new(false),
         hold: AtomicBool::new(false),
     })
@@ -1177,6 +1184,148 @@ fn stop_and_a_starting_job_keep_a_context_saved_at_that_moment() {
     assert_eq!(m.context.as_deref(), Some("at its start"));
 }
 
+// ---- D229: questions about the meeting --------------------------------------
+
+/// The engine gets what the summary gets, and the answers stay with the
+/// meeting, also over a new summary, until each is deleted.
+#[test]
+fn a_question_is_answered_from_the_transcript_and_kept() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("ask", false, summaries_on(Some(llm.clone())));
+    let id = r.record_two_party();
+    r.wait_summary(&id);
+    r.m.set_context(&id, NOTE).unwrap();
+    *llm.answer.lock().unwrap() = "On the ninth.\n".into();
+    let first = r.m.ask(&id, " When is the fair? ").unwrap().unwrap();
+    assert_eq!(
+        (first.question.as_str(), first.answer.as_str()),
+        ("When is the fair?", "On the ninth.")
+    );
+    assert_eq!(r.m.view().asking, None);
+    let seen = llm.seen.lock().unwrap().clone();
+    assert_eq!((seen.len(), &seen[1]), (2, &seen[0]), "the same transcript");
+    assert_eq!(
+        *llm.questions.lock().unwrap(),
+        [None, Some("When is the fair?".into())]
+    );
+    assert_eq!(llm.contexts.lock().unwrap()[1].as_deref(), Some(NOTE));
+    // Within the same millisecond, and still told apart.
+    let second = r.m.ask(&id, "When is the fair?").unwrap().unwrap();
+    assert!(second.at_ms > first.at_ms);
+    assert_eq!(llm.seen.lock().unwrap().len(), 3, "no earlier answer sent");
+    r.m.summarise(&id).unwrap();
+    r.wait_summary(&id);
+    let kept = || r.m.get(&id).unwrap().questions;
+    assert_eq!(kept(), [first.clone(), second.clone()]);
+    assert!(!r.m.text(&id).unwrap().contains("ninth"), "no transcript");
+    r.m.delete_question(&id, first.at_ms).unwrap();
+    assert_eq!(kept(), std::slice::from_ref(&second));
+    // Transcribed again: the answers are the user's, not the transcript's.
+    r.m.set_language(&id, "en").unwrap();
+    r.wait_done(&id);
+    assert_eq!(kept(), [second]);
+}
+
+#[test]
+fn a_question_without_an_answer_says_why_and_keeps_nothing() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("ask-fails", false, summaries_on(Some(llm.clone())));
+    let recording = r.m.start(None).unwrap();
+    let why = r.m.ask(&recording, "Who?").unwrap_err();
+    assert_eq!(why, "the meeting has no transcript yet");
+    let (mic, sys) = two_party();
+    r.play(&mic, &sys, |ms| (4_800..10_200).contains(&ms));
+    r.m.stop().unwrap();
+    let id = recording;
+    r.wait_summary(&id);
+    llm.answer.lock().unwrap().clear();
+    let why = r.m.ask(&id, "Who?").unwrap_err();
+    assert!(why.starts_with("No answer: "), "{why}");
+    let why = r.m.ask(&id, &"long ".repeat(200)).unwrap_err();
+    assert!(why.contains("question"), "{why}");
+    assert_eq!(llm.seen.lock().unwrap().len(), 2, "too long: not sent");
+    assert!(r.m.ask("m404", "Who?").is_err());
+    assert_eq!(r.m.get(&id).unwrap().questions, []);
+    assert_eq!(r.m.view().asking, None, "the next one can be asked");
+
+    // Answered, but the disk refuses: the answer is not lost.
+    *llm.answer.lock().unwrap() = "Omer does.".into();
+    let tmp = r.dir.join(format!("{id}.json.tmp"));
+    std::fs::create_dir(&tmp).unwrap();
+    let why = r.m.ask(&id, "Who?").unwrap_err();
+    assert!(
+        why.starts_with("Not saved") && why.ends_with("Omer does."),
+        "{why}"
+    );
+    std::fs::remove_dir(&tmp).unwrap();
+    assert!(r.m.ask(&id, "Who?").unwrap().is_some());
+}
+
+#[test]
+fn a_question_needs_the_summaries_engine() {
+    let done = |r: &Rig| {
+        let id = r.record_two_party();
+        r.wait_done(&id);
+        id
+    };
+    let r = rig_with("ask-noengine", false, summaries_on(None));
+    let why = r.m.ask(&done(&r), "Who?").unwrap_err();
+    assert!(why.contains("the engine for Summaries"), "{why}");
+    let r = rig("ask-off", false);
+    assert_eq!(r.m.ask(&done(&r), "Who?"), Err(SUMMARIES_OFF_MSG.into()));
+}
+
+/// The page's question and the queue's summary share one line to the engine.
+#[test]
+fn a_question_and_a_running_summary_take_turns() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("ask-turns", false, summaries_on(Some(llm.clone())));
+    let id = r.record_two_party();
+    r.wait_summary(&id);
+    llm.hold.store(true, Ordering::SeqCst);
+    r.m.summarise(&id).unwrap();
+    asked(&llm, 2);
+    std::thread::scope(|s| {
+        let answer = s.spawn(|| r.m.ask(&id, "Who?"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(llm.seen.lock().unwrap().len(), 2, "one call at a time");
+        llm.hold.store(false, Ordering::SeqCst);
+        assert!(answer.join().unwrap().unwrap().is_some());
+    });
+    assert_eq!(r.wait_summary(&id).status, SummaryStatus::Done);
+}
+
+/// Cancel, deleting the meeting and quitting: no answer, and nothing written.
+#[test]
+fn a_question_can_be_stopped() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("ask-stop", false, summaries_on(Some(llm.clone())));
+    let id = r.record_two_party();
+    r.wait_summary(&id);
+    llm.hold.store(true, Ordering::SeqCst);
+    let stopped_by = |stop: &dyn Fn()| {
+        let n = llm.seen.lock().unwrap().len();
+        std::thread::scope(|s| {
+            let answer = s.spawn(|| r.m.ask(&id, "Who?"));
+            asked(&llm, n + 1);
+            assert_eq!(r.m.view().asking.as_ref(), Some(&id));
+            let why = r.m.ask(&id, "And who else?").unwrap_err();
+            assert_eq!(why, "Another question is still being answered");
+            stop();
+            assert_eq!(answer.join().unwrap(), Ok(None));
+        });
+        assert_eq!(r.m.view().asking, None);
+    };
+    stopped_by(&|| {
+        r.m.cancel_question();
+        assert_eq!(r.m.view().asking, None, "at once");
+    });
+    stopped_by(&|| r.m.shutdown());
+    assert_eq!(r.m.get(&id).unwrap().questions, []);
+    stopped_by(&|| assert_eq!(r.m.delete(&id), Ok(true)));
+    assert!(r.m.get(&id).is_none(), "not written back");
+}
+
 #[test]
 fn a_meeting_is_renamed_and_a_blank_title_brings_the_default_back() {
     let r = rig("rename", false);
@@ -1311,6 +1460,15 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     assert_eq!(redone("תיקון שני").speaker, transcript::Speaker::Others);
     // A redone piece counts once, on the route that redid it.
     assert_eq!((m.routes["remote"], m.routes["local"]), (9, 1));
+}
+
+#[test]
+fn a_meeting_with_nothing_recognised_says_where_it_was_transcribed() {
+    let r = rig("allblank", false);
+    let blank = |n| on(if n < 7 { "remote" } else { "local" }, said(None, ""));
+    let m = r.ten_pieces((0..10).map(blank).collect());
+    assert_eq!((m.status, m.turns.len()), (Status::Done, 0), "{m:?}");
+    assert_eq!((m.routes["remote"], m.routes["local"]), (7, 3));
 }
 
 /// D219: a piece that came back blank (a hum, say) is no part of the piece

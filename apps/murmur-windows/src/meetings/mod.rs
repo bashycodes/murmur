@@ -12,6 +12,8 @@
 //!   same queue asks the user's AI cleanup order for a summary and action
 //!   items (`murmur_core::summary`), stored with the meeting; Regenerate
 //!   ([`Meetings::summarise`]) runs it again.
+//! * Questions (D229): [`Meetings::ask`] answers one from the transcript on
+//!   the summaries' engine, and keeps both with the meeting.
 //! * [`plugins`]: plugins that start when a meeting ends (D217), each once
 //!   per meeting, on its first summary that works.
 //!
@@ -58,13 +60,14 @@ use std::time::{Duration, Instant};
 use murmur_core::cleanup::Cleaner;
 use murmur_core::config::{primary_language, SessionConfig};
 use murmur_core::engines::{Engine, Function};
+use murmur_core::summary::question;
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
 use crate::action_run::Sending;
 use plugins::PluginRun;
 use record::{Clock, Recorder, Sink, Source};
-use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
+use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Question, Status, SummaryStatus};
 use transcript::{CancelSlot, FindSpeakers, AUTO, CANCELLED, MIXED};
 
 /// Reports a capture that failed mid-recording (device unplugged).
@@ -294,6 +297,8 @@ pub struct View {
     pub queued: usize,
     /// The meeting whose summary is being made now (D53).
     pub summarising: Option<String>,
+    /// The meeting a question is being answered about (D229).
+    pub asking: Option<String>,
     /// The last capture problem of this recording ("" = none).
     pub warning: String,
 }
@@ -357,6 +362,8 @@ struct Inner {
     job: Mutex<Option<Progress>>,
     /// The meeting being summarised and its job's cancel flag.
     summary_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    /// The same for the question being answered (D229).
+    question_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
     /// The same for the meeting whose plugins wait or run (D217).
     plugin_job: Mutex<Option<(String, Arc<AtomicBool>)>>,
     queue: Mutex<VecDeque<Job>>,
@@ -385,6 +392,12 @@ impl Inner {
                 .count(),
             summarising: self
                 .summary_job
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|j| j.0.clone()),
+            asking: self
+                .question_job
                 .lock()
                 .unwrap()
                 .as_ref()
@@ -669,6 +682,37 @@ impl Inner {
         self.notify();
     }
 
+    /// Save a finished answer (D229), unless it was cancelled meanwhile or the
+    /// meeting is gone (`None`). One that can't be saved is in the error: it
+    /// may have cost money.
+    fn keep_answer(
+        &self,
+        id: &str,
+        question: &str,
+        answer: String,
+        cancel: &AtomicBool,
+    ) -> Result<Option<Question>, String> {
+        let _io = self.io.lock().unwrap();
+        let running = |_: &Meeting| !cancel.load(Ordering::SeqCst);
+        let Some(mut m) = self.store.get(id).filter(running) else {
+            return Ok(None);
+        };
+        let last = m.questions.last().map_or(0, |q| q.at_ms);
+        let q = Question {
+            at_ms: (self.wall)().max(last + 1),
+            question: question.to_string(),
+            answer,
+        };
+        m.questions.push(q.clone());
+        match self.store.save(&m) {
+            Ok(()) => Ok(Some(q)),
+            Err(e) => {
+                self.log(&format!("save {id}: {e}"));
+                Err(format!("Not saved ({e}). The answer: {}", q.answer))
+            }
+        }
+    }
+
     fn run_job(&self, id: &str) {
         let m = {
             // Read under the lock too: the page may be saving the context.
@@ -721,8 +765,13 @@ impl Inner {
             )
         });
         *self.cancel.lock().unwrap() = None;
-        let result =
-            result.and_then(|(new, routes)| Ok((transcript::replacing(&m.turns, new)?, routes)));
+        let result = result.and_then(|(new, mut routes)| {
+            // Nothing recognised leaves no piece to count: the ones tried.
+            if routes.is_empty() {
+                routes = tally.as_ref().map(|t| t.counts()).unwrap_or_default();
+            }
+            Ok((transcript::replacing(&m.turns, new)?, routes))
+        });
         {
             let _io = self.io.lock().unwrap();
             match (&result, self.store.get(id)) {
@@ -867,6 +916,7 @@ impl Meetings {
             active: Mutex::new(None),
             job: Mutex::new(None),
             summary_job: Mutex::new(None),
+            question_job: Mutex::new(None),
             plugin_job: Mutex::new(None),
             queue: Mutex::new(VecDeque::new()),
             warning: Mutex::new(String::new()),
@@ -1111,6 +1161,7 @@ impl Meetings {
             }
         }
         cancel_job(&i.summary_job, Some(id));
+        cancel_job(&i.question_job, Some(id));
         i.notify();
         Ok(deleted)
     }
@@ -1145,6 +1196,83 @@ impl Meetings {
             i.store.save(&m)?;
         }
         i.push(Job::Summarise(id.to_string()));
+        i.notify();
+        Ok(())
+    }
+
+    /// D229: answer `question` from the meeting's transcript and Context, on
+    /// the summaries' engine, and keep both with the meeting. `None` = it was
+    /// cancelled. Blocking, on the caller's thread and not as a queued job:
+    /// it would wait there for a long transcription. One at a time.
+    pub fn ask(&self, id: &str, question: &str) -> Result<Option<Question>, String> {
+        let i = &self.inner;
+        let question = question.trim();
+        let summaries = i.summaries.clone().ok_or(SUMMARIES_OFF_MSG)?;
+        let m = i.store.get(id).ok_or("no such meeting")?;
+        if m.status != Status::Done {
+            return Err("the meeting has no transcript yet".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut job = i.question_job.lock().unwrap();
+            if job.is_some() {
+                return Err("Another question is still being answered".into());
+            }
+            *job = Some((id.to_string(), cancel.clone()));
+        }
+        i.notify();
+        let t0 = Instant::now();
+        let (input, numbered_speakers) = summary_input(&m);
+        let opts = murmur_core::summary::Options {
+            cancel: cancel.clone(),
+            context: m.context,
+            numbered_speakers,
+            ..summaries.options
+        };
+        let answer = question::ask((summaries.engine)(), &input, question, &opts);
+        // Sizes, engine and time only, never the question or the answer.
+        i.log(&match &answer {
+            Ok(a) => format!(
+                "answered a question about {id}: {} chars in {} calls on {} in {} ms",
+                input.chars().count(),
+                a.calls,
+                a.engine,
+                t0.elapsed().as_millis()
+            ),
+            Err(e) => format!("question about {id} stopped: {e}"),
+        });
+        let kept = match answer {
+            Ok(a) => i.keep_answer(id, question, a.text, &cancel),
+            Err(_) if cancel.load(Ordering::SeqCst) => Ok(None),
+            Err(e) => Err(question::why(&e)),
+        };
+        // Cancelled, the next question may have its place already.
+        i.question_job
+            .lock()
+            .unwrap()
+            .take_if(|j| Arc::ptr_eq(&j.1, &cancel));
+        i.notify();
+        kept
+    }
+
+    /// Stop the question being answered, if there is one: at once for the
+    /// page, though its engine may still be loading.
+    pub fn cancel_question(&self) {
+        if let Some((_, cancel)) = self.inner.question_job.lock().unwrap().take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        self.inner.notify();
+    }
+
+    /// Delete the question answered at `at_ms`, and its answer.
+    pub fn delete_question(&self, id: &str, at_ms: u64) -> Result<(), String> {
+        let i = &self.inner;
+        {
+            let _io = i.io.lock().unwrap();
+            let mut m = i.store.get(id).ok_or("no such meeting")?;
+            m.questions.retain(|q| q.at_ms != at_ms);
+            i.store.save(&m)?;
+        }
         i.notify();
         Ok(())
     }
@@ -1245,6 +1373,7 @@ impl Meetings {
             c.cancel();
         }
         cancel_job(&i.summary_job, None);
+        cancel_job(&i.question_job, None);
         cancel_job(&i.plugin_job, None);
     }
 }

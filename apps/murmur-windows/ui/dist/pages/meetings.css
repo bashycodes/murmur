@@ -71,7 +71,16 @@ button.lw-mt-who:focus-visible { outline: 2px solid var(--foreground); outline-o
 .lw-mt-summary-text { margin: 0; white-space: pre-wrap; user-select: text; }
 .lw-mt-summary-sub { margin: 4px 0 0; font: 600 14px/20px var(--font-sans); color: var(--foreground); }
 .lw-mt-items { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 4px; user-select: text; }
-/* Transcript / Summary tabs (fl-tabs from pages/style.css). */
+/* Questions and answers (D229). */
+.lw-mt-ask { display: flex; align-items: flex-end; gap: 8px; }
+.lw-mt-ask .lw-mt-question { flex: 1; min-width: 0; field-sizing: content; max-height: 134px; }
+.lw-mt-ask > .fl-btn { flex: none; }
+.lw-mt-answer { padding: 8px 0; }
+.lw-mt-answer + .lw-mt-answer { border-top: 1px solid var(--border); }
+.lw-mt-answer-head { display: flex; align-items: flex-start; gap: 8px; }
+.lw-mt-answer-head > h4 { flex: 1; min-width: 0; white-space: pre-wrap; user-select: text; overflow-wrap: anywhere; }
+.lw-mt-answer-head > .lw-mt-actions { align-self: flex-start; }
+/* Transcript / Summary / Ask tabs (fl-tabs from pages/style.css). */
 .lw-mt-panel { margin-top: 16px; }
 .lw-mt-panel:focus-visible { outline: 2px solid var(--foreground); outline-offset: 4px; border-radius: 8px; }
 .lw-mt-panel > .lw-mt-turns { margin-top: 0; }

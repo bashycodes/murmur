@@ -127,6 +127,12 @@ DLLs, 4 = the model, 5 = while running).
 A click on a label in the transcript names that speaker in that meeting
 (D226): `speaker_names` in its file, next to the numbers its turns keep.
 
+**Questions** (D229). The Ask tab sends one question with the transcript and
+the Context to the engine for Summaries (`Meetings::ask`,
+`murmur_core::summary::question`); a transcript over that engine's part size
+is first read in parts, with notes on the question. `questions` in the
+meeting's file keeps each with its answer, until it is deleted.
+
 Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings
 only; transcripts stay until deleted on the Meetings page.
@@ -683,6 +689,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Meetings: in a call, tray "Start meeting recording" → the Murmur bar shows "Recording meeting · 0:0x"; speak, let the other side speak; tray "■ Stop meeting recording" → the Meetings page shows "Transcribing… n%", then Me / Others turns in order. Dictate (Right Alt) during the transcription: it pastes as fast as usual.
 - [ ] Speaker labels: Settings → Speech to text → Advanced → *Speaker labels* → Download, then record a call with two or more others → their turns say Speaker 1, Speaker 2, …; Task Manager shows a second `murmur-windows.exe` for a few seconds per minute of call, idle while you dictate and gone after. Delete the model, transcribe again → Others.
 - [ ] Speaker names: click Speaker 1 in that transcript, type a name, Enter → all their lines have it, and Copy transcript too; Regenerate → the summary uses it. Pick another language in the page's menu → it asks before the names go.
+- [ ] Ask: on the meeting's Ask tab type a question it answers, Enter → the answer appears under the box; ask one it doesn't cover → it says so. Ask a third and Cancel → nothing new, the question stays in the box. Dictate while one is answered → the dictation comes first. Restart Murmur → the answers are still there
 - [ ] Meetings with nothing playing: the Others track stays silent, the transcript is Me only with the "No sound from the PC" note. After a 4th meeting only the newest 3 have `.wav` files in `%APPDATA%\Murmur\meetings\`.
 
 ## Known gaps / v1 limitations

@@ -12,7 +12,7 @@ use common::*;
 use futures_util::{SinkExt, StreamExt};
 use murmur_core::config::SessionConfig;
 use murmur_protocol::{ClientMsg, ServerMsg};
-use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, LOCK_FILE, OWNER, USAGE_FILE};
+use murmur_server::keys::{KeyError, KeyStore, KEYS_FILE, OWNER, USAGE_FILE};
 use murmur_server::Config;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -32,40 +32,6 @@ fn file_cfg(dir: &Path) -> Config {
 /// The CLI is another process with its own store on the same directory.
 fn cli(dir: &Path) -> KeyStore {
     KeyStore::open(&dir.join("state"), None).unwrap()
-}
-
-/// Makes every save of the keys wait, as a slow disk or another process does,
-/// until something is sent. Lets go by itself after a while: a server that
-/// waits on its async threads stops this test's timers too.
-fn stuck_saves(dir: &Path) -> std::sync::mpsc::Sender<()> {
-    let lock = std::fs::File::create(dir.join("state").join(LOCK_FILE)).unwrap();
-    lock.lock().unwrap();
-    let (let_go, asked) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = asked.recv_timeout(murmur_server::keys::RECHECK * 5);
-        drop(lock);
-    });
-    let_go
-}
-
-async fn begin(ws: &mut Ws, sid: u64) {
-    let config = SessionConfig::default();
-    send(ws, &ClientMsg::Start { sid, config }).await;
-    assert!(matches!(recv(ws).await, Some(ServerMsg::Started { .. })));
-}
-
-async fn dictate(ws: &mut Ws, sid: u64, ms: usize) {
-    begin(ws, sid).await;
-    send_audio(ws, &speech(ms)).await;
-    finish(ws, sid).await;
-}
-
-async fn finish(ws: &mut Ws, sid: u64) {
-    send(ws, &ClientMsg::Commit { sid }).await;
-    match recv_final(ws).await {
-        Some(ServerMsg::Result { sid: got, .. }) => assert_eq!(got, sid),
-        other => panic!("expected a result, got {other:?}"),
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

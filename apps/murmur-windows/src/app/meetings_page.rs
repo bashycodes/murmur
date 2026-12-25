@@ -385,6 +385,37 @@ pub(super) fn summary_prompt_default() -> String {
     crate::prefs::default_summary_prompt()
 }
 
+/// D229: ask about the meeting; the saved question with its answer, or `null`
+/// when it was cancelled. Takes as long as the engine does.
+#[tauri::command]
+pub(super) async fn meeting_ask(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    question: String,
+) -> Result<Option<meetings::store::Question>, String> {
+    let m = meetings_of(&state)?.clone();
+    tauri::async_runtime::spawn_blocking(move || m.ask(&id, &question))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// D229: stop the question being answered.
+#[tauri::command]
+pub(super) fn meeting_ask_cancel(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    meetings_of(&state)?.cancel_question();
+    Ok(())
+}
+
+/// D229: delete the question answered at `at_ms`.
+#[tauri::command]
+pub(super) fn meeting_question_delete(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    at_ms: u64,
+) -> Result<(), String> {
+    meetings_of(&state)?.delete_question(&id, at_ms)
+}
+
 /// D53 Regenerate: make the meeting's summary again.
 #[tauri::command]
 pub(super) fn meeting_summarise(
