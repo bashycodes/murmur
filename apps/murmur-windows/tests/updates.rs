@@ -754,7 +754,13 @@ fn the_real_installer_updates_a_running_murmur() {
     assert!(uninstaller.exists(), "the app looks for it: {:?}", files());
 
     step("starting Murmur");
-    let mut old = Command::new(&exe).spawn().unwrap();
+    // Not into this step's output: a Murmur left behind would keep it open.
+    let log = std::env::temp_dir().join("murmur-ci.log");
+    let mut old = Command::new(&exe)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
     std::thread::sleep(Duration::from_secs(10));
     let ended_early = old.try_wait().unwrap();
     std::fs::create_dir_all(&data).unwrap();
@@ -776,6 +782,7 @@ fn the_real_installer_updates_a_running_murmur() {
 
     if let Some(s) = ended_early {
         println!("::warning::Murmur can't run here ({s}), so not checked: that the installer closes it and starts it again");
+        println!("{}", std::fs::read_to_string(&log).unwrap_or_default());
         return;
     }
     let closed = old.try_wait().unwrap();
