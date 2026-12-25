@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MAIN_NAV } from "../dist/nav.js";
-import { findText, languageRows, meetingsPage, questionCopyText, summaryByText, who } from "../dist/pages/meetings.js";
+import { direction, findText, languageRows, meetingsPage, questionCopyText, summaryByText, who } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -104,6 +104,14 @@ test("the question box is named, cuts no text off, and each answer is announced 
   assert.match(box, /dir="auto"/);
   assert.doesNotMatch(box, /maxlength/);
   assert.match(meetingsPage.template, /id="mt_ask_said" role="status"/);
+});
+
+test("an answer runs the way of its question's language (D229)", () => {
+  assert.equal(direction("Who books the hall?"), "ltr");
+  assert.equal(direction("מי מזמין את האולם?"), "rtl");
+  assert.equal(direction("Dana אמרה מתי היא מגיעה?"), "rtl");
+  assert.equal(direction("What does שלום mean here?"), "ltr");
+  assert.equal(direction("?"), "ltr");
 });
 
 test("copying an answer takes its question along (D229)", () => {

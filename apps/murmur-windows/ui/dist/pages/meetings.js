@@ -503,10 +503,15 @@ function showAsk(m) {
     if (box.value !== typed)
         box.value = typed;
     const running = view.asking === m.id;
-    const done = m.status === "done";
     const error = askErrors.get(m.id) ?? "";
-    const state = running ? "Answering…" : done ? error : "You can ask once the transcript is ready.";
-    $("mt_ask").disabled = running || !done;
+    let state = error;
+    if (running)
+        state = "Answering…";
+    else if (m.status !== "done")
+        state = "You can ask once the transcript is ready.";
+    else if (view.asking)
+        state = "Another question is still being answered";
+    $("mt_ask").disabled = !!view.asking || m.status !== "done";
     $("mt_ask_cancel").hidden = !running;
     $("mt_ask_row").hidden = !state;
     const st = $("mt_ask_state");
@@ -518,7 +523,7 @@ function showAsk(m) {
         answersFrom = from;
         answerRows = [...(m.questions ?? [])].reverse().map((q) => {
             const [asked, said] = [el("h4", "lw-mt-summary-sub"), el("p", "lw-mt-summary-text")];
-            asked.dir = said.dir = "auto";
+            asked.dir = said.dir = direction(q.question);
             return { q, asked, said };
         });
         const rows = answerRows.map(({ q, asked, said }) => {
@@ -537,21 +542,36 @@ function showAsk(m) {
         showMarked(said, q.answer);
     }
 }
+/** The way most letters of `text` run. The answer is in the question's language,
+ *  and may start with a name in another: `dir="auto"` goes by that name. */
+export function direction(text) {
+    const letters = text.match(/\p{L}/gu) ?? [];
+    const rtl = letters.filter((c) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(c));
+    return rtl.length * 2 > letters.length ? "rtl" : "ltr";
+}
 /** Copy on an answer: the question, then the answer. */
 export function questionCopyText(q) {
     return `${q.question}\n\n${q.answer}`;
 }
+/** Counts the questions; one that was cancelled may end after the next began. */
+let lastAsk = 0;
 /** Ask what is typed about meeting `id`; the box is free for the next one. */
 async function ask(id) {
     const question = typedQuestions.get(id)?.trim();
-    if (!question || $("mt_ask").disabled)
+    if (!question)
         return;
-    if (!(await contexts.save(id)) || view.asking === id)
+    const aloud = $("mt_ask_said");
+    if ($("mt_ask").disabled) {
+        aloud.textContent = $("mt_ask_state").textContent;
         return;
+    }
+    if (!(await contexts.save(id)) || view.asking)
+        return;
+    const n = ++lastAsk;
     // For a screen reader; nothing about a meeting that is no longer open.
     const announce = (text) => {
-        if (openId === id)
-            $("mt_ask_said").textContent = text;
+        if (openId === id && n === lastAsk)
+            aloud.textContent = text;
     };
     view = { ...view, asking: id };
     askErrors.delete(id);
@@ -860,6 +880,7 @@ async function openMeeting(id, click = false) {
             tabScroll = { transcript: 0, summary: 0, ask: 0 };
             tab = "transcript";
             pickTab("transcript");
+            $("mt_ask_said").textContent = "";
         }
         openId = id;
         shown = m;

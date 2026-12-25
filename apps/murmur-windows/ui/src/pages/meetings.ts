@@ -612,10 +612,12 @@ function showAsk(m: Meeting): void {
   const typed = typedQuestions.get(m.id) ?? "";
   if (box.value !== typed) box.value = typed;
   const running = view.asking === m.id;
-  const done = m.status === "done";
   const error = askErrors.get(m.id) ?? "";
-  const state = running ? "Answering…" : done ? error : "You can ask once the transcript is ready.";
-  $<HTMLButtonElement>("mt_ask").disabled = running || !done;
+  let state = error;
+  if (running) state = "Answering…";
+  else if (m.status !== "done") state = "You can ask once the transcript is ready.";
+  else if (view.asking) state = "Another question is still being answered";
+  $<HTMLButtonElement>("mt_ask").disabled = !!view.asking || m.status !== "done";
   $<HTMLButtonElement>("mt_ask_cancel").hidden = !running;
   $<HTMLElement>("mt_ask_row").hidden = !state;
   const st = $<HTMLElement>("mt_ask_state");
@@ -627,7 +629,7 @@ function showAsk(m: Meeting): void {
     answersFrom = from;
     answerRows = [...(m.questions ?? [])].reverse().map((q) => {
       const [asked, said] = [el("h4", "lw-mt-summary-sub"), el("p", "lw-mt-summary-text")];
-      asked.dir = said.dir = "auto";
+      asked.dir = said.dir = direction(q.question);
       return { q, asked, said };
     });
     const rows = answerRows.map(({ q, asked, said }) => {
@@ -650,19 +652,36 @@ function showAsk(m: Meeting): void {
   }
 }
 
+/** The way most letters of `text` run. The answer is in the question's language,
+ *  and may start with a name in another: `dir="auto"` goes by that name. */
+export function direction(text: string): "rtl" | "ltr" {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const rtl = letters.filter((c) => /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(c));
+  return rtl.length * 2 > letters.length ? "rtl" : "ltr";
+}
+
 /** Copy on an answer: the question, then the answer. */
 export function questionCopyText(q: Pick<Question, "question" | "answer">): string {
   return `${q.question}\n\n${q.answer}`;
 }
 
+/** Counts the questions; one that was cancelled may end after the next began. */
+let lastAsk = 0;
+
 /** Ask what is typed about meeting `id`; the box is free for the next one. */
 async function ask(id: string): Promise<void> {
   const question = typedQuestions.get(id)?.trim();
-  if (!question || $<HTMLButtonElement>("mt_ask").disabled) return;
-  if (!(await contexts.save(id)) || view.asking === id) return;
+  if (!question) return;
+  const aloud = $<HTMLElement>("mt_ask_said");
+  if ($<HTMLButtonElement>("mt_ask").disabled) {
+    aloud.textContent = $<HTMLElement>("mt_ask_state").textContent;
+    return;
+  }
+  if (!(await contexts.save(id)) || view.asking) return;
+  const n = ++lastAsk;
   // For a screen reader; nothing about a meeting that is no longer open.
   const announce = (text: string): void => {
-    if (openId === id) $<HTMLElement>("mt_ask_said").textContent = text;
+    if (openId === id && n === lastAsk) aloud.textContent = text;
   };
   view = { ...view, asking: id };
   askErrors.delete(id);
@@ -955,6 +974,7 @@ async function openMeeting(id: string, click = false): Promise<void> {
       tabScroll = { transcript: 0, summary: 0, ask: 0 };
       tab = "transcript";
       pickTab("transcript");
+      $<HTMLElement>("mt_ask_said").textContent = "";
     }
     openId = id;
     shown = m;

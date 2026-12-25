@@ -704,7 +704,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       }, 800);
     },
     // D229: a question; window.__answers has the answers by question, and
-    // window.__askFail the reason there is none (check_meeting_ask.py).
+    // window.__askFail the reason there is none (check_meeting_ask.py). With
+    // window.__askSlow a cancelled one ends 300 ms later, its place free at once.
     meeting_ask: ({ id, question }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "no such meeting";
@@ -727,7 +728,14 @@ Leave out a section (its heading too) that would be empty. Scale the length with
           m.questions = [...(m.questions ?? []), q];
           end(resolve, q);
         }, 800);
-        stopAsking = () => end(resolve, null);
+        const slow = window.__askSlow;
+        stopAsking = () => {
+          if (!slow) return end(resolve, null);
+          clearTimeout(timer);
+          stopAsking = null;
+          asking(null);
+          setTimeout(() => resolve(null), 300);
+        };
       });
     },
     meeting_ask_cancel: () => stopAsking?.(),
