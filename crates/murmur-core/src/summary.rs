@@ -90,6 +90,9 @@ pub const MAX_PROMPT_CHARS: usize = 1_500;
 /// both still fit the 4096 tokens. Notes are shorter than a summary, so their
 /// parts keep their size. The same test pins both.
 pub const MAX_CONTEXT_CHARS: usize = 1_000;
+/// D230: the same room next to Murmur's own prompt, which in Hebrew also asks
+/// for the names heard ([`HEARD`]).
+const OWN_PROMPT_CONTEXT_CHARS: usize = 800;
 
 /// Chunk size for a hop's engine (`"local"`, `"server"`, `"cloud"`).
 pub fn chunk_chars(engine: &str) -> usize {
@@ -100,14 +103,19 @@ pub fn chunk_chars(engine: &str) -> usize {
 }
 
 /// Characters of text the summary call may carry: [`chunk_chars`], less what
-/// an edited prompt and a context need beyond [`MAX_PROMPT_CHARS`].
+/// an edited prompt and a context need beyond [`MAX_PROMPT_CHARS`], or a context
+/// alone beyond [`OWN_PROMPT_CONTEXT_CHARS`].
 fn text_chars(engine: &str, custom: Option<&str>, context: Option<&str>) -> usize {
     let own: usize = [custom, context]
         .into_iter()
         .flatten()
         .map(|t| t.chars().count())
         .sum();
-    chunk_chars(engine) - own.saturating_sub(MAX_PROMPT_CHARS)
+    let room = match custom {
+        Some(_) => MAX_PROMPT_CHARS,
+        None => OWN_PROMPT_CONTEXT_CHARS,
+    };
+    chunk_chars(engine) - own.saturating_sub(room)
 }
 
 /// The language a summary is written in: `"he"` for a transcript mostly
@@ -166,17 +174,26 @@ meeting, to spell names and to tell who is who. Report only what the meeting say
 /// [`ONE_OTHER`] or [`NUMBERS_STAY`].
 const NAMES: &str = "The names in <meeting> were written by ear. When one sounds like a name in \
 <context>, write it as <context> does, in every line of the answer.";
-/// Without numbered speakers. Llama still guesses a name for "Others" in a
-/// Hebrew meeting of several people; three more wordings did not stop it. The
-/// only name in the context is taken for "Others" even when the two just talk
-/// about that person: a rule against it cost the small model the names (D221).
+/// Without numbered speakers. The only name in the context is taken for
+/// "Others" even when the two just talk about that person: a rule against it
+/// cost the small model the names (D221).
 const ONE_OTHER: &str = "When <context> names one person and the meeting shows nobody else \
-besides Me, \"Others\" is that person: write their name instead of Others. Otherwise Others \
-stays Others unless the meeting shows who it is.";
+besides Me, \"Others\" is that person: write their name instead of Others.";
+const OTHERS_STAY: &str = "Otherwise Others stays Others unless the meeting shows who it is.";
 /// With them (D223) there is more than one other: told of [`ONE_OTHER`], the
 /// small model gave all their tasks to the one person the context names.
 const NUMBERS_STAY: &str = "Speaker 1, Speaker 2 and so on stay as they are unless <context> or \
 the meeting says who it is.";
+/// Instead of [`OTHERS_STAY`] in a Hebrew summary by Murmur's own prompt (D230):
+/// told only that, Llama gave half the tasks to people the context lists and
+/// nobody named in the meeting. Looking for the names first stops it. [`parse`]
+/// drops the line. In English, where it guesses less, it cost the only other
+/// person their name, and with numbers it didn't hold.
+const HEARD: &str = "Start the answer, before SUMMARY:, with a line NAMES HEARD: and the names \
+someone says aloud in <meeting>, as heard, or \"none\". The start of a line is a label, not a \
+name said aloud, also when it is a name. A task's owner is the label of the line where it was \
+taken (Me or Others), or, when that person's name is on the line, the name spelled as in \
+<context>.";
 
 /// What a summary contains: the first half of [`default_prompt`].
 const SECTIONS: &str = "<one or two sentences: what the meeting was about and its outcome>\n\
@@ -387,7 +404,12 @@ pub fn build_prompt(
     if let Some(context) = context {
         system.push('\n');
         system.push_str(CONTEXT);
-        let others = if numbered { NUMBERS_STAY } else { ONE_OTHER };
+        let heard = language == Some("he") && !notes && custom.is_none();
+        let others = match (numbered, heard) {
+            (true, _) => NUMBERS_STAY.into(),
+            (_, true) => format!("{HEARD} {ONE_OTHER}"),
+            _ => format!("{ONE_OTHER} {OTHERS_STAY}"),
+        };
         user = format!("{}{user}\n{NAMES} {others}", context_block(context));
     }
     if language == Some("he") {
