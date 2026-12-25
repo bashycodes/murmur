@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MAIN_NAV } from "../dist/nav.js";
-import { findText, languageRows, meetingsPage, summaryByText, who } from "../dist/pages/meetings.js";
+import { findText, languageRows, meetingsPage, questionCopyText, summaryByText, who } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -95,6 +95,19 @@ test("the Context box is named, with one short line of copy and the core's limit
   const core = readFileSync(new URL("../../../../crates/murmur-core/src/summary.rs", import.meta.url), "utf8");
   const limit = core.match(/MAX_CONTEXT_CHARS: usize = ([\d_]+)/)[1].replace("_", "");
   assert.equal(box.match(/maxlength="(\d+)"/)[1], limit);
+});
+
+// Asking, cancelling and failing: tools/settings_mock/check_meeting_ask.py.
+test("the question box is named, cuts no text off, and each answer is announced (D229)", () => {
+  const box = meetingsPage.template.match(/<textarea id="mt_question"[^>]*>/)[0];
+  assert.match(box, /aria-label="Ask about this meeting"/);
+  assert.match(box, /dir="auto"/);
+  assert.doesNotMatch(box, /maxlength/);
+  assert.match(meetingsPage.template, /id="mt_ask_said" role="status"/);
+});
+
+test("copying an answer takes its question along (D229)", () => {
+  assert.equal(questionCopyText({ question: "Who books the hall?", answer: "Omer." }), "Who books the hall?\n\nOmer.");
 });
 
 test("the search box is named for screen readers", () => {

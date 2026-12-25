@@ -101,7 +101,7 @@ with sync_playwright() as p:
             "els => els.map(e => [e.textContent, e.getAttribute('aria-selected'), e.tabIndex])",
         )
 
-    check(tab_state() == [["Transcript", "true", 0], ["Summary", "false", -1]], f"opens on Transcript: {tab_state()}")
+    check(tab_state() == [["Transcript", "true", 0], ["Summary", "false", -1], ["Ask", "false", -1]], f"opens on Transcript: {tab_state()}")
     check(pg.is_visible("#mt_turns") and not pg.is_visible("#mt_panel_summary"), "transcript panel shown")
     check(pg.is_visible("#mt_copy") and not pg.is_visible("#mt_copy_summary"), "Copy transcript on the Transcript tab")
     check(pg.get_attribute("#mt_panel_summary", "aria-labelledby") == "mt_tab_summary", "panel labelled by its tab")
@@ -121,6 +121,7 @@ with sync_playwright() as p:
     check(tab_state()[0][1] == "true" and pg.evaluate("document.activeElement.id") == "mt_tab_transcript", "ArrowLeft to Transcript")
     pg.keyboard.press("ArrowRight")
     check(tab_state()[1][1] == "true" and pg.evaluate("document.activeElement.id") == "mt_tab_summary", "ArrowRight to Summary")
+    pg.keyboard.press("ArrowRight")
     pg.keyboard.press("ArrowRight")
     check(tab_state()[0][1] == "true", "ArrowRight wraps to Transcript")
     # Each tab keeps its scroll position (a short window so the page scrolls).
