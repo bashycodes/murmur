@@ -194,7 +194,9 @@ async fn result_line_counts_screen_words_hotwords_and_prompt_terms() {
         }
         other => panic!("expected a result, got {other:?}"),
     }
-    let l = line(" result", peer).await;
+    // Not " result": another test's client may have had this port before, and
+    // its "disconnected" line has a " results=".
+    let l = line(" result sid=", peer).await;
     // 3 screen words; the dictionary term plus them as hotwords; in the
     // prompt the term and the one screen name the transcript comes near.
     assert!(

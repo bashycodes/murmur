@@ -49,6 +49,10 @@ const FORMAT_VERSION: u32 = 1;
 pub const MAX_SIGNED_IN: usize = 1000;
 /// How often an open connection asks whether its key still works (D227).
 pub const RECHECK: Duration = Duration::from_secs(2);
+/// How soon it asks again when the store was busy ([`KeyStore::is_active`]).
+/// Connections opened together ask at the same moment and keep each other
+/// out, so waiting for the next [`RECHECK`] could go wrong every time.
+pub const RECHECK_BUSY: Duration = Duration::from_millis(100);
 
 /// One key record as stored in `keys.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
