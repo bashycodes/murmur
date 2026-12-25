@@ -128,7 +128,7 @@ fn get(c: &LibraryClient, f: &LibraryFile, dest: &Path) -> Result<(), ErrorKind>
 fn what_the_workflow_signs_the_app_takes_from_the_server() {
     let r = release(&setup());
     let (_s, c) = serve(Some(r.dir.path()));
-    let m = verify(&c.update().unwrap(), &r.key).unwrap();
+    let m = verify(&c.update(&|| false).unwrap(), &r.key).unwrap();
     assert_eq!(m.version, "9.1.0");
     assert_eq!(m.notes, "### Added\n\n- Windows: a “new” button.");
     let f = &m.files[0];
@@ -209,7 +209,7 @@ fn the_signing_step_without_a_key_or_with_a_wrong_one() {
 #[test]
 fn no_update_and_a_refused_key_are_told_apart() {
     let (s, c) = serve(None);
-    assert_eq!(c.update().unwrap_err().kind, ErrorKind::NotFound);
+    assert_eq!(c.update(&|| false).unwrap_err().kind, ErrorKind::NotFound);
     let cfg = ServerConfig {
         host: "127.0.0.1".into(),
         port: s.handle.addr().port(),
@@ -217,7 +217,7 @@ fn no_update_and_a_refused_key_are_told_apart() {
         ..Default::default()
     };
     let wrong = LibraryClient::new(cfg, "test").unwrap();
-    assert_eq!(wrong.update().unwrap_err().kind, ErrorKind::Auth);
+    assert_eq!(wrong.update(&|| false).unwrap_err().kind, ErrorKind::Auth);
     drop(s);
-    assert_eq!(c.update().unwrap_err().kind, ErrorKind::Network);
+    assert_eq!(c.update(&|| false).unwrap_err().kind, ErrorKind::Network);
 }

@@ -786,6 +786,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       const { version } = updateView;
       showUpdate({ state: "downloading", version, percent: 42 });
     },
+    update_cancel: () => showUpdate({ state: "available", version: updateView.version, ...UPDATES.available }),
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
     // An AI step's fields all read the sample; a sink gets the envelope.

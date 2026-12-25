@@ -100,6 +100,8 @@ mod updates_page {
     pub(super) fn update_state() {}
     #[tauri::command]
     pub(super) fn update_install() {}
+    #[tauri::command]
+    pub(super) fn update_cancel() {}
 }
 mod webviews;
 use admin_page::*;
@@ -817,6 +819,7 @@ pub fn run() {
             whats_new_notes,
             update_state,
             update_install,
+            update_cancel,
             dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,

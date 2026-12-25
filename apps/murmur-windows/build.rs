@@ -113,6 +113,7 @@ fn main() {
             "whats_new_notes",
             "update_state",
             "update_install",
+            "update_cancel",
             "model_download_start",
             "model_import_start",
             "model_folder_scan",

@@ -8,6 +8,7 @@
 //! a built-in key there are no updates.
 
 use std::path::Path;
+use std::time::Duration;
 
 use base64::Engine;
 use murmur_protocol::library::LibraryFile;
@@ -18,7 +19,11 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::SubjectPublicKeyInfoDer;
 
-use crate::library::{ErrorKind, LibraryClient, LibraryError};
+use crate::library::{net, unless, ErrorKind, LibraryClient, LibraryError};
+
+/// All the time the manifest may take: one that comes a byte at a time never
+/// looks stalled.
+const MANIFEST_TIME: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 
 /// The release key's public half, as `openssl pkey -pubout` writes it, or
 /// a note that there is none yet (docs/versioning.md §8).
@@ -61,8 +66,12 @@ pub fn verify(u: &SignedUpdate, key: &UpdateKey) -> Result<Manifest, String> {
 impl LibraryClient {
     /// The server's app update (`GET /v1/updates`), **not** verified.
     /// [`ErrorKind::NotFound`] = none, or a server older than the feature.
-    pub fn update(&self) -> Result<SignedUpdate, LibraryError> {
-        let body = self.read(PATH_UPDATES, "app update", MAX_UPDATE_BYTES as usize)?;
+    pub fn update(&self, cancel: &dyn Fn() -> bool) -> Result<SignedUpdate, LibraryError> {
+        let read = self.read(PATH_UPDATES, "app update", MAX_UPDATE_BYTES as usize);
+        let body = self.rt.block_on(unless(cancel, async {
+            let whole = tokio::time::timeout(MANIFEST_TIME, read).await;
+            whole.map_err(|_| net("the app update takes too long"))?
+        }))?;
         serde_json::from_slice(&body)
             .map_err(|e| LibraryError::new(ErrorKind::Protocol, format!("bad app update: {e}")))
     }
@@ -93,6 +102,32 @@ mod tests {
             BUILT_IN.contains("-----BEGIN")
         );
         assert!(!BUILT_IN.contains("PRIVATE"));
+    }
+
+    /// A server that sends its answer a byte at a time.
+    #[test]
+    fn a_manifest_that_never_ends_is_given_up_and_can_be_cancelled() {
+        use std::io::Write;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let cfg = murmur_router::ServerConfig {
+            host: "127.0.0.1".into(),
+            port: l.local_addr().unwrap().port(),
+            ..Default::default()
+        };
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 9999\r\n\r\n");
+                while s.write_all(b"x").is_ok() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        });
+        let c = LibraryClient::new(cfg, "test").unwrap();
+        let t0 = std::time::Instant::now();
+        assert_eq!(c.update(&|| false).unwrap_err().kind, ErrorKind::Network);
+        assert_eq!(c.update(&|| true).unwrap_err().kind, ErrorKind::Cancelled);
+        assert!(t0.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

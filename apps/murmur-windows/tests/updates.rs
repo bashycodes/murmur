@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use base64::Engine;
 use murmur_protocol::updates::{SignedUpdate, UPDATE_FILE, WINDOWS_X64};
 use murmur_remote::updates::UpdateKey;
 use murmur_router::ServerConfig;
-use murmur_windows::updates::{Busy, Host, Updates, View};
+use murmur_windows::updates::{start_installer, Busy, Host, Updates, View};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -36,6 +36,9 @@ struct App {
     ran: Mutex<Vec<Vec<u8>>>,
     /// Called at each view shown, e.g. to change a file at that moment.
     on_show: Mutex<Option<OnShow>>,
+    /// Start the file for real, as the app does, and keep it here.
+    real: AtomicBool,
+    started: Mutex<Option<std::process::Child>>,
 }
 
 impl Host for App {
@@ -57,6 +60,9 @@ impl Host for App {
         self.shown.lock().unwrap().push(v.clone());
     }
     fn run(&self, installer: &Path) -> Result<(), String> {
+        if self.real.load(Ordering::SeqCst) {
+            *self.started.lock().unwrap() = Some(start_installer(installer)?);
+        }
         let bytes = std::fs::read(installer).unwrap();
         self.ran.lock().unwrap().push(bytes);
         Ok(())
@@ -429,11 +435,7 @@ fn a_click_waits_for_the_dictation_and_the_meeting() {
         let click = std::thread::spawn(move || u.install());
         let version = "2.1.0".to_string();
         let waiting = View::Waiting { version, busy };
-        let t0 = std::time::Instant::now();
-        while w.updates.view() != waiting {
-            assert!(t0.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        until("waiting", || w.updates.view() == waiting);
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(w.ran(), 0, "nothing runs during a {busy:?}");
         // A check meanwhile takes nothing back.
@@ -442,6 +444,72 @@ fn a_click_waits_for_the_dictation_and_the_meeting() {
         *w.app.busy.lock().unwrap() = vec![None];
         click.join().unwrap();
         assert_eq!(w.ran(), 1);
+    }
+}
+
+fn until(what: &str, ok: impl Fn() -> bool) {
+    let t0 = std::time::Instant::now();
+    while !ok() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Cancel while it waits: the offer is back, nothing runs when the meeting
+/// ends, and another click works.
+#[test]
+fn a_waiting_install_can_be_cancelled() {
+    let w = world();
+    w.release("2.1.0", &installer());
+    w.updates.check();
+    w.updates.cancel();
+    assert!(w.offered("2.1.0"), "nothing to cancel yet");
+    *w.app.busy.lock().unwrap() = vec![Some(Busy::Meeting)];
+    let u = w.updates.clone();
+    let click = std::thread::spawn(move || u.install());
+    until("waiting", || {
+        matches!(w.updates.view(), View::Waiting { .. })
+    });
+    w.updates.cancel();
+    click.join().unwrap();
+    assert!(w.offered("2.1.0"));
+    *w.app.busy.lock().unwrap() = vec![None];
+    w.updates.check();
+    assert_eq!(w.ran(), 0);
+    w.updates.install();
+    assert_eq!(w.ran(), 1);
+    // Too late now: the app is quitting.
+    w.updates.cancel();
+    assert!(matches!(w.updates.view(), View::Installing { .. }));
+}
+
+/// Cancel while the server drips the file, or says nothing at all.
+#[test]
+fn a_download_that_never_ends_can_be_cancelled() {
+    for silent in [false, true] {
+        let w = world();
+        let setup = installer();
+        w.release("2.1.0", &setup);
+        w.updates.check();
+        w.use_server(dripping(setup.len(), silent), TOKEN);
+        let u = w.updates.clone();
+        let click = std::thread::spawn(move || u.install());
+        until("the download", || {
+            let started = w.kept().iter().any(|n| n.ends_with(".part"));
+            w.app
+                .shown
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|v| percent(v).is_some())
+                && (silent || started)
+        });
+        let t0 = std::time::Instant::now();
+        w.updates.cancel();
+        click.join().unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        assert!(w.offered("2.1.0"));
+        assert!(w.kept().is_empty());
     }
 }
 
@@ -613,6 +681,26 @@ fn fake_server(
     (port, asked)
 }
 
+/// A server whose file of `size` bytes comes a byte at a time, or never.
+fn dripping(size: usize, silent: bool) -> u16 {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            read_head(&mut s);
+            if !silent {
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {size}\r\n\r\n");
+                s.write_all(head.as_bytes()).unwrap();
+            }
+            while silent || s.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    });
+    port
+}
+
 fn read_head(s: &mut std::net::TcpStream) -> String {
     let (mut head, mut b) = (Vec::new(), [0]);
     while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap() == 1 {
@@ -634,4 +722,106 @@ fn cut_off(port: u16, n: u64) -> u16 {
         }
     });
     at
+}
+
+/// The whole way on a real Windows: windows-build.yml runs it with the
+/// installer it has just built. A Murmur from that installer runs, one click
+/// installs the same file over it with the flags the app uses, and Murmur runs
+/// again with its data still there.
+#[cfg(windows)]
+#[test]
+#[ignore = "installs Murmur for this user, so only in CI"]
+fn the_real_installer_updates_a_running_murmur() {
+    use std::process::Command;
+    let setup = std::env::var("MURMUR_TEST_SETUP").expect("MURMUR_TEST_SETUP = the installer");
+    let folder = |k: &str| PathBuf::from(std::env::var(k).unwrap()).join("Murmur");
+    let exe = folder("LOCALAPPDATA").join("murmur-windows.exe");
+    let data = folder("APPDATA");
+    assert!(!exe.exists(), "there is a Murmur here already");
+    let t0 = std::time::Instant::now();
+    let step = |what: &str| println!("{:>4} s  {what}", t0.elapsed().as_secs());
+
+    step("installing silently");
+    let first = Command::new(&setup).arg("/S").spawn().unwrap();
+    ended("the first install", first);
+    let files = || {
+        let d = std::fs::read_dir(exe.parent().unwrap());
+        let names = d.into_iter().flatten().flatten().map(|e| e.file_name());
+        names.collect::<Vec<_>>()
+    };
+    assert!(exe.exists(), "no {}: {:?}", exe.display(), files());
+    let uninstaller = exe.with_file_name("uninstall.exe");
+    assert!(uninstaller.exists(), "the app looks for it: {:?}", files());
+
+    step("starting Murmur");
+    let mut old = Command::new(&exe).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(10));
+    let ended_early = old.try_wait().unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    let marker = data.join("ci-marker.txt");
+    std::fs::write(&marker, "kept").unwrap();
+
+    step("the click: download, check, start the installer");
+    let w = world();
+    w.release("2.1.0", &std::fs::read(&setup).unwrap());
+    w.updates.check();
+    w.app.real.store(true, Ordering::SeqCst);
+    w.updates.install();
+    let started = w.app.started.lock().unwrap().take();
+    let update = started.unwrap_or_else(|| panic!("not started: {:?}", w.updates.view()));
+    ended("the update", update);
+    step("installed");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "kept");
+    assert!(exe.exists() && uninstaller.exists(), "{:?}", files());
+
+    if let Some(s) = ended_early {
+        println!("::warning::Murmur can't run here ({s}), so not checked: that the installer closes it and starts it again");
+        return;
+    }
+    let closed = old.try_wait().unwrap();
+    assert!(closed.is_some(), "the old Murmur still runs");
+    let t1 = std::time::Instant::now();
+    while !tasks().contains("murmur-windows.exe") {
+        if t1.elapsed() > Duration::from_secs(30) {
+            // An elevated installer, as here, starts it through the desktop.
+            let running = tasks();
+            assert!(
+                !running.contains("explorer.exe"),
+                "Murmur didn't start again. Running:\n{running}"
+            );
+            println!("::warning::no desktop here, so not checked: that Murmur starts again");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    step("Murmur runs again");
+    let stop = ["/F", "/IM", "murmur-windows.exe"];
+    let _ = Command::new("taskkill").args(stop).status();
+}
+
+/// Every running program, with its window's title: a message box shows here.
+#[cfg(windows)]
+fn tasks() -> String {
+    let o = std::process::Command::new("tasklist")
+        .args(["/V", "/FO", "CSV"])
+        .output();
+    String::from_utf8_lossy(&o.unwrap().stdout).into_owned()
+}
+
+/// Wait for an installer that should end well.
+#[cfg(windows)]
+fn ended(what: &str, mut child: std::process::Child) {
+    let t0 = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if t0.elapsed() > Duration::from_secs(120) {
+            let running = tasks();
+            let _ = child.kill();
+            panic!("{what} hasn't ended after 2 minutes. Running:\n{running}");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(status.success(), "{what} ended with {status}");
 }

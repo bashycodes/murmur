@@ -29,14 +29,15 @@
         <div class="fl-logo">Murmur</div>
         <div id="main_nav" class="lw-nav"></div>
         <div class="lw-spacer"></div>
-        <div class="lw-engines lw-update" id="update_card" hidden>
+        <div class="lw-engines lw-update" id="update_card" role="group" aria-labelledby="update_title" tabindex="-1" hidden>
           <span class="fl-overline" id="update_title" role="status"></span>
           <span class="lw-engines-line">
             <span class="lw-update-version" id="update_version"></span>
             <button type="button" class="lw-link lw-update-notes" id="update_notes"></button>
-            <span class="lw-engines-label" id="update_text"></span>
+            <span class="lw-engines-label" id="update_text" role="status"></span>
           </span>
           <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="update_go"></button>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="update_cancel">Cancel</button>
         </div>
         <button type="button" class="lw-engines" id="engines_card" data-page="settings-functions" hidden>
           <span class="fl-overline">Engines</span>

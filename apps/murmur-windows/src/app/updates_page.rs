@@ -1,5 +1,5 @@
 //! App updates (D232): the running app around [`crate::updates`], and the
-//! sidebar card's two commands.
+//! sidebar card's commands.
 
 use super::*;
 use crate::updates::{Busy, Host, Updates, View};
@@ -24,14 +24,8 @@ impl Host for Running {
         let _ = self.0.emit_to(SETTINGS, "update:changed", v);
     }
 
-    /// A progress bar and no questions, start Murmur again, keep shortcuts
-    /// and data (the flags of Tauri's installer). It ends an app that is still
-    /// running itself, so it can start before this one has quit.
     fn run(&self, installer: &std::path::Path) -> Result<(), String> {
-        std::process::Command::new(installer)
-            .args(["/P", "/R", "/UPDATE"])
-            .spawn()
-            .map_err(|e| format!("The installer didn't start: {e}"))?;
+        crate::updates::start_installer(installer)?;
         self.0.exit(0);
         Ok(())
     }
@@ -66,5 +60,13 @@ pub(super) fn update_install(app: AppHandle) {
     if let Some(u) = app.try_state::<Arc<Updates>>() {
         let u = u.inner().clone();
         std::thread::spawn(move || u.install());
+    }
+}
+
+/// The click, taken back.
+#[tauri::command]
+pub(super) fn update_cancel(app: AppHandle) {
+    if let Some(u) = app.try_state::<Arc<Updates>>() {
+        u.cancel();
     }
 }

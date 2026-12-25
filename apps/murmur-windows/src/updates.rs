@@ -10,13 +10,15 @@
 //!   (`murmur_remote::updates`) and newer than this build is offered. The
 //!   version and notes shown come from it, never from the server's own words.
 //! * The installer's SHA-256 is checked again on the file about to run, which
-//!   stays locked against changes until it has started.
+//!   stays locked against changes until this app has quit.
 //! * Never while a dictation or a meeting runs: the click then downloads, and
-//!   installs when they are done.
+//!   installs when they are done. [`Updates::cancel`] takes the click back
+//!   until then.
 //! * A server that is away, too old, without an update or that refuses the key
 //!   shows nothing.
 
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -56,8 +58,18 @@ pub trait Host: Send + Sync {
     fn server(&self) -> Option<ServerConfig>;
     fn busy(&self) -> Option<Busy>;
     fn show(&self, v: &View);
-    /// Start `installer` and quit the app, so it can be replaced.
+    /// [`start_installer`] and quit the app, so it can be replaced.
     fn run(&self, installer: &Path) -> Result<(), String>;
+}
+
+/// A progress bar and no questions, start Murmur again, keep shortcuts and
+/// data (the flags of Tauri's installer). It ends a Murmur that is still
+/// running itself, so it can start before this one has quit.
+pub fn start_installer(installer: &Path) -> Result<Child, String> {
+    let started = Command::new(installer)
+        .args(["/P", "/R", "/UPDATE"])
+        .spawn();
+    started.map_err(|e| format!("The installer didn't start: {e}"))
 }
 
 /// A verified release, newer than this build.
@@ -73,6 +85,9 @@ struct Inner {
     release: Option<Release>,
     /// A click is being worked on; the next one and the checks do nothing.
     installing: bool,
+    /// That click counts no more: the person took it back, or the server has
+    /// another release by now. The offer comes back.
+    cancelled: bool,
 }
 
 pub struct Updates {
@@ -80,7 +95,10 @@ pub struct Updates {
     key: UpdateKey,
     current: String,
     dir: PathBuf,
-    /// How often a waiting install looks whether the app is free.
+    /// How often a waiting install looks whether the app is free, and how
+    /// long the window has to save what is being typed before the app quits.
+    /// shortcut: a fixed time, a save says when it is done if one ever takes
+    /// longer than a small file.
     poll: Duration,
     inner: Mutex<Inner>,
 }
@@ -105,6 +123,7 @@ impl Updates {
                 view: View::None,
                 release: None,
                 installing: false,
+                cancelled: false,
             }),
         })
     }
@@ -129,7 +148,10 @@ impl Updates {
 
     /// Ask the server once and offer what is newer. `false` = no answer.
     pub fn check(&self) -> bool {
-        let found = self.look();
+        if self.host.server().is_none() {
+            return false;
+        }
+        let found = self.look(&|| false);
         if let Err(e) = &found {
             log(&format!("check: {e}"));
         }
@@ -148,8 +170,8 @@ impl Updates {
     }
 
     /// The server's release, if it is signed, newer and for this platform.
-    fn look(&self) -> Result<Option<Release>, LibraryError> {
-        let u = match self.client()?.update() {
+    fn look(&self, cancel: &dyn Fn() -> bool) -> Result<Option<Release>, LibraryError> {
+        let u = match self.client()?.update(cancel) {
             Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Protocol) => {
                 return Ok(None);
             }
@@ -218,40 +240,53 @@ impl Updates {
             let Some(r) = i.release.clone().filter(|_| !i.installing) else {
                 return;
             };
-            i.installing = true;
-            (r, matches!(i.view, View::Failed { .. }))
+            (i.installing, i.cancelled) = (true, false);
+            let again = matches!(i.view, View::Failed { .. });
+            let version = r.version.clone();
+            let percent = 0;
+            self.set(&mut i, View::Downloading { version, percent });
+            (r, again)
         };
-        let version = release.version.clone();
-        self.show(View::Downloading {
-            version: version.clone(),
-            percent: 0,
-        });
+        let Err(error) = self.work(&release, again) else {
+            return;
+        };
+        let mut i = self.inner.lock().unwrap();
+        i.installing = false;
+        if i.cancelled {
+            let r = i.release.take();
+            return self.offer(&mut i, r);
+        }
+        let version = release.version;
+        log(&format!("{version}: {error}"));
+        self.set(&mut i, View::Failed { version, error });
+    }
+
+    /// "Cancel": the offer comes back, a moment later. Too late once the
+    /// installer is about to start.
+    pub fn cancel(&self) {
+        let mut i = self.inner.lock().unwrap();
+        i.cancelled |= matches!(i.view, View::Downloading { .. } | View::Waiting { .. });
+    }
+
+    fn cancelled(&self) -> bool {
+        self.inner.lock().unwrap().cancelled
+    }
+
+    /// Everything after the click. `Ok` = the app is quitting; the error
+    /// means nothing when the click was cancelled.
+    fn work(&self, r: &Release, again: bool) -> Result<(), String> {
         // "Try again": the server may have another release by now. That one
         // gets a click of its own.
         if again {
-            match self.look() {
-                Ok(r) if r.as_ref() == Some(&release) => {}
-                Ok(r) => {
-                    let mut i = self.inner.lock().unwrap();
-                    i.installing = false;
-                    return self.offer(&mut i, r);
-                }
-                Err(e) => return self.fail(version, say(&e)),
+            let now = self.look(&|| self.cancelled()).map_err(|e| say(&e))?;
+            if now.as_ref() != Some(r) {
+                let mut i = self.inner.lock().unwrap();
+                (i.release, i.cancelled) = (now, true);
+                return Err(String::new());
             }
         }
-        if let Err(e) = self
-            .download(&release)
-            .and_then(|p| self.start(&release, &p))
-        {
-            self.fail(version, e);
-        }
-    }
-
-    fn fail(&self, version: String, error: String) {
-        log(&format!("{version}: {error}"));
-        let mut i = self.inner.lock().unwrap();
-        i.installing = false;
-        self.set(&mut i, View::Failed { version, error });
+        let installer = self.download(r)?;
+        self.start(r, &installer)
     }
 
     /// The installer, whole and checked. The names are ours, not the
@@ -266,14 +301,18 @@ impl Updates {
                 percent: n * 100 / r.file.size.max(1),
             })
         };
+        let cancel = || self.cancelled();
         self.client()
-            .and_then(|c| c.download_update(&r.file, &dest, &part, &mut progress, &|| false))
+            .and_then(|c| c.download_update(&r.file, &dest, &part, &mut progress, &cancel))
             .map_err(|e| say(&e))?;
         Ok(dest)
     }
 
     fn start(&self, r: &Release, installer: &Path) -> Result<(), String> {
         loop {
+            if self.cancelled() {
+                return Err(String::new());
+            }
             if let Some(busy) = self.host.busy() {
                 self.show(View::Waiting {
                     version: r.version.clone(),
@@ -283,17 +322,25 @@ impl Updates {
                 continue;
             }
             let locked = open_checked(installer, &r.file)?;
-            // Hashing took a moment.
+            {
+                let mut i = self.inner.lock().unwrap();
+                if i.cancelled {
+                    continue;
+                }
+                let version = r.version.clone();
+                self.set(&mut i, View::Installing { version });
+            }
+            // The window saves what is being typed.
+            std::thread::sleep(self.poll);
             if self.host.busy().is_some() {
                 continue;
             }
-            self.show(View::Installing {
-                version: r.version.clone(),
-            });
             log(&format!("installing {}", r.version));
-            let done = self.host.run(installer);
-            drop(locked);
-            return done;
+            self.host.run(installer)?;
+            // Locked until this app is gone: the installer reads its own file
+            // for as long as it runs.
+            std::mem::forget(locked);
+            return Ok(());
         }
     }
 }
@@ -342,4 +389,39 @@ fn say(e: &LibraryError) -> String {
 fn log(what: &str) {
     eprintln!("[updates] {what}");
     crate::debug_log::event("updates", what);
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// The promise of [`open_checked`], which only a real Windows can keep.
+    #[test]
+    fn a_checked_installer_starts_but_nobody_can_change_it() {
+        let dir = std::env::temp_dir().join(format!("murmur-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("setup.exe");
+        let system = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
+        std::fs::copy(system.join("cmd.exe"), &exe).unwrap();
+        let bytes = std::fs::read(&exe).unwrap();
+        let file = LibraryFile {
+            name: "setup.exe".into(),
+            size: bytes.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let locked = open_checked(&exe, &file).unwrap();
+        assert!(std::fs::write(&exe, "other").is_err());
+        assert!(std::fs::rename(&exe, dir.join("other.exe")).is_err());
+        assert!(std::fs::remove_file(&exe).is_err());
+        // It runs and, like an installer, reads its own file meanwhile.
+        let ran = Command::new(&exe)
+            .args(["/C", "copy /b setup.exe read.bin && exit 7"])
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert_eq!(ran.code(), Some(7));
+        assert_eq!(std::fs::read(dir.join("read.bin")).unwrap(), bytes);
+        drop(locked);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

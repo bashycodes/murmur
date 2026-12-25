@@ -47,6 +47,7 @@
     "allow-whats-new-notes",
     "allow-update-state",
     "allow-update-install",
+    "allow-update-cancel",
     "allow-model-download-start",
     "allow-model-import-start",
     "allow-model-folder-scan",

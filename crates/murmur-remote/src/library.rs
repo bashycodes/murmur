@@ -142,7 +142,7 @@ fn safe_model(m: &LibraryModel) -> bool {
 pub struct LibraryClient {
     cfg: ServerConfig,
     user_agent: String,
-    rt: tokio::runtime::Runtime,
+    pub(crate) rt: tokio::runtime::Runtime,
 }
 
 impl LibraryClient {
@@ -162,7 +162,9 @@ impl LibraryClient {
 
     /// The server's model library (`GET /v1/models`).
     pub fn list(&self) -> Result<ModelList, LibraryError> {
-        let body = self.read(PATH_MODELS, "model list", MAX_LIST_BYTES)?;
+        let body = self
+            .rt
+            .block_on(self.read(PATH_MODELS, "model list", MAX_LIST_BYTES))?;
         let mut list = parse_list(&body)
             .map_err(|e| LibraryError::new(ErrorKind::Protocol, format!("bad model list: {e}")))?;
         list.models.retain(safe_model);
@@ -170,29 +172,32 @@ impl LibraryClient {
     }
 
     /// The body of `GET path`, at most `max` bytes; `what` names it in errors.
-    pub(crate) fn read(&self, path: &str, what: &str, max: usize) -> Result<Vec<u8>, LibraryError> {
-        self.rt.block_on(async {
-            let resp = self.get(path, &[]).await?;
-            check_status(&resp)?;
-            let mut body = resp.into_body();
-            let mut buf = Vec::new();
-            while let Some(frame) = tokio::time::timeout(STALL, body.frame())
-                .await
-                .map_err(|_| net(format!("the server stopped sending the {what}")))?
-            {
-                let frame = frame.map_err(|e| net(format!("{what}: {e}")))?;
-                if let Some(d) = frame.data_ref() {
-                    buf.extend_from_slice(d);
-                    if buf.len() > max {
-                        return Err(LibraryError::new(
-                            ErrorKind::Protocol,
-                            format!("{what} is too large"),
-                        ));
-                    }
+    pub(crate) async fn read(
+        &self,
+        path: &str,
+        what: &str,
+        max: usize,
+    ) -> Result<Vec<u8>, LibraryError> {
+        let resp = self.get(path, &[]).await?;
+        check_status(&resp)?;
+        let mut body = resp.into_body();
+        let mut buf = Vec::new();
+        while let Some(frame) = tokio::time::timeout(STALL, body.frame())
+            .await
+            .map_err(|_| net(format!("the server stopped sending the {what}")))?
+        {
+            let frame = frame.map_err(|e| net(format!("{what}: {e}")))?;
+            if let Some(d) = frame.data_ref() {
+                buf.extend_from_slice(d);
+                if buf.len() > max {
+                    return Err(LibraryError::new(
+                        ErrorKind::Protocol,
+                        format!("{what} is too large"),
+                    ));
                 }
             }
-            Ok(buf)
-        })
+        }
+        Ok(buf)
     }
 
     /// Download `file` of model `model_id` into `dest`, through `part`
@@ -284,7 +289,7 @@ impl LibraryClient {
         }
         progress(have);
         let etag = format!("\"{}\"", file.sha256);
-        self.rt.block_on(async {
+        self.rt.block_on(unless(cancel, async {
             let range;
             let mut headers: Vec<(hyper::header::HeaderName, &str)> = Vec::new();
             if have > 0 {
@@ -393,7 +398,7 @@ impl LibraryClient {
                 ));
             }
             Ok(())
-        })
+        }))
     }
 
     /// One `GET` on a fresh HTTP/1.1 connection (the downloads are few and
@@ -438,7 +443,24 @@ impl LibraryClient {
     }
 }
 
-fn net(m: impl Into<String>) -> LibraryError {
+/// `work`, or [`ErrorKind::Cancelled`] soon after `cancel` returns true, also
+/// while the server says nothing.
+pub(crate) async fn unless<T>(
+    cancel: &dyn Fn() -> bool,
+    work: impl std::future::Future<Output = Result<T, LibraryError>>,
+) -> Result<T, LibraryError> {
+    let mut work = std::pin::pin!(work);
+    loop {
+        if let Ok(done) = tokio::time::timeout(TICK, work.as_mut()).await {
+            return done;
+        }
+        if cancel() {
+            return Err(LibraryError::new(ErrorKind::Cancelled, "cancelled"));
+        }
+    }
+}
+
+pub(crate) fn net(m: impl Into<String>) -> LibraryError {
     LibraryError::new(ErrorKind::Network, m)
 }
 

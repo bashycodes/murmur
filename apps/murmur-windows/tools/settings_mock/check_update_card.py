@@ -4,7 +4,9 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_update_card.py [port] [shots dir]
 Hidden without an update; each state shows its lines and button; the note
-opens the version's notes over the app's own; the click starts it once.
+opens the version's notes over the app's own; the click starts it once, and
+Cancel takes it back; the keyboard stays on the card; a screen reader hears
+what changed; what is being typed is saved before the app quits.
 Writes update-<state>-<light|dark>.png to the shots dir (default shots/,
 gitignored).
 """
@@ -24,10 +26,10 @@ M = "Murmur 2.7.0"
 NOTE = "Ask a question about a meeting on its new Ask tab, and the answer stays with it."
 WANT = {
     "available": ["Update available", M, NOTE, "Update"],
-    "downloading": ["Downloading update", M, "42%"],
-    "dictation": ["Update is ready", M, "Installs after your dictation."],
-    "meeting": ["Update is ready", M, "Installs after your meeting."],
-    "installing": ["Installing update", M, "Murmur opens again by itself."],
+    "downloading": ["Downloading update", f"{M} · 42%", "Cancel"],
+    "dictation": ["Update is ready", M, "Installs after your dictation.", "Cancel"],
+    "meeting": ["Update is ready", M, "Installs after your meeting.", "Cancel"],
+    "installing": ["Installing update", M, "Murmur starts again by itself."],
     "failed": ["Update failed", M, "The Murmur server can't be reached.", "Try again"],
 }
 
@@ -50,7 +52,7 @@ with sync_playwright() as p:
 
     def lines(pg):
         return pg.evaluate(
-            "[...document.querySelectorAll('#update_card [id]')].filter((e) => e.checkVisibility()).map((e) => e.textContent)"
+            "[...document.querySelectorAll('#update_card [id]')].filter((e) => e.checkVisibility() && e.textContent).map((e) => e.textContent)"
         )
 
     pg = page("")
@@ -79,10 +81,59 @@ with sync_playwright() as p:
     check("the app's own notes are back afterwards", pg.text_content("#whats_new_ver") != "2.7.0"
           and pg.evaluate("document.querySelectorAll('#whats_new_older_list h4').length") == 2)
     pg.close()
+    title = lambda pg: pg.text_content("#update_title")
+    focus = lambda pg: pg.evaluate("document.activeElement.id")
     pg = page("?update=available")
-    pg.click("#update_go")
-    pg.wait_for_function("document.getElementById('update_title').textContent === 'Downloading update'")
-    check("a click starts it, and there is no second button", not pg.is_visible("#update_go"))
+    pg.dblclick("#update_go")
+    check("a click starts it, and a second one on the same spot doesn't cancel it", title(pg) == "Downloading update")
+    check("there is no second button", not pg.is_visible("#update_go"))
+    pg.wait_for_timeout(600)  # no double click any more
+    pg.click("#update_cancel")
+    check("Cancel takes it back", lines(pg) == WANT["available"])
+    pg.focus("#update_go")
+    pg.keyboard.press("Enter")
+    check("by keyboard: the focus stays on the card", (title(pg), focus(pg)) == ("Downloading update", "update_card"))
+    check("and shows", pg.evaluate("getComputedStyle(document.getElementById('update_card')).outlineStyle") == "solid")
+    pg.screenshot(path=str(out / "update-focus-light.png"))
+    pg.keyboard.press("Tab")
+    check("Cancel is the next stop", focus(pg) == "update_cancel")
+    pg.keyboard.press("Enter")
+    check("and works", (title(pg), focus(pg)) == ("Update available", "update_card"))
+    pg.close()
+
+    emit = "(v) => window.__emit('update:changed', { version: '2.7.0', ...v })"
+    pg = page("?update=meeting")
+    pg.focus("#update_cancel")
+    pg.evaluate(emit, {"state": "installing"})
+    check("installing keeps the focus on the card", focus(pg) == "update_card")
+    pg.evaluate(emit, {"state": "failed", "error": "The installer didn't start."})
+    # Chromium's own tree: what a screen reader gets.
+    tree = pg.locator("#update_card").aria_snapshot()
+    check(f"the card has a name, and the reason of a failure is read out: {tree!r}",
+          tree.startswith('- group "Update failed"') and "- status: The installer didn't start." in tree)
+    pg.close()
+
+    # A meeting's title, a speaker's name and the Context, half typed.
+    pg = page("?server=1&meetings=speakers&update=meeting")
+    pg.evaluate("window.__goPage('meetings')")
+    pg.click('#mt_list [data-id="m6"] .lw-mt-open')
+    m6 = lambda what: pg.evaluate(f"window.__TAURI__.core.invoke('meeting_get', {{ id: 'm6' }}).then((m) => {what})")
+
+    def typed(into, text, what):
+        into.click()
+        pg.keyboard.press("Control+A")
+        pg.keyboard.type(text)
+        before = m6(what)
+        pg.evaluate(emit, {"state": "installing"})
+        pg.wait_for_timeout(300)
+        check(f"typed, then saved at the install: {text}", (before == text, m6(what)) == (False, text))
+        pg.evaluate(emit, {"state": "waiting", "busy": "meeting"})
+
+    typed(pg.locator("#mt_title"), "Kiosk rota", "m.title")
+    typed(pg.get_by_role("button", name="Speaker 1", exact=True).first, "Dana", "m.speaker_names?.[1]")
+    pg.click("#mt_tab_summary")
+    typed(pg.locator("#mt_context"), "Dana runs the kiosk", "m.context")
+    pg.close()
     b.close()
 print("page errors:", errors)
 sys.exit(1 if fails or errors else 0)
