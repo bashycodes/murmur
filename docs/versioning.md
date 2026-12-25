@@ -174,8 +174,10 @@ release proves itself with a signature, not with where it came from:
   and the log says so in one line. A secret that isn't the other half of the
   built-in key fails that job, after the installers are up.
 
-**The key doesn't exist yet**, so app updates are off: no check, no message.
-To turn them on, once, on a machine you trust, in the repo's folder:
+The key was made on 2026-12-25, after v2.6.3: the first release from then on is
+the first that can update itself. In a build whose `update-key.pem` holds no
+key, updates are off: no check, no message. To make a key, on a machine you
+trust, in the repo's folder:
 
 ```sh
 openssl genpkey -algorithm ed25519 -out ~/murmur-update.key && openssl pkey -in ~/murmur-update.key -pubout -out crates/murmur-remote/update-key.pem
