@@ -337,6 +337,21 @@ pub fn save_custom_key(
     save(dev)
 }
 
+/// The saved key is removed (`delete`). Without it the address set up now is
+/// the consent again (D121), so a server that needs no key works at once (D228).
+pub fn clear_custom_key(
+    mut dev: DevSettings,
+    now_ms: u64,
+    save: impl FnOnce(DevSettings) -> Result<(), String>,
+    delete: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    delete()?;
+    if imply_own_server_consent(&mut dev.cloud, now_ms, false) {
+        save(dev)?;
+    }
+    Ok(())
+}
+
 /// `dev_or_set_stt`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -1139,6 +1154,35 @@ mod tests {
                 assert_eq!(works(&d), (true, true), "{from} again");
             }
         }
+    }
+
+    /// D228: B was saved while the key saved is A's, so B has no yes yet.
+    #[test]
+    fn a_keyless_server_works_once_the_old_key_is_removed() {
+        let mut d = dev();
+        bind_custom_key(&mut d, "https://old.example.lan", 7).unwrap();
+        let b = custom("http://10.0.0.5:4000", "m", true);
+        apply_custom_cleanup(&mut d, &b, 8).unwrap();
+        assert!(!d.cloud.custom_cleanup.consent_ok());
+
+        let deleted = std::cell::Cell::new(false);
+        let saved = std::cell::RefCell::new(None);
+        let save = |d| {
+            assert!(deleted.get(), "no yes for B while A's key is there");
+            *saved.borrow_mut() = Some(d);
+            Ok(())
+        };
+        let full = |_| panic!("nothing changed");
+        assert!(clear_custom_key(d.clone(), 9, full, || Err("locked".into())).is_err());
+        clear_custom_key(d, 9, save, || {
+            deleted.set(true);
+            Ok(())
+        })
+        .unwrap();
+        let d = saved.take().expect("saved");
+        assert!(d.cloud.custom_cleanup.consent_ok() && d.cloud.custom_cleanup.stt_consent_ok());
+        // Nothing to say yes to: nothing saved.
+        clear_custom_key(d, 10, full, || Ok(())).unwrap();
     }
 
     #[test]

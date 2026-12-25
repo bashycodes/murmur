@@ -598,12 +598,22 @@ pub(super) fn dev_cloud_set_custom_key(
 
 #[tauri::command]
 pub(super) fn dev_cloud_clear_custom_key(
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<KeyState, String> {
-    state.creds.delete(credentials::CUSTOM)?;
-    if let Some(r) = state.router.get() {
-        r.router().set_cloud_key(credentials::CUSTOM, None);
-    }
+    let dev = state.prefs.read().unwrap().developer.clone();
+    crate::openrouter::clear_custom_key(
+        dev,
+        now_unix_ms(),
+        |d| save_cloud(&app, &state, d),
+        || {
+            state.creds.delete(credentials::CUSTOM)?;
+            if let Some(r) = state.router.get() {
+                r.router().set_cloud_key(credentials::CUSTOM, None);
+            }
+            Ok(())
+        },
+    )?;
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
 }
 
