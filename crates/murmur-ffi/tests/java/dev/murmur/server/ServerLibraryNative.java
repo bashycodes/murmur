@@ -4,7 +4,7 @@ package dev.murmur.server;
 // Android shell's ServerLibraryNative (Kotlin) declares them.
 // Args: <server config JSON> <model id> <file JSON> <dest> <part>.
 // Prints: the list result, then the download result, then "PROGRESS <last>",
-// then a cancelled download's result.
+// then a cancelled download's result, then both calls without a server.
 public final class ServerLibraryNative {
     public interface Listener {
         void onProgress(long bytesOnDisk);
@@ -29,5 +29,8 @@ public final class ServerLibraryNative {
             public boolean isCancelled() { return true; }
         };
         System.out.println(nativeDownload(a[0], a[1], a[2], a[3] + ".2", a[4] + ".2", stop));
+        // No server: the app's own list (D238), and nothing that isn't on it.
+        System.out.println(nativeList(null));
+        System.out.println(nativeDownload(null, a[1], a[2], a[3] + ".3", a[4] + ".3", stop));
     }
 }
