@@ -225,7 +225,7 @@ class BackupIoTest {
         assertEquals(null, CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)))
     }
 
-    /** On a new phone no key is there. The AI server may work without one, so none is asked for. */
+    /** On a new phone no key is there. The AI server may work without one. */
     @Test fun aRestoreNamesTheKeysThatAreMissing() {
         FakeAndroidKeystore.install(); FakeCustomAddress.install()
         useServers("https://ai.example.com/v1", "sk-LEAKCHECK-one", "192.0.2.1", "LEAKCHECK-token-one-1")
@@ -233,7 +233,12 @@ class BackupIoTest {
         val b = backup()
         prefs(DevStore.FILE).edit().clear().commit()
         BackupIo(app).restore(b)
-        assertEquals(listOf("Murmur server token", "OpenRouter key"), BackupIo(app).missingKeys())
+        assertEquals(
+            "Restored. Enter again: Murmur server token, OpenRouter key and AI server key, if it needs one.",
+            Backup.restored(BackupIo(app).missingKeys()),
+        )
+        app.dev.save(app.dev.load().run { copy(cloud = cloud.copy(customCleanup = cloud.customCleanup.copy(baseUrl = ""))) })
+        assertEquals("no AI server", listOf("Murmur server token", "OpenRouter key"), BackupIo(app).missingKeys())
     }
 
     /** An update binds the keys at its first start, so a restore after it finds whose they are. */

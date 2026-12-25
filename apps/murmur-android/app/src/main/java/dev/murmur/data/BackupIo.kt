@@ -66,16 +66,16 @@ class BackupIo(private val app: MurmurApp) {
         app.engine.reload()
     }
 
-    /**
-     * The keys the settings need and this phone lacks. An AI server may need none, so its key is missing
-     * only when the saved one is another server's.
-     */
+    /** The keys the settings need and this phone lacks. With no AI key saved, only the person knows if the server needs one. */
     fun missingKeys(): List<String> {
         val d = app.dev.load()
+        val aiKey = app.cloudKeys.has(LiteLLM.ID)
         return listOfNotNull(
             "Murmur server token".takeIf { d.serverConfigured && d.token.isEmpty() },
-            "AI server key".takeIf { CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)) != null },
             "OpenRouter key".takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
+            // Last: its comma would run into the next name.
+            "AI server key".takeIf { CloudPage.keyElsewhere(d, aiKey) != null }
+                ?: "AI server key, if it needs one".takeIf { !aiKey && d.cloud.customCleanup.baseUrl.isNotEmpty() },
         )
     }
 
