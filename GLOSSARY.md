@@ -84,6 +84,10 @@ _Avoid_: policy, managed settings, profile
 The one plugins file on a **Murmur server** that its admin offers to the apps signed in to it (D224). A list to pick from: nobody gets a **Plugin** by itself, one that is added arrives off, and a later change there is offered as an update. The UI says "From your Murmur server".
 _Avoid_: plugin store, marketplace, managed plugins
 
+**App update**:
+A newer Murmur release that the admin put in a folder on a **Murmur server**, offered to the apps signed in to it (D232). The app takes it only with a signature by Murmur's release key, and installs it on a click, never by itself.
+_Avoid_: auto-update, upgrade
+
 **OpenRouter**:
 The online engine reached with the user's OpenRouter key. Its Engines page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
 _Avoid_: Cloud (as a page or label), AI provider, online service

@@ -110,6 +110,31 @@ addresses and any token in them. A key of another shape in an address or a
 body isn't recognised. Over plain `ws://` or `http://`, someone on the network
 can change the list on its way; the rules above still apply.
 
+## App updates from the server (D232)
+
+An update runs a program on somebody's PC, so the server is not trusted with
+it. It only carries files.
+
+| What could go wrong | What stops it |
+|---|---|
+| The server, or somebody on a plain `http://` network, offers their own installer | The manifest needs a signature by the release key, whose public half is built into the app. The version and notes on screen come from the manifest only after that check, and the installer must have the size and SHA-256 in it |
+| The right manifest with another file | The hash of the download is checked, and again on the file about to run. The app holds that file open while it hashes and starts it, so Windows lets nobody write or replace it in between |
+| An old release with a known bug, offered again | Only a version newer than the running one is offered |
+| Names that lead out of a folder | The server takes names only from the manifest, plain ones only, and follows no link out of the folder. The app doesn't use the server's names for its own files |
+| A test key in a real build | There is none: tests make a key as they run. Nothing but the source file can change the built-in key |
+| The release key leaks from CI | It is a secret only the release job's signing step gets, on a tag. See `docs/versioning.md` §8 for a new key |
+
+The server doesn't check the signature, so a wrong file shows only in the
+app: nothing is offered, or the click fails. A check sends what fetching the
+model list sends: the key, the address and the app's version. Nothing says
+whether somebody updated.
+
+What it doesn't cover: another program of the same Windows user, which could
+change Murmur itself just as well. The server can hold a release back, and
+nobody is told. The installer still has no Windows code signature: SmartScreen
+asks about files that came through a browser, not about this one, but a PC
+with Smart App Control may refuse it.
+
 ## Leak scan
 
 Two layers keep secrets and owner details out of the repo:
