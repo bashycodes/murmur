@@ -5,13 +5,10 @@ import dev.murmur.admin.AdminJson
 import dev.murmur.admin.AdminResult
 import dev.murmur.admin.UsersKeys
 import dev.murmur.bubble.RouteLabel
-import dev.murmur.data.DevSettings
 import dev.murmur.data.ServerHealth
-import dev.murmur.data.SettingsSummary
 import dev.murmur.session.DictationController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +20,6 @@ import org.junit.Test
 class LockoutTest {
     private val in42 = "Too many wrong keys from this address. Try again in 42 s. Your key isn't checked until then."
     private val later = "Too many wrong keys from this address. Try again later. Your key isn't checked until then."
-    private val saved = DevSettings.defaults().copy(host = "100.64.0.10", token = "tok_test")
 
     @Test fun theSentenceMatchesTheRouters() {
         assertEquals(in42, Lockout.text(42))
@@ -51,17 +47,9 @@ class LockoutTest {
         assertEquals(42L, h.retryAfterS)
         assertEquals(in42, DevText.probe(h))
         assertNull(RouterJson.decodeHealth("""{"ok":false,"error":"connect_failed"}""").retryAfterS)
-        // The Settings rows say it too, instead of "Not reachable".
-        assertEquals(in42, SettingsSummary.server(saved, h))
     }
 
-    @Test fun aLockoutStaysFreshForItsWholeWait() {
-        val cache = ServerHealth()
-        cache.record(saved, HealthReport(ok = false, error = Lockout.CODE, retryAfterS = 600), 1_000)
-        assertNotNull("no re-probe inside the lockout", cache.fresh(saved, 1_000 + 500_000))
-        assertNull(cache.fresh(saved, 1_000 + 600_001))
-        cache.record(saved, HealthReport(ok = false, error = Lockout.CODE), 1_000)
-        assertNull(cache.fresh(saved, 1_000 + ServerHealth.MAX_AGE_MS + 1))
+    @Test fun aHugeWaitIsCapped() {
         // A huge Retry-After neither overflows nor parks the check past the cap.
         val huge = HealthReport(ok = false, error = Lockout.CODE, retryAfterS = Long.MAX_VALUE)
         assertEquals(Lockout.MAX_WAIT_S * 1000, ServerHealth.maxAge(huge))
@@ -72,6 +60,8 @@ class LockoutTest {
         val locked = ServerHealth.Probe(HealthReport(ok = false, error = Lockout.CODE, retryAfterS = 300), 1_000)
         assertFalse(ServerHealth.needsProbe(locked, 1_000 + 120_000))
         assertTrue(ServerHealth.needsProbe(locked, 1_000 + 300_001))
+        val noWait = ServerHealth.Probe(HealthReport(ok = false, error = Lockout.CODE), 1_000)
+        assertTrue(ServerHealth.needsProbe(noWait, 1_000 + ServerHealth.MAX_AGE_MS + 1))
         val down = ServerHealth.Probe(HealthReport(ok = false, error = "connect_failed"), 1_000)
         assertTrue(ServerHealth.needsProbe(down, 1_000 + ServerHealth.MAX_AGE_MS + 1))
         assertTrue(ServerHealth.needsProbe(null, 1_000))

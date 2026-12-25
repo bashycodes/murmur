@@ -75,10 +75,10 @@ class PrivacyShotUiTest {
         shot(a, "server-diagnostics")
     }
 
-    @Test fun settingsRowsSayWhatUsesTheServer() {
+    @Test fun settingsRowsSayWhatRunsWhere() {
         mixed()
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
-        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Murmur server: Used by Speech to text and Read aloud") })
+        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Speech to text: Murmur server") })
         shot(a, "settings")
     }
 

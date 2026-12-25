@@ -72,6 +72,8 @@ class QuietCheckTest {
         assertTrue(tests.cause(EnginesActivity.OWN_AI, fake.ownSetup())!!.isNotBlank())
         assertEquals(Badge.ERROR, or())
         assertTrue(tests.cause(OpenRouter.NAME, fake.orSetup!!)!!.isNotBlank())
+        assertEquals("connect_failed", tests.error(EnginesActivity.OWN_AI, fake.ownSetup(), now))
+        assertEquals("auth_failed", tests.error(OpenRouter.NAME, fake.orSetup!!, now))
     }
 
     @Test fun freshResultsAreReusedThenCheckedAgain() {
