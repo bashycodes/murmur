@@ -5,10 +5,11 @@
 //!
 //! Stored as `team-dictionary.json` next to `keys.json` in the state dir
 //! (mode 0600, written atomically), or only in memory when the key store
-//! is. Only the server writes it, under the store's lock. A file that does
-//! not parse is logged as an error and served as an empty list, and every
-//! edit is refused (500 `store_corrupt`) so the file is never overwritten:
-//! the admin repairs or removes it and restarts the server.
+//! is. Only the server writes it, one edit at a time, and readers never wait
+//! for the disk. A file that does not parse is logged as an error and served
+//! as an empty list, and every edit is refused (500 `store_corrupt`) so the
+//! file is never overwritten: the admin repairs or removes it and restarts
+//! the server.
 //! The words are the admin's, not dictation text, but the log still gets
 //! only counts.
 
@@ -59,6 +60,7 @@ pub struct TeamDictStore {
     path: Option<PathBuf>,
     /// The file did not parse: serve empty, refuse every edit.
     corrupt: bool,
+    /// Never held while the file is written: the async threads wait for it.
     inner: Mutex<Current>,
 }
 
@@ -117,56 +119,64 @@ impl TeamDictStore {
         (g.list.clone(), g.etag.clone())
     }
 
-    /// Save `list` (file first, so a failed write changes nothing).
-    fn commit(&self, g: &mut Current, list: TeamDictionary) -> Result<(), EditError> {
+    /// Run a read-modify-write of the list, as the key store does with its
+    /// keys and under the same file lock. This store changes only once the
+    /// file has, and goes on answering until then. In memory there is no file
+    /// and no lock.
+    fn write_locked(
+        &self,
+        f: impl FnOnce(&mut TeamDictionary) -> Result<(), EditError>,
+    ) -> Result<(TeamDictionary, String), EditError> {
         if self.corrupt {
             return Err(EditError::Corrupt);
         }
-        if let Some(p) = &self.path {
-            if let Some(d) = p.parent() {
-                crate::keys::create_dir(d).map_err(EditError::Io)?;
-            }
-            crate::keys::write_json(p, &list).map_err(EditError::Io)?;
+        let Some(path) = &self.path else {
+            let mut g = self.lock();
+            let mut list = g.list.clone();
+            f(&mut list)?;
+            *g = current(list);
+            return Ok((g.list.clone(), g.etag.clone()));
+        };
+        let dir = path.parent().unwrap_or(Path::new("."));
+        crate::keys::create_dir(dir).map_err(EditError::Io)?;
+        let _lock = crate::keys::lock_file(dir).map_err(EditError::Io)?;
+        let old = self.get();
+        let mut list = old.0.clone();
+        f(&mut list)?;
+        if list == old.0 {
+            return Ok(old);
         }
-        *g = current(list);
-        Ok(())
+        crate::keys::write_json(path, &list).map_err(EditError::Io)?;
+        *self.lock() = current(list);
+        Ok(self.get())
     }
 
     /// Add `e`, or replace the entry with the same word (case and spacing
     /// ignored) in place.
     pub fn upsert(&self, e: &TeamEntry) -> Result<(TeamDictionary, String), EditError> {
         let e = check_entry(e).map_err(EditError::Bad)?;
-        if self.corrupt {
-            return Err(EditError::Corrupt);
-        }
-        let mut g = self.lock();
-        let mut list = g.list.clone();
         let k = word_key(&e.word);
-        match list.entries.iter().position(|x| word_key(&x.word) == k) {
-            Some(i) if list.entries[i] == e => return Ok((g.list.clone(), g.etag.clone())),
-            Some(i) => list.entries[i] = e,
-            None if list.entries.len() >= MAX_ENTRIES => return Err(EditError::TooMany),
-            None => list.entries.push(e),
-        }
-        self.commit(&mut g, list)?;
-        Ok((g.list.clone(), g.etag.clone()))
+        self.write_locked(|list| {
+            match list.entries.iter().position(|x| word_key(&x.word) == k) {
+                Some(i) => list.entries[i] = e,
+                None if list.entries.len() >= MAX_ENTRIES => return Err(EditError::TooMany),
+                None => list.entries.push(e),
+            }
+            Ok(())
+        })
     }
 
     /// Remove the entry with `word` (case and spacing ignored).
     pub fn remove(&self, word: &str) -> Result<(TeamDictionary, String), EditError> {
-        if self.corrupt {
-            return Err(EditError::Corrupt);
-        }
         let k = word_key(word);
-        let mut g = self.lock();
-        let mut list = g.list.clone();
-        let before = list.entries.len();
-        list.entries.retain(|x| word_key(&x.word) != k);
-        if k.is_empty() || list.entries.len() == before {
-            return Err(EditError::NotFound(word.trim().to_string()));
-        }
-        self.commit(&mut g, list)?;
-        Ok((g.list.clone(), g.etag.clone()))
+        self.write_locked(|list| {
+            let before = list.entries.len();
+            list.entries.retain(|x| word_key(&x.word) != k);
+            if k.is_empty() || list.entries.len() == before {
+                return Err(EditError::NotFound(word.trim().to_string()));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -379,5 +389,75 @@ mod tests {
         assert_eq!(broken.upsert(&e("Velloria", None)), Err(EditError::Corrupt));
         assert_eq!(broken.remove("Quillon"), Err(EditError::Corrupt));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "not json");
+    }
+
+    /// The apps read the list on the server's async threads: on a slow disk
+    /// none of them may wait for an edit to be written.
+    #[test]
+    fn saving_an_edit_holds_up_no_reader() {
+        let d = tempfile::tempdir().unwrap();
+        let s = TeamDictStore::open(Some(d.path()));
+        let file = d.path().join(TEAM_DICTIONARY_FILE);
+        let writing = || {
+            let mut files = std::fs::read_dir(d.path()).unwrap();
+            files.any(|f| f.unwrap().path().extension().is_some_and(|x| x == "tmp"))
+        };
+        // The list can be read while its new file is being written: a short
+        // moment, so more than one try.
+        let read = (0..20).any(|i| {
+            let _ = std::fs::remove_file(&file);
+            std::thread::scope(|t| {
+                let save = t.spawn(|| s.upsert(&e(&format!("w{i}"), None)).unwrap());
+                let mut free = false;
+                while !free && !save.is_finished() {
+                    free = writing() && s.inner.try_lock().is_ok() && !file.exists();
+                }
+                free
+            })
+        });
+        assert!(read, "the list was locked during every save");
+    }
+
+    #[test]
+    fn edits_at_once_lose_none() {
+        let d = tempfile::tempdir().unwrap();
+        for dir in [Some(d.path()), None] {
+            let s = TeamDictStore::open(dir);
+            std::thread::scope(|t| {
+                for w in ["a", "b", "c", "d"] {
+                    let s = &s;
+                    t.spawn(move || {
+                        for i in 0..10 {
+                            s.upsert(&e(&format!("{w}{i}"), None)).unwrap();
+                        }
+                    });
+                }
+            });
+            let now = s.get();
+            assert_eq!(now.0.entries.len(), 40);
+            if dir.is_some() {
+                assert_eq!(TeamDictStore::open(dir).get(), now);
+            }
+        }
+    }
+
+    #[test]
+    fn an_edit_that_cannot_be_saved_changes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let s = TeamDictStore::open(Some(d.path()));
+        let before = s.upsert(&e("Quillon", None)).unwrap();
+        // A folder is in the way.
+        let file = d.path().join(TEAM_DICTIONARY_FILE);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let failed = s.upsert(&e("Velloria", None));
+        assert!(matches!(failed, Err(EditError::Io(_))), "{failed:?}");
+        let failed = s.remove("Quillon");
+        assert!(matches!(failed, Err(EditError::Io(_))), "{failed:?}");
+        assert_eq!(s.get(), before);
+        std::fs::remove_dir(&file).unwrap();
+        let after = s.upsert(&e("Velloria", None)).unwrap();
+        assert_eq!(after.0.entries.len(), 2);
+        assert_eq!(TeamDictStore::open(Some(d.path())).get(), after);
     }
 }

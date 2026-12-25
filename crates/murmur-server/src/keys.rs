@@ -36,7 +36,8 @@ use sha2::{Digest, Sha256};
 
 pub const KEYS_FILE: &str = "keys.json";
 pub const USAGE_FILE: &str = "key-usage.json";
-/// Lock file serialising writers of `keys.json` (CLI and server, D39).
+/// Lock file serialising writers of `keys.json` (CLI and server, D39) and the
+/// server's edits of the team dictionary beside it.
 pub const LOCK_FILE: &str = "keys.json.lock";
 /// The name the imported `token_file` secret gets.
 pub const OWNER: &str = "owner";
@@ -870,10 +871,10 @@ pub(crate) fn create_dir(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("state dir {}: {e}", dir.display()))
 }
 
-/// Take the writers' exclusive lock on `keys.json` (blocks until free;
+/// Take the writers' exclusive lock ([`LOCK_FILE`]; blocks until free,
 /// released when the returned file drops). The lock file is empty and
 /// never removed: removing it would let two writers lock different files.
-fn lock_file(dir: &Path) -> Result<std::fs::File, String> {
+pub(crate) fn lock_file(dir: &Path) -> Result<std::fs::File, String> {
     let p = dir.join(LOCK_FILE);
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(true).create(true).truncate(false);
