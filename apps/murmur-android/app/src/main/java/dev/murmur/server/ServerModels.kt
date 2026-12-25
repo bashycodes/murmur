@@ -42,7 +42,8 @@ internal object ServerDownloads {
     @Volatile var job: Job? = null
         private set
     @Volatile var last: Last? = null
-    private val listeners = CopyOnWriteArraySet<() -> Unit>()
+    /** Emptied in JVM tests, where a page outlives its test. */
+    val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
     fun listen(l: () -> Unit) { listeners += l }

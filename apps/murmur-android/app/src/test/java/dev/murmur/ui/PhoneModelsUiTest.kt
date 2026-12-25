@@ -8,6 +8,7 @@ import android.widget.Button
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.Functions
+import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.Settings
 import dev.murmur.server.LibraryFailure
@@ -93,6 +94,8 @@ class PhoneModelsUiTest {
         val list = LibraryJson.parseList(javaClass.classLoader!!.getResource("phone-models.json")!!.readText())
         PhoneModels.source = { list }
         ServerDownloads.transport = { server = it; hub }
+        // An earlier test's page would take the message of a download that ended.
+        ServerDownloads.listeners.clear()
         ram(8)
         mobileData(app, false)
     }
@@ -230,11 +233,12 @@ class PhoneModelsUiTest {
     }
 
     @Test fun theHebrewModelBringsItsLanguageDetection() {
+        app.settings.save(app.settings.load().copy(language = "he"))
         val a = open(Screen.HEBREW)
         tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
         assertEquals(5, hub.asked.size)
-        assertTrue(app.engine.hebrewModel() != null)
-        assertTrue(app.engine.lidPath() != null)
+        assertTrue("Hebrew is dictated on the phone now", app.engine.phoneSpeechReady())
+        assertTrue(HebrewModels.lidPath(app.engine.hebrewDir()) != null)
         // The other one has that file now, which is no try of its own.
         assertTrue(button(a, "Download 672 MB, Parakeet Hebrew") != null)
     }
@@ -371,11 +375,14 @@ class PhoneModelsUiTest {
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
         shot(a, "2-downloading")
         go.countDown(); ended()
+        shows(a, "Download stopped")
         shot(a, "3-stopped")
         hub.then = { LibraryFailure("mismatch", "SHA-256 differs") }
         tap(a, "Resume 29 MB, Whisper base English"); ended()
+        shows(a, "was wrong")
         shot(a, "4-wrong-file")
         tap(a, "Download 59 MB, Whisper base English"); ended()
+        shows(a, "In use")
         shot(a, "5-done")
         ram(8)
         shot(open(Screen.PARAKEET), "6-parakeet")
