@@ -9,9 +9,10 @@
 // order, `meeting_summarise` = Regenerate. The open meeting shows three
 // tabs, Transcript (first), Summary and Ask, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
-// language, once the pick is final (D231) and while its audio is kept. The search box filters the list
-// (`meeting_list`) and marks its matches in the open meeting. The Summary
-// tab's Context box (D221) saves while typing; the next summary uses it.
+// language, once the pick is final (D231) and while its audio is kept. The
+// search box filters the list (`meeting_list`) and marks its matches in the
+// open meeting. The Summary tab's Context box (D221) saves while typing; the
+// next summary uses it.
 // A click on Speaker 1, 2, 3 in the transcript names that speaker (D226).
 // The Ask tab (D229) answers one question at a time from the meeting, and
 // keeps each with its answer until it is deleted.
@@ -622,7 +623,7 @@ function routeName(r) {
     return cloudRouteInSentence(providerOf(views.or));
 }
 /** "Transcribed on this PC"; with several routes, the most used first with
- * its share of chunks ("7 parts on the Murmur server, 1 on this PC"). */
+ * its share of pieces ("7 parts on the Murmur server, 1 on this PC"). */
 export function routesText(routes) {
     const used = Object.entries(routes ?? {})
         .filter(([r, n]) => n > 0 && ["local", "remote", "cloud"].includes(r))
