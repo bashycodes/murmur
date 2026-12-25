@@ -376,6 +376,31 @@ mod tests {
         }
     }
 
+    /// Android's twin, `HostRules.sameServer`, answers the same table.
+    #[test]
+    fn a_murmur_key_goes_only_to_the_server_it_was_saved_for() {
+        // As both apps read the Host field; `None` = they refuse it.
+        let server = |host: &serde_json::Value, port: &serde_json::Value| {
+            let host = host.as_str().unwrap().trim().trim_end_matches('/');
+            let (scheme, bare) = host.split_once("://").unwrap_or(("", host));
+            Some(ServerConfig {
+                host: murmur_router::net::validate_host(bare).ok()?,
+                port: port.as_u64().unwrap() as u16,
+                tls: ["https", "wss"].contains(&scheme.to_lowercase().as_str()),
+                ..Default::default()
+            })
+        };
+        let t: serde_json::Value = serde_json::from_str(include_str!(
+            "../../murmur-router/fixtures/rules/key_addresses.json"
+        ))
+        .unwrap();
+        for row in t["murmur_server"].as_array().unwrap() {
+            let saved = server(&row[0], &row[1]).unwrap();
+            let goes = server(&row[2], &row[3]).is_some_and(|to| same_server(&to, &saved));
+            assert_eq!(goes, row[4], "{row}");
+        }
+    }
+
     #[test]
     fn an_ai_server_the_key_must_not_go_to_says_why() {
         for (url, murmur, why) in [

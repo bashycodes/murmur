@@ -193,7 +193,7 @@ fn own_server_needs_no_consent_for_commands() {
         .router
         .command_unavailable(true, "this PC")
         .unwrap()
-        .contains("permission"));
+        .contains("has no key saved"));
     assert!(k.command(k.base()).is_err());
     assert_eq!(k.calls(), (0, 2, 0));
 }

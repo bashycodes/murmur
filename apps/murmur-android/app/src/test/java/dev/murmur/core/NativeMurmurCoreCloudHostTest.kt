@@ -88,7 +88,8 @@ class NativeMurmurCoreCloudHostTest {
         r.startSession(SessionConfig(languages = listOf("en"), dictionary = listOf(DictEntry("btw", "by the way"))))
         r.pushAudio(ShortArray(24_000) { i -> (Math.sin(i * 0.05) * 8000).toInt().toShort() }, 24_000)
         val res = r.commit()
-        assertEquals("local", res.route!!.engine); assertEquals("cloud_not_configured", res.route!!.fallback)
+        // D171: without a choice, speech runs on the first engine that is set up: no failure, no fallback.
+        assertEquals("local", res.route!!.engine); assertEquals(null, res.route!!.fallback)
 
         val st = r.cleanupStatus()
         assertTrue(st.supported); assertTrue(st.enabled); assertTrue(st.consent)

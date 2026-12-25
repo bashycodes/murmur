@@ -117,12 +117,24 @@ class SecretVault(val alias: String, private val keys: VaultKeys = AndroidKeysto
     }
 }
 
+/**
+ * D228: a stored key and the address it was saved for, `<sealed>\n<address>` in one value, so that no
+ * backup, crash or half-read settings can put one key with another's address. Without the second line
+ * it is from before D228 ([DevStore.bindOldKeys]); an empty one is for no server.
+ */
+private object Addressed {
+    fun join(sealed: String, address: String) = "$sealed\n$address"
+    fun sealed(stored: String) = stored.substringBefore('\n')
+    fun address(stored: String): String? = if ('\n' in stored) stored.substringAfter('\n') else null
+}
+
 /** §2.5: the server token's vault (same format as before the generalisation). */
 val TokenVault: SecretBox = SecretVault("murmur_dev_token")
 
 /**
- * D18: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; only the
- * ciphertext is in the `dev` prefs (`cloud.key_sealed.<id>`, backup disabled app-wide). Keys never
+ * D18: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; the
+ * `dev` prefs hold the ciphertext and, in clear, the address the key is for ([Addressed],
+ * `cloud.key_sealed.<id>`, in no backup). Keys never
  * enter [DevSettings], router JSON, logs or exports; they reach native code only through
  * `NativeMurmurCore.setCloudKey`. D28: one key, id [OpenRouter.ID].
  */
@@ -134,16 +146,31 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
 
     private fun k(id: String) = "$PREFIX$id"
 
-    fun get(id: String): String? = kv.getString(k(id))?.let { vaultFor(id).open(it) }?.takeIf { it.isNotEmpty() }
+    /** A key and the address it was saved for; no `toString`, it holds the key. */
+    class Saved(val key: String, val address: String)
+
+    fun saved(id: String): Saved? = kv.getString(k(id))?.let { v ->
+        vaultFor(id).open(Addressed.sealed(v))?.takeIf { it.isNotEmpty() }?.let { Saved(it, Addressed.address(v).orEmpty()) }
+    }
+
+    fun get(id: String): String? = saved(id)?.key
 
     fun has(id: String) = kv.contains(k(id))
 
-    /** Blank clears. */
-    fun set(id: String, key: String?) {
+    /** D228: an AI server key is saved, but not for the server at [url]: that one never gets it. */
+    fun aiKeyElsewhere(url: String): Boolean =
+        kv.getString(AI_KEY)?.let { !LiteLLM.keyMayGo(Addressed.address(it).orEmpty(), url) } ?: false
+
+    /** Blank clears. [address]: the server an AI server key is for (D228); OpenRouter's has one fixed host. */
+    fun set(id: String, key: String?, address: String = "") {
         val v = key?.trim().orEmpty()
-        if (v.isEmpty()) { remove(id); return }
-        val sealed = vaultFor(id).seal(v)
-        kv.edit { putString(k(id), sealed) }
+        if (v.isEmpty()) remove(id) else sealed(id, v, address)()
+    }
+
+    /** [set] in two steps: seals now, which can throw; the result stores it. */
+    fun sealed(id: String, key: String, address: String): () -> Unit {
+        val sealed = vaultFor(id).seal(key)
+        return { kv.edit { putString(k(id), Addressed.join(sealed, address)) } }
     }
 
     /** Provider deleted: drop the ciphertext and its Keystore key. */
@@ -170,6 +197,7 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
 
     companion object {
         const val PREFIX = "cloud.key_sealed."
+        const val AI_KEY = PREFIX + LiteLLM.ID
     }
 }
 
@@ -189,19 +217,21 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             kv.getBoolean(ALLOW_CLOUD_CLEANUP, false),
         )
         migrateTlsToScheme()
+        val host = kv.getString(HOST) ?: d.host
+        val port = kv.getLong(PORT, d.port.toLong()).toInt()
         return DevSettings(
             allowServer = kv.getBoolean("allow_server", d.allowServer),
             allowClient = kv.getBoolean("allow_client", d.allowClient),
             routeOrder = kv.getString("route_order")?.let(DevSettings::parseOrder) ?: d.routeOrder,
-            host = kv.getString(HOST) ?: d.host,
-            port = kv.getLong("server.port", d.port.toLong()).toInt(),
+            host = host,
+            port = port,
             tlsPinSha256 = kv.getString("server.tls_pin_sha256") ?: "",
-            token = kv.getString("server.token_sealed")?.let(box::open) ?: "",
+            token = kv.getString(TOKEN)?.takeIf { tokenIsFor(it, host, port) }?.let { box.open(Addressed.sealed(it)) } ?: "",
             connectTimeoutMs = loadConnectTimeout(),
             commitTimeoutBaseMs = kv.getLong("server.commit_timeout_base_ms", d.commitTimeoutBaseMs),
             keepLocalWarm = kv.getBoolean("keep_local_warm", d.keepLocalWarm),
             allowCloud = kv.getBoolean("allow_cloud", false),
-            cloud = kv.getString("cloud")?.let { runCatching { CloudSettings.fromJson(org.json.JSONObject(it)) }.getOrNull() } ?: CloudSettings(),
+            cloud = consentOfKey(kv.getString("cloud")?.let { runCatching { CloudSettings.fromJson(org.json.JSONObject(it)) }.getOrNull() } ?: CloudSettings()),
             allowCloudCleanup = cleanup.cloudOn,
             cleanupOrder = cleanup.order,
             cleanupOff = cleanup.off,
@@ -210,6 +240,48 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             openRouterConsent = Functions.parseFns(kv.getString(FUNCTIONS_OR_CONSENT)),
         )
     }
+
+    /** D228: the stored token may go to [host]:[port] ([HostRules.sameServer]); one from before D228 may. */
+    private fun tokenIsFor(stored: String, host: String, port: Int): Boolean {
+        val (p, h) = (Addressed.address(stored) ?: return true).split(' ', limit = 2)
+        return HostRules.sameServer(host, port, savedHost = h, savedPort = p.toInt())
+    }
+
+    /**
+     * D228: with an AI server key saved, that key's own address is the consent (D121), whatever the
+     * settings say (a restored backup names another server and brings that one's consent). So nothing
+     * runs on a server the key isn't for ([CloudPage.keyElsewhere]).
+     */
+    private fun consentOfKey(cloud: CloudSettings): CloudSettings {
+        val c = cloud.customCleanup
+        val at = kv.getString(CloudKeyStore.AI_KEY)?.let(Addressed::address) ?: return cloud
+        // The usual case, without loading the native library at each start.
+        if (at == c.baseUrl && c.consentAtMs > 0 && c.consentHost.isNotEmpty() && c.consentHost in at) return cloud
+        return cloud.copy(
+            customCleanup = if (LiteLLM.keyMayGo(at, c.baseUrl)) c.withConsent(maxOf(c.consentAtMs, 1)) else c.copy(consentHost = "", consentAtMs = 0),
+        )
+    }
+
+    /**
+     * D228, once for each key from before it: it is for the server that is set up now, an AI server only
+     * with its consent. Runs before anything can restore a backup, so no backup decides whose key it is.
+     */
+    fun bindOldKeys() {
+        fun bind(k: String, address: (DevSettings) -> String?) {
+            val old = kv.getString(k)?.takeIf { Addressed.address(it) == null } ?: return
+            val now = address(load()) ?: return
+            kv.edit { putString(k, Addressed.join(old, now)) }
+        }
+        bind(TOKEN, ::tokenAddress)
+        bind(CloudKeyStore.AI_KEY) { s ->
+            s.cloud.customCleanup.run {
+                // Null: without the native library no address can be read, this one's consent neither. The next start tries again.
+                if (consentOk) baseUrl else "".takeIf { LiteLLM.validModelId("m") }
+            }
+        }
+    }
+
+    private fun tokenAddress(s: DevSettings) = "${s.port} ${s.host}"
 
     /** D178: each function's chosen engine (cheap: no token to open; Read aloud reads it on the main thread). */
     fun functions(): Map<Functions.Fn, Functions.Engine> = Functions.parse(kv.getString(FUNCTIONS))
@@ -285,15 +357,21 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         }
     }
 
-    fun save(s: DevSettings) = kv.edit {
+    fun save(s: DevSettings) {
+        // A token [load] doesn't show is another server's (D228): it stays for when that one is back.
+        val hidden = s.token.isEmpty() && kv.contains(TOKEN) && load().token.isEmpty()
+        kv.edit { put(s, keepToken = hidden) }
+    }
+
+    private fun KeyValue.Editor.put(s: DevSettings, keepToken: Boolean) {
         putBoolean(CONNECT_TIMEOUT_MIGRATED, true)
         putBoolean("allow_server", s.allowServer)
         putBoolean("allow_client", s.allowClient)
         putString("route_order", s.routeOrder.joinToString(",") { it.wire })
         putString(HOST, s.host)
-        putLong("server.port", s.port.toLong())
+        putLong(PORT, s.port.toLong())
         putString("server.tls_pin_sha256", s.tlsPinSha256)
-        putString("server.token_sealed", if (s.token.isEmpty()) null else box.seal(s.token))
+        if (!keepToken) putString(TOKEN, if (s.token.isEmpty()) null else Addressed.join(box.seal(s.token), tokenAddress(s)))
         putLong("server.connect_timeout_ms", s.connectTimeoutMs)
         putLong("server.commit_timeout_base_ms", s.commitTimeoutBaseMs)
         putBoolean("keep_local_warm", s.keepLocalWarm)
@@ -431,6 +509,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             o.keys().asSequence().associateWith { o.optInt(it) }
         }.getOrDefault(emptyMap())
         private const val HOST = "server.host"
+        private const val PORT = "server.port"
+        private const val TOKEN = "server.token_sealed"
         /** The removed "Use TLS (wss)" switch; read once by [migrateTlsToScheme]. */
         private const val OLD_TLS = "server.tls"
         /** Set once [migrateTlsToScheme] ran. */

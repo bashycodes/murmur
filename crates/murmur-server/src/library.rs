@@ -543,7 +543,7 @@ async fn list_handler(
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(d) = crate::authorize(&state, peer.ip(), &headers) {
+    if let Err(d) = crate::authorize(&state, peer.ip(), &headers).await {
         return d.into_response();
     }
     let list = state
@@ -613,13 +613,16 @@ struct Counted {
 
 impl Counted {
     /// The key was revoked since the download began (D227). Asked before
-    /// every chunk, looked up every [`crate::keys::RECHECK`].
+    /// every chunk, looked up every [`crate::keys::RECHECK`]; while the store
+    /// is busy, again at the next chunk.
     fn revoked(&mut self) -> bool {
         if self.checked.elapsed() < crate::keys::RECHECK {
             return false;
         }
-        self.checked = Instant::now();
         let active = self.key.as_ref().and_then(|(k, id)| k.is_active(id));
+        if active.is_some() {
+            self.checked = Instant::now();
+        }
         active == Some(false)
     }
 }
@@ -638,7 +641,7 @@ async fn file_handler(
     UrlPath((id, name)): UrlPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let key = match crate::authorize(&state, peer.ip(), &headers) {
+    let key = match crate::authorize(&state, peer.ip(), &headers).await {
         Ok(key) => key,
         Err(d) => return d.into_response(),
     };

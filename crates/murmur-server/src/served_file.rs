@@ -128,7 +128,7 @@ pub(crate) async fn answer<T>(
 where
     T: Clone + PartialEq + serde::Serialize + Send + 'static,
 {
-    if let Err(r) = crate::admin::caller(state, peer, headers, false) {
+    if let Err(r) = crate::admin::caller(state, peer, headers, false).await {
         return *r;
     }
     let doc = match file {

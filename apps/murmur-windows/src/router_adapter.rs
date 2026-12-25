@@ -549,18 +549,19 @@ impl RouterAdapter {
     /// `murmur/cloud/openrouter`, bound to openrouter.ai) to the router,
     /// or forget it. A key stored for another host is deleted, not sent.
     /// The optional custom cleanup server key (D52, `murmur/cloud/custom`)
-    /// goes to the router under its own id: it never stands in for the
-    /// OpenRouter key, nor the reverse. Startup and after every key change.
+    /// goes to the router under its own id, with the server it was saved for
+    /// (D228): it never stands in for the OpenRouter key, nor the reverse.
+    /// Startup and after every key change.
     pub fn load_cloud_keys(&self, store: &dyn crate::credentials::CredentialStore) {
         let key = crate::credentials::openrouter_key(store);
         self.router.set_cloud_key(
             crate::credentials::OPENROUTER,
             key.map(murmur_router::SecretString::new),
         );
-        let custom = crate::credentials::custom_key(store);
-        self.router.set_cloud_key(
-            crate::credentials::CUSTOM,
+        let (custom, saved_for) = crate::credentials::custom_key_and_address(store).unzip();
+        self.router.set_custom_key(
             custom.map(murmur_router::SecretString::new),
+            saved_for.flatten().as_deref(),
         );
     }
 
@@ -1810,6 +1811,31 @@ mod tests {
         assert_eq!(out.route.unwrap().engine, "local");
         assert!(local.is_ready(), "stays loaded for the next dictation");
         assert_eq!(server.starts.load(Ordering::SeqCst), 0);
+    }
+
+    /// D228: a job copies the settings, then reads the key. The AI server and
+    /// its key changed in between: the old server doesn't get the new key.
+    #[test]
+    fn a_job_on_old_settings_sends_no_key_saved_since() {
+        use crate::credentials::{store_custom_key, CredentialStore, MemoryStore, CUSTOM};
+        let (old_at, new_at) = ("https://old.example.lan", "https://new.example.lan");
+        let mut d = dev(false, true);
+        crate::openrouter::bind_custom_key(&mut d, old_at, 7).unwrap();
+        let creds = MemoryStore::new();
+        let lent = |url: &str| {
+            let cfg = router_config(&d, BOTH).unwrap();
+            let job = MeetingEngine::new(cfg, None, None, Some(&*creds), None);
+            job.adapter()
+                .router()
+                .with_custom_cleanup_key(url, |k| k.is_some())
+        };
+        store_custom_key(&*creds, "sk-LEAKCHECK-new", new_at).unwrap();
+        assert!(!lent(old_at));
+        store_custom_key(&*creds, "sk-LEAKCHECK-old", old_at).unwrap();
+        assert!(lent(old_at) && !lent(new_at));
+        // Saved before keys had an address: it goes where the consent says.
+        creds.set(CUSTOM, "sk-LEAKCHECK-old").unwrap();
+        assert!(lent(old_at) && !lent(new_at));
     }
 
     /// D45: a meeting chunk runs on its own engine while a dictation is

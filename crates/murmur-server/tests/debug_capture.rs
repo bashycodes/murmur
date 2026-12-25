@@ -5,6 +5,7 @@
 mod common;
 
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -147,4 +148,67 @@ async fn capture_prunes_old_files_at_start() {
         "a WAV older than max_age_h survived the start"
     );
     assert_eq!(std::fs::read_dir(dir.join("audio")).unwrap().count(), 1);
+}
+
+/// A configured `state_dir` holds the recordings too. A server that still
+/// ignored it left some in the default folder: they go after the time limit,
+/// however many there are, and the log names the folder.
+#[test]
+fn recordings_go_to_the_configured_state_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let (token, state) = (d.path().join("token"), d.path().join("state"));
+    let mut c = mock_cfg("x");
+    c.state_dir = Some(state.clone());
+    let store = murmur_server::capture::CaptureStore::from_config(&c, None);
+    assert_eq!(store.map(|s| s.dir().to_owned()), Ok(state.join("debug")));
+
+    std::fs::write(&token, TOKEN).unwrap();
+    let conf = d.path().join("config.toml");
+    let text = format!(
+        "bind = [\"127.0.0.1:0\"]\ntoken_file = {token:?}\nstate_dir = {state:?}\n\
+         [debug]\ncapture = true\nmax_files = 1\n[model]\nasr_engine = {{ mock = {{ text = \"x\" }} }}\n"
+    );
+    std::fs::write(&conf, text).unwrap();
+    let default = d.path().join("murmur-server/debug/audio");
+    std::fs::create_dir_all(&default).unwrap();
+    let wav = |name: &str, age_h: u64| {
+        let p = default.join(name);
+        let f = std::fs::File::create(&p).unwrap();
+        let then = std::time::SystemTime::now() - Duration::from_secs(age_h * 3600);
+        f.set_modified(then).unwrap();
+        p
+    };
+    let old = wav("2026-01-01T00-00-00.000Z.wav", 80);
+    let new = [
+        "2026-01-04T00-00-00.000Z.wav",
+        "2026-01-04T01-00-00.000Z.wav",
+    ];
+    let new = new.map(|name| wav(name, 8));
+    let server = |cmd: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_murmur-server"));
+        c.arg("--config").arg(&conf).arg(cmd);
+        c.env("XDG_STATE_HOME", d.path());
+        c.env_remove("STATE_DIRECTORY").env_remove("RUST_LOG");
+        c
+    };
+    let out = server("check-config").output().unwrap();
+    let shown = String::from_utf8_lossy(&out.stdout);
+    let dir = format!("debug capture: on, {} (", state.join("debug").display());
+    assert!(shown.contains(&dir), "{out:?}");
+
+    let mut serve = server("serve");
+    let log = d.path().join("log");
+    let to = Stdio::from(std::fs::File::create(&log).unwrap());
+    let mut serve = serve.stderr(to).spawn().unwrap();
+    let t0 = Instant::now();
+    while old.exists() && t0.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    serve.kill().unwrap();
+    serve.wait().unwrap();
+    assert!(!old.exists(), "older than max_age_h");
+    assert!(new.iter().all(|p| p.exists()), "max_files is not for these");
+    let log = std::fs::read_to_string(&log).unwrap();
+    let named = default.parent().unwrap().display().to_string();
+    assert!(log.contains(&named), "{log}");
 }

@@ -68,6 +68,8 @@ persistence:
     storageClass: ""
     accessModes: [ReadWriteOnce]
   # keys.json, key-usage.json, library-hashes.json at /var/lib/murmur-server.
+  # With [debug] capture also up to max_files recordings of up to 38 MB (20 min):
+  # set size to 2Gi first, as on a full volume no key can be added or revoked.
   state:
     existingClaim: ""
     size: 256Mi

@@ -52,7 +52,8 @@ void murmur_reset_circuit(MurmurHandle *h);
  * keep these symbols: they report "not in this build". Keys only ever enter
  * here (never in router JSON); the library never logs or returns them. */
 int murmur_set_cloud_key(MurmurHandle *h, const char *provider_id, const char *key_or_null); /* NULL/"" = forget; -1 for a core handle */
-/* Key bound to this CloudProviderConfig's base-URL host + adapter; a later config changing either drops it. */
+/* provider_json {"adapter":"custom","base_url":...}: the AI server's key and the address it was saved for; no other server gets it (D228).
+ * Else an OpenRouterConfig or a legacy OpenRouter CloudProviderConfig: the OpenRouter key (D28); any other adapter is ignored. */
 int murmur_set_cloud_key_for(MurmurHandle *h, const char *provider_json, const char *key_or_null);
 /* key_or_null NULL = the stored key, used only if provider_json has the host + adapter it was saved for */
 char *murmur_probe_cloud(MurmurHandle *h, const char *provider_json, const char *key_or_null); /* HealthReport JSON; blocks; h may be NULL (key required) */

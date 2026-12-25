@@ -22,7 +22,7 @@ object CloudPage {
 
     /**
      * D121: the own server has no consent for its address while a key is saved: the key is bound
-     * to the host it was typed (and tested) with, so the address is never consent then. Nothing
+     * to the host it was typed (and tested) with ([DevStore.load]), so the address is never consent then. Nothing
      * runs there until the page got this server's key: [KEY_FOR_ANOTHER_ADDRESS], else null.
      */
     fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? =
@@ -83,14 +83,6 @@ object CloudPage {
         if (edited) null else saved.ifBlank { recommended?.trim().orEmpty() }
 
     /**
-     * A test without a typed key while the saved key is bound to another host: nothing is sent
-     * ([KEY_FOR_ANOTHER_ADDRESS]). The router's `saved_key_allowed_for` rule, said before the call
-     * instead of as a 401.
-     */
-    fun savedKeyWithheld(typedKey: String?, keySaved: Boolean, c: CustomCleanupSettings, baseUrl: String): Boolean =
-        typedKey.isNullOrBlank() && keySaved && !(c.consentOk && LiteLLM.host(baseUrl).equals(c.consentHost, ignoreCase = true))
-
-    /**
      * D121 (Windows' `imply_own_server_consent`): the own AI server never asks (consent is for third
      * parties), its address is the consent. So while a function uses it (or, in settings from before
      * D178, cleanup's provider is it), that is recorded for the address's host, for the router's
@@ -101,17 +93,6 @@ object CloudPage {
         val used = s.cloud.customProvider || s.functions.containsValue(Functions.Engine.OWN_AI)
         val c = s.cloud.customCleanup
         return if (!used || keySaved || c.consentOk || c.host.isEmpty()) s else withCustom(s) { withConsent(nowMs) }
-    }
-
-    /**
-     * D121: moving the own server to the address just tested with a typed key, in an order where
-     * the router never holds one host's key with another host's address or consent: the old key
-     * goes first ([setKey] null), then the settings ([apply]), then the new key. Without a typed
-     * key the saved one already belongs to this host ([savedKeyWithheld]), so only [apply] runs.
-     */
-    fun bindKeyInOrder(typedKey: String?, setKey: (String?) -> Unit, apply: () -> Unit) {
-        if (typedKey == null) { apply(); return }
-        setKey(null); apply(); setKey(typedKey)
     }
 
     /**
@@ -132,7 +113,7 @@ object CloudPage {
 
     /**
      * D178: Settings → Engines' Test connection of the own AI server only tests and saves its setup:
-     * the address [url] (normalised; the caller has checked [savedKeyWithheld]), the model preselected
+     * the address [url] (normalised; the caller has checked [CloudKeyStore.aiKeyElsewhere]), the model preselected
      * from [ids], and its consent (D121: the typed address is it; a typed key is bound to it). Which
      * function uses it is chosen on Settings → Functions only.
      */

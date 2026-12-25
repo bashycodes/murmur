@@ -242,7 +242,6 @@ async fn last_admin_key_cannot_be_revoked() {
 #[tokio::test(flavor = "multi_thread")]
 async fn auth_off_has_no_admin_api() {
     let mut c = mock_cfg("hello");
-    c.token = None;
     c.auth = murmur_server::config::AuthMode::None;
     let s = start(c).await;
     for p in ["/v1/whoami", "/v1/admin/keys"] {

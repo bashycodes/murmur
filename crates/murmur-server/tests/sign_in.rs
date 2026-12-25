@@ -164,7 +164,6 @@ async fn off_is_404_and_so_is_a_server_without_an_ai_address() {
         },
         Config {
             auth: murmur_server::config::AuthMode::None,
-            token: None,
             ..cfg(ai.url(""))
         },
     ] {

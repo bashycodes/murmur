@@ -42,7 +42,8 @@ pub struct DebugConfig {
     pub capture: bool,
     pub max_files: usize,
     pub max_age_h: u64,
-    /// Where to write; default `<state dir>/debug` (see [`state_dir`]).
+    /// Where to write; default `<state dir>/debug`
+    /// ([`crate::Config::keys_dir`]).
     pub dir: Option<PathBuf>,
 }
 
@@ -58,20 +59,21 @@ impl Default for DebugConfig {
 }
 
 impl DebugConfig {
-    /// The capture directory: `dir`, else `<state dir>/debug`.
-    pub fn resolve_dir(&self) -> Result<PathBuf, String> {
-        if let Some(d) = &self.dir {
-            if !d.is_absolute() {
-                return Err(format!("[debug] dir {} must be absolute", d.display()));
-            }
-            return Ok(d.clone());
+    /// The capture directory: `dir`, else `<state>/debug`
+    /// ([`crate::Config::keys_dir`]).
+    pub fn resolve_dir(&self, state: Option<PathBuf>) -> Result<PathBuf, String> {
+        let absolute = |what: &str, d: PathBuf| match d.is_absolute() {
+            true => Ok(d),
+            false => Err(format!("{what} {} must be absolute", d.display())),
+        };
+        match (self.dir.clone(), state) {
+            (Some(d), _) => absolute("[debug] dir", d),
+            (None, Some(s)) => Ok(absolute("state_dir", s)?.join("debug")),
+            (None, None) => Err("[debug] capture: no state directory (set [debug] dir)".into()),
         }
-        state_dir()
-            .map(|d| d.join("debug"))
-            .ok_or_else(|| "[debug] capture: no state directory (set [debug] dir)".into())
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self, state: Option<PathBuf>) -> Result<(), String> {
         if self.max_files == 0 {
             return Err("[debug] max_files must be >= 1".into());
         }
@@ -79,7 +81,7 @@ impl DebugConfig {
             return Err("[debug] max_age_h must be >= 1".into());
         }
         if self.capture {
-            self.resolve_dir()?;
+            self.resolve_dir(state)?;
         }
         Ok(())
     }
@@ -127,6 +129,11 @@ pub struct CaptureStore {
     dir: PathBuf,
     max_files: usize,
     max_age: Duration,
+    /// The default folder, when this server records elsewhere because of its
+    /// `state_dir`. Up to 2.6.3 it recorded there all the same; what is left
+    /// is speech, so it still goes after `max_age`. Never by count: the folder
+    /// can be another server's.
+    old: Option<Box<CaptureStore>>,
     /// Strings that must never reach disk (the bearer token).
     secrets: Vec<String>,
     lock: Mutex<()>,
@@ -138,22 +145,33 @@ impl CaptureStore {
             dir,
             max_files: max_files.max(1),
             max_age,
+            old: None,
             secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(),
             lock: Mutex::new(()),
         }
     }
 
-    pub fn from_config(c: &DebugConfig, token: Option<&str>) -> Result<Self, String> {
-        Ok(Self::new(
-            c.resolve_dir()?,
-            c.max_files,
-            Duration::from_secs(c.max_age_h.saturating_mul(3600)),
-            token.map(str::to_string).into_iter().collect(),
-        ))
+    pub fn from_config(cfg: &crate::Config, token: Option<&str>) -> Result<Self, String> {
+        let c = &cfg.debug;
+        let dir = c.resolve_dir(cfg.keys_dir())?;
+        let max_age = Duration::from_secs(c.max_age_h.saturating_mul(3600));
+        let old = cfg.default_state_dir().map(|d| d.join("debug"));
+        let old = old.filter(|d| c.dir.is_none() && *d != dir);
+        let secrets = token.map(str::to_string).into_iter().collect();
+        Ok(Self {
+            old: old.map(|d| Self::new(d, usize::MAX, max_age, Vec::new()).into()),
+            ..Self::new(dir, c.max_files, max_age, secrets)
+        })
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The default folder, when it is cleaned too and there is one.
+    pub fn old_dir(&self) -> Option<&Path> {
+        let old = self.old.as_ref().map(|o| o.dir());
+        old.filter(|d| d.is_dir())
     }
 
     pub fn audio_dir(&self) -> PathBuf {
@@ -200,6 +218,9 @@ impl CaptureStore {
     }
 
     fn prune_locked(&self, now: SystemTime) -> io::Result<()> {
+        if let Some(Err(e)) = self.old.as_ref().map(|o| o.prune(now)) {
+            tracing::warn!("debug capture prune, default folder: {e}");
+        }
         let cutoff = now.checked_sub(self.max_age).unwrap_or(UNIX_EPOCH);
         let mut kept = std::collections::HashSet::new();
         for (i, (name, mtime)) in self.wavs().into_iter().enumerate() {
@@ -539,22 +560,22 @@ mod tests {
         let c = DebugConfig::default();
         assert!(!c.capture);
         assert_eq!((c.max_files, c.max_age_h), (30, 72));
-        assert!(c.validate().is_ok());
+        assert!(c.validate(None).is_ok());
         let bad = DebugConfig {
             max_files: 0,
             ..Default::default()
         };
-        assert!(bad.validate().is_err());
+        assert!(bad.validate(None).is_err());
         let bad = DebugConfig {
             max_age_h: 0,
             ..Default::default()
         };
-        assert!(bad.validate().is_err());
+        assert!(bad.validate(None).is_err());
         let rel = DebugConfig {
             capture: true,
             dir: Some("debug".into()),
             ..Default::default()
         };
-        assert!(rel.validate().unwrap_err().contains("absolute"));
+        assert!(rel.validate(None).unwrap_err().contains("absolute"));
     }
 }

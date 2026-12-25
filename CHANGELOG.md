@@ -48,11 +48,20 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: revoking a key now also closes the connections it has open, within a few seconds and without a restart. A dictation that is running still gets its text; a model download stops.
 - Windows and Android: a dictation the Murmur server cuts off now says why, such as a refused key, instead of a lost connection.
 - murmur-server: when the key list can't be saved (a full or read-only disk), a failed add or revoke no longer takes effect until the next restart.
+- murmur-server: a slow disk no longer holds up running dictations while the server saves its keys or usage counts and new connections come in.
+- murmur-server: with `state_dir` set, debug recordings (`[debug] capture`) now go to `<state dir>/debug`, as documented, not to the default state folder. Recordings already there are still deleted after `max_age_h` while capture is on; when you turn it off, delete them yourself.
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
 - Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
+- Android: restoring a backup no longer sends your saved AI key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.
+- Android: changing your AI server and its key while a model loads no longer sends the new key to the old server.
+- Windows: changing your AI server and its key just as a meeting or a Local API request starts no longer sends the new key to the old server.
+- Your own AI server: when the saved key is for another address, AI cleanup, Translate and commands now say that the server has no key saved.
+- Windows: an AI key that can't be saved for a new AI server address leaves the old address and its key as they were.
+- Windows: when you change your AI server's address from https:// to http://, the saved key is no longer sent there; the app asks for the key.
+- Windows: after you remove an AI key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
 
 ## [2.6.3] - 2026-12-20
 

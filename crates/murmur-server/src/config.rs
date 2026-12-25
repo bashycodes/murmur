@@ -54,7 +54,9 @@ pub struct Config {
     pub token_file: Option<PathBuf>,
     pub auth: AuthMode,
     /// In-process use (tests): the token itself instead of `token_file`.
-    /// Without `state_dir`, the keys then live only in memory.
+    /// Without `state_dir`, the keys then live only in memory. It also keeps
+    /// the server out of the default state dir
+    /// ([`Config::default_state_dir`]), so tests set it with auth off too.
     #[serde(skip)]
     pub token: Option<String>,
     /// Where `keys.json` and `key-usage.json` live (D38). Default:
@@ -275,9 +277,20 @@ impl Config {
         Ok(Some(t))
     }
 
-    /// The keys directory: `state_dir`, else the default state dir.
+    /// The default state dir ([`crate::capture::state_dir`]); none for a
+    /// server given its `token` in the process (tests), because the folder
+    /// may be a real server's. A real server never has that token: neither a
+    /// config file nor the command line can set it.
+    pub fn default_state_dir(&self) -> Option<PathBuf> {
+        match self.token {
+            Some(_) => None,
+            None => crate::capture::state_dir(),
+        }
+    }
+
+    /// Where this server keeps its files: `state_dir`, else the default state dir.
     pub fn keys_dir(&self) -> Option<PathBuf> {
-        self.state_dir.clone().or_else(crate::capture::state_dir)
+        self.state_dir.clone().or_else(|| self.default_state_dir())
     }
 
     /// Check the auth rules without writing anything: auth needs a token
@@ -329,7 +342,7 @@ impl Config {
         if self.max_connections == 0 || self.max_connections_per_ip == 0 {
             return Err("max_connections and max_connections_per_ip must be >= 1".into());
         }
-        self.debug.validate()?;
+        self.debug.validate(self.keys_dir())?;
         if let Some(u) = &self.ai_url {
             check_ai_url(u)?;
         }
@@ -637,6 +650,13 @@ mod tests {
         assert!(c.validate().is_ok());
         let c = Config::from_toml("auth = \"none\"\n[debug]\nmax_files = 0\n").unwrap();
         assert!(c.validate().unwrap_err().contains("max_files"));
+        // The setting the admin wrote, not the one that defaults to it.
+        let relative = "auth = \"none\"\nstate_dir = \"state\"\n[debug]\ncapture = true\n";
+        let c = Config::from_toml(relative).unwrap();
+        assert_eq!(
+            c.validate().unwrap_err(),
+            "state_dir state must be absolute"
+        );
         assert!(
             Config::from_toml("[debug]\ncaptur = true\n").is_err(),
             "a misspelt key is an error, not a silent no-op"
