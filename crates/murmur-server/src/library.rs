@@ -321,11 +321,10 @@ fn scan(dir: &Path, cache: &mut BTreeMap<String, CacheEntry>) -> (Index, bool) {
         let name = e.file_name().to_string_lossy().into_owned();
         // A loose .toml is no model: the organization setup file (D214) may
         // sit in the models folder. So may the app update's folder (D232).
+        let has = |file: &str| e.path().join(file).is_file();
         if name.starts_with('.')
             || (name.ends_with(".toml") && e.path().is_file())
-            || e.path()
-                .join(murmur_protocol::updates::UPDATE_FILE)
-                .is_file()
+            || (has(murmur_protocol::updates::UPDATE_FILE) && !has(TAG_FILE))
         {
             continue;
         }
@@ -940,6 +939,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         put(&d.path().join("whisper-base/model.toml"), WHISPER);
         put(&d.path().join("whisper-base/ggml-base.bin"), "weights");
+        // The app update's folder is no model (D232); a tagged one always is.
+        put(&d.path().join("updates/update.json"), "{}");
+        put(&d.path().join("zip-he/update.json"), "{}");
         put(
             &d.path().join("zip-he/model.toml"),
             "kind = \"hebrew\"\ntitle = \"Zipformer Hebrew\"\nlanguage = \"he\"\nengine = \"sherpa_online\"\n",
