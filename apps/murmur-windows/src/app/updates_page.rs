@@ -17,13 +17,7 @@ impl Host for Running {
         if dictating.is_some_and(|d| d.load(std::sync::atomic::Ordering::SeqCst)) {
             return Some(Busy::Dictation);
         }
-        let v = st.meetings.get()?.view();
-        let busy = v.recording.is_some()
-            || v.transcribing.is_some()
-            || v.queued > 0
-            || v.summarising.is_some()
-            || v.asking.is_some();
-        busy.then_some(Busy::Meeting)
+        st.meetings.get()?.busy().then_some(Busy::Meeting)
     }
 
     fn show(&self, v: &View) {

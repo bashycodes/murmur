@@ -343,6 +343,33 @@ fn a_failed_summary_says_why_and_the_first_good_one_runs_them_once() {
     assert_eq!(h.posts(), ["a", "b", "a", "b"]);
 }
 
+/// What an app update waits for (D232): from the recording to the end of the
+/// last plugin there is no moment that looks free.
+#[test]
+fn a_meeting_is_busy_until_its_last_plugin_is_done() {
+    let h = hooked("plugbusy", vec![hook("va_a", "hold"), hook("va_b", "b")]);
+    assert!(!h.r.m.busy());
+    std::thread::scope(|s| {
+        let watch = s.spawn(|| {
+            until("the recording", || h.r.m.busy());
+            loop {
+                let busy = h.r.m.busy();
+                if h.posts().len() == 2 {
+                    return;
+                }
+                assert!(busy, "free before {:?}", h.posts());
+            }
+        });
+        h.r.record_two_party();
+        until("the first POST", || h.posts() == ["hold"]);
+        // Nothing the page shows says so.
+        let v = h.r.m.view();
+        assert_eq!((v.queued, v.transcribing, v.summarising), (0, None, None));
+        watch.join().unwrap();
+    });
+    until("free again", || !h.r.m.busy());
+}
+
 #[test]
 fn a_failed_transcription_says_why_and_a_retry_runs_it() {
     let h = hooked("plugasr", vec![hook("va_a", "a")]);
