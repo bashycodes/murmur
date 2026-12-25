@@ -23,7 +23,7 @@
 use crate::credentials::KeyState;
 use crate::dev_settings::{full_cleanup_order, BuildCaps, CleanupEngine, DevSettings, Route};
 use murmur_router::cloud::{
-    normalize_custom_base_url, valid_custom_model_id, valid_model_id, CLEANUP_TIMEOUT_RANGE_MS,
+    custom_server_address, valid_custom_model_id, valid_model_id, CLEANUP_TIMEOUT_RANGE_MS,
     CUSTOM_CLEANUP_TIMEOUT_RANGE_MS, OPENROUTER_HOST,
 };
 use murmur_router::{CleanupRoute, CleanupStatus, CloudProvider, CloudUsage, Usd};
@@ -297,8 +297,7 @@ pub const OWN_KEY_FOR_ANOTHER_ADDRESS: &str =
 /// address is saved and the key bound to its host, with text and audio
 /// consent for it.
 pub fn bind_custom_key(dev: &mut DevSettings, base_url: &str, now_ms: u64) -> Result<(), String> {
-    let a = murmur_router::cloud::custom_server_address(base_url)
-        .map_err(|e| format!("Base URL: {e}"))?;
+    let a = custom_server_address(base_url).map_err(|e| format!("Base URL: {e}"))?;
     let mut next = dev.clone();
     let cc = &mut next.cloud.custom_cleanup;
     cc.base_url = a.url;
@@ -378,10 +377,10 @@ pub struct CustomCleanupForm {
     pub timeout_ms: i64,
     /// D85: the proxy's speech model; `None` = keep, `""` = none.
     pub stt_model: Option<String>,
-    /// D121: a key is saved in Credential Manager (set by the command, never
-    /// by the page): the typed address is then not consent for it.
+    /// D121: a key is saved in Credential Manager, but not for this address
+    /// (set by the command, never by the page): typing it is then no consent.
     #[serde(skip)]
-    pub key_saved: bool,
+    pub key_withheld: bool,
 }
 
 /// `dev_or_set_cleanup_timeouts`: the AI cleanup page's one "Give up after",
@@ -541,11 +540,12 @@ pub fn apply_custom_cleanup(
         cc.stt_model = m.to_string();
     }
     let url = f.base_url.trim();
-    cc.base_url = if url.is_empty() {
-        String::new()
+    if url.is_empty() {
+        cc.base_url.clear();
     } else {
-        normalize_custom_base_url(url).map_err(|e| format!("Base URL: {e}"))?
-    };
+        // The yes for this host ends when its `https://` does (D222).
+        cc.move_to(custom_server_address(url).map_err(|e| format!("Base URL: {e}"))?);
+    }
     let model = f.model.trim();
     if !model.is_empty() && !valid_custom_model_id(model) {
         return Err("Model id: up to 256 characters, no spaces".into());
@@ -556,7 +556,7 @@ pub fn apply_custom_cleanup(
         return Err(format!("Cleanup time limit must be {lo}-{hi} ms"));
     }
     cc.timeout_ms = f.timeout_ms as u64;
-    imply_own_server_consent(&mut next.cloud, now_ms, f.key_saved);
+    imply_own_server_consent(&mut next.cloud, now_ms, f.key_withheld);
     // D85: a proxy without a speech model or a new proxy host turns cloud
     // speech on it off.
     keep_speech_consistent(&mut next);
@@ -580,7 +580,7 @@ pub fn apply_custom_cleanup(
 /// gives Android.
 pub fn custom_address(base_url: &str, model: &str) -> serde_json::Value {
     let model_ok = valid_custom_model_id(model.trim());
-    match murmur_router::cloud::custom_server_address(base_url) {
+    match custom_server_address(base_url) {
         Ok(a) => serde_json::json!({"url": a.url, "host": a.host, "model_ok": model_ok}),
         Err(e) => serde_json::json!({"error": "bad_base_url", "message": e, "model_ok": model_ok}),
     }
@@ -680,6 +680,7 @@ pub const CLEANUP_SAMPLE: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credentials::*;
     use murmur_core::engines::{Engine, Function};
 
     #[test]
@@ -942,14 +943,14 @@ mod tests {
         assert_eq!(d.cloud_notice, None);
     }
 
-    /// `key_saved`: a key is in Credential Manager (D121).
-    fn custom(url: &str, model: &str, key_saved: bool) -> CustomCleanupForm {
+    /// `key_withheld`: a key is in Credential Manager for another address (D121).
+    fn custom(url: &str, model: &str, key_withheld: bool) -> CustomCleanupForm {
         CustomCleanupForm {
             base_url: url.into(),
             model: model.into(),
             timeout_ms: 4000,
             stt_model: None,
-            key_saved,
+            key_withheld,
         }
     }
 
@@ -1047,25 +1048,21 @@ mod tests {
         // consent for it. A key typed with the new address binds it there.
         let a = "http://100.64.0.99:4100/v1";
         let b = "http://ai.example.lan:4000";
-        let saved = || Some("sk-saved-LEAKCHECK".to_string());
+        let s = MemoryStore::new();
+        store_custom_key(&*s, "sk-saved-LEAKCHECK", a).unwrap();
         let mut d = dev();
         on_own_ai(&mut d, Function::Cleanup);
         d.set_cleanup_on(CleanupRoute::Cloud, true);
         bind_custom_key(&mut d, a, 7).unwrap();
-        apply_custom_cleanup(&mut d, &custom(a, "m", true), 8).unwrap();
+        apply_custom_cleanup(&mut d, &custom(a, "m", false), 8).unwrap();
         let cc = &d.cloud.custom_cleanup;
         assert_eq!(
-            crate::credentials::custom_key_for(None, saved, cc, a).unwrap(),
+            custom_key_for(None, &*s, cc, a).unwrap(),
             Some("sk-saved-LEAKCHECK".into())
         );
         // Test of the other address with no key typed: withheld, none sent.
-        assert!(crate::credentials::saved_custom_key_withheld(
-            false, true, cc, b
-        ));
-        assert_eq!(
-            crate::credentials::custom_key_for(None, saved, cc, b).unwrap(),
-            None
-        );
+        assert!(saved_custom_key_withheld(&*s, cc, b));
+        assert_eq!(custom_key_for(None, &*s, cc, b).unwrap(), None);
         // Saving that address with the key saved: refused while it cleans,
         // the key's host unchanged.
         let e = apply_custom_cleanup(&mut d, &custom(b, "m", true), 9).unwrap_err();
@@ -1078,20 +1075,70 @@ mod tests {
         assert!(!imply_own_server_consent(&mut off.cloud, 10, true));
         // A typed key goes with its own test; once it answers, bound to b.
         assert_eq!(
-            crate::credentials::custom_key_for(Some("sk-typed"), saved, &d.cloud.custom_cleanup, b)
-                .unwrap(),
+            custom_key_for(Some("sk-typed"), &*s, &d.cloud.custom_cleanup, b).unwrap(),
             Some("sk-typed".into())
         );
         bind_custom_key(&mut d, b, 11).unwrap();
+        store_custom_key(&*s, "sk-typed", b).unwrap();
         let cc = &d.cloud.custom_cleanup;
-        assert!(!crate::credentials::saved_custom_key_withheld(
-            false, true, cc, b
-        ));
+        assert!(!saved_custom_key_withheld(&*s, cc, b));
         assert!(cc.consent_ok() && cc.stt_consent_ok());
-        assert!(crate::credentials::saved_custom_key_withheld(
-            false, true, cc, a
-        ));
+        assert!(saved_custom_key_withheld(&*s, cc, a));
         assert!(bind_custom_key(&mut d, "not a url", 12).is_err());
+    }
+
+    /// D222, D228: the same host without `https://` is another server: its
+    /// address is saved, but with no yes there the router says that it "has no
+    /// key saved" instead of sending the text without one.
+    #[test]
+    fn a_saved_key_ends_with_https_and_is_back_with_it() {
+        let (tls, plain) = ("https://ai.example.lan", "http://ai.example.lan");
+        let cases = [(tls, plain), (plain, tls)];
+        for (bound, (from, to)) in [true, false]
+            .into_iter()
+            .flat_map(|b| cases.map(|c| (b, c)))
+        {
+            let s = MemoryStore::new();
+            match bound {
+                true => store_custom_key(&*s, "sk-saved-LEAKCHECK", from).unwrap(),
+                false => s.set(CUSTOM, "sk-saved-LEAKCHECK").unwrap(),
+            }
+            let mut d = dev();
+            bind_custom_key(&mut d, from, 7).unwrap();
+            // As `dev_or_set_custom_cleanup` saves it.
+            let set = |d: &mut DevSettings, url: &str| {
+                let held = saved_custom_key_withheld(&*s, &d.cloud.custom_cleanup, url);
+                apply_custom_cleanup(d, &custom(url, "m", held), 8)
+            };
+            let works = |d: &DevSettings| {
+                let cc = &d.cloud.custom_cleanup;
+                (
+                    cc.consent_ok(),
+                    custom_key_to(&*s, cc, &cc.base_url).is_some(),
+                )
+            };
+            set(&mut d, from).unwrap();
+            assert_eq!(works(&d), (true, true), "{from}");
+            let mut cleaning = d.clone();
+            on_own_ai(&mut cleaning, Function::Cleanup);
+            cleaning.set_cleanup_on(CleanupRoute::Cloud, true);
+
+            set(&mut d, to).unwrap();
+            if to == plain {
+                assert_eq!(works(&d), (false, false), "bound: {bound}");
+                // While it cleans, the address is refused, like another host's.
+                let e = set(&mut cleaning, to).unwrap_err();
+                assert_eq!(e, OWN_KEY_FOR_ANOTHER_ADDRESS);
+            } else {
+                assert_eq!(works(&d), (true, true), "nothing to type");
+                set(&mut cleaning, to).unwrap();
+            }
+            // A key whose address is known works again when that is back.
+            if bound {
+                set(&mut d, from).unwrap();
+                assert_eq!(works(&d), (true, true), "{from} again");
+            }
+        }
     }
 
     #[test]

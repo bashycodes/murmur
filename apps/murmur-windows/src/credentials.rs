@@ -12,6 +12,7 @@
 //! The webview only ever sees [`KeyState`] (set / not set + `••••` and the
 //! last 4 characters), never the key after it was entered.
 
+use murmur_router::cloud::{custom_server_address, key_may_go, CustomCleanupConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -305,43 +306,49 @@ pub fn custom_key(store: &dyn CredentialStore) -> Option<String> {
     custom_key_and_address(store).map(|k| k.0)
 }
 
-/// [`custom_key`] for a call to `url`: none when it was saved for another
-/// server, whatever settings the caller read before (D228).
-pub fn custom_key_to(store: &dyn CredentialStore, url: &str) -> Option<String> {
+/// [`custom_key`] for a call to `url` (D228), by the router's rule: the address
+/// it was saved for decides. One saved before that has none and goes only where
+/// `cfg`'s consent still holds with `url` as its address.
+pub fn custom_key_to(
+    store: &dyn CredentialStore,
+    cfg: &CustomCleanupConfig,
+    url: &str,
+) -> Option<String> {
     let (key, saved_for) = custom_key_and_address(store)?;
-    let goes = |from: &str| murmur_router::cloud::key_may_go(from, url);
-    saved_for.as_deref().is_none_or(goes).then_some(key)
+    let goes = match saved_for {
+        Some(from) => key_may_go(&from, url),
+        None => custom_server_address(url).is_ok_and(|a| {
+            let mut cfg = cfg.clone();
+            cfg.move_to(a);
+            cfg.saved_key_allowed_for(url)
+        }),
+    };
+    goes.then_some(key)
 }
 
-/// D52: the key the settings page's custom-server calls ("Load models",
-/// "Test connection", "Test cleanup") send to `base_url`: a key typed into
-/// the field (it goes where the user points it), else the saved key only
-/// when `base_url`'s host is the consented one
-/// (`CustomCleanupConfig::saved_key_allowed_for`), else none — so a URL
-/// typed into the page never receives the saved key.
+/// D52: the key the settings page's "Load models" and "Test connection" send
+/// to `base_url`: a key typed into the field (it goes where the user points
+/// it), else the saved one if it may go there ([`custom_key_to`]).
 pub fn custom_key_for(
     typed: Option<&str>,
-    saved: impl FnOnce() -> Option<String>,
-    cfg: &murmur_router::cloud::CustomCleanupConfig,
+    store: &dyn CredentialStore,
+    cfg: &CustomCleanupConfig,
     base_url: &str,
 ) -> Result<Option<String>, String> {
     match typed.map(str::trim).filter(|k| !k.is_empty()) {
         Some(k) => normalize_key(k).map(Some),
-        None if cfg.saved_key_allowed_for(base_url) => Ok(saved()),
-        None => Ok(None),
+        None => Ok(custom_key_to(store, cfg, base_url)),
     }
 }
 
-/// A key is saved but [`custom_key_for`] would not send it to `base_url`
-/// (no key was typed and that host has no consent): the page must ask
-/// for consent or say so, never call the server without the key it expects.
+/// A key is saved, but not for `base_url`: the page must ask for that server's
+/// key or say so, never call it without the key it expects.
 pub fn saved_custom_key_withheld(
-    typed: bool,
-    has_saved: bool,
-    cfg: &murmur_router::cloud::CustomCleanupConfig,
+    store: &dyn CredentialStore,
+    cfg: &CustomCleanupConfig,
     base_url: &str,
 ) -> bool {
-    !typed && has_saved && !cfg.saved_key_allowed_for(base_url)
+    custom_key(store).is_some() && custom_key_to(store, cfg, base_url).is_none()
 }
 
 /// What a D28 migration did to the key store.
@@ -577,17 +584,15 @@ mod tests {
             custom_key(&*s).as_deref(),
             Some("sk-litellm-LEAKCHECK-0001")
         );
-        assert!(custom_key_to(&*s, "https://ai.example.lan:8443").is_some());
-        assert_eq!(custom_key_to(&*s, "https://old.example.lan"), None);
+        let cfg = consented("https://ai.example.lan/v1");
+        assert!(custom_key_to(&*s, &cfg, "https://ai.example.lan:8443").is_some());
+        assert_eq!(custom_key_to(&*s, &cfg, "https://old.example.lan"), None);
         assert!(s.targets().contains(&"murmur/cloud/custom".to_string()));
         assert_eq!(key_state(&*s, CUSTOM).masked, "••••0001");
         assert_eq!(
             openrouter_key(&*s).as_deref(),
             Some("sk-or-v1-abcdefgh1234")
         );
-        // From before D228: the caller's consent alone decides.
-        s.set(CUSTOM, "sk-litellm-LEAKCHECK-0002").unwrap();
-        assert!(custom_key_to(&*s, "https://old.example.lan").is_some());
         s.delete(CUSTOM).unwrap();
         assert_eq!(custom_key(&*s), None);
         assert!(!key_state(&*s, CUSTOM).set);
@@ -710,16 +715,24 @@ mod tests {
         assert_eq!(s.get("openrouter-3").unwrap(), None);
     }
 
-    #[test]
-    fn custom_key_goes_to_the_consented_host_only() {
-        let cfg = murmur_router::cloud::CustomCleanupConfig {
-            base_url: "http://10.0.0.5:4000".into(),
-            consent_host: "10.0.0.5".into(),
+    /// The settings with `url` as the AI server and the yes for it.
+    fn consented(url: &str) -> CustomCleanupConfig {
+        let a = custom_server_address(url).unwrap();
+        CustomCleanupConfig {
+            base_url: a.url,
+            consent_host: a.host,
             consent_at_ms: 1,
             ..Default::default()
-        };
-        let saved = || Some("sk-saved-LEAKCHECK".to_string());
-        let pick = |typed: Option<&str>, url: &str| custom_key_for(typed, saved, &cfg, url);
+        }
+    }
+
+    /// A key from before D228 has no address of its own.
+    #[test]
+    fn an_old_custom_key_goes_to_the_consented_host_only() {
+        let s = MemoryStore::new();
+        s.set(CUSTOM, "sk-saved-LEAKCHECK").unwrap();
+        let cfg = consented("http://10.0.0.5:4000");
+        let pick = |typed: Option<&str>, url: &str| custom_key_for(typed, &*s, &cfg, url);
         // A typed key wins and goes wherever the user points it.
         assert_eq!(
             pick(Some(" sk-typed "), "http://elsewhere.example").unwrap(),
@@ -737,14 +750,36 @@ mod tests {
         assert_eq!(pick(None, "http://attacker.example:4000").unwrap(), None);
         assert_eq!(pick(None, "http://10.0.0.6:4000").unwrap(), None);
         assert_eq!(pick(None, "not a url").unwrap(), None);
-        let unconsented = murmur_router::cloud::CustomCleanupConfig {
+        let unconsented = CustomCleanupConfig {
             consent_at_ms: 0,
             ..cfg.clone()
         };
         assert_eq!(
-            custom_key_for(None, saved, &unconsented, "http://10.0.0.5:4000").unwrap(),
+            custom_key_for(None, &*s, &unconsented, "http://10.0.0.5:4000").unwrap(),
             None
         );
         assert!(pick(Some("two words"), "http://10.0.0.5:4000").is_err());
+    }
+
+    /// D222, D228: `https://` changed to `http://` is another server, and the
+    /// page is told, not left with a call without the key.
+    #[test]
+    fn a_saved_custom_key_is_withheld_from_its_host_without_https() {
+        let (tls, plain) = ("https://ai.example.lan/v1", "http://ai.example.lan/v1");
+        for bound in [true, false] {
+            let s = MemoryStore::new();
+            let save = |at: &str| match bound {
+                true => store_custom_key(&*s, "sk-saved-LEAKCHECK", at),
+                false => s.set(CUSTOM, "sk-saved-LEAKCHECK"),
+            };
+            assert!(!saved_custom_key_withheld(&*s, &consented(tls), plain));
+            save(tls).unwrap();
+            assert_eq!(custom_key_to(&*s, &consented(tls), plain), None);
+            assert!(saved_custom_key_withheld(&*s, &consented(tls), plain));
+            // The other way nothing is typed.
+            save(plain).unwrap();
+            assert!(custom_key_to(&*s, &consented(plain), tls).is_some());
+            assert!(!saved_custom_key_withheld(&*s, &consented(plain), tls));
+        }
     }
 }
