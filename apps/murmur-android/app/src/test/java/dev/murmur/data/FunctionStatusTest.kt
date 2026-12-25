@@ -26,10 +26,10 @@ class FunctionStatusTest {
         assertEquals("AI server", FunctionStatus.text(Fn.READ_ALOUD, own.copy(functions = mapOf(Fn.READ_ALOUD to Engine.OWN_AI))))
     }
 
-    @Test fun usageListsTheFunctionsOnAnEngine() {
+    @Test fun usedByListsTheFunctionsOnAnEngine() {
         val m = d(Fn.SPEECH to Engine.DEVICE, Fn.READ_ALOUD to Engine.SERVER)
-        assertEquals("Used by Read aloud", FunctionStatus.usage(m, Engine.SERVER))
-        assertEquals("Not used", FunctionStatus.usage(m, Engine.OPENROUTER))
+        assertEquals(listOf(Fn.READ_ALOUD), FunctionStatus.usedBy(m, Engine.SERVER))
+        assertEquals(emptyList<Fn>(), FunctionStatus.usedBy(m, Engine.OPENROUTER))
         assertEquals(listOf(Fn.SPEECH, Fn.CALLS), FunctionStatus.usedBy(m, Engine.DEVICE))
     }
 
