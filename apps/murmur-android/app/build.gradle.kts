@@ -138,8 +138,8 @@ val jniStubDir = providers.gradleProperty("murmur.jniStubDir").orNull
 val jniLibDir = providers.gradleProperty("murmur.jniLibDir").orNull
 tasks.withType<Test>().configureEach {
     systemProperty("murmur.versionFile", murmurVersionFile.absolutePath)
-    // ServerCatalogTest: the Android pins equal the Windows catalogue's (one set of hashes), the ids and engines murmur-protocol's.
-    systemProperty("murmur.windowsCatalog", rootProject.file("../murmur-windows/src/model_download.rs").absolutePath)
+    // ServerCatalogTest: the Android pins equal the shared catalogue's (one set of hashes), the ids and engines murmur-protocol's.
+    systemProperty("murmur.catalogue", rootProject.file("../../crates/murmur-core/src/catalogue.rs").absolutePath)
     systemProperty("murmur.protocolLibrary", rootProject.file("../../crates/murmur-protocol/src/library.rs").absolutePath)
     if (jniStubDir != null) {
         systemProperty("java.library.path", jniStubDir)

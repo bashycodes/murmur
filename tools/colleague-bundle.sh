@@ -132,7 +132,9 @@ say "source $SOURCE = $SHA7, version $VERSION, bundle $NAME"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 g show "$COMMIT:docs/air-gapped-models.txt" > "$WORK/list.txt"
-g show "$COMMIT:apps/murmur-windows/src/model_download.rs" > "$WORK/catalog.rs"
+# Commits before D238 have the catalogue in the Windows app.
+g show "$COMMIT:crates/murmur-core/src/catalogue.rs" > "$WORK/catalog.rs" 2>/dev/null ||
+  g show "$COMMIT:apps/murmur-windows/src/model_download.rs" > "$WORK/catalog.rs"
 python3 -I "$HERE/models_manifest.py" "$WORK/list.txt" "$WORK/catalog.rs" > "$WORK/all.tsv"
 awk -F'\t' -v llm="$LLM" -v only=",$ONLY," -v gpu="$GPU_MODELS" -v gpuonly="$GPU_ONLY" '
   only != ",," { if (index(only, "," $1 ",")) print; next }
