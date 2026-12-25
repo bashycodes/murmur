@@ -187,8 +187,8 @@ the meeting says who it is.";
 /// Instead of [`OTHERS_STAY`] in a Hebrew summary by Murmur's own prompt (D230):
 /// told only that, Llama gave half the tasks to people the context lists and
 /// nobody named in the meeting. Looking for the names first stops it. [`parse`]
-/// drops the line. In English, where it guesses less, it cost the only other
-/// person their name, and with numbers it didn't hold.
+/// drops the line wherever it stands. In English, where it guesses less, it cost
+/// the only other person their name, and with numbers it didn't hold.
 const HEARD: &str = "Start the answer, before SUMMARY:, with a line NAMES HEARD: and the names \
 someone says aloud in <meeting>, as heard, or \"none\". The start of a line is a label, not a \
 name said aloud, also when it is a name. A task's owner is the label of the line where it was \
@@ -506,13 +506,27 @@ fn split_long(line: &str, max: usize) -> Vec<String> {
 /// The answer's two parts: the summary text (its sections apart by one
 /// blank line) and the action items (empty when the model wrote "None").
 /// Accepts the English markers in any case, with markdown decoration, and
-/// their Hebrew translations; an answer without markers is all summary.
+/// their Hebrew translations; an answer without markers is all summary. One
+/// that starts over, as a small model's may, ends there (D230).
 pub fn parse(answer: &str) -> (String, Vec<String>) {
     let mut part = Part::Before;
+    let mut first = None; // how the line that started the summary is written
     let (mut summary, mut items, mut before) = (Vec::new(), Vec::new(), Vec::new());
     for raw in answer.lines() {
         let line = raw.trim();
+        // "assistant": what an engine that hides chat tokens leaves of a new turn.
+        if is_names_line(line) || line == "assistant" {
+            continue;
+        }
         if let Some((m, rest)) = marker(line) {
+            if m == Part::Summary {
+                // Another word is a section of the summary ("סיכום:").
+                let head = line.split(':').next();
+                if first == head && !summary.is_empty() {
+                    break;
+                }
+                first = first.or(head);
+            }
             part = m;
             if !rest.is_empty() {
                 match part {
@@ -584,6 +598,13 @@ fn marker(line: &str) -> Option<(Part, &str)> {
     } else {
         None
     }
+}
+
+/// The line [`HEARD`] asks for, with markdown around it or a bullet.
+fn is_names_line(line: &str) -> bool {
+    let head = line.split(':').next().unwrap_or_default();
+    head.trim_matches(['#', '*', '-', ' '])
+        .eq_ignore_ascii_case("names heard")
 }
 
 /// [`parse`] for an answer to an edited prompt (D216): the summary, word for

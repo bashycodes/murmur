@@ -387,6 +387,30 @@ fn parse_accepts_decorated_and_hebrew_markers() {
     assert_eq!(s, "Summary of costs went well");
 }
 
+/// D230: a small model may answer twice, as a new chat turn or right after its
+/// last word. The page gets the first answer, without the names heard.
+#[test]
+fn an_answer_that_starts_over_ends_there() {
+    let once = "SUMMARY:\nשיחה קצרה.\n\nהחלטות:\n- עוברים למאי.\nACTION ITEMS:\n- Me: write it up";
+    let names = "NAMES HEARD: דנה, עומר";
+    for answer in [
+        format!("{once}\nassistant\n{once}"),
+        format!("{once}\n{once}\n{once}"),
+        format!("{names}\n\n{once}\nassistant\n{names}\n\n{once}"),
+    ] {
+        assert_eq!(parse(&answer), parse(once), "{answer}");
+    }
+    // Before it reached the tasks.
+    let gist = "SUMMARY:\nA short call.";
+    let (s, i) = parse(&format!("{gist}\nassistant\n{gist}\n{gist}"));
+    assert_eq!((s.as_str(), i.len()), ("A short call.", 0));
+    // These don't start over.
+    let (s, i) = parse("SUMMARY:\nשיחה.\nסיכום:\nעוברים.\nACTION ITEMS:\n- Me: call");
+    assert_eq!((s.as_str(), i.len()), ("שיחה.\nעוברים.", 1));
+    let (s, i) = parse("ACTION ITEMS:\n- Dana: hire an assistant\nSUMMARY:\nA call.");
+    assert_eq!((s.as_str(), i.len()), ("A call.", 1));
+}
+
 #[test]
 fn the_summary_prompt_asks_for_the_sections_in_the_meetings_language() {
     for (lang, name) in [
