@@ -17,7 +17,10 @@
 # VERSION/CHANGELOG and attaches the installers to the GitHub release vX.Y.Z
 # (their names already carry the version: Murmur_X.Y.Z_x64-setup_hybrid.exe),
 # plus update.json, the signed manifest the app's updates need (D232), when the
-# secret MURMUR_UPDATE_KEY is set (docs/versioning.md §8). The one secret here.
+# environment `release` has the secret MURMUR_UPDATE_KEY (docs/versioning.md
+# §8). The one secret here, and only the job `sign` gets it.
+# That signature says "this workflow built it", so what the workflow runs is
+# pinned: actions by commit, the Tauri CLI by version, downloads by hash.
 name: windows-build
 
 on:
@@ -49,7 +52,8 @@ env:
   # whisper-rs-sys runs bindgen; windows-latest ships LLVM here.
   LIBCLANG_PATH: C:\Program Files\LLVM\bin
   # LunarG Vulkan SDK for the GPU build of the AI cleanup engine (headers,
-  # vulkan-1.lib, glslc). Bump with care: it is cached per version.
+  # vulkan-1.lib, glslc). Bump with care: it is cached per version, and the
+  # install step has its hash.
   VULKAN_VERSION: 1.4.363.0
   # whisper.cpp/ggml optimisation (docs/findings/2026-11-02-win-cpu-whisper-speed.md).
   # The `cmake` crate, with the Visual Studio generator, overwrites
@@ -77,7 +81,7 @@ jobs:
         shell: bash
         working-directory: apps/murmur-windows
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # D26: every copy of the product version agrees with VERSION; on a tag,
       # the tag is v<VERSION> and CHANGELOG.md has its section.
@@ -101,7 +105,7 @@ jobs:
           cmake --version
           "$LIBCLANG_PATH/clang.exe" --version || true
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             apps/murmur-windows -> target
@@ -113,7 +117,7 @@ jobs:
           # the old whisper.cpp objects.
           key: ggml-native-off-o2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
@@ -143,7 +147,7 @@ jobs:
       # on a cache miss.
       - name: Vulkan SDK (cache)
         id: vksdk
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: C:\VulkanSDK\${{ env.VULKAN_VERSION }}
           key: vulkan-sdk-${{ env.VULKAN_VERSION }}
@@ -155,6 +159,8 @@ jobs:
         run: |
           $exe = "$env:RUNNER_TEMP\vulkansdk.exe"
           curl.exe -fsSL -o $exe "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          # LunarG publishes it: sdk.lunarg.com/sdk/sha/<version>/windows/<file>.txt
+          if ((Get-FileHash $exe).Hash -ne '94a82d378f7a5e3e54c9db7d2fb7016af136e14ac0a18dbf0f2f67a36352d141') { throw "Vulkan SDK: not the pinned file" }
           Start-Process -FilePath $exe -ArgumentList '--accept-licenses','--default-answer','--confirm-command','install' -Wait -NoNewWindow
 
       - name: Vulkan SDK (env)
@@ -288,7 +294,7 @@ jobs:
       # itself (unprotected again): update the URLs, hashes and cache key.
       - name: Tauri bundler tools (cache)
         id: tauri-tools
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~\AppData\Local\tauri
           key: tauri-tools-wix314-nsis313-ntu053
@@ -338,9 +344,12 @@ jobs:
           }
           Get-ChildItem $tools
 
+      # The exact CLI: its NSIS template decides what the flags of an update do
+      # (src/updates.rs start_installer); "An update over a running Murmur"
+      # below checks them.
       - name: Installers (hybrid + cloud, whisper + Parakeet)
         run: |
-          npx --yes @tauri-apps/cli@2 build --ci --bundles msi,nsis \
+          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles msi,nsis \
             --features app,parakeet --config tauri.parakeet.conf.json
           tools/ci/collect-bundle.sh hybrid
 
@@ -348,6 +357,14 @@ jobs:
       # NOTICE and the full licence texts, and no TTS code (7-Zip reads both).
       - name: Installers carry the notices
         run: tools/ci/check-installer-notices.sh dist-ci/*/*.exe dist-ci/*/*.msi
+
+      # D232: install, start Murmur, then update it as the app does, with this
+      # very installer: it must end well, keep the data and start Murmur again.
+      - name: An update over a running Murmur
+        timeout-minutes: 15
+        run: |
+          MURMUR_TEST_SETUP="$(cygpath -wa dist-ci/hybrid/*-setup_hybrid.exe)" \
+            cargo test --locked --test updates -- --ignored --nocapture
 
       # The installers run `tauri build`, which may rewrite Cargo.toml (it
       # added `features = []` to tauri-build, so 1.0.0's CI exes said
@@ -362,7 +379,7 @@ jobs:
             echo "::warning::the installer build modified tracked files; the exe says -dirty"
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: murmur-windows-hybrid-${{ env.MURMUR_LABEL }}
           path: apps/murmur-windows/dist-ci/hybrid/
@@ -377,8 +394,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: murmur-windows-hybrid-*
           path: assets
@@ -397,13 +414,31 @@ jobs:
             || gh release create "$tag" --verify-tag --title "Murmur $v" --notes-file notes.md \
             || gh release view "$tag" >/dev/null   # lost the race to android-build: fine
           gh release upload "$tag" assets/* --clobber
-      # Without the secret it says so in one line and there is no update.json.
+
+  # Its own job, so that nothing else can read the key: the environment
+  # `release` holds it and lets only v* tags in. Without the environment or
+  # the secret it says so in one line and there is no update.json.
+  sign:
+    needs: release
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: murmur-windows-hybrid-*
+          path: assets
+          merge-multiple: true
       - name: Signed update manifest (D232)
         env:
-          GH_TOKEN: ${{ github.token }}
           MURMUR_UPDATE_KEY: ${{ secrets.MURMUR_UPDATE_KEY }}
         run: |
           v="${GITHUB_REF_NAME#v}"
           python3 -I tools/update-manifest.py "$v" --out update.json \
             "windows-x64=assets/Murmur_${v}_x64-setup_hybrid.exe"
-          if [ -f update.json ]; then gh release upload "$GITHUB_REF_NAME" update.json --clobber; fi
+      - name: Release upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ -f update.json ]; then gh release upload "$GITHUB_REF_NAME" update.json --clobber; fi
