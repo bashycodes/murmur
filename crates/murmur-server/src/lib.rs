@@ -304,6 +304,13 @@ pub async fn serve_with_pool(
             max_age_h = cfg.debug.max_age_h,
             "[debug] capture = true: received audio and transcripts are saved to disk"
         );
+        if let Some(old) = store.old_dir() {
+            tracing::warn!(
+                dir = %old.display(),
+                max_age_h = cfg.debug.max_age_h,
+                "[debug] capture: recordings in the default folder, where older versions saved them, are deleted after max_age_h too"
+            );
+        }
         let s = Arc::new(store);
         let p = s.clone();
         // Prune at start (off the async threads).

@@ -62,12 +62,15 @@ impl DebugConfig {
     /// The capture directory: `dir`, else `<state>/debug`
     /// ([`crate::Config::keys_dir`]).
     pub fn resolve_dir(&self, state: Option<PathBuf>) -> Result<PathBuf, String> {
-        let dir = self.dir.clone().or(state.map(|d| d.join("debug")));
-        let d = dir.ok_or("[debug] capture: no state directory (set [debug] dir)")?;
-        if !d.is_absolute() {
-            return Err(format!("[debug] dir {} must be absolute", d.display()));
+        let absolute = |what: &str, d: PathBuf| match d.is_absolute() {
+            true => Ok(d),
+            false => Err(format!("{what} {} must be absolute", d.display())),
+        };
+        match (self.dir.clone(), state) {
+            (Some(d), _) => absolute("[debug] dir", d),
+            (None, Some(s)) => Ok(absolute("state_dir", s)?.join("debug")),
+            (None, None) => Err("[debug] capture: no state directory (set [debug] dir)".into()),
         }
-        Ok(d)
     }
 
     pub fn validate(&self, state: Option<PathBuf>) -> Result<(), String> {
@@ -128,7 +131,8 @@ pub struct CaptureStore {
     max_age: Duration,
     /// The default folder, when this server records elsewhere because of its
     /// `state_dir`. Up to 2.6.3 it recorded there all the same; what is left
-    /// is speech, so it still goes after `max_age`.
+    /// is speech, so it still goes after `max_age`. Never by count: the folder
+    /// can be another server's.
     old: Option<Box<CaptureStore>>,
     /// Strings that must never reach disk (the bearer token).
     secrets: Vec<String>,
@@ -162,6 +166,12 @@ impl CaptureStore {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The default folder, when it is cleaned too and there is one.
+    pub fn old_dir(&self) -> Option<&Path> {
+        let old = self.old.as_ref().map(|o| o.dir());
+        old.filter(|d| d.is_dir())
     }
 
     pub fn audio_dir(&self) -> PathBuf {

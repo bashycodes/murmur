@@ -650,6 +650,13 @@ mod tests {
         assert!(c.validate().is_ok());
         let c = Config::from_toml("auth = \"none\"\n[debug]\nmax_files = 0\n").unwrap();
         assert!(c.validate().unwrap_err().contains("max_files"));
+        // The setting the admin wrote, not the one that defaults to it.
+        let relative = "auth = \"none\"\nstate_dir = \"state\"\n[debug]\ncapture = true\n";
+        let c = Config::from_toml(relative).unwrap();
+        assert_eq!(
+            c.validate().unwrap_err(),
+            "state_dir state must be absolute"
+        );
         assert!(
             Config::from_toml("[debug]\ncaptur = true\n").is_err(),
             "a misspelt key is an error, not a silent no-op"
