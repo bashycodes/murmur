@@ -34,6 +34,7 @@ import kotlin.concurrent.thread
 class ModelImportActivity : Activity() {
     private val app get() = MurmurApp.of(this)
     private var busy = false
+        set(v) { field = v; app.importingModel = v }
     private val llm get() = intent.getStringExtra(EXTRA_KIND) == KIND_LLM
     private val kind get() = if (llm) ModelFiles.Kind.LLM_GGUF else ModelFiles.Kind.ASR_GGML
     private fun dir() = if (llm) app.engine.llmDir() else app.engine.modelsDir()

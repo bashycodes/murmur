@@ -1224,16 +1224,16 @@ internal class DevUi(val activity: Activity) {
     }
 
     /** Peach callout (16 dp radius): an optional semibold [lead] sentence, then [text]. */
-    fun LinearLayout.callout(text: CharSequence, lead: String? = null): TextView {
-        val body: CharSequence = if (lead.isNullOrEmpty()) text else SpannableStringBuilder().apply {
-            append(lead)
-            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, lead.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append(" "); append(text)
-        }
-        return tv(body, TypeScale.SUB, t.onPeach).apply {
+    fun LinearLayout.callout(text: CharSequence, lead: String? = null): TextView =
+        tv(calloutText(text, lead), TypeScale.SUB, t.onPeach).apply {
             background = rounded(t.peach, 16)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }.also { addView(it, lp(top = 4, bottom = 8)) }
+
+    fun calloutText(text: CharSequence, lead: String?): CharSequence = if (lead.isNullOrEmpty()) text else SpannableStringBuilder().apply {
+        append(lead)
+        setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, lead.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append(" "); append(text)
     }
 
     /** Three-number stat card: serif numbers (EB Garamond 26 sp) over 13 sp grey units; one TalkBack stop per stat. */

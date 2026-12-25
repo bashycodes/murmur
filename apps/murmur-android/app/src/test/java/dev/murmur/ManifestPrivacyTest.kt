@@ -7,12 +7,13 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Unit-suite twin of the manifest gate (D17 §1.4, D123): the app declares INTERNET and no other
- * network permission; the main manifest actively strips the rest in case a dependency adds them.
+ * Unit-suite twin of the manifest gate (D17 §1.4, D123): the app declares INTERNET and
+ * ACCESS_NETWORK_STATE (is this mobile data, D233) and no other network permission; the main manifest actively strips the rest in case a dependency adds them.
  * Gradle runs unit tests with the module dir as working directory.
  */
 class ManifestPrivacyTest {
-    private val forbidden = listOf(
+    private val allowed = setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE")
+    private val network = listOf(
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.CHANGE_NETWORK_STATE",
@@ -27,13 +28,12 @@ class ManifestPrivacyTest {
 
     private val variant = BuildConfig.BUILD_TYPE
 
-    @Test fun mergedManifestHasOnlyInternet() {
+    @Test fun mergedManifestHasOnlyTheAllowedNetworkPermissions() {
         val cap = variant.replaceFirstChar { it.uppercase() }
         val merged = File("build/intermediates/merged_manifest/$variant/process${cap}MainManifest/AndroidManifest.xml")
         assertTrue("merged manifest missing at ${merged.absolutePath} (AGP layout changed?)", merged.isFile)
         val perms = permissions(merged.readText())
-        val allowed = setOf("android.permission.INTERNET")
-        for (p in forbidden - allowed) assertFalse("$p in merged $variant manifest", p in perms)
+        for (p in network - allowed) assertFalse("$p in merged $variant manifest", p in perms)
         for (p in allowed) assertTrue("$p expected in $variant", p in perms)
         assertTrue("RECORD_AUDIO expected", "android.permission.RECORD_AUDIO" in perms)
     }
@@ -51,10 +51,10 @@ class ManifestPrivacyTest {
         }
     }
 
-    @Test fun mainManifestAddsInternetAndStripsTheRest() {
+    @Test fun mainManifestAddsTheAllowedAndStripsTheRest() {
         val main = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(Regex("""android\.permission\.INTERNET"\s*/>""").containsMatchIn(main))
-        for (p in forbidden - "android.permission.INTERNET") {
+        for (p in allowed) assertTrue(p, Regex(Regex.escape(p) + """"\s*/>""").containsMatchIn(main))
+        for (p in network - allowed) {
             assertTrue(p, Regex(Regex.escape(p) + """"\s+tools:node="remove"""").containsMatchIn(main))
         }
         assertFalse(main.contains("usesCleartextTraffic=\"true\""))

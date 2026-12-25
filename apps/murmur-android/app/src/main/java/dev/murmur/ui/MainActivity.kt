@@ -1,7 +1,9 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,11 +20,13 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.AppVersion
+import dev.murmur.data.ModelPages
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.ShellPages
 import dev.murmur.data.ShellPages.Extra
 import dev.murmur.data.ShellPages.Tab
+import dev.murmur.server.AppUpdates
 import dev.murmur.service.MurmurService
 import kotlin.concurrent.thread
 
@@ -103,6 +107,7 @@ class MainActivity : Activity() {
         tab(current).onShow()
         shown = null
         refresh.run()
+        app.updates.opened(updateScreen)
         if (frame.drawerOpen) fillDrawer()
         // D181: once after the upgrade from 1.x (the page marks it seen).
         if (app.settings.whatsNewPending) SettingsActivity.open(this, SettingsPages.Page.WHATS_NEW)
@@ -111,6 +116,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         main.removeCallbacks(refresh)
+        app.updates.closed(updateScreen)
         tab(current).onHide()
         super.onPause()
     }
@@ -192,10 +198,45 @@ class MainActivity : Activity() {
                 app.dev.setupCleanupDismissed, app.dev.load(),
                 serverAi = app.engine.router()?.cleanupStatus()?.serverLlm == true,
                 phoneAi = ready?.llm is dev.murmur.data.EnginePlan.LlmStatus.Loaded,
-            )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, onDismiss = { app.dev.setupCleanupDismissed = true; updateNotices() }) {
+            )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, "Dismiss", { app.dev.setupCleanupDismissed = true; updateNotices() }) {
             EnginesActivity.open(this, dev.murmur.data.Functions.Engine.OWN_AI)
         }
+        val update = app.updates.view
+        if (update != AppUpdates.View.None) out += HomeTab.Notice(
+            update.lead, update.text, update.button, { app.updates.press() },
+            onClick = (update as? AppUpdates.View.Available)?.offer?.takeIf { it.notes.isNotEmpty() }?.let { o ->
+                { ui.confirm("Murmur ${o.version}", o.notes.joinToString("\n\n"), AppUpdates.UPDATE, onYes = { app.updates.update() }) }
+            },
+        )
         home.setNotices(out)
+    }
+
+    // ---- app updates (D233) ----
+
+    private val updateScreen = object : AppUpdates.Screen {
+        override fun updateChanged(v: AppUpdates.View) {
+            updateNotices()
+            if (v is AppUpdates.View.Failed || v is AppUpdates.View.NotAllowed || v is AppUpdates.View.Waiting) ui.announce("${v.lead} ${v.text}")
+        }
+
+        @Suppress("DEPRECATION")
+        override fun askToInstall() = try {
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null)), REQ_INSTALLS)
+        } catch (_: ActivityNotFoundException) {
+            startActivityForResult(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)), REQ_INSTALLS)
+        }
+
+        override fun askMobileData(version: String, bytes: Long, yes: () -> Unit) {
+            ui.confirm("Use mobile data?", "Murmur $version is a ${ModelPages.size(bytes)} download.", "Download", onYes = yes)
+        }
+
+        override fun startActivity(intent: Intent) = this@MainActivity.startActivity(intent)
+    }
+
+    @Deprecated("platform Activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_INSTALLS) app.updates.answered()
     }
 
     // ---- drawer ----
@@ -345,6 +386,7 @@ class MainActivity : Activity() {
     companion object {
         private const val STATE_TAB = "tab"
         private const val BUBBLE_CHECK_MS = 1_500L
+        private const val REQ_INSTALLS = 1
         const val EXTRA_TAB = "tab"
         const val EXTRA_BACK_TO_SETTINGS = "back_to_settings"
         private const val STATE_BACK_TO_SETTINGS = "back_to_settings"

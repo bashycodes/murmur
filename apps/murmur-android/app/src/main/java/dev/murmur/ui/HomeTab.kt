@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.TextView
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -37,10 +38,11 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     private val app get() = MurmurApp.of(activity)
     override val title = ShellPages.APP_NAME
 
-    /** A peach notice above the cards; tapping it runs [onClick]. With [onDismiss], a Dismiss chip under it. */
-    class Notice(val lead: String, val text: String, val onDismiss: (() -> Unit)? = null, val onClick: () -> Unit)
+    /** A peach notice above the cards; tapping it runs [onClick]. With [button], that chip under it runs [onButton]. */
+    class Notice(val lead: String, val text: String, val button: String? = null, val onButton: () -> Unit = {}, val onClick: (() -> Unit)?)
 
     private lateinit var notices: LinearLayout
+    private var shown: List<Pair<Notice, TextView>> = emptyList()
     private lateinit var list: LinearLayout
     private lateinit var searchBox: View
     private lateinit var search: EditText
@@ -80,13 +82,21 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     fun setNotices(items: List<Notice>): Unit = with(ui) {
         if (view == null) createView()
+        // Only a text changed (a download's percent): the views stay, and with them TalkBack's place.
+        if (items.isNotEmpty() && items.map { it.lead to it.button } == shown.map { (n, _) -> n.lead to n.button }) {
+            shown = items.zip(shown) { n, (old, tv) -> if (n.text != old.text) tv.text = calloutText(n.text, n.lead); n to tv }
+            return@with
+        }
         notices.removeAllViews()
-        for (n in items) notices.callout(n.text, n.lead.ifEmpty { null }).apply {
-            isClickable = true; isFocusable = true
-            minHeight = dp(48)
-            foreground = ripple(null, 16)
-            setOnClickListener { n.onClick() }
-        }.also { if (n.onDismiss != null) notices.chipRow(chip("Dismiss") { n.onDismiss.invoke() }.apply { contentDescription = "Dismiss: ${n.lead}" }) }
+        shown = items.mapIndexed { i, n ->
+            val tv = notices.callout(n.text, n.lead.ifEmpty { null }).apply {
+                isFocusable = true
+                minHeight = dp(48)
+                if (n.onClick != null) { foreground = ripple(null, 16); setOnClickListener { shown[i].first.onClick?.invoke() } }
+            }
+            if (n.button != null) notices.chipRow(chip(n.button) { shown[i].first.onButton() }.apply { contentDescription = "${n.button}: ${n.lead}" })
+            n to tv
+        }
     }
 
     /** [purge]: drop rows past retention first; skipped when only the search query changed. */
