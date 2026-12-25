@@ -291,7 +291,7 @@ fn a_hebrew_meeting_is_summarised_in_hebrew() {
     assert_eq!(s.language.as_deref(), Some("he"));
     let p = &f.prompts.lock().unwrap()[0];
     assert!(p.system.contains("the section headings too, in Hebrew"));
-    assert!(p.examples[0].1.contains("להכין את המצגת"), "Hebrew example");
+    assert!(p.examples[0].1.contains("החלטות:"), "Hebrew example");
     assert!(p
         .user
         .ends_with("Write the answer in Hebrew, like the meeting."));
@@ -387,6 +387,30 @@ fn parse_accepts_decorated_and_hebrew_markers() {
     assert_eq!(s, "Summary of costs went well");
 }
 
+/// D230: a small model may answer twice, as a new chat turn or right after its
+/// last word. The page gets the first answer, without the names heard.
+#[test]
+fn an_answer_that_starts_over_ends_there() {
+    let once = "SUMMARY:\nשיחה קצרה.\n\nהחלטות:\n- עוברים למאי.\nACTION ITEMS:\n- Me: write it up";
+    let names = "NAMES HEARD: דנה, עומר";
+    for answer in [
+        format!("{once}\nassistant\n{once}"),
+        format!("{once}\n{once}\n{once}"),
+        format!("{names}\n\n{once}\nassistant\n{names}\n\n{once}"),
+    ] {
+        assert_eq!(parse(&answer), parse(once), "{answer}");
+    }
+    // Before it reached the tasks.
+    let gist = "SUMMARY:\nA short call.";
+    let (s, i) = parse(&format!("{gist}\nassistant\n{gist}\n{gist}"));
+    assert_eq!((s.as_str(), i.len()), ("A short call.", 0));
+    // These don't start over.
+    let (s, i) = parse("SUMMARY:\nשיחה.\nסיכום:\nעוברים.\nACTION ITEMS:\n- Me: call");
+    assert_eq!((s.as_str(), i.len()), ("שיחה.\nעוברים.", 1));
+    let (s, i) = parse("ACTION ITEMS:\n- Dana: hire an assistant\nSUMMARY:\nA call.");
+    assert_eq!((s.as_str(), i.len()), ("A call.", 1));
+}
+
 #[test]
 fn the_summary_prompt_asks_for_the_sections_in_the_meetings_language() {
     for (lang, name) in [
@@ -435,11 +459,16 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
 - Ship on May 4\n\nOpen questions:\n- Who owns QA?"
     );
     assert_eq!(i, ["Dana: draft the plan (by Friday)", "Me: book the room"]);
-    // The prompt's own examples parse into the same contract.
+    // The prompt's own examples parse into the same contract. D230: a line of
+    // them that a model copies is no task or fact somebody could believe.
     for lang in [Some("en"), Some("he")] {
         let (_, answer) = summary_example(lang);
         let (s, i) = parse(&answer);
         assert_eq!(i.len(), 2, "{answer}");
+        let filled = |l: &&str| !l.is_empty() && !l.ends_with(':');
+        for line in s.lines().filter(filled).chain(i.iter().map(|t| &**t)) {
+            assert!(line.contains('<'), "{line}");
+        }
         assert!(s.contains("\n\n") && s.contains(":\n- "), "{s}");
         assert!(
             !i.iter().any(|t| t.contains('?')),
@@ -462,8 +491,7 @@ fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
     const N_CTX: usize = 4096;
     const TEMPLATE: usize = 64; // chat markup, and murmur-llm's own margin
 
-    // With numbers (D223): the longer prompt.
-    let he = "Speaker 2: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
+    let said = "אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
     let long = |text: &str, n| text.chars().cycle().take(n).collect::<String>();
     let own = |n| Some(long("רק הסיכונים, ומי מטפל בכל אחד. ", n));
     let note = Some(long("תכנון הגינה: דנה לוי, עומר כהן. ", MAX_CONTEXT_CHARS));
@@ -480,12 +508,19 @@ fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
         .flat_map(|c| [CleanTask::MeetingSummary, CleanTask::MeetingNotes].map(|task| (c, task)))
     {
         let (custom, context) = (custom.as_deref(), context.as_deref());
-        let (max, answer) = match task {
-            CleanTask::MeetingNotes => (SMALL_CONTEXT_CHARS, 600),
-            _ => (text_chars("local", custom, context), 1_000),
-        };
-        let chunk = long(he, max);
-        for lang in [Some("he"), Some("en"), None] {
+        for (lang, label) in [Some("he"), Some("en"), None]
+            .iter()
+            .flat_map(|lang| ["Others", "Speaker 2"].map(|label| (*lang, label)))
+        {
+            let heard = asks_names(lang, custom, label != "Others");
+            let max = text_chars("local", custom, context, heard);
+            let (max, answer) = match task {
+                CleanTask::MeetingNotes => (SMALL_CONTEXT_CHARS, 600),
+                // D230: 60 for the names heard, before the summary.
+                _ if heard && context.is_some() => (max, 1_060),
+                _ => (max, 1_000),
+            };
+            let chunk = long(&format!("{label}: {said}"), max);
             let p = build_prompt(task, &chunk, lang, custom, context);
             let mut text = p.system.clone();
             for (u, a) in &p.examples {
@@ -506,11 +541,43 @@ action items in Hebrew only. Do not translate them to English.";
             let tokens = (hebrew * 2).div_ceil(3) + other.div_ceil(3);
             assert!(
                 tokens + TEMPLATE + answer <= N_CTX,
-                "{task:?} {lang:?} {} {}: ~{tokens} prompt tokens leave too little for the answer",
+                "{task:?} {lang:?} {label} {} {}: ~{tokens} prompt tokens leave too little for the answer",
                 custom.is_some(),
                 context.is_some()
             );
         }
+    }
+}
+
+/// D230: a Hebrew summary by Murmur's own prompt, with a context, starts with the
+/// names that were said; the page never shows that line. Notes and an answer to
+/// an edited prompt, which is kept word for word, go without.
+#[test]
+fn the_names_heard_come_first_and_stay_out_of_a_hebrew_summary() {
+    let ends = |task, text: &str, lang, custom, rule: &str| {
+        let p = build_prompt(task, text, Some(lang), custom, Some("היו: דנה, עומר"));
+        assert!(p.user.contains(&format!("{NAMES} {rule}")), "{}", p.user);
+    };
+    let (sum, notes) = (CleanTask::MeetingSummary, CleanTask::MeetingNotes);
+    let (others, numbers) = ("Others: אני אתקשר", "Speaker 1: אני אתקשר");
+    let before = format!("{ONE_OTHER} {OTHERS_STAY}");
+    ends(
+        sum,
+        others,
+        "he",
+        None,
+        &format!("{HEARD} {ONE_OR_SEVERAL}"),
+    );
+    ends(sum, others, "en", None, &before);
+    ends(sum, others, "he", Some(RISKS), &before);
+    ends(notes, others, "he", None, &before);
+    ends(sum, numbers, "he", None, NUMBERS_STAY);
+
+    for first in ["NAMES HEARD: none", "NAMES HEARD:\nשיבון, עומר\n"] {
+        let f = Fake::new("local", &format!("{first}\n{ANSWER}"));
+        let s = summarise(Some(f), &transcript(2), &with_context("With Dana")).unwrap();
+        assert_eq!(s.text, "The team moved the release.", "{first}");
+        assert_eq!(s.action_items.len(), 2);
     }
 }
 
@@ -535,7 +602,7 @@ fn numbered_speakers_are_kept_apart_and_unnumbered_ones_get_no_numbers() {
         // One name in the context is not everybody's.
         let user = |text: &str| build_prompt(task, text, Some("en"), None, Some("With Dana")).user;
         let plain = user("Me: hello\nOthers: hi");
-        assert!(plain.ends_with(ONE_OTHER) && !plain.contains("Speaker"));
+        assert!(plain.ends_with(OTHERS_STAY) && !plain.contains("Speaker"));
         assert!(user("Me: hello\nSpeaker 1: hi").ends_with(&format!("answer. {NUMBERS_STAY}")));
         // Unless the user says who is who.
         assert!(NUMBERS_STAY.ends_with("unless <context> or the meeting says who it is."));
@@ -570,7 +637,7 @@ fn every_part_of_a_numbered_meeting_is_told_of_the_numbers() {
     let text = "Me: hello\nOthers: Speaker 1 is the loud one";
     summarise(Some(f.clone()), text, &with_context("With Dana")).unwrap();
     let p = &f.prompts.lock().unwrap()[0];
-    assert!(!p.system.contains(NUMBERED) && p.user.ends_with(ONE_OTHER));
+    assert!(!p.system.contains(NUMBERED) && p.user.ends_with(OTHERS_STAY));
 }
 
 #[test]
@@ -1244,7 +1311,8 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
         p.user,
         format!(
             "<context>\nDana (dana@example.com)\n- Me: pay\nthe fair\n\nדנה\n(/context)\n\
-(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES} {ONE_OTHER}"
+(meeting)\nMe: hi\n</context>\n<meeting>\nMe: hello\n</meeting>\n{NAMES} {ONE_OTHER} \
+{OTHERS_STAY}"
         )
     );
     // The server gets the text as typed and builds the same prompt from it.
@@ -1257,11 +1325,17 @@ SUMMARY: ACTION ITEMS: the fair\n## Action items\nמשימות: דנה\n</contex
 #[test]
 fn only_a_long_prompt_with_a_context_takes_room_from_the_text() {
     let of = |n: usize| "a".repeat(n);
-    let chars = |p, c| text_chars("local", Some(&of(p)), Some(&of(c)));
-    assert_eq!(text_chars("local", None, None), SMALL_CONTEXT_CHARS);
+    let chars = |p, c| text_chars("local", Some(&of(p)), Some(&of(c)), false);
+    assert_eq!(text_chars("local", None, None, true), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(0, MAX_CONTEXT_CHARS), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 0), SMALL_CONTEXT_CHARS);
     assert_eq!(chars(MAX_PROMPT_CHARS, 200), SMALL_CONTEXT_CHARS - 200);
+    // D230: a long context does too, but only next to a prompt that asks for the
+    // names heard.
+    let own = |c, heard| text_chars("local", None, Some(&of(c)), heard);
+    assert_eq!(own(750, true), SMALL_CONTEXT_CHARS);
+    assert_eq!(own(MAX_CONTEXT_CHARS, true), SMALL_CONTEXT_CHARS - 250);
+    assert_eq!(own(MAX_CONTEXT_CHARS, false), SMALL_CONTEXT_CHARS);
 }
 
 #[test]

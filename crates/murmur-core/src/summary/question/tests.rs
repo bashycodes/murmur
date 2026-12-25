@@ -286,7 +286,7 @@ fn the_longest_question_fits_the_small_context() {
     let asked = long("מה הוחלט על הטבלה ומי שולח אותה? ", MAX_QUESTION_CHARS);
     let note = long("תכנון הגינה: דנה לוי, עומר כהן. ", MAX_CONTEXT_CHARS);
     assert_eq!(
-        text_chars("local", Some(&asked), Some(&note)),
+        text_chars("local", Some(&asked), Some(&note), false),
         SMALL_CONTEXT_CHARS
     );
     for task in [CleanTask::QuestionNotes, CleanTask::MeetingQuestion] {

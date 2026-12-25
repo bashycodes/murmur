@@ -163,7 +163,7 @@ pub fn ask(
     let context = filled(opts.context.as_deref());
     let prompt =
         |task, text: &str| build_prompt(task, text, question, context, opts.numbered_speakers);
-    let max = text_chars(hop.engine(), Some(question), context);
+    let max = text_chars(hop.engine(), Some(question), context, false);
     let mut calls = 0u32;
     let mut text = condense(&hop, transcript, max, &mut calls, |part| {
         let (answer, _) = call(&hop, &prompt(CleanTask::QuestionNotes, part), opts)?;
