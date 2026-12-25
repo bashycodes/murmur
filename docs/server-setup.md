@@ -344,7 +344,7 @@ one tap downloads and checks it, and Android asks before it installs.
 
 ```sh
 docker run … -e MURMUR_UPDATES=/models/updates …
-docker exec murmur-server murmur-server check-config     # says the version, or what is wrong
+docker exec murmur-server murmur-server check-config     # says the version and for which apps, or what is wrong
 ```
 
 With Compose, set `MURMUR_UPDATES`. Without Docker, put
@@ -359,8 +359,8 @@ the environment). For the next release, copy the installer and the APK first and
   isn't right is skipped with one log line, and apps keep getting the last
   good release until the server restarts.
 * Apps look at start (Android: when Murmur is opened) and once a day. A server
-  that is away, too old, or refuses the key shows nothing; one that is away is
-  asked again each hour.
+  that is away, too old, or refuses the key shows nothing; one that is away or
+  answers with an error is asked again each hour.
 * **During a dictation or a meeting** the click downloads and then waits: it
   installs after the dictation, or when the meeting is recorded, transcribed
   and summarised and its plugins have run. Until then Cancel takes the click
@@ -368,11 +368,11 @@ the environment). For the next release, copy the installer and the APK first and
 * The installer shows its progress and asks nothing. Windows apps installed
   from the `.msi`, or copied by hand, don't look for updates.
 * **On a phone** the first tap opens Android's page for apps that may install
-  other apps; turn Murmur on there. On mobile data Murmur asks first and says
-  the size. It waits for a running dictation, call transcription or model
-  download, and Android's question opens only while Murmur's main screen is
-  open. An APK that wasn't installed is deleted when Murmur is opened a day
-  later.
+  other apps; turn Murmur on there. On mobile data or a limited Wi-Fi Murmur asks
+  first and says the size. It waits for a running dictation, call
+  transcription, model download or backup, and Android's question opens only
+  while Murmur's main screen is open. An APK that wasn't installed is deleted
+  after a day, when Murmur starts or is opened.
 * `murmur-server keys list` shows which version each key's app last had.
 * A release without an `update.json` can't be offered (`docs/versioning.md`
   §8).

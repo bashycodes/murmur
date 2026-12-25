@@ -233,7 +233,13 @@ And on one Android phone, as CI installs no APK over another:
 4. The menu's last line says Y. The history, the models, the server's key and
    the Accessibility service are still there, and the notice is gone.
 5. Once more with a later release: on mobile data (it asks first, with the
-   size), and with a dictation started after the tap (it waits).
+   size), with Wi-Fi turned off during the download (it stops and asks, then
+   goes on where it was), and with a dictation started after the tap (it
+   waits).
+6. When Android asks, press Home and tap Murmur's icon. The question is gone;
+   after about five seconds Murmur's Home says "Update is ready", and Update
+   brings the question back without a download. After a yes this must not show
+   before Murmur is replaced.
 
 A new key, because the old one was lost or got out: run the same command, set
 the secret again and release. Apps take only the key they were built with, so

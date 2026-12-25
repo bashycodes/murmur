@@ -383,13 +383,14 @@ keeps its `part`). The key never appears in a result.
 A newer APK from the set server (`murmur_remote::updates`, the Windows app's own code), on class
 **`dev.murmur.server.AppUpdateNative`** (`object` + `@JvmStatic external`), with cargo feature
 `library`. All three are **blocking** and never return null. A failure is the model library's
-`{"ok":false,"error":<kind>,"message":…}`, except that `message` is one line to show as it is. The
+`{"ok":false,"error":<kind>,"message":…}`, except that `message` is one line to show as it is and
+`detail` has the raw words for the log. The
 public key is built in; there is no argument for one, and without a key `nativeCheck` asks nobody.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
-| `nativeCheck(server: String, cache: String, current: String, fetch: Boolean): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;` | `Java_dev_murmur_server_AppUpdateNative_nativeCheck` | `fetch` = true: `GET /v1/updates`, and the answer is kept in the private file `cache`; false: only what is kept, no network. Either way it is verified now. `{"ok":true}` = nothing for this app; with `"update":{version,notes:[…],file:{name,size,sha256}}` = a signed release newer than `current` with an `android-arm64` file. `"refused":<why>` = there is a release, but not one of ours. A server that gave no answer is `ok:false`, with what was kept still in `update` |
-| `nativeDownload(server: String, file: String, dest: String, part: String, listener: Any?): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;` | `Java_dev_murmur_server_AppUpdateNative_nativeDownload` | `file` as `nativeCheck` gave it, into `dest` through `part`, with the resume, checks and `listener` of the library's `nativeDownload` |
+| `nativeCheck(server: String, cache: String, current: String, fetch: Boolean): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;` | `Java_dev_murmur_server_AppUpdateNative_nativeCheck` | `fetch` = true: `GET /v1/updates`, and the answer is kept in the private file `cache`; false: only what is kept, no network. Either way it is verified now. `{"ok":true}` = nothing for this app; with `"update":{version,notes:[…],file:{name,size,sha256}}` = a signed release newer than `current` with an `android-arm64` file. `"refused":<why>` = there is a release, but not one of ours. A server that gave no answer, or anything but one or a 404, is `ok:false`, with what was kept still in `update` |
+| `nativeDownload(server: String, file: String, dest: String, part: String, listener: Any?): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;` | `Java_dev_murmur_server_AppUpdateNative_nativeDownload` | `file` as `nativeCheck` gave it, into `dest` through `part`, with the resume, checks and `listener` of the library's `nativeDownload`; a cancelled one keeps `part` |
 | `nativeCopy(file: String, src: String, to: OutputStream): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/io/OutputStream;)Ljava/lang/String;` | `Java_dev_murmur_server_AppUpdateNative_nativeCopy` | Writes `src` to `to` (Android's install session) and hashes the same bytes. Anything but `{"ok":true}`: throw the session away |
 
 ## Threading: blocking vs non-blocking (review C2)
@@ -484,7 +485,8 @@ Android-specific notes for the Rust side:
   `dlopen("libmurmur_llm.so")` resolves to the already-loaded library (jniLibs aren't
   extracted to disk, so there is no path to pass). A missing plugin fails `load_models`;
   the shell then reloads ASR-only.
-- Network (D17/D18/D123): the APK has `INTERNET` and no other network permission
+- Network (D17/D18/D123/D233): the APK has `INTERNET`, and `ACCESS_NETWORK_STATE` to know mobile data
+  before an app update; no other network permission
   (`verify<BT>OnlyInternetPermission`); its library is built with `remote` and `cloud`.
 - Parakeet (`asr_backend:"parakeet"`): Kotlin sets `TMPDIR` to `cacheDir` before
   `nativeLoadModels` (hotword `bpe.vocab`); `libsherpa-onnx-c-api.so` + `libonnxruntime.so`

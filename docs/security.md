@@ -119,7 +119,7 @@ trusted with it. It only carries files.
 |---|---|
 | The server, or somebody on a plain `http://` network, offers their own installer | The manifest needs a signature by the release key, whose public half is built into the app. The version and notes on screen come from the manifest only after that check, and the file must have the size and SHA-256 in it. On Android the same Rust code checks (murmur-ffi), before Android sees anything |
 | The right manifest with another file | The hash of the download is checked, and again on the file about to run. On Windows the app holds that file open from the hash until Murmur exits, so nobody can write or replace it in between. On Android the bytes go into Android's own copy (a `PackageInstaller` session) while they are hashed, and that copy is thrown away if they are the wrong ones |
-| An APK for another kind of phone, or by somebody else | The manifest names each file's platform, and the app takes only `android-arm64`. Android itself refuses an APK that isn't signed like the installed one, but that isn't enough: the APKs carry a debug key that also signs builds from a developer's PC (D56) |
+| An APK for another kind of phone, or by somebody else | The manifest names each file's platform, and the app takes only `android-arm64`. Android itself refuses an APK that isn't signed like the installed one, but that proves nothing here: the APKs carry a debug key (D56), a repo secret that a workflow on any pushed branch can read, and it also signs builds from a developer's PC |
 | An old release with a known bug, offered again | Only a version newer than the running one is offered. A signature never expires, so an app that is far behind can still be offered a release that is not the newest |
 | Names that lead out of a folder | The server takes names only from the manifest, plain ones only, and follows no link out of the folder. The app doesn't use the server's names for its own files |
 | A test key in a real build | There is none: tests make a key as they run. Nothing but the source file can change the built-in key |
@@ -196,6 +196,8 @@ Repository, Settings → Code security:
 Repository, Settings → Rules (ruleset on `main`):
 
 - [ ] Block force pushes and deletion of `main`, and of `v*` tags.
+- [ ] Once anyone else gets write access: restrict who may create `v*` tags.
+      Such a tag is what reaches the release key (`docs/versioning.md` §8).
 - [ ] Require a pull request before merging, with the `repo-checks` status
       check passing, or restrict who can push, so nothing lands on
       `main` without the CI leak scan.
