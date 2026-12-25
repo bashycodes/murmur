@@ -1,7 +1,10 @@
 package dev.murmur.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
+import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.data.AppVersion
 import dev.murmur.data.SettingsPages
@@ -19,10 +22,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowToast
+import java.io.File
 
 /** App shell: bottom navigation, the drawer (stats, engines, links, extras, version) and Back. */
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +55,57 @@ class ShellUiTest {
         UiTestKit.assertTouchTargets(a, "shell")
     }
 
+    /** The shell at [qualifiers] and font [scale], drawn for the owner to build/reports/screens/shell/[name].png. */
+    private fun launchAt(qualifiers: String, scale: Float, name: String): MainActivity {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        RuntimeEnvironment.setFontScale(scale)
+        val a = launch()
+        // The test machine's notices (engine library path) stay out of the owner's screenshot.
+        (a.tab(Tab.HOME) as HomeTab).setNotices(emptyList()); idle()
+        val root = a.window.decorView
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        val out = File("build/reports/screens/shell").apply { mkdirs() }
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return a
+    }
+
+    private fun label(a: MainActivity, t: Tab) = walk(a.frame.navView(t)).filterIsInstance<TextView>().single()
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun tabNamesFitAtTheLargestFont() {
+        for (width in listOf(360, 320, 411)) for (dir in listOf("en-ldltr", "iw-ldrtl")) for (night in listOf("notnight", "night")) {
+            val what = "w$width-$dir-$night"
+            val a = launchAt("$dir-w${width}dp-h740dp-$night-xxhdpi", 2f, "$what-largest")
+            assertEquals(what, if (dir == "iw-ldrtl") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR, a.frame.nav.layoutDirection)
+            // Every name is picked once: the selected one is bolder, so wider.
+            for (picked in Tab.entries) {
+                a.frame.navView(picked).performClick(); idle()
+                for (t in Tab.entries) {
+                    val (l, item) = label(a, t) to a.frame.navView(t)
+                    val at = "$what, $picked picked: \"${l.text}\""
+                    assertEquals("$at on one line", 1, l.layout.lineCount)
+                    assertTrue("$at not cut sideways", l.layout.getLineWidth(0) <= l.width && l.left >= 0 && l.right <= item.width)
+                    assertTrue("$at not cut below: ${l.bottom} of ${item.height}", l.layout.height <= l.height && l.bottom <= item.height && item.bottom <= a.frame.nav.height)
+                    assertTrue("$at no smaller than at the normal font", l.textSize >= ui(a).dp(14))
+                }
+                assertEquals("$what: one size", 1, Tab.entries.map { label(a, it).textSize }.distinct().size)
+            }
+            UiTestKit.assertTouchTargets(a, what)
+        }
+    }
+
+    /** The design's bar: 76 dp high, 14 sp names. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun theBarKeepsItsSizeAtTheNormalFont() {
+        for (night in listOf("notnight", "night")) {
+            val a = launchAt("w360dp-h740dp-$night-xxhdpi", 1f, "w360-en-ldltr-$night-normal")
+            assertEquals(ui(a).dp(76), a.frame.nav.height)
+            for (t in Tab.entries) assertEquals(t.label, ui(a).dp(14).toFloat(), label(a, t).textSize)
+        }
+    }
+
+    private fun ui(a: MainActivity) = DevUi(a)
 
     @Test fun drawerShowsStatsEnginesLinksExtrasAndVersion() {
         val a = launch()

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -53,7 +54,7 @@ internal class LaunchTab(override val title: String, private val intent: () -> I
 
 /**
  * The shell's views (AndroidHome / AndroidNav / AndroidDrawer.dc.html): a 64 dp top bar, the tab
- * host, the 76 dp bottom navigation, and the drawer over a scrim. Pads itself by the system bars.
+ * host, the bottom navigation (76 dp, taller at a large font), and the drawer over a scrim. Pads itself by the system bars.
  */
 internal class ShellFrame(private val activity: Activity, private val ui: DevUi, private val onPick: (Tab) -> Unit) {
     private val t get() = ui.t
@@ -76,6 +77,18 @@ internal class ShellFrame(private val activity: Activity, private val ui: DevUi,
 
     private class NavItem(val view: LinearLayout, val pill: FrameLayout, val icon: android.widget.ImageView, val label: TextView)
 
+    /**
+     * One size for every tab name: 14 sp, or at a large font what lets the longest name (semibold, as when
+     * selected) fit its quarter of the screen. Never below 14 dp, the size at the normal font. TextView's own
+     * auto-size would give each name a size of its own and change it on selection.
+     */
+    private val navTextPx: Float = run {
+        val name = ui.tv("", 14f, weight = 600)
+        val room = activity.resources.displayMetrics.widthPixels / Tab.entries.size - dp(8)
+        val fits = name.textSize * room / Tab.entries.maxOf { name.paint.measureText(it.label) }
+        minOf(name.textSize, maxOf(fits, dp(14).toFloat()))
+    }
+
     init {
         root.setBackgroundColor(t.bg)
         main.addView(topBarBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
@@ -83,7 +96,7 @@ internal class ShellFrame(private val activity: Activity, private val ui: DevUi,
         nav.setPadding(0, dp(8), 0, dp(10))
         nav.setBackgroundColor(t.bg)
         nav.accessibilityPaneTitle = "Main"
-        for (tab in Tab.entries) nav.addView(navItem(tab), LinearLayout.LayoutParams(0, dp(58), 1f))
+        for (tab in Tab.entries) nav.addView(navItem(tab), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         main.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(main, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -129,13 +142,13 @@ internal class ShellFrame(private val activity: Activity, private val ui: DevUi,
         val pill = FrameLayout(activity).apply {
             addView(icon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         }
-        val label = ui.tv(tab.label, 14f, t.ink2, 500).apply { gravity = Gravity.CENTER; maxLines = 1 }
+        val label = ui.tv(tab.label, 14f, t.ink2, 500).apply { gravity = Gravity.CENTER; maxLines = 1; setTextSize(TypedValue.COMPLEX_UNIT_PX, navTextPx) }
         val item = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(pill, LinearLayout.LayoutParams(dp(64), dp(32)).apply { bottomMargin = dp(4) })
             addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            minimumHeight = dp(48)
+            minimumHeight = dp(58)
             isClickable = true; isFocusable = true
             background = ui.ripple(null, 24)
             contentDescription = tab.label
