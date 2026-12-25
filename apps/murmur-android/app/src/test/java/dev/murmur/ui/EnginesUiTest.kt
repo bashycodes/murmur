@@ -136,6 +136,50 @@ class EnginesUiTest {
         assertEquals("${EnginesActivity.OWN_AI}, Error: Failed: server not reachable", header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString())
     }
 
+    /** D228: after a restore the saved key is another server's: the check says so and asks that server nothing. */
+    @Test fun aServerTheSavedKeyIsNotForIsSaidNotAsked() {
+        val prev = LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install(); dev.murmur.data.FakeAndroidKeystore.install()
+        try {
+            app.cloudKeys.set(LiteLLM.ID, "sk-LEAKCHECK", "https://ai.example.com/v1")
+            val m = launch(Engine.OWN_AI).ownModels("https://old.example.com/v1", null)
+            assertEquals("Failed: " + dev.murmur.data.CloudPage.KEY_FOR_ANOTHER_ADDRESS, dev.murmur.data.CloudText.customModelsLine(m))
+        } finally { LiteLLM.check = prev; dev.murmur.data.FakeAndroidKeystore.remove() }
+    }
+
+    /** Leaves the Murmur server's page after [edit] with Back, or with Home, back and Home again: each saves twice. */
+    private fun leaves(edit: (android.app.Activity) -> Unit) = listOf<() -> android.app.Activity>(
+        { controller().also { c -> edit(c.get()); buttons(c.get()).first { it.contentDescription == "Back" }.performClick(); c.pause() }.get() },
+        { controller().also { c -> edit(c.get()); c.pause().resume().pause() }.get() },
+    )
+
+    /** D228: a restored backup named another Murmur server; with the old address typed back its key is back too. */
+    @Test fun theOldMurmurAddressTypedBackKeepsItsKey() {
+        dev.murmur.data.FakeAndroidKeystore.install()
+        try {
+            for (leave in leaves { field(it, "Host or IP").setText("murmur.example.com") }) {
+                app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
+                // What a restore does: the address only.
+                ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit().putString("server.host", "old.example.com").commit()
+                assertEquals("", field(launch(), "Token").text.toString())
+                val a = leave()
+                assertEquals("mk-LEAKCHECK", app.dev.load().token)
+                assertEquals("the form shows it", "mk-LEAKCHECK", field(a, "Token").text.toString())
+            }
+        } finally { dev.murmur.data.FakeAndroidKeystore.remove() }
+    }
+
+    @Test fun anEmptiedTokenFieldRemovesTheKey() {
+        dev.murmur.data.FakeAndroidKeystore.install()
+        try {
+            for (leave in leaves { field(it, "Token").setText("") }) {
+                app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
+                leave()
+                assertFalse(ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).contains("server.token_sealed"))
+            }
+        } finally { dev.murmur.data.FakeAndroidKeystore.remove() }
+    }
+
     /** D207: the list shows the quiet checks' results; "Checking…" only while nothing is known yet. */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun theListShowsQuietCheckResults() {

@@ -631,7 +631,8 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudKey(
     })
 }
 
-/// `nativeSetCloudKey` bound to a provider config (host + adapter).
+/// `nativeSetCloudKey` with the server the key was saved for (D228,
+/// `json_api::set_cloud_key_for`).
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudKeyFor(
     mut env: JNIEnv,

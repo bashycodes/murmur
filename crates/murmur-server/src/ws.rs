@@ -392,9 +392,10 @@ pub(crate) async fn run(
             }
             _ = key_check.tick() => {
                 if let (Some(store), Some(id)) = (&c.state.keys, &c.key) {
-                    // Busy: the last answer stands until the next tick.
-                    if let Some(active) = store.is_active(id) {
-                        c.revoked = !active;
+                    match store.is_active(id) {
+                        Some(active) => c.revoked = !active,
+                        // The last answer stands until then.
+                        None => key_check.reset_after(crate::keys::RECHECK_BUSY),
                     }
                 }
             }

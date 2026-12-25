@@ -223,6 +223,33 @@ async fn a_busy_key_store_holds_up_and_disconnects_nobody() {
     s.kill();
 }
 
+/// Connections opened together ask at the same moment and find each other in
+/// the store: none of them may miss its turn again and again.
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_opened_together_all_close_in_time() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = file_cfg(d.path());
+    c.max_connections_per_ip = 32;
+    c.max_connections = 32;
+    let s = start(c).await;
+    let (_, secret) = cli(d.path()).add("phone", false).unwrap();
+    let open = (0..32).map(|_| async {
+        let mut ws = connect(s.addr(), Some(&secret)).await.unwrap();
+        hello(&mut ws).await;
+        ws
+    });
+    let mut open = futures_util::future::join_all(open).await;
+    cli(d.path()).revoke("phone", false).unwrap();
+    after_the_check().await;
+    let mut late = 0;
+    for ws in &mut open {
+        let told = tokio::time::timeout(Duration::from_millis(50), recv(ws)).await;
+        late += usize::from(!matches!(told, Ok(Some(ServerMsg::Error(_)))));
+    }
+    assert_eq!(late, 0, "connections not told yet");
+    s.kill();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn usage_stats_update_per_dictation_and_survive_a_restart() {
     let d = tempfile::tempdir().unwrap();

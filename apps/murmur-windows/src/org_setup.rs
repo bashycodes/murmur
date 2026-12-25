@@ -137,22 +137,26 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
     let said = c.ai_line();
     if let Some(Ok(url)) = c.ai_server {
-        let a = murmur_router::cloud::custom_server_address(&url)?;
         if c.ai_key {
-            // Saved twice, so that no key is ever allowed at an address
-            // it isn't for, and one save that fails or a crash loses
-            // none: first the address with no key allowed there, then the
-            // key in place of the old one, then the yes for both.
-            let cc = &mut p.developer.cloud.custom_cleanup;
-            cc.base_url = a.url;
-            (cc.consent_host, cc.consent_at_ms) = Default::default();
-            (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
-            app.save(p)?;
-            credentials::store_custom_key(app.creds(), f.key.trim())?;
-            app.keys_changed();
-            p = app.prefs();
-            crate::openrouter::bind_custom_key(&mut p.developer, &url, now_ms)?;
+            crate::openrouter::save_custom_key(
+                p.developer.clone(),
+                &url,
+                now_ms,
+                |developer| {
+                    app.save(Prefs {
+                        developer,
+                        ..p.clone()
+                    })
+                },
+                |at| {
+                    credentials::store_custom_key(app.creds(), f.key.trim(), at)?;
+                    app.keys_changed();
+                    Ok(())
+                },
+            )?;
+            return Ok(said);
         } else {
+            let a = murmur_router::cloud::custom_server_address(&url)?;
             // The person's AI key, if any, stays bound to the host it was
             // typed for: at another one it is asked for, never sent (D121).
             let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;

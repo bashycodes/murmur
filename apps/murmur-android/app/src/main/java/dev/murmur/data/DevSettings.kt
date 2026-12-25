@@ -323,6 +323,13 @@ object HostRules {
 
     fun withoutScheme(host: String): String = host.trim().let { h -> scheme(h)?.let { h.substring(it.length) } ?: h }
 
+    /**
+     * D222's `same_server` (`org_connect.rs`): a key saved for [savedHost]:[savedPort] may go to [host]:[port]:
+     * the same name and port, also with `https://` added, not with it taken away.
+     */
+    fun sameServer(host: String, port: Int, savedHost: String, savedPort: Int): Boolean =
+        bare(withoutScheme(host)).equals(bare(withoutScheme(savedHost)), ignoreCase = true) && port == savedPort && (tls(host) || !tls(savedHost))
+
     /** A bare [host] as the Host field stores it: `wss://` in front when [tls] (IPv6 in brackets). */
     fun withTls(host: String, tls: Boolean): String = when {
         !tls || host.isBlank() || scheme(host) != null -> host

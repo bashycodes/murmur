@@ -257,6 +257,12 @@ impl CloudConfig {
         }
     }
 
+    /// The own AI server is set up, but without consent: the saved key is
+    /// another server's (D121), and this one gets nothing.
+    pub(crate) fn key_elsewhere(&self) -> bool {
+        !self.provider.is_openrouter() && self.cleanup_ready() && !self.cleanup_consent_ok()
+    }
+
     /// Model id the selected cleanup provider is asked for.
     pub fn cleanup_model(&self) -> &str {
         match self.provider {
@@ -607,6 +613,16 @@ pub fn custom_server_address(raw: &str) -> Result<CustomServerAddress, String> {
     let url = normalize_custom_base_url(raw)?;
     let host = parse_base_url(&url)?.host;
     Ok(CustomServerAddress { url, host })
+}
+
+/// Whether the key saved for the AI server at `from` may go to `to`: only to
+/// the same host (D121), and not from `https://` to plain `http://` (D222).
+pub fn key_may_go(from: &str, to: &str) -> bool {
+    let plain = |a: &CustomServerAddress| a.url.starts_with("http://");
+    match (custom_server_address(from), custom_server_address(to)) {
+        (Ok(from), Ok(to)) => from.host == to.host && (plain(&from) || !plain(&to)),
+        _ => false,
+    }
 }
 
 /// Request privacy, shared by both uses (D28 §2.6).
@@ -1343,6 +1359,19 @@ mod tests {
             ..c
         };
         assert!(!no_host.saved_key_allowed_for("http://10.0.0.5:4000"));
+    }
+
+    /// Android's twin, `LiteLLM.keyMayGo`, answers the same table.
+    #[test]
+    fn a_key_goes_only_to_the_server_it_was_saved_for() {
+        let t: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/rules/key_addresses.json")).unwrap();
+        for list in ["ai_server", "ai_server_canonical_host"] {
+            for row in t[list].as_array().unwrap() {
+                let [from, to] = [0, 1].map(|i| row[i].as_str().unwrap());
+                assert_eq!(key_may_go(from, to), row[2], "{row}");
+            }
+        }
     }
 
     #[test]

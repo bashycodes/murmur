@@ -613,13 +613,16 @@ struct Counted {
 
 impl Counted {
     /// The key was revoked since the download began (D227). Asked before
-    /// every chunk, looked up every [`crate::keys::RECHECK`].
+    /// every chunk, looked up every [`crate::keys::RECHECK`]; while the store
+    /// is busy, again at the next chunk.
     fn revoked(&mut self) -> bool {
         if self.checked.elapsed() < crate::keys::RECHECK {
             return false;
         }
-        self.checked = Instant::now();
         let active = self.key.as_ref().and_then(|(k, id)| k.is_active(id));
+        if active.is_some() {
+            self.checked = Instant::now();
+        }
         active == Some(false)
     }
 }

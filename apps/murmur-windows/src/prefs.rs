@@ -1480,7 +1480,7 @@ mod tests {
                 model: String::new(),
                 timeout_ms: 4000,
                 stt_model: None,
-                key_saved: false,
+                key_withheld: false,
             },
             5,
         )

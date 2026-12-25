@@ -31,6 +31,9 @@ object Backup {
     const val SECRETS_NOTE =
         "Keys, tokens and models aren't included."
 
+    /** Said after a restore; [missing] = [BackupIo.missingKeys]. */
+    fun restored(missing: List<String>) = if (missing.isEmpty()) "Restored." else "Restored. Enter again: ${Prose.list(missing)}."
+
     /** SharedPreferences file names, as the stores open them. */
     const val SETTINGS_PREFS = "murmur_settings"
     const val DEV_PREFS = DevStore.FILE

@@ -443,10 +443,10 @@ class SettingsActivity : Activity() {
     private fun restore(d: Backup.Data) {
         Toast.makeText(this, "Restoring…", Toast.LENGTH_SHORT).show()
         thread(name = "backup-restore") {
-            val r = runCatching { BackupIo(app).restore(d) }
+            val r = runCatching { BackupIo(app).run { restore(d); missingKeys() } }
             runOnUiThread {
                 if (r.isSuccess) {
-                    Toast.makeText(this, "Restored. Enter your API keys again if you use them.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, Backup.restored(r.getOrThrow()), Toast.LENGTH_LONG).show()
                     // The backup's theme (or the kept System of an older one) applies now, not at the next start.
                     ThemeMode.apply(this, app.settings.load().theme)
                     if (alive()) recreate()
