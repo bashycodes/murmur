@@ -2,7 +2,8 @@
 """Write a release's signed update.json (D232, docs/versioning.md §8).
 
     MURMUR_UPDATE_KEY="$(cat key.pem)" python3 -I tools/update-manifest.py \\
-        2.7.0 --out update.json windows-x64=Murmur_2.7.0_x64-setup_hybrid.exe
+        2.7.0 --out update.json windows-x64=Murmur_2.7.0_x64-setup_hybrid.exe \\
+        android-arm64=murmur-android-2.7.0-debug.apk
 
 The manifest has the version, its CHANGELOG section and each file's name, size
 and SHA-256; openssl signs its bytes with the Ed25519 private key in
