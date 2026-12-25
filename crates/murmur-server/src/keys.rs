@@ -22,7 +22,7 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
+//! [`KeyStore::is_ending`], [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
 //! [`KeyStore::revoke_signed_in`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
@@ -348,13 +348,18 @@ impl KeyStore {
         self.ending.write().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Wait until no change that ends a secret is being saved. Meanwhile
-    /// nobody can say whether that secret still works: accepted, it could be
-    /// one just revoked; refused, the change could still fail. Ask before
-    /// [`Self::authenticate`]. Takes no thread, as on a slow disk many new
-    /// connections may wait here for long.
+    /// Is a change that ends a secret being saved? Until it is, nobody can say
+    /// whether a key that works now still does: accepted, it could be one just
+    /// revoked; refused, the change could still fail. Ask before
+    /// [`Self::authenticate`], then wait ([`Self::settled`]) and look again.
+    pub fn is_ending(&self) -> bool {
+        matches!(self.ending.try_read(), Err(TryLockError::WouldBlock))
+    }
+
+    /// Wait until [`Self::is_ending`] says no. Takes no thread, as on a slow
+    /// disk many new connections may wait here for long.
     pub async fn settled(&self) {
-        while matches!(self.ending.try_read(), Err(TryLockError::WouldBlock)) {
+        while self.is_ending() {
             tokio::time::sleep(RECHECK_BUSY).await;
         }
     }
@@ -512,6 +517,9 @@ impl KeyStore {
         let secret = crate::config::gen_token();
         let hash = sha256_hex(&secret);
         let mut dropped = None;
+        // shortcut: a new device ends no secret, but only `keys.json` under its
+        // lock says which it is. Tell them apart when sign-ins on a very slow
+        // disk keep new connections waiting.
         let _ending = self.end_a_secret();
         let key = self.write_locked(|keys| {
             let mut active = keys.keys.iter_mut().filter(|k| k.active() && !k.admin);

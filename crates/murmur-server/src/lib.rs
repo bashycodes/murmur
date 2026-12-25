@@ -546,7 +546,8 @@ impl IntoResponse for Denied {
 /// is off, `Ok(Some(key))` for an active key, else why not. A peer locked
 /// out for failed attempts (D112) is refused before its key is compared.
 /// The key store compares hashes in constant time and re-reads
-/// `keys.json` when the CLI changed it.
+/// `keys.json` when the CLI changed it. While a revoke is being saved, a key
+/// that works waits for the outcome; nobody else does.
 pub(crate) async fn authorize(
     state: &AppState,
     peer: IpAddr,
@@ -555,28 +556,29 @@ pub(crate) async fn authorize(
     let Some(store) = &state.keys else {
         return Ok(None);
     };
-    // Before the throttle: guesses that waited here must not all be past it.
-    store.settled().await;
-    state.throttle.check(peer).map_err(Denied::Throttled)?;
     let got = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    let key = if got.is_empty() {
-        None
-    } else {
-        store.authenticate(got)
-    };
-    match key {
-        Some(key) => {
-            state.throttle.succeeded(peer);
-            Ok(Some(key))
-        }
-        None => {
+    loop {
+        state.throttle.check(peer).map_err(Denied::Throttled)?;
+        // Before the look at the key: a change saved in between is waited for.
+        let ending = store.is_ending();
+        let key = if got.is_empty() {
+            None
+        } else {
+            store.authenticate(got)
+        };
+        let Some(key) = key else {
             state.throttle.failed(peer);
-            Err(Denied::Unauthorized)
+            return Err(Denied::Unauthorized);
+        };
+        if !ending {
+            state.throttle.succeeded(peer);
+            return Ok(Some(key));
         }
+        store.settled().await;
     }
 }
 
