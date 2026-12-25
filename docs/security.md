@@ -118,16 +118,23 @@ it. It only carries files.
 | What could go wrong | What stops it |
 |---|---|
 | The server, or somebody on a plain `http://` network, offers their own installer | The manifest needs a signature by the release key, whose public half is built into the app. The version and notes on screen come from the manifest only after that check, and the installer must have the size and SHA-256 in it |
-| The right manifest with another file | The hash of the download is checked, and again on the file about to run. The app holds that file open while it hashes and starts it, so Windows lets nobody write or replace it in between |
-| An old release with a known bug, offered again | Only a version newer than the running one is offered |
+| The right manifest with another file | The hash of the download is checked, and again on the file about to run. The app holds that file open from the hash until Murmur exits, so Windows lets nobody write or replace it in between |
+| An old release with a known bug, offered again | Only a version newer than the running one is offered. A signature never expires, so an app that is far behind can still be offered a release that is not the newest |
 | Names that lead out of a folder | The server takes names only from the manifest, plain ones only, and follows no link out of the folder. The app doesn't use the server's names for its own files |
 | A test key in a real build | There is none: tests make a key as they run. Nothing but the source file can change the built-in key |
-| The release key leaks from CI | It is a secret only the release job's signing step gets, on a tag. See `docs/versioning.md` §8 for a new key |
+| The release key leaks from CI | It is a secret of the GitHub environment `release`, which lets in only `v*` tags, and only the signing job names that environment: the build never has it, and a workflow on another branch can't ask for it. Whoever may push a `v*` tag still can. See `docs/versioning.md` §8 for the environment and for a new key |
+| The release key has leaked | Nothing in the app. Whoever has it can make apps run their file from a Murmur server, or from the network in between when the address is plain `http://` |
 
 The server doesn't check the signature, so a wrong file shows only in the
 app: nothing is offered, or the click fails. A check sends what fetching the
-model list sends: the key, the address and the app's version. Nothing says
-whether somebody updated.
+model list sends: the key, the address and the app's version. So the admin
+can see which version each key's app last had and how much it downloaded
+(`murmur-server keys list`).
+
+The signature means "our CI built this file from the release's tag". It
+doesn't vouch for what went into the build. The Windows workflow therefore
+pins what it runs: actions by commit, the Tauri CLI by version, and the
+programs it downloads by hash.
 
 What it doesn't cover: another program of the same Windows user, which could
 change Murmur itself just as well. The server can hold a release back, and

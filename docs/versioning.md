@@ -166,10 +166,13 @@ release proves itself with a signature, not with where it came from:
 * The public key is `crates/murmur-remote/update-key.pem`, built into the app.
   No setting, variable or build option names another one. Tests make their own
   keys as they run; the repo has none.
-* On a release tag `windows-build.yml` runs `tools/update-manifest.py`, which
-  signs with the secret `MURMUR_UPDATE_KEY` and attaches `update.json` to the
-  release. Without the secret the release goes on and the log says so in one
-  line. A secret that isn't the other half of the built-in key fails the step.
+* On a release tag the job `sign` of `windows-build.yml` runs
+  `tools/update-manifest.py`, which signs with the secret `MURMUR_UPDATE_KEY`,
+  and attaches `update.json` to the release. The secret belongs to the GitHub
+  environment `release`, not to the repo: a workflow on any pushed branch can
+  read a repo secret. Without the secret or the environment the release goes on
+  and the log says so in one line. A secret that isn't the other half of the
+  built-in key fails that job, after the installers are up.
 
 **The key doesn't exist yet**, so app updates are off: no check, no message.
 To turn them on, once, on a machine you trust, in the repo's folder:
@@ -180,28 +183,36 @@ openssl genpkey -algorithm ed25519 -out ~/murmur-update.key && openssl pkey -in 
 
 Then:
 
-1. `gh secret set MURMUR_UPDATE_KEY < ~/murmur-update.key`
+1. Make the environment, open to `v*` tags only, and then its secret:
+
+```sh
+gh api -X PUT 'repos/{owner}/{repo}/environments/release' -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/release/deployment-branch-policies' -f 'name=v*' -f type=tag
+gh secret set MURMUR_UPDATE_KEY --env release < ~/murmur-update.key
+```
+
 2. Commit `crates/murmur-remote/update-key.pem` (the public half).
 3. Keep `~/murmur-update.key` somewhere safe and offline, and delete it here.
+   Nothing below needs it.
 
-The first release built with the key can't be offered to older apps, which
+The first release built with the key, X, can't be offered to older apps, which
 have no key: install that one by hand. Later ones come by themselves.
 
-Before relying on it, try one update on a Windows PC, as no CI job runs the
-installer:
+Each Windows CI build installs its own installer over a running Murmur, with
+the flags the app uses, and checks that the data stays and that Murmur starts
+again. CI has no server, no key and no person in it, so try the next release,
+Y, on one Windows PC before you offer it to everybody. Don't sign a test build
+with the real key for this: its signature would never expire.
 
-1. Make two builds with the key in, X and a newer Y, and sign Y's installer:
-   `MURMUR_UPDATE_KEY="$(cat ~/murmur-update.key)" python3 -I
-   tools/update-manifest.py Y --out update.json windows-x64=<Y's installer>`
-   (Y needs a CHANGELOG section). Two releases do as well.
-2. Install X, change a setting, dictate once, save an AI key.
-3. Put Y's installer and `update.json` in the server's folder, start X, and
-   click Update during a dictation. The card says "Installs after your
-   dictation", then the installer's progress shows, and Murmur opens as Y.
-4. The setting, the history, the models and the AI key are still there, and
+1. Install X, change a setting, dictate once, save an AI key.
+2. Put Y's installer and then its `update.json` in the server's folder, start
+   X, and click Update during a dictation. The card says "Installs after your
+   dictation", then the installer's progress shows, and Murmur starts as Y.
+3. The setting, the history, the models and the AI key are still there, and
    Windows lists one Murmur under Installed apps.
 
-A new key, because the old one was lost or got out: run the same command and
-release. Apps take only the key they were built with, so everybody installs
-that release by hand once. If the key got out, do it at once: whoever has it
-and a place on a Murmur server can make apps run their file.
+A new key, because the old one was lost or got out: run the same command, set
+the secret again and release. Apps take only the key they were built with, so
+everybody installs that release by hand once. If the key got out, do it at
+once: whoever has it can make apps run their file from a Murmur server, or
+from the network in between when the address is plain `http://`.

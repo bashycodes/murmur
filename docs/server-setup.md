@@ -332,7 +332,7 @@ file.
 People's Windows apps can update themselves from your server, without
 internet (D232). You copy a release into a folder; the app then shows "Update
 available" with the version and what it adds. One click downloads it, checks
-it, installs it and opens Murmur again.
+it, installs it and starts Murmur again.
 
 1. From the release on GitHub take `update.json` and
    `Murmur_X.Y.Z_x64-setup_hybrid.exe`, and put both in one folder, e.g.
@@ -346,7 +346,8 @@ docker exec murmur-server murmur-server check-config     # says the version, or 
 
 With Compose, set `MURMUR_UPDATES`. Without Docker, put
 `updates = "/srv/murmur-updates"` at the top of `config.toml` (it wins over
-the environment). For the next release, copy the new files over; no restart.
+the environment). For the next release, copy the new installer first and
+`update.json` last, so that nobody is offered half a release; no restart.
 
 * **Who checks what.** The server checks only the form: `update.json` can be
   read, and each file it names is there with the right size. It doesn't check
@@ -358,10 +359,12 @@ the environment). For the next release, copy the new files over; no restart.
   refuses the key shows nothing; one that is away is asked again each hour.
 * **During a dictation or a meeting** the click downloads and then waits: it
   installs after the dictation, or when the meeting is recorded, transcribed
-  and summarised. Settings, history, models and saved keys stay.
+  and summarised and its plugins have run. Until then Cancel takes the click
+  back. Settings, history, models and saved keys stay.
 * The installer shows its progress and asks nothing. Windows apps installed
   from the `.msi`, or copied by hand, don't look for updates. Android doesn't
   yet either.
+* `murmur-server keys list` shows which version each key's app last had.
 * A release without an `update.json` can't be offered (`docs/versioning.md`
   §8).
 
