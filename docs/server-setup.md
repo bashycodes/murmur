@@ -143,7 +143,10 @@ over the environment).
   key does. One that lists its models to anybody (Ollama, OpenRouter) can't
   be used: sign-in then refuses everyone, and the log says why.
 * A plain `http://` address works only if the AI server is on this machine,
-  your LAN or your VPN. Over the internet it must be `https://`.
+  your LAN or your VPN. Over the internet use `https://`. If yours can't have
+  it, `ai_sign_in_plain_http = true` (`MURMUR_AI_SIGN_IN_PLAIN_HTTP=1`) allows
+  `http://` there too. Others on the way can then read people's AI keys, or
+  answer for the AI server and let anyone in; the log and `check-config` say so.
 * People's AI keys travel to murmur-server, so set up `[tls]`
   ([server-advanced.md](server-advanced.md) §5) or use a VPN.
 
@@ -257,10 +260,12 @@ Murmur server → *Organization*.
   address it asks before it sends the key). If its certificate isn't one that
   devices already trust, the app asks for its fingerprint, so give that out too.
 * The AI server's address comes from `ai_url`, and people's devices call it
-  directly, so the app shows its name. It doesn't use a plain `http://` one on
-  the internet, nor one like `http://localhost:4000`, which only works on the
-  server itself; the page then says so. An AI key someone saved for another AI
-  server isn't sent to yours: they type the one for yours.
+  directly, so the app shows its name. Before it uses a plain `http://` one on
+  the internet it asks each person, as their key and text then travel
+  unencrypted; *Cancel* leaves their app as it was. It doesn't use one like
+  `http://localhost:4000`, which only works on the server itself; the page then
+  says so. An AI key someone saved for another AI server isn't sent to yours:
+  they type the one for yours.
 * The setup is applied once. A later edit reaches new people, and those who
   set up again or press *Reset to organization defaults*; nobody else's
   settings change. An entry you removed from the file stays as it is in their

@@ -292,7 +292,8 @@ and costs nothing.
   and then the person's key again. A bad key stops at the first call.
 * At most 30 sign-ins a minute from everybody together, and 8 s for each one's
   check, looking up the AI server's name included. Redirects are not followed,
-  and no proxy is used. An `https://` AI server with a private certificate
+  and no proxy is used. A plain `http://` AI server on the internet needs
+  `ai_sign_in_plain_http = true` (D234). An `https://` one with a private certificate
   authority: add it to the system's store, or point `SSL_CERT_FILE` at a file
   with your authorities.
 * The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
