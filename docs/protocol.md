@@ -123,8 +123,10 @@ additive core fields need no protocol change. The server never sets
   builds the prompt (`murmur_core::summary::question::build_prompt`); question,
   text and context are data in it. The answer is plain text in the question's
   language. The server lists `"meeting_question"` in `hello_ok.features` next
-  to `"clean"`; an older one would clean the text, so clients send a question
-  only to a server that lists it (fixture `client_clean_question.json`).
+  to `"clean"`; an older one can't read these tasks and answers `bad_request`
+  ("bad message"; one from before D53 ignores `task` and would clean the
+  text), so clients send a question only to a server that lists it (fixture
+  `client_clean_question.json`).
 * Translation (D90): `task: "translate"` with `target_language` (ISO 639-1,
   e.g. `"en"`) and `language` = the spoken language when known. The server
   builds `murmur_core::translate::build_prompt` (clean and translate in one
