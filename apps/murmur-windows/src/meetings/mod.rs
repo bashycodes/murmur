@@ -1253,8 +1253,9 @@ impl Meetings {
     /// Stop the question being answered, if there is one: at once for the
     /// page, though its engine may still be loading.
     pub fn cancel_question(&self) {
-        cancel_job(&self.inner.question_job, None);
-        self.inner.question_job.lock().unwrap().take();
+        if let Some((_, cancel)) = self.inner.question_job.lock().unwrap().take() {
+            cancel.store(true, Ordering::SeqCst);
+        }
         self.inner.notify();
     }
 
