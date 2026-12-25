@@ -106,6 +106,32 @@ code,
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* Update card (sidebar, D232): the Engines card's look, not a button itself. */
+.lw-update,
+.lw-update:hover {
+  cursor: default;
+  border-color: var(--border);
+  background: var(--card);
+}
+.lw-update-version {
+  font: 550 14px/20px var(--font-sans);
+}
+.lw-update .lw-update-notes {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-align: left;
+  font: 400 12px/16px var(--font-sans);
+  color: var(--foreground-tertiary);
+}
+.lw-update .lw-update-notes:hover {
+  color: var(--foreground);
+}
+.lw-update [hidden] {
+  display: none;
+}
 .lw-dot {
   flex: none;
   background: var(--toggle-border);

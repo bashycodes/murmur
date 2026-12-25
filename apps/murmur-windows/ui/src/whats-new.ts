@@ -53,6 +53,8 @@ function item(text: string): HTMLElement {
 }
 
 let newestVersion: string | undefined;
+/** The installed app's own notes. */
+let own: Release[] = [];
 
 /** Title by the installed version; otherwise the notes name their own. */
 function showTitle(): void {
@@ -81,7 +83,7 @@ export const whatsNew = {
     document.body.append(html(MARKUP));
     const d = $<HTMLDialogElement>("whats_new");
     $<HTMLButtonElement>("whats_new_ok").addEventListener("click", () => d.close());
-    invoke<Release[]>("whats_new_notes").then(render, (e) => console.error("whats_new_notes failed", e));
+    invoke<Release[]>("whats_new_notes").then((r) => render((own = r)), (e) => console.error("whats_new_notes failed", e));
     // Got it or Esc: seen, never shown by itself again. Only the flag is
     // written (the backend), never the page's whole cached prefs.
     d.addEventListener("close", () => {
@@ -97,11 +99,12 @@ export const whatsNew = {
     });
   },
 
-  show(): void {
+  /** The app's own notes, or those of `update` (D232). */
+  show(update?: Release): void {
     const d = $<HTMLDialogElement>("whats_new");
+    render(update ? [update] : own);
     // The 2.0 upgrade line only over the upgrade's own showing.
     $<HTMLElement>("whats_new_upgrade").hidden = !prefsStore.get()?.whats_new_2;
-    showTitle();
     if (!d.open) d.showModal();
   },
 };

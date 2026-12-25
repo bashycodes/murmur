@@ -111,6 +111,8 @@ fn main() {
             "whisper_backend",
             "whats_new_seen",
             "whats_new_notes",
+            "update_state",
+            "update_install",
             "model_download_start",
             "model_import_start",
             "model_folder_scan",

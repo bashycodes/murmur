@@ -45,6 +45,8 @@
     "allow-whisper-backend",
     "allow-whats-new-seen",
     "allow-whats-new-notes",
+    "allow-update-state",
+    "allow-update-install",
     "allow-model-download-start",
     "allow-model-import-start",
     "allow-model-folder-scan",

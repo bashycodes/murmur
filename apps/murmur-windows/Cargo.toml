@@ -177,5 +177,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
 murmur-cloud = { path = "../../crates/murmur-cloud", features = ["mock-server"] }
 # tests/org_setup.rs reads what the server logs.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+# tests/updates.rs signs releases with a key made for the test. Already in the
+# build through rustls.
+ring = "0.17"
 # tests/local_api.rs: a blocking WebSocket client for /v1/realtime.
 tungstenite = "0.29"

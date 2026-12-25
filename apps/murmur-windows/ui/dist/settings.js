@@ -47,6 +47,7 @@ import { settingsServerPage } from "./pages/settings/server.js";
 import { settingsSpeechPage } from "./pages/settings/speech.js";
 import { settingsShortcutsPage } from "./pages/settings/shortcuts.js";
 import { stylePage } from "./pages/style.js";
+import { updateCard } from "./update-card.js";
 import { whatsNew } from "./whats-new.js";
 followSystemTheme();
 const PAGES = [
@@ -347,6 +348,7 @@ router.onNavigate((id, prev) => {
 // run it again. Finishing reloads every page's state from the backend.
 onboarding.init(load);
 whatsNew.init();
+void updateCard.init();
 document.addEventListener("click", (e) => {
     const run = e.target.closest("[data-run-setup]");
     if (!run)
