@@ -989,27 +989,52 @@ fn an_unencrypted_public_address_waits_for_its_own_yes() {
     assert_eq!(to("http://203.0.113.5"), code::CONNECT_FAILED);
 }
 
-/// An address the key must not go to is said, not left out silently.
+/// D234: a public `http://` AI server is asked about, and until the yes to
+/// this very address the app is as it was.
 #[test]
-fn a_public_ai_address_without_tls_is_not_used_and_said() {
+fn a_public_ai_address_without_tls_is_asked_about() {
     let (_d, server, pc) = dirs();
     let mut s = Server::start(&server, "ai_url = \"http://203.0.113.5:4000\"");
     let pc = Pc::new(pc);
-    let said = pc.connect(&s.form(ADMIN)).unwrap();
-    assert!(said.contains("no https://"), "{said}");
-    let ai = |pc: &Pc| pc.prefs().developer.cloud.custom_cleanup;
-    assert_eq!(ai(&pc).base_url, "");
+    let asks = |f: &ConnectForm, ai: &str| {
+        let e = pc.connect(f).unwrap_err();
+        assert_eq!((e.code.as_str(), e.text.as_str()), ("ai_plaintext", ai));
+    };
+    let yes = |ai: &str| ConnectForm {
+        ai_plain_ok: ai.into(),
+        ..s.form(ADMIN)
+    };
+    let ai = "http://203.0.113.5:4000/v1";
+    let was = serde_json::to_value(pc.prefs()).unwrap();
+    asks(&s.form(ADMIN), ai);
+    asks(&yes("http://203.0.113.5:4001/v1"), ai);
+    assert_eq!(serde_json::to_value(pc.prefs()).unwrap(), was);
+    assert_eq!(pc.creds.keys.targets().len(), 0, "no key is saved");
 
-    // Nor does a key typed for https:// go to the same host without it.
+    let said = pc.connect(&yes(ai)).unwrap();
+    assert_eq!(said, "AI server: 203.0.113.5, unencrypted");
+    let saved_ai = |pc: &Pc| pc.prefs().developer.cloud.custom_cleanup;
+    assert_eq!(saved_ai(&pc).base_url, ai);
+    // The app's own AI server now: no question, until the address changes.
+    assert_eq!(pc.connect(&s.form("")).unwrap(), said);
+    s.down();
+    s.configure("ai_url = \"http://203.0.113.5:4001\"");
+    s.up();
+    asks(&s.form(""), "http://203.0.113.5:4001/v1");
+    assert_eq!(saved_ai(&pc).base_url, ai);
+}
+
+#[test]
+fn a_key_typed_for_https_does_not_follow_to_http() {
+    let (_d, server, pc) = dirs();
+    let s = Server::start(&server, "ai_url = \"http://10.0.0.5:4000\"");
+    let pc = Pc::new(pc);
     let mine = "https://10.0.0.5";
     pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
     credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", mine).unwrap();
-    s.down();
-    s.configure("ai_url = \"http://10.0.0.5:4000\"");
-    s.up();
-    let said = pc.connect(&s.form("")).unwrap();
+    let said = pc.connect(&s.form(ADMIN)).unwrap();
     assert_eq!(said, "AI server: 10.0.0.5, unencrypted");
-    let cc = ai(&pc);
+    let cc = pc.prefs().developer.cloud.custom_cleanup;
     assert_eq!(cc.base_url, "http://10.0.0.5:4000/v1");
     assert!(!cc.saved_key_allowed_for(&cc.base_url));
 }

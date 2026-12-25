@@ -117,6 +117,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
     let mut saved = crate::router_adapter::server_config(&dev, &dev.token())?;
     // Also the pin of a plain address, which has no use for it there.
     saved.tls_pin_sha256 = Some(dev.server.tls_pin_sha256.clone()).filter(|p| !p.is_empty());
+    let saved_ai = dev.cloud.custom_cleanup.base_url.clone();
     let to = DevSettings {
         server: server.clone(),
         ..dev
@@ -128,7 +129,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
         name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         client: &client_name(),
     };
-    let c = org_connect::sign_in(f, &mut to, &saved, me)?;
+    let c = org_connect::sign_in(f, &mut to, &saved, &saved_ai, me)?;
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.

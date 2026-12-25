@@ -15,7 +15,7 @@ set it up: `docs/server-setup.md`.
 | Flooding the AI server | The same 30 a minute, at most 3 calls each, all within 8 s, looking up its name included. At most 30 checks run at once, so name lookups that hang can't pile up. A bad key costs one call; a locked out address and a malformed request cost none |
 | An AI server that accepts any key | Every sign-in checks that a made-up key is refused, between two checks of the real one. Nothing is remembered, because a server can start accepting any key later. Several copies behind one address can still get past this, see below |
 | A hostile or broken AI server | Redirects are not followed, so a key goes to the configured address only. The answer's body is never read and nothing from it is logged or passed on. An AI server that is down is not a failed sign-in, so it locks nobody out |
-| Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
+| Listening in | Plain `http://` to the AI server only on this machine, the LAN or a VPN; the addresses checked are the ones connected to. The admin can allow it on the internet too (`ai_sign_in_plain_http`, off by default, D234): AI keys then travel there unencrypted, which the log and `check-config` say. To murmur-server the rules are as for every key (D111): plain is allowed, and the log warns at startup when there is no `[tls]` |
 | Leaking a Murmur key to the AI server | People type either key in one field (D222), so this route gets Murmur keys too. One of this server's own, active or revoked, is refused before the AI server is asked. An active one is no guess and doesn't count towards the lockout |
 | Guessing Murmur keys here | A guess goes to the AI server and counts when that refuses it. While the AI server is down it doesn't count, but it still takes one of the 30 turns a minute. With none left all keys get the same answer, a good Murmur key too |
 | Leaking the AI key | It is in the request body and in the `Authorization` header to the AI server, never in an address. It is not stored, logged or repeated in an answer, also not when the request can't be read |
@@ -28,8 +28,12 @@ mistyped address first has to answer like a murmur-server, without the key. A
 certificate that isn't trusted stops everything before that. A plain `http://`
 connection to a public address (D111) sends nothing until the person clicks
 *Connect anyway*, a yes for that address alone; the addresses checked are the
-ones connected to. The AI server's address comes from the Murmur server: a
-plain `http://` one on the internet isn't used. A saved AI key goes, with text
+ones connected to. The AI server's address comes from the Murmur server, after
+signing in: a plain `http://` one on the internet is a second question, and the
+app sends that server nothing and changes no setting or key until the yes to
+that address (D234). The Murmur server can't give the yes, but it checks an AI
+key with the AI server before the question, unencrypted if its admin set
+`ai_sign_in_plain_http`. A saved AI key goes, with text
 or audio, only to the host it was typed for, and doesn't follow that host from
 `https://` to `http://`. Nor does a saved Murmur key. A stranger who runs a
 murmur-server at the mistyped address still gets the key.
@@ -74,8 +78,9 @@ Known limits:
   the proxy's, and one on the same machine is never locked out (D112). Then,
   or with `max_failures = 0`, only the 30 a minute limits guessing. Tries sent
   at the same moment may pass the 10 before the lockout starts.
-- Whoever knows a device's random id and has a working AI key can replace that
-  device's key.
+- Whoever knows the id a device signs in with and has a working AI key can
+  replace that device's key. The id is another one for each address, so a server
+  someone typed by mistake learns none that works here (D234).
 
 ## Plugins from the server (D224)
 

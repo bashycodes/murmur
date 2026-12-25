@@ -10,10 +10,10 @@ default = []
 # wss:// with rustls (the roots this device trusts via murmur-tls, D162, or a
 # pinned leaf cert).
 # With `library` also app updates (D232), whose signature ring checks.
-tls = ["dep:tokio-rustls", "dep:rustls", "dep:murmur-tls", "dep:sha2", "dep:ring", "dep:base64"]
+tls = ["dep:tokio-rustls", "dep:rustls", "dep:murmur-tls", "dep:ring", "dep:base64"]
 # Model library client (D40/D41): `GET /v1/models` + resumable, verified
 # downloads over HTTP/1.1 on the same port, TLS pin and key as dictation.
-library = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:sha2"]
+library = ["dep:hyper", "dep:hyper-util", "dep:http-body-util"]
 
 [dependencies]
 murmur-core = { path = "../murmur-core", default-features = false }
@@ -27,7 +27,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 murmur-tls = { path = "../murmur-tls", optional = true }
-sha2 = { version = "0.10", optional = true }
+sha2 = "0.10"
 # rustls' own crypto; here for the Ed25519 signature of an app update.
 ring = { version = "0.17", optional = true, default-features = false }
 base64 = { version = "0.22", optional = true }

@@ -34,6 +34,7 @@ class OrgSetupActivity : Activity() {
     private lateinit var fingerprint: DevUi.FieldRow
     private lateinit var go: Button
     private lateinit var anyway: Button
+    private lateinit var cancel: Button
     private lateinit var stop: Button
     private lateinit var status: DevUi.Result
     /** The model to download: its size, and that it can use mobile data (D41). */
@@ -43,6 +44,9 @@ class OrgSetupActivity : Activity() {
     private lateinit var todo: LinearLayout
     /** The person agreed that what is saved is replaced, by the address and key that stood in the fields then. */
     private var agreed = false
+    /** The public addresses the person said yes to without encryption: the server's, and the AI server's, which the server names after signing in. */
+    private var plainOk = ""
+    private var aiPlainOk = ""
     /** The fields as they were last read or filled; null while the page fills them. */
     private var typed: List<String>? = null
     private val reset get() = intent.getBooleanExtra(EXTRA_RESET, false)
@@ -56,6 +60,8 @@ class OrgSetupActivity : Activity() {
         if (b == null) org.open(reset)
         else org.restore(Step.entries.getOrElse(b.getInt(STEP)) { Step.CONNECT }, b.getBoolean(AGAIN), b.getString(SERVER).orEmpty())
         agreed = b?.getBoolean(AGREED) ?: false
+        plainOk = b?.getString(PLAIN_OK).orEmpty()
+        aiPlainOk = b?.getString(AI_PLAIN_OK).orEmpty()
         render()
         fill {
             address.text = b?.getString(ADDRESS) ?: org.view()?.address.orEmpty()
@@ -83,6 +89,8 @@ class OrgSetupActivity : Activity() {
         outState.putString(ADDRESS, address.text)
         outState.putString(FINGERPRINT, fingerprint.text)
         outState.putBoolean(AGREED, agreed)
+        outState.putString(PLAIN_OK, plainOk)
+        outState.putString(AI_PLAIN_OK, aiPlainOk)
         outState.putInt(STEP, org.step.ordinal)
         outState.putBoolean(AGAIN, org.again)
         outState.putString(SERVER, org.at)
@@ -96,7 +104,7 @@ class OrgSetupActivity : Activity() {
         val was = typed ?: return
         val now = fields().map { it.text }
         typed = now
-        if (now.take(2) != was.take(2)) agreed = false
+        if (now.take(2) != was.take(2)) { agreed = false; aiPlainOk = "" }
         if (now != was && (org.step != Step.CONNECT || org.error != null)) org.startOver()
         showPlain()
     }
@@ -119,7 +127,11 @@ class OrgSetupActivity : Activity() {
             // Saved by this page itself, not by view ids, which differ after the app was ended.
             for (f in fields()) f.edit.isSaveEnabled = false
             go = action("Connect", DevUi.Style.PRIMARY, ::next)
-            anyway = action("Connect anyway") { connect(plainOk = address.text) }
+            anyway = action("Connect anyway") {
+                org.error?.let { if (it.code == OrgSetup.AI_PLAINTEXT) aiPlainOk = it.message else plainOk = address.text.trim() }
+                connect()
+            }
+            cancel = action("Cancel", onClick = ::finish)
             status = result()
             size = result()
             progress = progress(0f)
@@ -133,6 +145,7 @@ class OrgSetupActivity : Activity() {
 
     private fun refresh() {
         val e = org.error
+        val asks = e?.code == OrgSetup.PLAINTEXT || e?.code == OrgSetup.AI_PLAINTEXT
         val at = org.step
         if (at != Step.CONNECT && key.text.isNotEmpty()) fill { key.text = "" }
         val o = org.offer
@@ -142,7 +155,7 @@ class OrgSetupActivity : Activity() {
             at == Step.DONE -> "Finish"
             e?.code == OrgSetup.NO_SETUP -> "Close"
             o != null -> if (o.left < o.plan.bytes) "Resume" else "Download"
-            e != null && e.code != OrgSetup.PLAINTEXT -> "Try again"
+            e != null && !asks -> "Try again"
             at == Step.CONNECT -> "Connect"
             else -> "Continue"
         }
@@ -151,13 +164,15 @@ class OrgSetupActivity : Activity() {
         for (f in fields()) f.edit.isEnabled = !org.busy
         show(fingerprint.edit.parent as View, fingerprint.text.isNotEmpty() || e?.code == AdminCode.CERT_UNTRUSTED || e?.code == AdminCode.CERT_MISMATCH)
         showPlain()
-        show(anyway, e?.code == OrgSetup.PLAINTEXT)
+        show(anyway, asks)
+        show(cancel, asks)
         show(progress.view, job != null)
         show(stop, job != null)
         if (job != null) progress.set(if (job.total > 0) job.done.toFloat() / job.total else 0f, ServerModelPages.progress(job.title, job.done, job.total))
         when {
             org.busy -> status.show("")
-            e != null -> status.show(e.message, if (e.code == OrgSetup.PLAINTEXT) Tone.WARN else Tone.BAD)
+            e?.code == OrgSetup.AI_PLAINTEXT -> status.show("AI server ${e.message} isn't encrypted: others could read your key and text.", Tone.WARN)
+            e != null -> status.show(e.message, if (asks) Tone.WARN else Tone.BAD)
             at == Step.DONE -> status.show("Setup is done.", Tone.OK)
             else -> status.show("")
         }
@@ -206,16 +221,16 @@ class OrgSetupActivity : Activity() {
         }
     }
 
-    private fun connect(plainOk: String = "") {
+    private fun connect() {
         if ((org.replaces || reset) && !agreed) {
             val keys = if (key.text.isBlank()) "" else "\n\nYour saved AI key and Murmur key too; an admin key for this server stays."
             ui.confirm(
                 "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
-                onYes = { agreed = true; connect(plainOk) }, onNo = { if (reset && key.text.isBlank()) finish() },
+                onYes = { agreed = true; connect() }, onNo = { if (reset && key.text.isBlank()) finish() },
             )
             return
         }
-        org.run(OrgSetup.Form(address.text.trim(), key.text, fingerprint.text, plainOk.trim()))
+        org.run(OrgSetup.Form(address.text.trim(), key.text, fingerprint.text, plainOk, aiPlainOk))
     }
 
     companion object {
@@ -226,6 +241,8 @@ class OrgSetupActivity : Activity() {
         private const val ADDRESS = "address"
         private const val FINGERPRINT = "fingerprint"
         private const val AGREED = "agreed"
+        private const val PLAIN_OK = "plain_ok"
+        private const val AI_PLAIN_OK = "ai_plain_ok"
         private const val STEP = "step"
         private const val AGAIN = "again"
         private const val SERVER = "server"

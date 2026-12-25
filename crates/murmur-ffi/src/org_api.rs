@@ -42,9 +42,11 @@ enum Call {
     },
     /// Step 1. `to` = the split address, checked by the app's own rules.
     Connect {
-        form: ConnectForm,
+        form: Box<ConnectForm>,
         to: ServerConfig,
         saved: ServerConfig,
+        /// The address of the app's AI server; empty = none.
+        saved_ai: String,
         state: PathBuf,
         new_id: String,
         name: String,
@@ -122,6 +124,7 @@ fn run(c: Call) -> Result<Value, Failure> {
             mut form,
             mut to,
             saved,
+            saved_ai,
             state,
             new_id,
             name,
@@ -132,7 +135,7 @@ fn run(c: Call) -> Result<Value, Failure> {
                 name,
                 client: &admin_api::client_name(),
             };
-            let c = sign_in(&form, &mut to, &saved, me);
+            let c = sign_in(&form, &mut to, &saved, &saved_ai, me);
             admin_api::wipe(&mut form.key);
             let c = c?;
             Ok(json!({

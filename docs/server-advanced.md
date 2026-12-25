@@ -292,13 +292,18 @@ and costs nothing.
   and then the person's key again. A bad key stops at the first call.
 * At most 30 sign-ins a minute from everybody together, and 8 s for each one's
   check, looking up the AI server's name included. Redirects are not followed,
-  and no proxy is used. An `https://` AI server with a private certificate
+  and no proxy is used. A plain `http://` AI server on the internet needs
+  `ai_sign_in_plain_http = true` (D234). An `https://` one with a private certificate
   authority: add it to the system's store, or point `SSL_CERT_FILE` at a file
   with your authorities.
 * The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
   admin key. Signing in again on the same device keeps the key's name, id and
   usage and replaces its secret; the old secret stops working. A reinstalled
-  app is a new device, so its old key stays until you revoke it. The server
+  app is a new device, and so is one that signs in at another address of the
+  server, such as its name instead of its IP address (D234): the old key stays
+  until you revoke it. Someone who signs in for the first time and then cancels leaves a key, too.
+  In `keys list`, *last connected* of such a key stays at that day; revoke it by
+  its id (`keys revoke k-…`) or under *Users & keys*. The server
   keeps at most 1000 of these keys, revoked ones included: the one revoked
   longest ago makes room, and with none revoked nobody new can sign in. One
   person with a working AI key can make up 1000 devices in about half an hour;

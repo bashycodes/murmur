@@ -177,6 +177,117 @@ async fn off_is_404_and_so_is_a_server_without_an_ai_address() {
     assert_eq!(ai.count(), 0);
 }
 
+/// [`ai`]'s address as one that isn't this machine, the LAN or a VPN to the
+/// server, and still arrives here: on Linux 0.0.0.0 is this machine.
+#[cfg(target_os = "linux")]
+fn not_local(ai: &MockServer) -> String {
+    ai.url("").replace("127.0.0.1", "0.0.0.0")
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_public_http_ai_server_gets_keys_only_when_the_admin_allows_it() {
+    let ai = ai();
+    for allowed in [None, Some(false)] {
+        let s = start(Config {
+            ai_sign_in_plain_http: allowed,
+            ..cfg(not_local(&ai))
+        })
+        .await;
+        assert_eq!(
+            sign_in(&s, GOOD, 1).await.err(),
+            refused(503, code::SIGN_IN_UNAVAILABLE)
+        );
+        s.kill();
+    }
+    assert_eq!(ai.count(), 0);
+    let s = start(Config {
+        ai_sign_in_plain_http: Some(true),
+        ..cfg(not_local(&ai))
+    })
+    .await;
+    let k = sign_in(&s, GOOD, 1).await.unwrap();
+    assert_eq!(get(&s, "/v1/whoami", &k.secret).await, 200);
+    assert_eq!(
+        sign_in(&s, BAD, 2).await.err(),
+        refused(401, code::UNAUTHORIZED)
+    );
+    s.kill();
+}
+
+/// The binary's start-up log and `check-config`, with the setting from the
+/// environment as in a container.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_is_said_that_the_ai_keys_travel_unencrypted() {
+    let d = tempfile::tempdir().unwrap();
+    let conf = d.path().join("config.toml");
+    let (token, state) = (d.path().join("token"), d.path().join("state"));
+    std::fs::write(&token, TOKEN).unwrap();
+    let ai = ai();
+    let said = |url: &str, on: &str| {
+        std::fs::write(
+            &conf,
+            format!(
+                "bind = [\"127.0.0.1:0\"]\ntoken_file = {token:?}\nstate_dir = {state:?}\nai_url = {url:?}\nai_sign_in = true\n[model]\nasr_engine = {{ mock = {{ text = \"x\" }} }}\n[library]\ndir = {:?}\n",
+                d.path().join("models")
+            ),
+        )
+        .unwrap();
+        let env = ("MURMUR_AI_SIGN_IN_PLAIN_HTTP", on);
+        let out = run(&conf, &["check-config"])
+            .env(env.0, env.1)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "never a failure: {out:?}");
+        let check = String::from_utf8(out.stdout).unwrap();
+        let line = |all: &str, what: &str| all.lines().find(|l| l.contains(what)).map(String::from);
+
+        let log = d.path().join("log");
+        let mut child = run(&conf, &[])
+            .env(env.0, env.1)
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .unwrap();
+        let t0 = Instant::now();
+        let start = loop {
+            let log = std::fs::read_to_string(&log).unwrap();
+            // The whole line is there once the next one or its end is.
+            if let Some(l) = line(&log, "AI key sign-in: on").filter(|_| log.ends_with('\n')) {
+                break l;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(20), "{log}");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        (line(&check, "AI key sign-in:").unwrap(), start)
+    };
+    const SAYS: &str = "people's AI keys travel to it unencrypted (ai_sign_in_plain_http)";
+    let (check, start) = said(&not_local(&ai), "1");
+    assert!(
+        check.contains("refused a made-up one (HTTP 401)") && check.contains(SAYS),
+        "{check}"
+    );
+    assert!(start.contains(SAYS) && start.contains("WARN"), "{start}");
+    let (check, start) = said(&not_local(&ai), "");
+    for l in [&check, &start] {
+        assert!(l.contains("it can't work: ai_url is plain http://"), "{l}");
+        assert!(
+            l.contains("allow it with ai_sign_in_plain_http") && !l.contains(SAYS),
+            "{l}"
+        );
+    }
+    // https:// and an address on this machine without the setting: as before.
+    for (url, on) in [("https://127.0.0.1:1", "1"), (&*ai.url(""), "")] {
+        let (check, start) = said(url, on);
+        assert!(
+            !check.contains("encrypted") && !start.contains("encrypted"),
+            "{check} {start}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ai_server_that_accepts_any_key_signs_nobody_in() {
     let any = MockServer::fixed(reply(true));

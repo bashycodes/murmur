@@ -22,10 +22,10 @@ export interface OrgState {
 export interface OrgView {
   /** The one main button. */
   next: string;
-  /** Back, or Stop while the speech model comes in. */
+  /** Back; Cancel on a question; Stop while the speech model comes in. */
   back: string;
   backOff: boolean;
-  /** "Connect anyway", beside the main button: the address is public and not encrypted. */
+  /** "Connect anyway", beside the main button: the server's or the AI server's address is public and not encrypted. */
   anyway: boolean;
   /** The certificate fingerprint is asked for only when it is the way on. */
   fingerprint: boolean;
@@ -41,6 +41,7 @@ export function asFailure(e: unknown): OrgFailure {
 
 export function orgView(s: OrgState): OrgView {
   const code = s.failed?.code ?? "";
+  const asks = code === "plaintext" || code === "ai_plaintext";
   const started = s.step > 0 || s.running || !!s.failed;
   const mark = (i: number): string | null => {
     if (!started || (i === 2 && s.step > 1 && !s.model)) return null;
@@ -57,9 +58,9 @@ export function orgView(s: OrgState): OrgView {
   else if (s.failed) next = "Try again";
   return {
     next,
-    back: s.running && s.step === 2 ? "Stop" : "Back",
+    back: s.running && s.step === 2 ? "Stop" : asks ? "Cancel" : "Back",
     backOff: s.running && s.step < 2,
-    anyway: code === "plaintext",
+    anyway: asks,
     fingerprint: code === "cert_untrusted" || code === "cert_mismatch",
     marks: [0, 1, 2].map(mark),
   };
@@ -75,7 +76,9 @@ export function isError(f: OrgFailure): boolean {
   return !["folder", "no_setup", "cancelled"].includes(f.code);
 }
 
-/** The line for a failure; a folder is named before it is opened. */
+/** The line for a failure; a folder or an AI server is named before the yes to it. */
 export function failureLine(f: OrgFailure): string {
-  return f.code === "folder" ? `The speech model is in ${f.text}. Open it only if you know this folder.` : f.text;
+  if (f.code === "folder") return `The speech model is in ${f.text}. Open it only if you know this folder.`;
+  if (f.code === "ai_plaintext") return `AI server ${f.text} isn't encrypted: others could read your key and text.`;
+  return f.text;
 }

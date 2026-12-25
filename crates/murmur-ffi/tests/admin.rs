@@ -233,7 +233,7 @@ fn org_connect_swaps_the_ai_key() {
     let ask = |key: &str, id: &str| {
         let r = org_api::call(
             &serde_json::json!({
-                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")),
+                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": "",
                 "state": d.path().join(format!("{id}.json")), "new_id": id,
                 "name": "Test Phone", "form": {"address": "x", "key": key},
             })
@@ -280,7 +280,7 @@ fn org_calls_set_a_phone_up() {
     let id = |n: u8| format!("synthetic-device-id-000{n}");
     let connect = |key: &str, saved: &str, n: u8| {
         call(j!({
-            "do": "connect", "to": cfg(""), "saved": cfg(saved), "state": state, "new_id": id(n),
+            "do": "connect", "to": cfg(""), "saved": cfg(saved), "saved_ai": "", "state": state, "new_id": id(n),
             "name": "Test Phone", "form": {"address": "x", "key": key},
         }))
     };
@@ -374,6 +374,34 @@ fn org_calls_set_a_phone_up() {
         let r = org_api::call(bad);
         assert_eq!(json(&r)["code"], "bad_request");
         assert!(!r.contains("LEAKCHECK"), "{r}");
+    }
+}
+
+/// D234 through the JSON layer: the question about a public `http://` AI
+/// server, its yes, and the app's own AI server, which isn't asked about.
+#[test]
+fn org_connect_asks_about_an_unencrypted_ai_server() {
+    use serde_json::json as j;
+    let d = tempfile::tempdir().unwrap();
+    let ai = "http://203.0.113.5:4000/v1";
+    let s = InProcessServer::start_with(|c| c.ai_url = Some(ai.into()));
+    let connect = |yes: &str, saved_ai: &str| {
+        let r = j!({
+            "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": saved_ai,
+            "state": d.path().join("organization.json"), "new_id": "synthetic-device-id-0001",
+            "name": "Test Phone", "form": {"address": "x", "key": TOKEN, "ai_plain_ok": yes},
+        });
+        json(&org_api::call(&r.to_string()))
+    };
+    for (yes, saved_ai) in [
+        ("", ""),
+        ("http://203.0.113.5:4001/v1", "https://203.0.113.5:4000/v1"),
+    ] {
+        let r = connect(yes, saved_ai);
+        assert_eq!((&r["code"], &r["message"]), (&j!("ai_plaintext"), &j!(ai)));
+    }
+    for (yes, saved_ai) in [(ai, ""), ("", ai)] {
+        assert_eq!(connect(yes, saved_ai)["value"]["ai_url"], ai);
     }
 }
 

@@ -76,6 +76,7 @@ ubuntu tar czf /b/murmur_data.tgz -C /data .`); the models are your folder.
 | `MURMUR_TTS` | `supertonic-3-int8` | the Read aloud voice folder (`[tts] path`, D137), or `none`. The default is downloaded on first start (139 MB, SHA-pinned) when `/models` is writable. With a read-only `/models`, fetch it on the host: `MURMUR_MODELS_DIR=<models folder> tools/fetch-models.sh --supertonic` |
 | `MURMUR_AI_URL` | none | `ai_url`: an AI server the apps offer for AI cleanup (D121, see `docs/server-setup.md` §"Recommend an AI server") |
 | `MURMUR_AI_SIGN_IN` | off | `ai_sign_in`: `1` lets people sign in with their own key for `MURMUR_AI_URL` (D220, see `docs/server-setup.md` §"Sign in with an AI key") |
+| `MURMUR_AI_SIGN_IN_PLAIN_HTTP` | off | `ai_sign_in_plain_http`: `1` lets that sign-in use an `http://` AI server on the internet too; people's AI keys then travel to it unencrypted, before the app can ask them (D234) |
 | `MURMUR_ORG_SETUP` | none | `org_setup`: the path in the container of the organization setup file, e.g. `/models/org-setup.toml` (D214, see `docs/server-setup.md` §"Hand new apps their settings") |
 | `MURMUR_PLUGINS` | none | `plugins`: the path in the container of the plugins file, e.g. `/models/plugins.json` (D224, see `docs/server-setup.md` §"Offer plugins") |
 | `MURMUR_UPDATES` | none | `updates`: the path in the container of the folder with a release's `update.json`, installer and APK, e.g. `/models/updates` (D232, D233, see `docs/server-setup.md` §"Offer app updates") |

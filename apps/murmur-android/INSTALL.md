@@ -377,7 +377,8 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 ## 5b. Server mode
 
 Given a server address and a key by an organization? Home → **Set up with my organization** does all
-of this and gets the speech model (D225). By hand:
+of this and gets the speech model (D225). It asks first when the server or its AI server is on the
+internet without encryption (D234): *Cancel* leaves the app as it was. By hand:
 
 1. On the server box: run `murmur-server` (see `docs/protocol.md` / `crates/murmur-server`), bound
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to

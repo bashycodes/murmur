@@ -117,6 +117,11 @@ pub struct Config {
     /// ([`crate::sign_in`]). Env `MURMUR_AI_SIGN_IN` when the config doesn't
     /// say; unset = off.
     pub ai_sign_in: Option<bool>,
+    /// D234: [`Self::ai_sign_in`] also works when `ai_url` is plain `http://`
+    /// at a public address, and people's AI keys then travel there
+    /// unencrypted, before their app can ask them about it. Env `MURMUR_AI_SIGN_IN_PLAIN_HTTP` when the config doesn't
+    /// say; unset = off.
+    pub ai_sign_in_plain_http: Option<bool>,
     /// `[tts]`: the Read aloud voice model (D137); unset = none.
     pub tts: crate::tts::TtsConfig,
 }
@@ -155,6 +160,7 @@ impl Default for Config {
             plugins: None,
             updates: None,
             ai_sign_in: None,
+            ai_sign_in_plain_http: None,
             tts: Default::default(),
         }
     }
@@ -204,16 +210,18 @@ impl Config {
         }
     }
 
-    /// `ai_sign_in` when the config doesn't say: the `MURMUR_AI_SIGN_IN`
-    /// variable (D220). Anything but a clear yes is off.
-    pub fn apply_ai_sign_in_env(&mut self, env: Option<String>) {
-        let yes = |v: &String| {
+    /// `ai_sign_in` and `ai_sign_in_plain_http` when the config doesn't say:
+    /// the `MURMUR_AI_SIGN_IN` (D220) and `MURMUR_AI_SIGN_IN_PLAIN_HTTP`
+    /// (D234) variables. Anything but a clear yes is off.
+    pub fn apply_ai_sign_in_env(&mut self, sign_in: Option<String>, plain_http: Option<String>) {
+        let yes = |v: String| {
             let v = v.trim();
             ["1", "true", "yes", "on"]
                 .iter()
                 .any(|y| v.eq_ignore_ascii_case(y))
         };
-        self.ai_sign_in = self.ai_sign_in.or(env.as_ref().map(yes));
+        self.ai_sign_in = self.ai_sign_in.or(sign_in.map(yes));
+        self.ai_sign_in_plain_http = self.ai_sign_in_plain_http.or(plain_http.map(yes));
     }
 
     /// `[model] whisper_lib` when the config sets none: `whisper_lib_env`
@@ -540,7 +548,8 @@ mod tests {
     fn ai_sign_in_is_off_unless_the_config_or_the_env_says_yes() {
         let with = |toml: &str, env: Option<&str>| {
             let mut c = Config::from_toml(toml).unwrap();
-            c.apply_ai_sign_in_env(env.map(String::from));
+            c.apply_ai_sign_in_env(env.map(String::from), None);
+            assert_ne!(c.ai_sign_in_plain_http, Some(true), "a setting of its own");
             c.ai_sign_in == Some(true)
         };
         for (env, on) in [
@@ -555,6 +564,20 @@ mod tests {
             assert!(with("ai_sign_in = true\n", env), "the config wins");
             assert!(!with("ai_sign_in = false\n", env), "the config wins");
         }
+    }
+
+    #[test]
+    fn plain_http_sign_in_is_off_unless_the_config_or_the_env_says_yes() {
+        let with = |toml: &str, env: Option<&str>| {
+            let mut c = Config::from_toml(toml).unwrap();
+            c.apply_ai_sign_in_env(None, env.map(String::from));
+            assert_ne!(c.ai_sign_in, Some(true), "a setting of its own");
+            c.ai_sign_in_plain_http == Some(true)
+        };
+        assert!(!with("", None) && !with("", Some("")) && !with("", Some("0")));
+        assert!(with("", Some("1")));
+        assert!(with("ai_sign_in_plain_http = true\n", Some("0")));
+        assert!(!with("ai_sign_in_plain_http = false\n", Some("1")));
     }
 
     #[test]

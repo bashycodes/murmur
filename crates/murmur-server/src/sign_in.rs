@@ -81,12 +81,16 @@ fn in_time<T: Send + 'static>(
 }
 
 const TOO_SLOW: &str = "the AI server did not answer in time";
+/// With `ai_sign_in_plain_http` and an `http://` address.
+const UNENCRYPTED: &str = "people's AI keys travel to it unencrypted (ai_sign_in_plain_http)";
 
 /// The AI server that checks the keys, and the limits on asking it.
 pub struct AiSignIn {
     /// `{ai_url}/models`.
     url: String,
     base: BaseUrl,
+    /// `ai_sign_in_plain_http`: a public address over plain `http://` too.
+    plain_http: bool,
     /// Failed sign-ins alone. They count in the server's own throttle too
     /// (D112), but there a good Murmur key wipes them, so anyone who has one
     /// could guess AI keys forever.
@@ -113,6 +117,7 @@ impl AiSignIn {
         Ok(Some(Arc::new(Self {
             base: parse_base_url(&root).map_err(|e| format!("ai_url: {e}"))?,
             url: format!("{root}/models"),
+            plain_http: cfg.ai_sign_in_plain_http == Some(true),
             throttle: AuthThrottle::new(cfg.auth_throttle.clone()),
             window: Mutex::new((Instant::now(), 0)),
             running: Arc::new(Semaphore::new(MAX_PER_WINDOW as usize)),
@@ -124,9 +129,15 @@ impl AiSignIn {
         &self.base.host
     }
 
-    /// Plain `http://` goes only to this machine, the LAN or a VPN: on the
-    /// way through the internet anyone could read the keys, or say yes to
-    /// their own. The addresses checked here are the ones connected to.
+    /// The admin allowed plain `http://` to any address (D234) and uses it.
+    fn unencrypted(&self) -> bool {
+        self.plain_http && !self.base.https
+    }
+
+    /// Plain `http://` goes only to this machine, the LAN or a VPN, unless the
+    /// admin said otherwise: on the way through the internet anyone could read
+    /// the keys, or say yes to their own. The addresses checked here are the
+    /// ones connected to.
     fn client(&self) -> Result<reqwest::blocking::Client, Refused> {
         let mut b = murmur_tls::reqwest_builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -134,17 +145,17 @@ impl AiSignIn {
             .no_proxy();
         if !self.base.https {
             let host = self.host();
-            let local: Vec<SocketAddr> = (host, self.base.port.unwrap_or(80))
+            let at: Vec<SocketAddr> = (host, self.base.port.unwrap_or(80))
                 .to_socket_addrs()
                 .map_err(|_| Refused::AiServer("the AI server's name does not resolve".into()))?
-                .filter(|a| net::classify(a.ip()).is_local())
+                .filter(|a| self.plain_http || net::classify(a.ip()).is_local())
                 .collect();
-            if local.is_empty() {
+            if at.is_empty() {
                 return Err(Refused::Unsafe(
-                    "ai_url is plain http:// to a public address: use https://".into(),
+                    "ai_url is plain http:// to a public address: use https://, or allow it with ai_sign_in_plain_http".into(),
                 ));
             }
-            b = b.resolve_to_addrs(host, &local);
+            b = b.resolve_to_addrs(host, &at);
         }
         b.build()
             .map_err(|_| Refused::AiServer("could not set up the connection".into()))
@@ -155,12 +166,15 @@ impl AiSignIn {
     pub(crate) fn log_start(self: &Arc<Self>) {
         let s = self.clone();
         // The name lookup must not hold up the start.
-        std::thread::spawn(move || match s.client() {
-            Ok(_) => tracing::info!(
-                "AI key sign-in: on, keys will be checked by {}; check-config tries it",
-                s.host()
-            ),
-            Err(why) => tracing::warn!("AI key sign-in: on, but it can't work: {why}"),
+        std::thread::spawn(move || {
+            let on = format!("AI key sign-in: on, keys will be checked by {}", s.host());
+            match s.client() {
+                Ok(_) if s.unencrypted() => {
+                    tracing::warn!("{on}; {UNENCRYPTED}; check-config tries it")
+                }
+                Ok(_) => tracing::info!("{on}; check-config tries it"),
+                Err(why) => tracing::warn!("AI key sign-in: on, but it can't work: {why}"),
+            }
         });
     }
 
@@ -319,14 +333,19 @@ pub fn state(cfg: &Config) -> String {
         Ok(None) => "off".into(),
         Ok(Some(s)) => {
             let host = s.host().to_string();
+            let note = if s.unencrypted() {
+                format!("; {UNENCRYPTED}")
+            } else {
+                String::new()
+            };
             let probe = move || s.refuses_made_up_key(&s.client()?, Instant::now() + TIME_LIMIT);
             match in_time(TIME_LIMIT, probe) {
                 Ok(status) => {
                     format!(
-                        "on, keys checked by {host}, which refused a made-up one (HTTP {status})"
+                        "on, keys checked by {host}, which refused a made-up one (HTTP {status}){note}"
                     )
                 }
-                Err(why) => format!("on, but it can't work: {why}"),
+                Err(why) => format!("on, but it can't work: {why}{note}"),
             }
         }
         Err(why) => format!("on, but it can't work: {why}"),
