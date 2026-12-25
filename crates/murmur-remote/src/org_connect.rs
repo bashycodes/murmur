@@ -27,6 +27,7 @@ use murmur_router::cloud::{custom_server_address, parse_base_url};
 use murmur_router::net::{classify, classify_ip, AddrClass};
 use murmur_router::ServerConfig;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::admin::AdminClient;
 use crate::org_setup::OrgState;
@@ -103,7 +104,7 @@ pub struct ConnectForm {
 pub struct Device<'a> {
     /// [`OrgState`]'s file.
     pub state: &'a Path,
-    /// A random id, used only if the device has none yet ([`OrgState::device_id`]).
+    /// A random id, kept only if the device has none yet ([`OrgState::device_id`]).
     pub new_id: String,
     /// Its name for the server's admin; may be empty.
     pub name: String,
@@ -115,6 +116,14 @@ pub struct Device<'a> {
 /// only `https://` was added, but not when it was taken away.
 fn same_server(to: &ServerConfig, saved: &ServerConfig) -> bool {
     to.host.eq_ignore_ascii_case(&saved.host) && to.port == saved.port && (to.tls || !saved.tls)
+}
+
+/// The id of `device` for the server at `to`. A sign-in ends the key of the
+/// same id (D220), so each address has its own, also when two are the same
+/// server: only a sign-in at the saved address ends the saved key (D234).
+fn id_at(device: &str, to: &ServerConfig) -> String {
+    let at = to.addr().to_ascii_lowercase();
+    format!("{:x}", Sha256::digest(format!("{device} {} {at}", to.tls)))
 }
 
 /// Step 1 (D222): sign in at `to`, the typed address as the app read it. The
@@ -138,11 +147,18 @@ pub fn sign_in(
     let typed = match f.key.trim() {
         "" if to.token.is_empty() => return Err(Failure::new("", "Type your key.")),
         "" => None,
-        key => Some(SignIn {
-            ai_key: key.into(),
-            device_id: OrgState::device_id(me.state, me.new_id)?,
-            device_name: me.name,
-        }),
+        key => {
+            let mut req = SignIn {
+                ai_key: key.into(),
+                device_id: OrgState::device_id(me.state, me.new_id)?,
+                device_name: me.name,
+            };
+            // Before it is hashed: after that nobody can tell a bad id.
+            req.check()
+                .map_err(|m| AdminError::new(code::BAD_REQUEST, m))?;
+            req.device_id = id_at(&req.device_id, to);
+            Some(req)
+        }
     };
     let plain_ok = !f.plain_ok.is_empty() && f.plain_ok == f.address;
     let ai_ok = [f.ai_plain_ok.as_str(), saved_ai];
@@ -261,7 +277,10 @@ fn connect_with(
         }
     }
     let c = with(&token);
-    if !c.whoami()?.admin && admin_here {
+    // A key just signed in is no admin's, and at this address it has ended the
+    // saved one: from here on an error would leave the app with a dead key.
+    let admin = !ai_key && c.whoami()?.admin;
+    if !admin && admin_here {
         token = cfg.token.clone();
     }
     Ok(Connected {
@@ -539,6 +558,30 @@ mod tests {
             }
         });
         (url, count)
+    }
+
+    #[test]
+    fn a_device_has_one_id_for_each_address() {
+        let id = |host: &str, port, tls| {
+            let to = ServerConfig {
+                host: host.into(),
+                port,
+                tls,
+                ..Default::default()
+            };
+            id_at("synthetic-device-id-0001", &to)
+        };
+        let here = id("murmur.example.lan", 7313, false);
+        assert_eq!(here.len(), 64);
+        assert_eq!(id("Murmur.Example.LAN", 7313, false), here);
+        assert_ne!(id("murmur.example.lan", 7313, true), here);
+        assert_ne!(id("murmur.example.lan", 7314, false), here);
+        assert_ne!(id("192.0.2.7", 7313, false), here);
+        let to = ServerConfig::default();
+        assert_ne!(
+            id_at("another", &to),
+            id_at("synthetic-device-id-0001", &to)
+        );
     }
 
     /// Against a real murmur-server and AI server, both on this machine: the

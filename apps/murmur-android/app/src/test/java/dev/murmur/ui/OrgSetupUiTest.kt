@@ -543,7 +543,8 @@ class OrgSetupUiTest {
         again.finish()
     }
 
-    @Test fun cancelLeavesAWorkingPhoneAsItWas() {
+    /** What this phone stores. That the saved key still works on the server is murmur-contract-tests' `org_connect.rs`. */
+    @Test fun cancelChangesNothingSavedHere() {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789")) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val was = app.dev.load() to app.settings.load()

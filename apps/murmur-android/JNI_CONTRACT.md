@@ -344,8 +344,8 @@ over `murmur_remote::org_connect` / `org_setup`, the decisions the Windows app u
 |---|---|---|---|
 | `nativeOrg(request: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrg` | One call, named by `do` (below). An error's `message` is the line to show as it is; `code` is one of `murmur_protocol::admin::code`, `too_many` (the server keeps no more devices), `plaintext` (a public address without TLS: nothing was sent, ask, then `plain_ok`), `ai_plaintext` (the AI server is at one and got nothing: `message` is its address, not a line; ask, then `ai_plain_ok`), `no_setup`, or empty |
 
-`state` is the path of a private file (`filesDir/organization.json`: this phone's random id for the
-server, the server whose setup was applied, its name, whether the speech model is still missing).
+`state` is the path of a private file (`filesDir/organization.json`: this phone's random id, from
+which each address gets its own, the server whose setup was applied, its name, whether the speech model is still missing).
 `server` and `saved` are the saved `ServerConfig`, `to` the typed one.
 
 | `do` | Other fields | `value` |

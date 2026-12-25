@@ -7,9 +7,13 @@ use murmur_contract_tests::*;
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::sign_in::SignIn;
 use murmur_remote::admin::AdminClient;
-use murmur_remote::org_connect::{connect, line, Connected, AI_PLAINTEXT, PLAINTEXT};
+use murmur_remote::org_connect::{
+    connect, line, sign_in, ConnectForm, Connected, Device, Failure, AI_PLAINTEXT, PLAINTEXT,
+};
 use murmur_router::ServerConfig;
 use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 const AI_KEY: &str = "sk-LEAKCHECK-good-7a31";
 
@@ -193,6 +197,120 @@ fn two_public_addresses_are_two_questions() {
     let c = go(true, &[ai]).ok().unwrap();
     assert_eq!(c.ai_line(), "AI server: 203.0.113.5, unencrypted");
     assert_eq!(c.ai_server, Some(Ok(ai.into())));
+    s.kill();
+}
+
+const UP: u8 = 0;
+/// Goes down with the next sign-in: its answer is the last good one.
+const LAST_ANSWER: u8 = 1;
+const DOWN: u8 = 2;
+
+/// Another address of the server at `to`, as a name is beside an IP address:
+/// it passes everything on, but names the AI server `ai`.
+fn other_address(to: std::net::SocketAddr, ai: &'static str) -> (MockServer, Arc<AtomicU8>) {
+    use std::io::{Read, Write};
+    let state = Arc::new(AtomicU8::new(UP));
+    let now = state.clone();
+    let s = MockServer::start(move |r, _| {
+        if now.load(Ordering::SeqCst) == DOWN {
+            return Reply::raw(500, "");
+        }
+        let mut c = std::net::TcpStream::connect(to).unwrap();
+        let auth = r.header("authorization").unwrap_or("none");
+        let head = format!(
+            "{} {} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: {auth}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            r.method,
+            r.target,
+            r.body.len()
+        );
+        c.write_all(&[head.as_bytes(), &r.body].concat()).unwrap();
+        let mut answer = String::new();
+        c.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        if status == 201 && now.load(Ordering::SeqCst) == LAST_ANSWER {
+            now.store(DOWN, Ordering::SeqCst);
+        }
+        match serde_json::from_str::<serde_json::Value>(body) {
+            Ok(mut v) if v.get("ai_server").is_some() => {
+                v["ai_server"] = ai.into();
+                Reply::json(status, v)
+            }
+            _ => Reply::raw(status, body),
+        }
+    });
+    (s, state)
+}
+
+/// D234: until the app saves the new key it goes on with the saved one, so
+/// that one works after a Cancel, or when the server goes away halfway.
+#[test]
+fn a_sign_in_that_is_not_finished_ends_no_saved_key() {
+    const AI: &str = "http://203.0.113.5:4000/v1";
+    let ai = ai();
+    let s = spawn_server(signs_in(ai.url("")));
+    let (other, state) = other_address(s.addr(), AI);
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("organization.json");
+    let go = |to: &ServerConfig, saved: &ServerConfig, yes: &str| -> Result<Connected, Failure> {
+        let form = ConnectForm {
+            address: "x".into(),
+            key: AI_KEY.into(),
+            ai_plain_ok: yes.into(),
+            ..Default::default()
+        };
+        let me = Device {
+            state: &file,
+            new_id: "synthetic-device-id-0001".into(),
+            name: "Test PC".into(),
+            client: "contract-tests",
+        };
+        sign_in(&form, &mut to.clone(), saved, "", me)
+    };
+    let admin = AdminClient::new(server_config(s.addr(), TOKEN), "contract-tests");
+    let works = |token: &str| {
+        let c = AdminClient::new(server_config(s.addr(), token), "contract-tests");
+        c.whoami().is_ok()
+    };
+    let signed_in = || {
+        let keys = admin.list_keys().unwrap().keys;
+        keys.iter()
+            .filter(|k| k.name.starts_with("signin-"))
+            .count()
+    };
+
+    let here = server_config(s.addr(), "");
+    let old = go(&here, &here, "").ok().unwrap().token;
+    let saved = server_config(s.addr(), &old);
+    let there = stranger(&other);
+
+    // Cancel at the question, twice: the device has one more key, not two.
+    for _ in 0..2 {
+        let e = go(&there, &saved, "").err().unwrap();
+        assert_eq!((e.code.as_str(), e.text.as_str()), (AI_PLAINTEXT, AI));
+        assert!(works(&old), "after a Cancel");
+        assert_eq!(signed_in(), 2);
+    }
+    // The server goes away right after the sign-in.
+    state.store(LAST_ANSWER, Ordering::SeqCst);
+    let e = go(&there, &saved, AI).err().unwrap();
+    assert_ne!(e.code, AI_PLAINTEXT);
+    assert!(works(&old), "after an error");
+    state.store(UP, Ordering::SeqCst);
+    let new = go(&there, &saved, AI).ok().unwrap().token;
+    assert!(works(&new) && signed_in() == 2);
+
+    // Again at the address the saved key is for: that one ends, so nothing
+    // after it may fail.
+    let saved = ServerConfig {
+        token: new.clone(),
+        ..there.clone()
+    };
+    state.store(LAST_ANSWER, Ordering::SeqCst);
+    let newer = go(&there, &saved, AI).ok().unwrap().token;
+    assert!(works(&newer) && !works(&new) && works(&old));
+    assert_eq!(signed_in(), 2);
     s.kill();
 }
 
