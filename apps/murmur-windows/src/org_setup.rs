@@ -504,8 +504,7 @@ fn from_library<'a>(
     let hebrew = here || get.iter().any(|(_, p)| p.slot.is_hebrew());
     if several && hebrew && !p.lid_model_present(appdata) {
         // A catalogue model brings it along.
-        let brought = |(m, p): &(_, _)| library::brings_extras(m, p, all);
-        if !get.iter().any(brought) {
+        if !get.iter().any(|(m, p)| library::brings_extras(m, p, all)) {
             let mut plans = all.iter().filter_map(|m| Some((m, plan(m).ok()?)));
             get.extend(plans.find(|(_, p)| p.slot == library::Slot::Lid));
         }
