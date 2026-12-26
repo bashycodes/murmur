@@ -44,10 +44,10 @@ object HistoryPages {
 
     /** Row title: the first non-blank line of what the row shows. */
     fun title(r: HistoryRow, raw: Boolean): String =
-        HistoryView.text(r, raw).lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "(no speech)"
+        HistoryView.text(r, raw).lineSequence().map { it.trim() }.first { it.isNotEmpty() }
 
-    /** A card's text: everything the row shows (formatted, or raw with [raw]), or "(no speech)". */
-    fun cardText(r: HistoryRow, raw: Boolean): String = HistoryView.text(r, raw).trim().ifEmpty { "(no speech)" }
+    /** A card's text: everything the row shows (formatted, or raw with [raw]), else [FailReason.noText]. */
+    fun cardText(r: HistoryRow, raw: Boolean): String = HistoryView.text(r, raw).trim()
 
     /** A card's TalkBack text: "text. 9:37 AM · app, Murmur server, AI cleaned, Not inserted — tap to copy". */
     fun cardDescription(text: String, meta: String, route: String?, outcome: String, flag: String?): String =
@@ -78,7 +78,8 @@ object HistoryPages {
      */
     fun copyText(r: HistoryRow): String = r.transformed ?: if (!r.isCommand && !hasText(r)) "" else HistoryView.text(r, raw = false)
 
-    private fun hasText(r: HistoryRow) = r.finalText.isNotBlank() || r.asrText.isNotBlank()
+    /** The row has words of its own, not a placeholder or the reason it failed. */
+    fun hasText(r: HistoryRow) = r.finalText.isNotBlank() || r.asrText.isNotBlank()
 
     /**
      * Dictated but never reached the field (switched fields, protected target, paste failed):
@@ -115,7 +116,7 @@ object HistoryPages {
         if (r.asrMs > 0) add("speech ${r.asrMs} ms")
         if (r.llmMs > 0) add("AI ${r.llmMs} ms")
         if (r.totalMs > 0) add("total ${r.totalMs} ms")
-        LlmOutcome.label(r.fallbackReason)?.let { add(it) }
+        LlmOutcome.label(r.cleanupReason)?.let { add(it) }
     }.joinToString(" · ")
 
     const val NOT_RECORDED = "Not recorded"
@@ -143,7 +144,7 @@ object HistoryPages {
             "Cleanup level" to (r.cleanupLevel?.let { LEVELS[it] ?: it } ?: NOT_RECORDED),
             "Style" to (r.style?.let { STYLES[it] ?: it } ?: NOT_RECORDED),
             "Language" to (r.language?.let(::languageName) ?: NOT_RECORDED),
-            "Words" to Insights.words(HistoryView.text(r, raw = false)).toString(),
+            "Words" to (if (hasText(r)) Insights.words(HistoryView.text(r, raw = false)) else 0).toString(),
         ).filter { it.second != NOT_RECORDED } // A15: rows with nothing to say stay hidden
     }
 

@@ -319,8 +319,21 @@ class DictationControllerTest {
             assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
             runCurrent()
             assertTrue(host.inserted.isEmpty())
+            assertEquals("D241: the timeout's row only", "It took too long.", host.history.single().first.fallbackReason)
             assertTrue(c.state.value is DictationState.Recording)
         } finally { pool.shutdownNow() }
+    }
+
+    /** D241: a re-run whose start is refused keeps the error's kind, so the bubble and the row say why. */
+    @Test fun aReRunThatCannotStartSaysWhy() = runTest {
+        var starts = 0
+        core.onStart = { if (++starts == 2) throw dev.murmur.core.CoreException("Speech engine was unloaded, try again in a moment.", "local_not_ready") }
+        val c = controller()
+        dictateAndSwitch(c)
+        until { c.state.value is DictationState.Error }
+        assertEquals(2, starts)
+        assertEquals(DictationState.Error(ErrorKind.EngineUnavailable("On-device speech model is not ready")), c.state.value)
+        assertEquals("On-device speech model is not ready.", host.history.single().first.fallbackReason)
     }
 
     /** D171: a start that fails on its one engine is never lost: an error History row with the recording for Retry. */
@@ -344,6 +357,7 @@ class DictationControllerTest {
             val (row, inserted) = host.history.single()
             assertEquals(dev.murmur.core.CommitStatus.ERROR, row.status)
             assertEquals("Speech to text is set to the Murmur server, which can't be reached.", row.error)
+            assertEquals("D241", row.error, row.fallbackReason)
             assertFalse(inserted)
             assertEquals(8_000, host.recordings.single()!!.pcm.size)
         } finally { pool.shutdownNow() }
@@ -788,6 +802,7 @@ class DictationControllerTest {
 
     @Test fun processingTimeoutAfter20sIsFailedToTranscribe() = runTest {
         val hung = HangingCore(core)
+        host.keepRetry = true
         // A hung native commit blocks a real thread; the controller must abandon it, not wait.
         val c = controller(c = hung, dispatcher = kotlinx.coroutines.Dispatchers.IO)
         c.toggle(false); audio.speak(); advanceTimeBy(600); c.toggle(false)
@@ -795,6 +810,11 @@ class DictationControllerTest {
         runCurrent()
         assertEquals(DictationState.Error(ErrorKind.FailedToTranscribe), c.state.value)
         assertTrue(hung.cancelled)
+        // D241: it goes to History as a failure, with its reason, instead of nowhere.
+        val row = host.history.single().first
+        assertEquals(dev.murmur.core.CommitStatus.ERROR to "It took too long.", row.status to row.fallbackReason)
+        assertEquals("kept for Retry", 16_000, host.recordings.single()!!.pcm.size)
+        assertEquals("its length", 1_000L, row.timings.audioMs)
         hung.release.complete(Unit)
     }
 
@@ -958,6 +978,13 @@ class DictationControllerTest {
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "server_unavailable: $sentence"))
         val s = c.state.value as DictationState.Error
         assertEquals(ErrorKind.EngineUnavailable(sentence), s.kind)
+        assertEquals("D241: kept with the row", sentence, host.history.single().first.fallbackReason)
+    }
+
+    /** D241: an engine's own words (they may hold an address or text) are not kept, a plain reason is. */
+    @Test fun anUnknownFailureKeepsAPlainReason() = runTest {
+        dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "http://user:pw@example.com said no"))
+        assertEquals("The speech engine stopped with an error.", host.history.single().first.fallbackReason)
     }
 
     @Test fun bothTogglesOffIsAClearErrorAtStart() = runTest {

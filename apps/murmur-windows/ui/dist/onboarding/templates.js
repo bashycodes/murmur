@@ -45,24 +45,24 @@ const stepPanel = (name, n, body, footer) => `
   </div>
   ${footer}
 </div>`;
-const bullet = (b, rest) => `<li>${ico(CHECK, "lw-ico lw-ob-check")}<span><b>${b}</b> ${rest}</span></li>`;
+/** One of the first screen's ways to set up (D243); both look the same, so neither is the default. */
+const choice = (act, title, desc, attrs = "") => `
+<button type="button" class="lw-ob-card" data-ob="${act}"${attrs}>
+  <span class="lw-ob-card-title">${title}</span>
+  <span class="lw-ob-card-desc">${desc}</span>
+</button>`;
 const welcome = `
 <div class="lw-ob-panel is-split" data-ob-step="welcome">
   <section class="lw-ob-intro">
     ${head(1, true)}
     <div class="lw-ob-intro-body">
-      <h1 class="fl-serif lw-ob-h1 is-big">Speak, and it's <em>written</em>.</h1>
+      <h1 class="fl-serif lw-ob-h1 is-big" tabindex="-1">Speak, and it's <em>written</em>.</h1>
       <p class="lw-ob-lead">Hold a key, talk, let go: clean text in any app.</p>
-      <ul class="lw-ob-bullets">
-        ${bullet("Runs on this PC.", "Works offline, no account.")}
-        ${bullet("Nothing goes online", "unless you choose to.")}
-        ${bullet("About 3 minutes", "to set up.")}
-      </ul>
-      <div class="lw-ob-actions">
-        <button type="button" class="fl-btn fl-btn-primary lw-ob-lg" data-ob="next">Get started</button>
-        <button type="button" class="fl-btn fl-btn-ghost" data-ob="skip">Set up later</button>
+      <div class="lw-ob-cards is-choices">
+        ${choice("next", "Use this PC only", "Works offline. Downloads a speech model.")}
+        ${choice("org", "Set up with my organization", "Sets the server, engines and speech model for you.", " hidden")}
       </div>
-      <button type="button" class="lw-link lw-ob-copy lw-ob-org" data-ob="org" hidden>Set up with my organization</button>
+      <button type="button" class="fl-btn fl-btn-ghost lw-ob-later" data-ob="skip">Set up later</button>
     </div>
   </section>
   <section class="lw-ob-art" aria-hidden="true">

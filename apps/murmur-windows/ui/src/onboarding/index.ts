@@ -29,6 +29,8 @@ import { orgStep } from "./org.js";
 import { checkReady, pressLine, recheckReady, recordPtt, renderTry, showResult, tryOpen, typePtt } from "./try.js";
 import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rerun.js";
 
+/** The organization screen was opened from Settings, not from the first screen: Back closes it. */
+let orgFromSettings = false;
 let onDone: () => Promise<void> = async () => {};
 
 /** Re-draw the open step after the server, the catalogue or a download changed. */
@@ -82,7 +84,8 @@ function show(s: Step): void {
     renderSummary();
     $<HTMLTextAreaElement>("ob_try_box").focus();
   }
-  panel(s).querySelector<HTMLElement>('[data-ob="next"]')?.focus({ preventScroll: true });
+  // The first screen: its heading, because a focus ring on the first choice would look like a pick.
+  panel(s).querySelector<HTMLElement>(s === "welcome" ? "h1" : '[data-ob="next"]')?.focus({ preventScroll: true });
   if (s === "try") $<HTMLTextAreaElement>("ob_try_box").focus();
 }
 
@@ -194,7 +197,12 @@ export const onboarding = {
         initialChoices();
         show("engine");
       },
-      welcome: () => show("welcome"),
+      back: (wrote) => {
+        // A re-run compares with the settings it opened with (D95), and they are not those anymore.
+        if (orgFromSettings || (wrote && st.rerunSnapshot)) return void finish();
+        if (wrote) initialChoices();
+        show("welcome");
+      },
     });
     root.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
@@ -344,6 +352,7 @@ export const onboarding = {
     $<HTMLElement>("onboarding").hidden = false;
     document.body.classList.add("lw-ob-open");
     document.querySelector<HTMLElement>('#onboarding [data-ob="org"]')!.hidden = !has("server");
+    orgFromSettings = !!org;
     if (org) openOrg(org === "reset");
     else show("welcome");
   },

@@ -820,7 +820,7 @@ class EngineHolder(
                 is State.Failed -> throw CoreException(s.message, s.kind)
                 is State.Ready -> {
                     if (s.localPlanned && !s.mock && s.asr == null) {
-                        throw CoreException("The phone speech model did not load" + (s.clientNote?.let { ": $it" } ?: ""), null)
+                        throw CoreException(dev.murmur.session.DictationController.PHONE_LOAD_FAILED + (s.clientNote?.let { ": $it" } ?: ""), null)
                     }
                     return LoadedEngine(s.core, phoneOnly = s.mock || s.asr != null)
                 }
