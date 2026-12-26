@@ -304,8 +304,7 @@ if ! has_config_flag "$@"; then
 fi
 
 # Wait for the first key (a config without token_file). check-config loads no
-# model. With AI key sign-in on it also asks the AI server, up to 8 s, but only
-# once the config is fine, so once per start.
+# model.
 announced=0
 while :; do
     if out="$("$BIN" check-config "$@" 2>&1)"; then
@@ -328,8 +327,6 @@ while :; do
     esac
 done
 [ "$announced" = 1 ] && say "keys found, starting"
-# Does AI key sign-in work, and if not, why (D220)? Silent when it is off.
-printf '%s\n' "$out" | grep '^AI key sign-in: on' | while read -r line; do say "$line"; done
 rm -f "$PREPARING" 2>/dev/null || true
 # Models load before the listener binds (Parakeet + LLM: up to minutes on a
 # loaded box); the healthcheck allows MURMUR_START_GRACE_S from here.

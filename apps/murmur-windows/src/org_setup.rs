@@ -1,16 +1,16 @@
-//! "Set up with my organization" (D222): the Murmur server's address and one
-//! key, and the app is ready to dictate. Three steps, each its own command
-//! (`app/org_page.rs`), so one that fails can be tried again while the ones
-//! before it stay done:
+//! "Set up with my organization" (D222): the Murmur server's address and the
+//! person's Murmur key, and the app is ready to dictate. Three steps, each its
+//! own command (`app/org_page.rs`), so one that fails can be tried again while
+//! the ones before it stay done:
 //!
-//! 1. [`connect`]: sign in, save the server, and with an AI key the AI server
-//!    too, whose address the Murmur server names (`hello_ok.ai_server`).
+//! 1. [`connect`]: check the key, save the server and the AI server it names
+//!    (`hello_ok.ai_server`), with the key when that is for both (D237).
 //! 2. [`apply`]: fetch the organization setup (D214) and make its settings
 //!    this person's. Once: later changes on the server reach nobody by
 //!    themselves, and [`apply`] runs again only when the person asks.
 //! 3. [`install_model`]: the speech model it names.
 //!
-//! Which key it is, when it may be sent and what a failure says is
+//! What the key is for, when it may be sent and what a failure says is
 //! `murmur_remote::org_connect`'s (shared with Android), when a setup applies
 //! `murmur_remote::org_setup`'s. The steps reach the app through [`App`], so
 //! they run without Tauri in `tests/org_setup.rs`.
@@ -101,16 +101,10 @@ fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, Strin
     Ok(new.server)
 }
 
-/// A new random id for this device.
-fn new_id() -> Result<String, String> {
-    let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b).map_err(|e| format!("No randomness: {e}"))?;
-    Ok(b.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// Step 1: sign in, then save the server and its key; with an AI key also the
-/// AI server and that key, where both are kept today (D121). Answers a line
-/// about the organization's AI server; empty = the server names none.
+/// Step 1: check the key, then save the server and its key; when the key is for
+/// the AI server too, also that one with it, where both are kept today (D121).
+/// Answers a line about the organization's AI server; empty = the server names
+/// none.
 pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
     let dev = app.prefs().developer;
     let mut server = server_of(&dev, f)?;
@@ -123,13 +117,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
         ..dev
     };
     let mut to = crate::router_adapter::server_config(&to, "")?;
-    let me = org_connect::Device {
-        state: &state_path(app.appdata().as_deref()),
-        new_id: new_id()?,
-        name: std::env::var("COMPUTERNAME").unwrap_or_default(),
-        client: &client_name(),
-    };
-    let c = org_connect::sign_in(f, &mut to, &saved, &saved_ai, me)?;
+    let c = org_connect::connect_form(f, &mut to, &saved, &saved_ai, &client_name())?;
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.
@@ -138,7 +126,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
     let said = c.ai_line();
     if let Some(Ok(url)) = c.ai_server {
-        if c.ai_key {
+        if let Some(key) = c.ai_key {
             crate::openrouter::save_custom_key(
                 p.developer.clone(),
                 &url,
@@ -150,7 +138,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
                     })
                 },
                 |at| {
-                    credentials::store_custom_key(app.creds(), f.key.trim(), at)?;
+                    credentials::store_custom_key(app.creds(), &key, at)?;
                     app.keys_changed();
                     Ok(())
                 },
@@ -158,8 +146,8 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
             return Ok(said);
         } else {
             let a = murmur_router::cloud::custom_server_address(&url)?;
-            // The person's AI key, if any, stays bound to the host it was
-            // typed for: at another one it is asked for, never sent (D121).
+            // The person's own key for it, if any, stays bound to the host it
+            // was typed for: at another one it is asked for, never sent (D121).
             let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
             let cloud = &mut p.developer.cloud;
             let cc = &mut cloud.custom_cleanup;

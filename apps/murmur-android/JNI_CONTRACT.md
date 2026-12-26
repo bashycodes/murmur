@@ -342,23 +342,23 @@ over `murmur_remote::org_connect` / `org_setup`, the decisions the Windows app u
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
-| `nativeOrg(request: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrg` | One call, named by `do` (below). An error's `message` is the line to show as it is; `code` is one of `murmur_protocol::admin::code`, `too_many` (the server keeps no more devices), `plaintext` (a public address without TLS: nothing was sent, ask, then `plain_ok`), `ai_plaintext` (the AI server is at one and got nothing: `message` is its address, not a line; ask, then `ai_plain_ok`), `no_setup`, or empty |
+| `nativeOrg(request: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrg` | One call, named by `do` (below). An error's `message` is the line to show as it is; `code` is one of `murmur_protocol::admin::code`, `plaintext` (a public address without TLS: nothing was sent, ask, then `plain_ok`), `ai_plaintext` (the AI server is at one and got nothing: `message` is its address, not a line; ask, then `ai_plain_ok`), `no_setup`, or empty |
 
-`state` is the path of a private file (`filesDir/organization.json`: this phone's random id, from
-which each address gets its own, the server whose setup was applied, its name, whether the speech model is still missing).
+`state` is the path of a private file (`filesDir/organization.json`: the server whose setup was
+applied, its name, whether the speech model is still missing).
 `server` and `saved` are the saved `ServerConfig`, `to` the typed one.
 
 | `do` | Other fields | `value` |
 |---|---|---|
 | `split` | `address` | `{host, port}` for the app's own fields; port 0 = not a port |
 | `view` | `server`, `host` (as stored, with its scheme), `state` | `{address, applied, name, model_pending}`; no network. `applied` and `model_pending` are about this server only |
-| `connect` | `form` = `{address, key, fingerprint, plain_ok, ai_plain_ok}`, `to`, `saved`, `saved_ai` (the address of the app's AI server, empty = none), `state`, `new_id`, `name` | **Blocking.** `{token, tls_pin_sha256, ai_key, ai_line, ai_url}`. `key` empty = the saved one, only for the same server. `plain_ok` counts only while it equals `address`, `ai_plain_ok` only for that AI server's address; `saved_ai` isn't asked about. `new_id` = 22-128 random characters, saved in `state` before it is sent, and only if there is none. `token` can be the typed key, `ai_key` true = the typed key is the person's AI key, for `ai_url` (as the app saves it) |
+| `connect` | `form` = `{address, key, fingerprint, plain_ok, ai_plain_ok}`, `to`, `saved`, `saved_ai` (the address of the app's AI server, empty = none) | **Blocking.** `{token, tls_pin_sha256, ai_key, ai_line, ai_url}`. `key` empty = the saved one, only for the same server. `plain_ok` counts only while it equals `address`, `ai_plain_ok` only for that AI server's address; `saved_ai` isn't asked about. `token` = the Murmur key to save. `ai_key` = the typed key when the server says that it is one for `ai_url` (as the app saves it) too, else null |
 | `move_ai` | `custom` = the saved `custom_cleanup`, `url` | `custom_cleanup` at the new address; the saved key's consent stays with its host |
 | `next` | `server`, `state`, `again`, `now` (`{function: engine}`), `runs` (`{function: [engine]}` this app has) | **Blocking.** `{applies, setup, engines}`: `engines` = only the choices to change; `applies` false = applied before, only say what is still to do |
 | `applied` | `server`, `state`, `setup` | `{}`. After the app saved the settings, never without a `setup` |
 | `model` | `server`, `state` | **Blocking.** `{}` = nothing to install, else `{id, models}`; `id` null = the setup names a folder on a PC, so pick from `models`. Needs feature `library` |
 | `installed` | `state` | `{}`. The model is in use |
-| `forget` | `state` | `{}`. The app's settings are back to its defaults: no setup is applied, the device id stays |
+| `forget` | `state` | `{}`. The app's settings are back to its defaults: no setup is applied |
 
 ## Model library (D41, 2026-10-31) — additive
 

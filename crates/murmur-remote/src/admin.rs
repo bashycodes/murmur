@@ -18,7 +18,6 @@ use murmur_protocol::dictionary::{
     check_entry, entry_from, valid_etag, RemoveTeamEntry, TeamDictionary, TeamEntry,
     PATH_ADMIN_DICTIONARY, PATH_DICTIONARY,
 };
-use murmur_protocol::sign_in::{SignIn, PATH_SIGN_IN};
 use murmur_router::net::classify_ip;
 use murmur_router::ServerConfig;
 use serde::de::DeserializeOwned;
@@ -127,53 +126,24 @@ impl AdminClient {
         self.get_tagged(murmur_protocol::plugins::PATH_PLUGINS, etag)
     }
 
-    /// Swap the person's AI key for a Murmur key of this device (D220).
-    /// This client's own key isn't needed and isn't sent. The answer's
-    /// `secret` is the new key; an earlier one of the same `device_id` has
-    /// stopped working. `not_found` or `unsupported`: the server offers no
-    /// sign-in, so the person needs a key from an admin. A lost answer is
-    /// safe to ask again, with the same `device_id`.
-    pub fn sign_in(&self, req: &SignIn) -> Result<CreatedKey, AdminError> {
-        req.check()
-            .map_err(|m| AdminError::new(code::BAD_REQUEST, m))?;
-        let body = serde_json::to_vec(req).expect("SignIn serialises");
-        self.anonymous()
-            .call("POST", PATH_SIGN_IN, Some(body), 201)
-            .map_err(|e| match e.code.as_str() {
-                code::UNSUPPORTED => AdminError::new(
-                    code::UNSUPPORTED,
-                    "this server is too old to sign in with an AI key: update murmur-server",
-                ),
-                _ => e,
-            })
-    }
-
-    /// Whether this server signs people in with their AI key (D220): `false`
-    /// = a Murmur server where that is off. `unsupported` = no Murmur server
-    /// answers here, or one from before D220.
-    ///
-    /// Asked with an empty request and no key, so after a typo in the address
-    /// a stranger's server gets nothing worth having (D222).
-    pub fn offers_sign_in(&self) -> Result<bool, AdminError> {
-        let empty = Some(b"{}".to_vec());
-        let r = self
-            .anonymous()
-            .call::<CreatedKey>("POST", PATH_SIGN_IN, empty, 201);
-        let e = match r {
-            Err(e) => e,
-            Ok(_) => bad("signed in without a key"),
-        };
-        match e.code.as_str() {
-            code::BAD_REQUEST => Ok(true),
-            code::NOT_FOUND => Ok(false),
-            code::THROTTLED
-            | code::CONNECT_FAILED
-            | code::CERT_UNTRUSTED
-            | code::CERT_MISMATCH
-            | PLAINTEXT => Err(e),
+    /// An error unless a Murmur server answers here (`unsupported` = something
+    /// else does). Asked without this client's key, so after a typo in the
+    /// address a stranger's server gets nothing worth having (D222).
+    pub fn expect_murmur(&self) -> Result<(), AdminError> {
+        let mut c = self.clone();
+        c.cfg.token.clear();
+        let a = c.round("GET", PATH_WHOAMI, None, &[])?;
+        if a.status == 429 {
+            return decode::<WhoAmI>(&a, 200).map(|_| ());
+        }
+        // The code in the body, not the status: any server can ask for a key.
+        let said = serde_json::from_slice::<AdminError>(&a.body).unwrap_or_default();
+        match said.code.as_str() {
+            code::UNAUTHORIZED => Ok(()),
+            code::AUTH_OFF => Err(said),
             _ => Err(AdminError::new(
                 code::UNSUPPORTED,
-                "no Murmur server that can sign people in answers at this address",
+                "no Murmur server with keys answers at this address",
             )),
         }
     }
@@ -182,17 +152,6 @@ impl AdminClient {
     /// organization's AI server included.
     pub fn health(&self) -> Result<murmur_protocol::HelloOk, AdminError> {
         self.call("GET", murmur_protocol::PATH_HEALTH, None, 200)
-    }
-
-    /// This client without its key.
-    fn anonymous(&self) -> Self {
-        Self {
-            cfg: ServerConfig {
-                token: String::new(),
-                ..self.cfg.clone()
-            },
-            ..self.clone()
-        }
     }
 
     /// `GET path`, conditional with `etag`: `Ok(None)` = 304.

@@ -38,9 +38,8 @@ pub mod code {
     pub const FORBIDDEN: &str = "forbidden";
     /// (404) no active key with that id.
     pub const NOT_FOUND: &str = "not_found";
-    /// (429) too many failed attempts from this address (D112), or too many
-    /// sign-ins at once (D220); the answer's `Retry-After` says when to try
-    /// again.
+    /// (429) too many failed attempts from this address (D112); the answer's
+    /// `Retry-After` says when to try again.
     pub const THROTTLED: &str = "throttled";
     /// (404) the server runs with `auth = "none"`: there are no keys.
     pub const AUTH_OFF: &str = "auth_off";
@@ -52,12 +51,6 @@ pub mod code {
     pub const BAD_REQUEST: &str = "bad_request";
     /// (500) the server could not write its key file.
     pub const SERVER_ERROR: &str = "server_error";
-    /// (502) AI key sign-in (D220): the AI server is down or answered
-    /// something unexpected. Says nothing about the key.
-    pub const AI_SERVER_ERROR: &str = "ai_server_error";
-    /// (503) AI key sign-in (D220) is on but refuses to work, e.g. because
-    /// the AI server accepts any key; the server's log says why.
-    pub const SIGN_IN_UNAVAILABLE: &str = "sign_in_unavailable";
     /// Client side only: the server could not be reached.
     pub const CONNECT_FAILED: &str = "connect_failed";
     /// Client side only: this device doesn't trust the server's certificate

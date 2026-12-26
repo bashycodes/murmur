@@ -154,20 +154,9 @@ impl AuthThrottle {
     }
 
     /// A wrong or missing key from `ip`. Returns the lockout this failure
-    /// started, if any, and logs it.
+    /// started, if any.
     pub fn failed(&self, ip: IpAddr) -> Option<Duration> {
-        let window = self.count_failure(ip)?;
-        tracing::warn!(
-            peer = %ip,
-            failures = self.cfg.max_failures,
-            lockout_s = window.as_secs(),
-            "auth: too many failed attempts, peer locked out"
-        );
-        Some(window)
-    }
-
-    /// [`AuthThrottle::failed`] without the log line.
-    pub fn count_failure(&self, ip: IpAddr) -> Option<Duration> {
+        let peer = ip;
         let ip = self.bucket(ip)?;
         let now = self.clock.now();
         let mut peers = self.peers();
@@ -195,11 +184,18 @@ impl AuthThrottle {
             .checked_mul(1u32.checked_shl(p.streak).unwrap_or(u32::MAX))
             .unwrap_or(MAX_LOCKOUT)
             .min(MAX_LOCKOUT);
+        let failures = p.failures;
         p.locked_until = Some(now + window);
         p.last_lock_end = p.locked_until;
         p.streak = p.streak.saturating_add(1);
         p.failures = 0;
         p.window_start = now;
+        tracing::warn!(
+            %peer,
+            failures,
+            lockout_s = window.as_secs(),
+            "auth: too many failed attempts, peer locked out"
+        );
         Some(window)
     }
 

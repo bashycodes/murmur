@@ -161,7 +161,7 @@
     if (h && (/[\s/]|:\/\//.test(h) || (/^[\d.]+$/.test(h) && !/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) || /^[^\[:]*:\d+$/.test(h)))
       errors.push({ field: "host", message: "Not a valid host" });
     if (!(f.port >= 1 && f.port <= 65535)) errors.push({ field: "port", message: "Port must be a whole number from 1 to 65535" });
-    if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
+    if (f.token && f.token.length < 16) errors.push({ field: "token", message: "The Murmur key must be at least 16 characters (or empty)" });
     const warnings = [];
     if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
     // Plain ws:// is no longer a warning here (D177: each function page shows it).
@@ -961,7 +961,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (!fail) return health;
       const dns = fail === "dns";
       return { ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
-        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the token (HTTP 401)" };
+        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" };
     },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
     dev_route_status: route,
@@ -1258,7 +1258,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     org_view: () => ({ ...org }),
     org_connect: async ({ form }) => {
       if (!form.address.trim()) throw { code: "", text: "Type your organization's server address." };
-      if (!form.key.trim() && !(org.key_saved && form.address.trim() === org.address)) throw { code: "", text: "Type your key." };
+      if (!form.key.trim() && !(org.key_saved && form.address.trim() === org.address)) throw { code: "", text: "Type your Murmur key." };
       const fails = window.__orgFail.org_connect;
       if (fails?.code !== "plaintext" || form.plain_ok !== form.address) await orgStep("org_connect");
       // A public http:// AI server, which the server names once the key is good.

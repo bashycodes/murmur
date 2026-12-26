@@ -2,7 +2,6 @@
 //! `murmur-server gen-token --out PATH`
 //! `murmur-server check-config [--config PATH]`
 //! `murmur-server keys add <name> [--admin] | list | revoke <name|id> [--force]` (D38)
-//! `murmur-server keys revoke --sign-in-keys [--yes]` (D220)
 //! `murmur-server keys import <file|-> [--ai] [--prune [--yes]]` (D236)
 //! `murmur-server library list` (D40)
 
@@ -19,7 +18,7 @@ const SYSTEM_STATE_DIR: &str = "/var/lib/murmur-server";
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke --sign-in-keys [--yes] [--config PATH] [--state-dir DIR]\n  murmur-server keys import <file|-> [--ai] [--prune [--yes]] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
+        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server keys import <file|-> [--ai] [--prune [--yes]] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
     );
     ExitCode::from(2)
 }
@@ -33,8 +32,6 @@ struct Args {
     admin: bool,
     /// `keys revoke --force`: allow revoking the last admin key.
     force: bool,
-    /// `keys revoke --sign-in-keys`: every key made by AI key sign-in.
-    sign_in_keys: bool,
     /// `--yes`: don't ask first.
     yes: bool,
     /// `keys import --ai`: they are keys for the AI server, too.
@@ -54,7 +51,6 @@ fn parse() -> Option<Args> {
         state_dir: None,
         admin: false,
         force: false,
-        sign_in_keys: false,
         yes: false,
         ai: false,
         prune: false,
@@ -72,7 +68,6 @@ fn parse() -> Option<Args> {
             "--state-dir" => a.state_dir = Some(it.next()?.into()),
             "--admin" => a.admin = true,
             "--force" => a.force = true,
-            "--sign-in-keys" => a.sign_in_keys = true,
             "--yes" => a.yes = true,
             "--ai" => a.ai = true,
             "--prune" => a.prune = true,
@@ -110,10 +105,6 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
     c.apply_org_setup_env(std::env::var("MURMUR_ORG_SETUP").ok());
     c.apply_plugins_env(std::env::var("MURMUR_PLUGINS").ok());
     c.apply_updates_env(std::env::var("MURMUR_UPDATES").ok());
-    c.apply_ai_sign_in_env(
-        std::env::var("MURMUR_AI_SIGN_IN").ok(),
-        std::env::var("MURMUR_AI_SIGN_IN_PLAIN_HTTP").ok(),
-    );
     Ok(c)
 }
 
@@ -190,7 +181,6 @@ fn main() -> ExitCode {
                     };
                     println!("app update {}: {state}", d.display());
                 }
-                println!("AI key sign-in: {}", murmur_server::sign_in::state(&c));
                 if c.debug.capture {
                     println!(
                         "debug capture: on, {} (newest {} files, {} h)",
@@ -233,7 +223,7 @@ fn keys(a: &Args) -> ExitCode {
             ["add", name] => {
                 let (k, secret) = store.add(name, a.admin)?;
                 eprintln!(
-                    "added key {:?} (id {}{}). Its secret, shown only now; paste it into the app as the token:",
+                    "added key {:?} (id {}{}). Its secret, shown only now; paste it into the app as the Murmur key:",
                     k.name,
                     k.id,
                     if k.admin { ", admin" } else { "" }
@@ -241,8 +231,7 @@ fn keys(a: &Args) -> ExitCode {
                 println!("{secret}");
             }
             ["list"] => print!("{}", murmur_server::keys::table(&store.list())),
-            ["revoke"] if a.sign_in_keys => revoke_signed_in(&store, a.yes)?,
-            ["revoke", who] if !a.sign_in_keys => {
+            ["revoke", who] => {
                 let k = store.revoke(who, a.force).map_err(|e| match e {
                     murmur_server::keys::KeyError::LastAdmin(m) => {
                         format!("{m} (or pass --force)")
@@ -257,7 +246,7 @@ fn keys(a: &Args) -> ExitCode {
             ["import", list] if !a.admin => import(&store, list, a)?,
             _ => {
                 return Err(
-                    "expected `keys add <name> [--admin]`, `keys list`, `keys revoke <name|id>`, `keys revoke --sign-in-keys` or `keys import <file or ->`"
+                    "expected `keys add <name> [--admin]`, `keys list`, `keys revoke <name|id>` or `keys import <file or ->`"
                         .into(),
                 )
             }
@@ -271,30 +260,6 @@ fn keys(a: &Args) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// `keys revoke --sign-in-keys` (D220).
-fn revoke_signed_in(store: &murmur_server::keys::KeyStore, yes: bool) -> Result<(), String> {
-    let n = store
-        .list()
-        .iter()
-        .filter(|k| k.key.active_sign_in())
-        .count();
-    // Named, because with sudo or another --config it may not be the server's.
-    let file = store.keys_path().unwrap_or_default();
-    let file = file.display();
-    if n == 0 {
-        eprintln!("nothing to revoke: no active sign-in keys in {file}");
-        return Ok(());
-    }
-    eprintln!("active sign-in keys: {n} (in {file}). Admin keys and keys added by name stay");
-    if !yes {
-        ask_to_revoke("nothing revoked")?;
-    }
-    // Counted again: people may have signed in since.
-    let n = store.revoke_signed_in()?;
-    eprintln!("revoked sign-in keys: {n} (in {file}). New connections with them get 401; open ones close within a few seconds, or once a running dictation is done. Someone whose AI key still works can sign in again: remove that key before you revoke");
-    Ok(())
 }
 
 /// Ask on the terminal. Without a yes the error starts with `no`.

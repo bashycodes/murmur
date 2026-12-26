@@ -1,6 +1,6 @@
-// "Set up with my organization" (D222): the server's address and one key,
-// then three commands (src/app/org_page.rs) one after the other: sign in,
-// apply the organization setup, get its speech model. One that fails is
+// "Set up with my organization" (D222): the server's address and the
+// Murmur key, then three commands (src/app/org_page.rs) one after the other:
+// sign in, apply the organization setup, get its speech model. One that fails is
 // tried again from there; what worked stays done. What shows when is
 // lib/setup-org.ts. Also the "Organization" row on Settings › Murmur server.
 import { progressLine } from "../features/models.js";

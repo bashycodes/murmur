@@ -220,26 +220,6 @@ pub async fn http_get(addr: SocketAddr, path: &str, token: Option<&str>) -> (u16
     (status, body)
 }
 
-/// `POST path`: (status, the whole answer, its body). `headers` end in CRLF.
-pub async fn http_post(
-    addr: SocketAddr,
-    path: &str,
-    headers: &str,
-    body: &str,
-) -> (u16, String, String) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
-    let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    c.write_all(req.as_bytes()).await.unwrap();
-    let mut out = String::new();
-    c.read_to_string(&mut out).await.unwrap();
-    let text = out.split_once("\r\n\r\n").unwrap().1.to_string();
-    (out[9..12].parse().unwrap(), out, text)
-}
-
 /// (status, etag, body)
 pub type Tagged = (u16, Option<String>, String);
 
@@ -322,14 +302,9 @@ pub fn run_with(dir: &Path, args: &[&str], stdin: Stdio) -> (bool, String, Strin
 }
 
 /// The CLI on a terminal, which `script` makes. Types `reply` once the
-/// question is there and `meanwhile` is done.
+/// question is there.
 #[cfg(target_os = "linux")]
-pub fn on_a_terminal(
-    dir: &Path,
-    args: &[&str],
-    reply: &str,
-    meanwhile: impl FnOnce(),
-) -> (bool, String) {
+pub fn on_a_terminal(dir: &Path, args: &[&str], reply: &str) -> (bool, String) {
     use std::io::{Read, Write};
     let bin = env!("CARGO_BIN_EXE_murmur-server");
     let config = dir.join("config.toml");
@@ -350,7 +325,6 @@ pub fn on_a_terminal(
         assert!(n > 0, "it never asked: {seen}");
         seen += &String::from_utf8_lossy(&b[..n]);
     }
-    meanwhile();
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(reply.as_bytes()).unwrap();
     out.read_to_string(&mut seen).unwrap();

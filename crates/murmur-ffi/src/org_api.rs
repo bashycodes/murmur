@@ -8,7 +8,7 @@
 //! `message` is the line to show as it is (`org_connect::Failure`). `connect`,
 //! `next` and `model` block (HTTP); the others touch at most one small file.
 //! Nothing is logged, and no error holds the typed key; an answer does only as
-//! `connect`'s `token`, when the typed key is this device's Murmur key.
+//! `connect`'s `token` and `ai_key`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,9 +16,7 @@ use std::path::PathBuf;
 use murmur_core::engines::{Engine, Function, Functions};
 use murmur_protocol::admin::AdminError;
 use murmur_protocol::org_setup::OrgSetup;
-use murmur_remote::org_connect::{
-    join_address, sign_in, split_address, ConnectForm, Device, Failure,
-};
+use murmur_remote::org_connect::{connect_form, join_address, split_address, ConnectForm, Failure};
 use murmur_remote::org_setup::{self, OrgState};
 use murmur_router::cloud::{custom_server_address, CustomCleanupConfig};
 use murmur_router::ServerConfig;
@@ -47,9 +45,6 @@ enum Call {
         saved: ServerConfig,
         /// The address of the app's AI server; empty = none.
         saved_ai: String,
-        state: PathBuf,
-        new_id: String,
-        name: String,
     },
     /// The AI server's settings at the address the Murmur server names,
     /// without a key typed for it (`CustomCleanupConfig::move_to`).
@@ -125,17 +120,9 @@ fn run(c: Call) -> Result<Value, Failure> {
             mut to,
             saved,
             saved_ai,
-            state,
-            new_id,
-            name,
         } => {
-            let me = Device {
-                state: &state,
-                new_id,
-                name,
-                client: &admin_api::client_name(),
-            };
-            let c = sign_in(&form, &mut to, &saved, &saved_ai, me);
+            let me = admin_api::client_name();
+            let c = connect_form(&form, &mut to, &saved, &saved_ai, &me);
             admin_api::wipe(&mut form.key);
             let c = c?;
             Ok(json!({

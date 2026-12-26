@@ -44,7 +44,7 @@ class OrgSetupActivity : Activity() {
     private lateinit var todo: LinearLayout
     /** The person agreed that what is saved is replaced, by the address and key that stood in the fields then. */
     private var agreed = false
-    /** The public addresses the person said yes to without encryption: the server's, and the AI server's, which the server names after signing in. */
+    /** The public addresses the person said yes to without encryption: the server's, and the AI server's, which the server names once the key is checked. */
     private var plainOk = ""
     private var aiPlainOk = ""
     /** The fields as they were last read or filled; null while the page fills them. */
@@ -120,7 +120,7 @@ class OrgSetupActivity : Activity() {
             card {
                 address = fieldRow("Server address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, DevSettingsForm.PLAINTEXT, "https://murmur.example.com", onEdit = ::edited)
                     .apply { help.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-                key = secretRow("Your key", "", "Your AI key, or a Murmur key.", "key", onEdit = ::edited)
+                key = secretRow("Murmur key", "", "", "key", onEdit = ::edited)
                 fingerprint = fieldRow("Certificate fingerprint", "", InputType.TYPE_CLASS_TEXT, help = "SHA-256, from your admin", onEdit = ::edited)
             }
             imeChain(address, key)
@@ -223,7 +223,7 @@ class OrgSetupActivity : Activity() {
 
     private fun connect() {
         if ((org.replaces || reset) && !agreed) {
-            val keys = if (key.text.isBlank()) "" else "\n\nYour saved AI key and Murmur key too; an admin key for this server stays."
+            val keys = if (key.text.isBlank()) "" else "\n\nYour saved Murmur key and AI server key too; an admin key for this server stays."
             ui.confirm(
                 "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
                 onYes = { agreed = true; connect() }, onNo = { if (reset && key.text.isBlank()) finish() },

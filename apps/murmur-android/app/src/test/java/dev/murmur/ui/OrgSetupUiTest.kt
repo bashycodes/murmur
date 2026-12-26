@@ -104,7 +104,7 @@ class OrgSetupUiTest {
                 }
                 "forget" -> { applied = null; pending = false; JSONObject() }
                 "connect" -> JSONObject().put("token", TOKEN).put("tls_pin_sha256", JSONObject.NULL)
-                    .put("ai_key", r.getJSONObject("form").getString("key").startsWith("sk-"))
+                    .put("ai_key", r.getJSONObject("form").getString("key").takeIf { it.startsWith("sk-") } ?: JSONObject.NULL)
                     .put("ai_line", "AI server: ai.example.com").put("ai_url", aiUrl ?: JSONObject.NULL)
                 "move_ai" -> r.getJSONObject("custom").put("base_url", r.getString("url"))
                 "next" -> JSONObject().put("applies", r.getBoolean("again") || applied != server!!.getString("host")).put("setup", setup)
@@ -178,7 +178,7 @@ class OrgSetupUiTest {
 
     private fun type(a: Activity, address: String = this.address, key: String = aiKey) {
         field(a, "Server address").setText(address)
-        field(a, "Your key").setText(key)
+        field(a, "Murmur key").setText(key)
         idle()
     }
 
@@ -208,7 +208,7 @@ class OrgSetupUiTest {
         assertEquals(Step.MODEL, app.org.step)
         assertTrue(texts(a).toString(), texts(a).any { it.endsWith("from your Murmur server.\n$MOBILE") })
         assertEquals("nothing is fetched before the tap", 0, library.downloads)
-        assertEquals("the key field is empty again", "", field(a, "Your key").text.toString())
+        assertEquals("the key field is empty again", "", field(a, "Murmur key").text.toString())
         val d = app.dev.load()
         assertEquals(listOf(address, 443, TOKEN), listOf(d.host, d.port, d.token))
         assertEquals("https://ai.example.com/v1" to "example-chat", d.cloud.customCleanup.run { baseUrl to model })
@@ -227,8 +227,6 @@ class OrgSetupUiTest {
         for (secret in listOf(aiKey, TOKEN)) assertFalse(secret in atRest())
         tap(a, "Finish")
         assertTrue(a.isFinishing)
-        // One device id, random: enough characters for the server.
-        assertTrue(native.did("connect").single().getString("new_id").matches(Regex("[0-9a-f]{32}")))
     }
 
     /** Reset to defaults took the setup's settings away: the same server gives them again, though nothing here is left to replace. */
@@ -272,7 +270,7 @@ class OrgSetupUiTest {
         answer(AlertDialog.BUTTON_POSITIVE); rested()
         assertEquals("he", app.settings.load().language)
         assertTrue(native.did("next").last().getBoolean("again"))
-        assertEquals("the saved key signs in", "", native.did("connect").last().getJSONObject("form").getString("key"))
+        assertEquals("the saved key connects", "", native.did("connect").last().getJSONObject("form").getString("key"))
         assertEquals(TOKEN, native.did("connect").last().getJSONObject("saved").getString("token"))
         assertEquals(Step.DONE, app.org.step)
         a.finish()
@@ -283,7 +281,7 @@ class OrgSetupUiTest {
         val a = open().get()
         type(a); tap(a, "Connect")
         val body = shadowOf(dialog()).message.toString()
-        assertTrue(body, "language" in body && "Your saved AI key and Murmur key too" in body)
+        assertTrue(body, "language" in body && "Your saved Murmur key and AI server key too" in body)
         assertTrue(native.did("connect").isEmpty())
         answer(AlertDialog.BUTTON_POSITIVE); rested()
         assertTrue(native.did("next").single().getBoolean("again"))
@@ -300,29 +298,29 @@ class OrgSetupUiTest {
         fun question() = shadowOf(dialog() ?: throw AssertionError("nothing asked")).message.toString()
         refuse()
         val a = open(reset = true).get()
-        assertFalse("without a typed key the saved one stays", "Your saved AI key" in question())
+        assertFalse("without a typed key the saved one stays", "Your saved Murmur key" in question())
         answer(AlertDialog.BUTTON_POSITIVE); rested()
         refuse()
         tap(a, "Try again")
         assertEquals("the same again is no new question", null, dialog())
         rested()
-        field(a, "Your key").setText(aiKey); idle()
+        field(a, "Murmur key").setText(aiKey); idle()
         tap(a, "Connect")
-        assertTrue(question(), "Your saved AI key" in question())
+        assertTrue(question(), "Your saved Murmur key" in question())
         answer(AlertDialog.BUTTON_NEGATIVE)
         assertFalse("Cancel keeps what was typed", a.isFinishing)
-        assertEquals(aiKey, field(a, "Your key").text.toString())
+        assertEquals(aiKey, field(a, "Murmur key").text.toString())
         refuse()
         tap(a, "Connect"); answer(AlertDialog.BUTTON_POSITIVE); rested()
         field(a, "Server address").setText("https://other.example.com"); idle()
         tap(a, "Connect")
-        assertTrue(question(), "Your saved AI key" in question())
+        assertTrue(question(), "Your saved Murmur key" in question())
         assertEquals("only what was agreed to was sent", 3, native.did("connect").size)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
         // The page empties the key field itself once the key is used: no new question.
         native.failOnce["next"] = "server_error" to "The server has a problem. Try again."
         answer(AlertDialog.BUTTON_POSITIVE); rested()
-        assertEquals("" to Step.SETTINGS, field(a, "Your key").text.toString() to app.org.step)
+        assertEquals("" to Step.SETTINGS, field(a, "Murmur key").text.toString() to app.org.step)
         tap(a, "Try again")
         assertEquals(null, dialog())
         rested()
@@ -334,7 +332,7 @@ class OrgSetupUiTest {
         val fresh = app.dev.load()
         for (setUp in listOf<Pair<String, () -> Unit>>(
             "an AI server" to { app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1") }) },
-            "an AI key" to { app.cloudKeys.set(LiteLLM.ID, "sk-own-key") },
+            "an AI server key" to { app.cloudKeys.set(LiteLLM.ID, "sk-own-key") },
             "OpenRouter" to { app.cloudKeys.set(OpenRouter.ID, "sk-or-0123456789") },
         )) {
             setUp.second()
@@ -348,7 +346,7 @@ class OrgSetupUiTest {
         }
     }
 
-    /** Back while it signs in: it ends behind the Murmur server page, which must not save its old settings over the new. */
+    /** Back while it connects: it ends behind the Murmur server page, which must not save its old settings over the new. */
     @Test fun aPageOpenBehindTheSetupSavesNoOldSettingsBack() {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789")) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
@@ -387,7 +385,7 @@ class OrgSetupUiTest {
         assertTrue(CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(a))
     }
 
-    /** A step left open belongs to the server it signed in to: with another one saved by hand, nothing goes on unasked. */
+    /** A step left open belongs to the server it connected to: with another one saved by hand, nothing goes on unasked. */
     @Test fun anotherServerTypedByHandStartsOver() {
         native.failOnce["next"] = "server_error" to "The server has a problem. Try again."
         val a = open().get()
@@ -436,8 +434,8 @@ class OrgSetupUiTest {
         assertEquals("not applied", null, native.applied)
         tap(a, "Try again"); rested()
         assertEquals(Step.MODEL, app.org.step)
-        assertEquals("signed in once", 1, native.did("connect").size)
-        // The download breaks off: neither signing in nor the settings run again.
+        assertEquals("connected once", 1, native.did("connect").size)
+        // The download breaks off: neither connecting nor the settings run again.
         app.settings.save(app.settings.load().copy(language = "en"))
         library.fail = LibraryFailure("network", "connection reset")
         tap(a, "Download"); rested()
@@ -499,7 +497,7 @@ class OrgSetupUiTest {
         type(a, address = public); tap(a, "Connect"); rested()
         assertEquals("", native.did("connect").last().getJSONObject("form").getString("plain_ok"))
         assertNotNull("Connect stays the main button", button(a, "Connect"))
-        assertEquals("the typed key is still there", aiKey, field(a, "Your key").text.toString())
+        assertEquals("the typed key is still there", aiKey, field(a, "Murmur key").text.toString())
         tap(a, "Show")
         assertNotNull("looking at the key is no edit", button(a, "Connect anyway"))
         // Another address: the offer to connect anyway is gone with the one it was for.
@@ -516,7 +514,7 @@ class OrgSetupUiTest {
     private val ai = "http://ai.example.com:4000/v1"
     private val aiQuestion = "AI server $ai isn't encrypted: others could read your key and text."
     private fun publicAi() { native.publicAi = ai; native.aiUrl = ai; native.setup.remove("speech_model_source") }
-    /** Both yeses of each sign-in so far. */
+    /** Both yeses of each try so far. */
     private fun yeses() = native.did("connect").map { it.getJSONObject("form").run { getString("plain_ok") to getString("ai_plain_ok") } }
 
     /** D234: an AI server at a public address without encryption waits for its own yes. */
@@ -527,7 +525,7 @@ class OrgSetupUiTest {
         assertTrue(texts(a).toString(), aiQuestion in texts(a))
         assertNotNull(button(a, "Cancel"))
         assertEquals("nothing is saved yet", "" to "", app.dev.load().run { token to cloud.customCleanup.baseUrl })
-        assertEquals("the typed key is still there", aiKey, field(a, "Your key").text.toString())
+        assertEquals("the typed key is still there", aiKey, field(a, "Murmur key").text.toString())
         tap(a, "Connect"); rested()
         assertTrue("the main button is no yes", aiQuestion in texts(a))
         tap(a, "Connect anyway"); rested()
@@ -566,7 +564,7 @@ class OrgSetupUiTest {
         assertEquals("" to "", yeses().last())
     }
 
-    /** The AI server's address comes with the sign-in, so the server's own question is before it; the phone may be turned in between. */
+    /** The AI server's address comes with the server's answer, so the server's own question is before it; the phone may be turned in between. */
     @Test fun bothServersUnencryptedAreTwoQuestions() {
         publicAi()
         val public = "http://murmur.example.com:7313"
@@ -613,7 +611,7 @@ class OrgSetupUiTest {
         val out = Bundle(); c.saveInstanceState(out)
         assertFalse(aiKey in dump(out))
         c.recreate()
-        assertEquals(listOf(address, aiKey), listOf(field(c.get(), "Server address"), field(c.get(), "Your key")).map { it.text.toString() })
+        assertEquals(listOf(address, aiKey), listOf(field(c.get(), "Server address"), field(c.get(), "Murmur key")).map { it.text.toString() })
         tap(c.get(), "Connect"); rested()
         c.recreate(); idle()
         assertNotNull(button(c.get(), "Download"))
@@ -639,7 +637,7 @@ class OrgSetupUiTest {
             assertEquals(saved, org.step)
             org.run()
             waitFor("$saved") { !org.busy }
-            assertTrue("no second sign-in", native.did("connect").isEmpty())
+            assertTrue("connected once", native.did("connect").isEmpty())
             assertEquals(again, native.did("next").single().getBoolean("again"))
             assertEquals(if (again) 1 else 0, native.did("applied").size)
             assertNotNull("$saved", org.offer)
@@ -670,7 +668,7 @@ class OrgSetupUiTest {
 
     private fun setUpServerOnly() = app.dev.save(app.dev.load().copy(host = address, port = 443, token = TOKEN))
 
-    /** A Murmur key: the person's own AI key stays with the server it was typed for. */
+    /** A key for the Murmur server only: the person's own AI server key stays with the server it was typed for. */
     @Test fun aSavedAiKeyIsNotAllowedAtTheOrganizationsServer() {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
@@ -685,8 +683,8 @@ class OrgSetupUiTest {
 
     @Test fun aSaveThatFailsLosesNoKeyAndAllowsNone() = saveFails { FakeAndroidKeystore.broken = true }
 
-    /** D228: the AI key could be stored, the Murmur key can't: neither is. */
-    @Test fun aMurmurKeyThatCantBeStoredLosesNoAiKey() = saveFails { FakeAndroidKeystore.brokenAlias = "murmur_dev_token" }
+    /** D228: the AI server key could be stored, the Murmur key can't: neither is. */
+    @Test fun aMurmurKeyThatCantBeStoredLosesNoAiServerKey() = saveFails { FakeAndroidKeystore.brokenAlias = "murmur_dev_token" }
 
     private fun saveFails(breakIt: () -> Unit) {
         app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")

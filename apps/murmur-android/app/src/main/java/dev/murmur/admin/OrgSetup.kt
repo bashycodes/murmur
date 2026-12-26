@@ -1,6 +1,5 @@
 package dev.murmur.admin
 
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dev.murmur.MurmurApp
@@ -27,7 +26,6 @@ import dev.murmur.server.ServerSlots
 import dev.murmur.server.Slot
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
@@ -57,10 +55,10 @@ object OrgNative {
 
 /**
  * "Set up with my organization" (D225), the Android twin of `murmur-windows/src/org_setup.rs`: the
- * server's address and one key, and the phone is ready to dictate. Three steps, and one that fails
- * is tried again alone:
+ * server's address and the person's Murmur key, and the phone is ready to dictate. Three steps, and
+ * one that fails is tried again alone:
  *
- *  1. sign in and save the server, with an AI key the AI server too;
+ *  1. check the key and save the server and the AI server it names, with the key when that is for both (D237);
  *  2. the organization setup's settings ([OrgSettings]), once each time the person connects: later
  *     changes on the server reach nobody by themselves;
  *  3. its speech model, from the server's library ([offer]: asked first with its size, D41).
@@ -175,7 +173,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         thread(name = "org-setup") {
             var going = false
             try {
-                if (step == Step.CONNECT) { signIn(form ?: return@thread); step = Step.SETTINGS; changed() }
+                if (step == Step.CONNECT) { connect(form ?: return@thread); step = Step.SETTINGS; changed() }
                 if (step == Step.SETTINGS || setupNotes == null) {
                     settings()
                     // Applied: from now on a retry changes nothing.
@@ -211,7 +209,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     // ---- 1 ----
 
-    private fun signIn(form: Form) {
+    private fun connect(form: Form) {
         val saved = app.dev.load()
         val typed = ask("split", "address" to form.address)
         if (typed.optString("host").isBlank()) fail("Type your organization's server address.")
@@ -222,11 +220,10 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         val c = ask(
             "connect",
             "form" to JSONObject().put("address", form.address).put("key", form.key).put("fingerprint", form.fingerprint).put("plain_ok", form.plainOk).put("ai_plain_ok", form.aiPlainOk),
-            "to" to server(to), "saved" to server(saved), "saved_ai" to saved.cloud.customCleanup.baseUrl, "state" to state,
-            "new_id" to UUID.randomUUID().toString().replace("-", ""),
-            "name" to listOf(Build.MANUFACTURER, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" ").ifEmpty { "Android" },
+            "to" to server(to), "saved" to server(saved), "saved_ai" to saved.cloud.customCleanup.baseUrl,
         )
         val url = if (c.isNull("ai_url")) null else c.getString("ai_url")
+        val aiKey = if (c.isNull("ai_key")) null else c.getString("ai_key")
         onMain {
             // Read again: the server took its time.
             val d = app.dev.load().copy(
@@ -234,7 +231,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
                 tlsPinSha256 = if (c.isNull("tls_pin_sha256")) "" else c.getString("tls_pin_sha256"),
             )
             try {
-                if (url != null && c.getBoolean("ai_key")) saveWithKey(d, url, form.key.trim())
+                if (url != null && aiKey != null) saveWithKey(d, url, aiKey)
                 else app.dev.save(if (url == null) d else movedAi(d, url))
             } catch (e: java.security.GeneralSecurityException) {
                 fail("Could not store the key on this phone (${e.javaClass.simpleName}).")
@@ -252,7 +249,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /**
-     * The AI server at [url] with the key typed for it. Both keys are sealed before anything is stored:
+     * The AI server at [url] with the typed [key], which is for it too. Both keys are sealed before anything is stored:
      * when the phone can't seal one, the old servers and their keys stay as they were (D228).
      */
     private fun saveWithKey(d: DevSettings, url: String, key: String) {
@@ -261,7 +258,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         storeKey()
     }
 
-    /** No key was typed for the AI server at [url]: a saved one stays with the host it was typed for (D121). */
+    /** The typed key isn't for the AI server at [url]: a saved one stays with the host it was typed for (D121). */
     private fun movedAi(d: DevSettings, url: String): DevSettings {
         val custom = CustomCleanupSettings.fromJson(ask("move_ai", "custom" to d.cloud.customCleanup.toJson(), "url" to url))
         return CloudPage.implyOwnServerConsent(CloudPage.withCustom(d) { custom }, app.cloudKeys.has(LiteLLM.ID), System.currentTimeMillis())
@@ -390,7 +387,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     companion object {
-        /** `org_connect::NO_SETUP`: signed in, but the server has no setup to apply. */
+        /** `org_connect::NO_SETUP`: connected, but the server has no setup to apply. */
         const val NO_SETUP = "no_setup"
         /** `org_connect`'s code for a public address without encryption: nothing was sent. */
         const val PLAINTEXT = "plaintext"
