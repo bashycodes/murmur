@@ -48,6 +48,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)". One that took too long is now in History too, so you can retry it.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.
 - Android: with a Hebrew speech model as the only one, Automatic dictates in Hebrew whatever the keyboard. Before, it said no speech model was there unless the keyboard was Hebrew.
 - Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.

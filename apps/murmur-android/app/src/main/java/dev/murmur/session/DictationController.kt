@@ -2,6 +2,7 @@ package dev.murmur.session
 
 import dev.murmur.command.CommandRecord
 import dev.murmur.command.CommandTarget
+import dev.murmur.data.FailReason
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
@@ -335,6 +336,10 @@ class DictationController(
             if (kind !in RouterErrors.KINDS) return null
             return RouterErrors.userMessage(kind, r.error ?: kind)
         }
+
+        /** The History result of a dictation that [e] ended before its commit ([msg] = what the bubble says). */
+        private fun failed(e: CoreException, msg: String) =
+            CommitResult(CommitStatus.ERROR, error = msg, fallbackReason = FailReason.of(e.kind, e.message))
 
         /** ERROR `cancelled` = the dictation was dropped on purpose; nothing to insert or report. */
         fun isCancelled(r: CommitResult) = r.status == CommitStatus.ERROR && r.error?.trim() == "cancelled"
@@ -1138,7 +1143,7 @@ class DictationController(
             val recording = lw?.recording
                 ?: capture?.take()?.takeIf { captureRetry && it.isNotEmpty() }?.let { Recording(it, sessionContext?.appCategory) }
             runCatching {
-                host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, sessionAppId, InsertOutcome.ERROR, recording, startCfg?.cleanupLevel?.wire, traceStart?.style)
+                host.recordHistory(failed(e, msg), false, sessionAppId, InsertOutcome.ERROR, recording, startCfg?.cleanupLevel?.wire, traceStart?.style)
             }
         }
         session = null
@@ -1232,7 +1237,10 @@ class DictationController(
             fun timedOut(budget: Long) {
                 _route.value = null
                 _state.value = DictationState.Error(DictationState.ErrorKind.FailedToTranscribe)
-                done(InsertOutcome.TIMEOUT, error = "no result after $budget ms")
+                val why = "no result after $budget ms"
+                // D241: a dictation is never dropped: it goes to History like any other failure.
+                if (cmd == null) recordHistory(pluginRun, CommitResult(CommitStatus.ERROR, error = why, fallbackReason = FailReason.TIMEOUT), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                done(InsertOutcome.TIMEOUT, error = why)
             }
             val job = this
             /**
@@ -1252,7 +1260,7 @@ class DictationController(
                 } catch (e: CoreException) {
                     if (generation != gen) return null
                     val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                    if (cmd == null) recordHistory(pluginRun, CommitResult(CommitStatus.ERROR, error = msg), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                    if (cmd == null) recordHistory(pluginRun, failed(e, msg), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                     _route.value = null
                     _state.value = DictationState.Error(DictationState.ErrorKind.EngineUnavailable(msg))
                     done(InsertOutcome.START_FAILED, error = msg)
@@ -1323,7 +1331,7 @@ class DictationController(
                 return@launch
             }
             if (result.status == CommitStatus.ERROR) {
-                if (cmd == null) recordHistory(pluginRun, result, false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                if (cmd == null) recordHistory(pluginRun, result.copy(fallbackReason = FailReason.of(commitKind(result), result.error)), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                 val routed = routerFailure(result)
                 _state.value = DictationState.Error(
                     if (routed != null) DictationState.ErrorKind.EngineUnavailable(routed) else DictationState.ErrorKind.FailedToTranscribe,

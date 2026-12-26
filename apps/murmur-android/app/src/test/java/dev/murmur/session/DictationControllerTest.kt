@@ -344,6 +344,7 @@ class DictationControllerTest {
             val (row, inserted) = host.history.single()
             assertEquals(dev.murmur.core.CommitStatus.ERROR, row.status)
             assertEquals("Speech to text is set to the Murmur server, which can't be reached.", row.error)
+            assertEquals("D241", row.error, row.fallbackReason)
             assertFalse(inserted)
             assertEquals(8_000, host.recordings.single()!!.pcm.size)
         } finally { pool.shutdownNow() }
@@ -788,6 +789,7 @@ class DictationControllerTest {
 
     @Test fun processingTimeoutAfter20sIsFailedToTranscribe() = runTest {
         val hung = HangingCore(core)
+        host.keepRetry = true
         // A hung native commit blocks a real thread; the controller must abandon it, not wait.
         val c = controller(c = hung, dispatcher = kotlinx.coroutines.Dispatchers.IO)
         c.toggle(false); audio.speak(); advanceTimeBy(600); c.toggle(false)
@@ -795,6 +797,10 @@ class DictationControllerTest {
         runCurrent()
         assertEquals(DictationState.Error(ErrorKind.FailedToTranscribe), c.state.value)
         assertTrue(hung.cancelled)
+        // D241: it goes to History as a failure, with its reason, instead of nowhere.
+        val row = host.history.single().first
+        assertEquals(dev.murmur.core.CommitStatus.ERROR to "It took too long.", row.status to row.fallbackReason)
+        assertEquals("kept for Retry", 1, host.recordings.filterNotNull().size)
         hung.release.complete(Unit)
     }
 
@@ -958,6 +964,13 @@ class DictationControllerTest {
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "server_unavailable: $sentence"))
         val s = c.state.value as DictationState.Error
         assertEquals(ErrorKind.EngineUnavailable(sentence), s.kind)
+        assertEquals("D241: kept with the row", sentence, host.history.single().first.fallbackReason)
+    }
+
+    /** D241: an engine's own words (they may hold an address or text) are not kept, a plain reason is. */
+    @Test fun anUnknownFailureKeepsAPlainReason() = runTest {
+        dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "http://user:pw@example.com said no"))
+        assertEquals("The speech engine stopped with an error.", host.history.single().first.fallbackReason)
     }
 
     @Test fun bothTogglesOffIsAClearErrorAtStart() = runTest {
