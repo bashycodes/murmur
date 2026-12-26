@@ -10,7 +10,7 @@
 import { $, el, setStatus } from "../lib/dom.js";
 import { money } from "../lib/format.js";
 import { PendingDelete } from "../lib/pending-delete.js";
-import { detailRows, type DetailsRow } from "../lib/history-details.js";
+import { detailRows, FAILED, shownText, type DetailsRow } from "../lib/history-details.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { homePrivacy, UNKNOWN } from "../lib/privacy-rows.js";
@@ -48,7 +48,7 @@ interface HistoryItem extends DetailsRow {
   transform?: string | null;
   /** The recording is still kept: Retry is offered. */
   has_audio?: boolean;
-  /** D171: the dictation never started; the message shown then (no text). */
+  /** D171, D246: why the dictation failed (no text). */
   error?: string | null;
   /** Every version once retried (0 = the original, last = this row's text). */
   versions?: HistoryVersion[];
@@ -210,19 +210,18 @@ function historyRow(h: HistoryItem): HTMLElement {
   const row = el("div", "fl-list-row lw-hist-row");
   const body = el("div", "lw-hist-body");
   row.dataset.id = String(h.id);
-  // D171: a dictation that never started shows why (Retry may recover it).
-  const text = el("p", "lw-hist-text", h.final_text || h.error || "");
+  // D246: a failed dictation shows why (Retry may recover it).
+  const text = el("p", "lw-hist-text", shownText(h));
   text.dir = "auto";
   body.append(text);
   const versions = h.versions ?? [];
   if (versions.length > 1) body.append(versionTabs(versions, text));
   // Only the exceptions get a badge; "AI edited" shows as the undo button.
-  if (h.edited || h.pasted === null || h.transform) {
+  if (h.edited || (h.pasted === null && !h.error) || h.transform) {
     const meta = el("div", "lw-hist-meta");
     if (h.transform) meta.append(el("span", "fl-badge fl-badge-brandLight", `Plugin: ${h.transform}`));
     if (h.edited) meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
     if (h.spoken) meta.append(el("span", "fl-badge fl-badge-light", "Read aloud"));
-    else if (h.error) meta.append(el("span", "fl-badge fl-badge-destructive", "Not transcribed"));
     else if (h.pasted === null) meta.append(el("span", "fl-badge fl-badge-destructive", "Not pasted"));
     body.append(meta);
   }
@@ -243,9 +242,11 @@ function historyRow(h: HistoryItem): HTMLElement {
   }
 
   const actions = el("div", "lw-hist-actions");
-  actions.append(
-    iconButton("Copy", ICON.copy, () => void act(invoke("history_copy", { id: h.id, raw: false }), "Copied")),
-  );
+  if (!h.error) {
+    actions.append(
+      iconButton("Copy", ICON.copy, () => void act(invoke("history_copy", { id: h.id, raw: false }), "Copied")),
+    );
+  }
   if (h.has_audio && !h.command) {
     const b = iconButton("Retry with current settings", ICON.retry, () => void retry(h.id, b));
     b.classList.add("lw-retry");
@@ -316,7 +317,7 @@ function versionTabs(versions: HistoryVersion[], text: HTMLElement): HTMLElement
     b.setAttribute("role", "tab");
     b.title = `${v.n === 0 ? "Original" : `Retry ${v.n}`}, ${timeText(v.ts)}${v.route ? `, ${routeLabel(v.route, providerOf(views.or))}` : ""}${i === newest ? " (current)" : ""}`;
     b.addEventListener("click", () => {
-      text.textContent = v.text;
+      text.textContent = v.text || FAILED;
       text.classList.toggle("is-old", i !== newest);
       pills.forEach((p, j) => p.setAttribute("aria-selected", String(j === i)));
     });

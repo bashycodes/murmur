@@ -252,6 +252,14 @@
     { id: 1, ts: now - 86400e3 * 2, app: "notepad.exe", url: null, raw: "hello world", formatted: null, pasted: null,
       edited: null, duration_ms: 900, words: 2, lang: "en", route: null, final_text: "hello world", ai_edited: false },
   ];
+  // ?failed=1: dictations that failed (D246), one with its recording gone.
+  if (new URLSearchParams(location.search).get("failed") === "1") {
+    const failed = { url: null, raw: "", formatted: null, pasted: null, edited: null, words: 0, lang: null, route: null, final_text: "", ai_edited: false, versions: [], level: "medium" };
+    history.unshift(
+      { ...failed, id: 8, ts: now - 2e3, app: "slack.exe", duration_ms: 5400, has_audio: true, error: "Speech to text is set to the Murmur server, which can't be reached." },
+      { ...failed, id: 7, ts: now - 5e3, app: "outlook.exe", duration_ms: 3200, has_audio: false, error: "It took too long." },
+    );
+  }
   let recentApps = ["slack.exe", "notepad.exe", "whatsapp.exe", "acme-crm.exe"];
   const defaults = [
     { key: "olk", exe: "olk.exe", name: "Outlook", default_bucket: "email" },
@@ -923,7 +931,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         const vs = h.versions && h.versions.length ? h.versions : [{ n: 0, ts: h.ts, route: h.route, text: h.final_text }];
         const text = `${h.final_text.replace(/\.$/, "")} (retry ${vs.length}).`;
         vs.push({ n: vs.length, ts: Date.now(), route: "cloud", text });
-        Object.assign(h, { versions: vs, final_text: text, pasted: h.pasted === null ? null : text, route: "cloud" });
+        Object.assign(h, { versions: vs, final_text: text, error: null, pasted: h.pasted === null ? null : text, route: "cloud" });
         window.__emit("history:changed", null);
         window.__emit("history:retry", { id, error: null });
       }, 300);

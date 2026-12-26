@@ -944,9 +944,9 @@ impl CoreApi for RouterAdapter {
             } else if let Some(fb) = r.route.as_ref().and_then(|x| x.fallback.clone()) {
                 let detail = r.error.clone().unwrap_or_default();
                 r.error = Some(if detail.is_empty() {
-                    format!("Server unreachable ({fb})")
+                    format!("{SERVER_UNREACHABLE} ({fb})")
                 } else {
-                    format!("Server unreachable ({fb}): {detail}")
+                    format!("{SERVER_UNREACHABLE} ({fb}): {detail}")
                 });
             }
         }
@@ -1183,6 +1183,9 @@ impl RouterAdapter {
 
 /// Command Mode pill while the on-device LLM is still loading.
 pub const LLM_LOADING_MSG: &str = "AI model is still loading, try again in a moment";
+
+/// How the error of a dictation the Murmur server didn't finish begins.
+pub const SERVER_UNREACHABLE: &str = "Server unreachable";
 
 /// D90: the translate pill's notice after a dictation was typed as said
 /// because this PC's LLM was still loading (`translate` refuses with
@@ -2286,6 +2289,21 @@ mod tests {
         assert_eq!(out.final_text.trim(), "from this pc");
         assert_eq!(r.factory_calls.load(Ordering::SeqCst), 0);
         assert_eq!(r.server.starts.load(Ordering::SeqCst), 0);
+    }
+
+    /// D246: rewording one of these must not give History the vague sentence.
+    #[test]
+    fn a_failed_rows_reason_knows_these_start_errors() {
+        let r = rig(&dev(true, false));
+        let reason = |e| crate::fail_reason::of(&r.router.start_error(e));
+        assert_eq!(
+            reason(RouterError::ServerNotConfigured),
+            "No server configured — set it up in Settings → Engines."
+        );
+        assert_eq!(
+            reason(RouterError::BadConfig("bad port".into())),
+            "The engine settings aren't valid."
+        );
     }
 
     #[test]

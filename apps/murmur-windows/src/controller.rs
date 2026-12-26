@@ -12,7 +12,7 @@ use crate::context::{build_field_context, RawSnapshot};
 use crate::core_api::{to_outcome, CommitResult, CommitStatus, CoreApi, FieldContext, PasteKey};
 use crate::debug_log::{outcome, DebugLog, Entry, Insert, SilenceTracker};
 use crate::dictation::{
-    Dictation, Effect, Input, OverlayState, Phase, SessionId, Sound, CLEANUP_TIMED_OUT_HINT,
+    Dictation, Effect, Input, Mode, OverlayState, Phase, SessionId, Sound, CLEANUP_TIMED_OUT_HINT,
 };
 use crate::history::{self, History};
 use crate::hotkeys::HotkeyAction;
@@ -289,6 +289,8 @@ struct SessionInfo {
     gate: Arc<StartGate>,
     /// Esc / processing timeout: a paste not yet started is dropped.
     cancelled: Arc<AtomicBool>,
+    /// The processing timeout cancelled it, not the user (D246).
+    timed_out: bool,
     /// A paste worker is running: keep the session until `PasteFinished`
     /// (so a paste that did happen still reaches history).
     pasting: bool,
@@ -544,7 +546,6 @@ impl Controller {
 
     pub fn handle(&mut self, mut input: Input) {
         let mut now = (self.clock)();
-        let mut start_failed = None;
         if let Input::HotkeyAt { action, at_ms } = input {
             // D92: time the key event when the hook saw it, not when this
             // thread got to it (it may have been busy opening the mic).
@@ -571,6 +572,18 @@ impl Controller {
         {
             self.hint_cleanup_timeout(*session);
         }
+        // D171, D246: a dictation that fails gets a History row, written
+        // once the machine is done with it (the recording is whole then).
+        let failed = match &input {
+            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) => {
+                Some((*session, message.clone()))
+            }
+            Input::Committed {
+                session,
+                outcome: crate::dictation::CommitOutcome::Failed(message),
+            } if self.current_session() == Some(*session) => Some((*session, message.clone())),
+            _ => None,
+        };
         match &input {
             Input::Hotkey(HotkeyAction::PasteLast) => {
                 self.stop_speaking();
@@ -665,12 +678,8 @@ impl Controller {
                     CommitOutcome::Failed(_) => self.debug_emit(*session, outcome::ERROR, None),
                 }
             }
-            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
-            {
-                if self.debug_on() {
-                    self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
-                }
-                start_failed = Some((*session, message.clone()));
+            Input::StartFailed { session, message } if failed.is_some() && self.debug_on() => {
+                self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
             }
             Input::Started { session, route } => {
                 if self.current_session() == Some(*session) {
@@ -708,17 +717,32 @@ impl Controller {
         }
         let tick = input == Input::Tick;
         let ptt_down = input == Input::Hotkey(HotkeyAction::PttDown);
-        let was_processing = matches!(self.machine.phase(), Phase::Processing { .. });
+        let command_down = input == Input::Hotkey(HotkeyAction::CommandDown);
+        let processing = match self.machine.phase() {
+            Phase::Processing { session, .. } => Some(*session),
+            _ => None,
+        };
         let processing_ms = self.prefs.read().unwrap().policy().processing_timeout_ms;
         self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
+        // Ctrl+Win, then Alt: a command from here on, also when it fails.
+        // The other modes ignore the command keys and stay what they are.
+        match self.machine.phase() {
+            Phase::Listening(l) if command_down && l.mode == Mode::Command => {
+                if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&l.session) {
+                    i.command.get_or_insert_default();
+                }
+            }
+            _ => {}
+        }
         // A Tick that ends processing with an error = the processing timeout.
-        self.cancel_outcome =
-            if tick && was_processing && matches!(self.machine.phase(), Phase::Error { .. }) {
-                outcome::TIMEOUT
-            } else {
-                outcome::CANCELLED
-            };
+        let timed_out =
+            processing.filter(|_| tick && matches!(self.machine.phase(), Phase::Error { .. }));
+        self.cancel_outcome = if timed_out.is_some() {
+            outcome::TIMEOUT
+        } else {
+            outcome::CANCELLED
+        };
         self.dictating
             .store(self.machine.is_active(), Ordering::Relaxed);
         for e in effects {
@@ -732,8 +756,11 @@ impl Controller {
                 }
             }
         }
-        if let Some((session, message)) = start_failed {
-            self.record_start_failed(session, &message);
+        if let Some((session, message)) = failed {
+            self.record_failed(session, &message);
+        }
+        if let Some(session) = timed_out {
+            self.record_timed_out(session);
         }
         let looked = self.note_action();
         if self.debug_on() {
@@ -906,8 +933,11 @@ impl Controller {
         let Some(info) = self.take_session(session) else {
             return;
         };
-        // Cancelled before anything was inserted: the user dropped it.
-        if paste.as_ref().err().map(String::as_str) == Some(PASTE_CANCELLED) {
+        // Cancelled before anything was inserted: the user dropped it (a
+        // dictation the timeout dropped keeps its words, D246).
+        if paste.as_ref().err().map(String::as_str) == Some(PASTE_CANCELLED)
+            && (!info.timed_out || info.command.is_some())
+        {
             return;
         }
         if let Some(cmd) = info.command {
@@ -984,10 +1014,39 @@ impl Controller {
         }
     }
 
-    /// D171: a dictation whose start failed is never lost: an error row
-    /// with its recording (when kept) for Retry. Runs after the capture
-    /// ended, so the recording is whole.
-    fn record_start_failed(&self, session: SessionId, message: &str) {
+    /// D246: the processing timeout ended a dictation: its words when they
+    /// were there already (a slow translation or plugin), else a failed row.
+    fn record_timed_out(&self, session: SessionId) {
+        let words = {
+            let mut g = self.shared.sessions.lock().unwrap();
+            let Some(i) = g.get_mut(&session) else { return };
+            // The paste or plugin still running says how it went.
+            i.timed_out = true;
+            if i.pasting || i.api {
+                return;
+            }
+            i.result
+                .as_ref()
+                .is_some_and(|r| matches!(to_outcome(r), crate::dictation::CommitOutcome::Text(_)))
+        };
+        if words {
+            self.record(session, &Err(PASTE_CANCELLED.to_string()));
+        } else {
+            self.record_failed(session, crate::fail_reason::TIMEOUT);
+        }
+    }
+
+    /// D246: may the words of a dictation that reached no paste guard belong
+    /// to a password field? One focused at the start or now; a field nobody
+    /// could read counts as one. Bounded (UIA), a few hundred ms.
+    fn maybe_password(&self, at_start: Option<bool>) -> bool {
+        at_start != Some(false) || self.platform.focused_is_password() != Some(false)
+    }
+
+    /// D171, D246: a dictation that failed is never lost: an error row that
+    /// says why, with its recording (when kept) for Retry. Runs after the
+    /// capture ended, so the recording is whole.
+    fn record_failed(&self, session: SessionId, message: &str) {
         let Some(info) = self.take_session(session) else {
             return;
         };
@@ -998,6 +1057,10 @@ impl Controller {
         if info.samples.load(Ordering::Relaxed) == 0 {
             return;
         }
+        // Never a password field's recording.
+        let audio = info
+            .audio
+            .filter(|_| !self.maybe_password(info.password_at_start));
         let ctx = info.context.unwrap_or_default();
         let entry = history::Entry {
             ts: history::now_ms(),
@@ -1009,7 +1072,7 @@ impl Controller {
                     .level
                     .and_then(|l| serde_json::to_value(l).ok())
                     .and_then(|v| v.as_str().map(String::from)),
-                error: Some(message.to_string()),
+                error: Some(crate::fail_reason::of(message)),
                 ..Default::default()
             },
             ..Default::default()
@@ -1026,10 +1089,7 @@ impl Controller {
                 None
             }
         };
-        // Never a password field's recording.
-        if let (Some(id), Some(audio), false) =
-            (row, &info.audio, info.password_at_start == Some(true))
-        {
+        if let (Some(id), Some(audio)) = (row, audio) {
             let pcm = std::mem::take(&mut *audio.lock().unwrap());
             let bucket = info.base_bucket.map(bucket_name);
             if let Err(e) = g.record_audio(id, &pcm, bucket, keep) {
@@ -1094,6 +1154,12 @@ impl Controller {
         }
         let mut row = None;
         if let Some(h) = &self.history {
+            // Retry: the recording, never a password field's (at the start,
+            // or one the paste guard refused; the timeout came before it).
+            let why = paste.as_ref().err().map(String::as_str);
+            let secret = info.password_at_start == Some(true)
+                || why == Some(crate::paste::GuardFailure::Guarded.message())
+                || (why == Some(PASTE_CANCELLED) && self.maybe_password(info.password_at_start));
             let ctx = info.context.clone().unwrap_or_default();
             let entry = history::Entry {
                 id: 0,
@@ -1132,11 +1198,6 @@ impl Controller {
                 Ok(id) => row = id,
                 Err(e) => eprintln!("[history] {e}"),
             }
-            // Retry: the recording, never a password field's (at the start,
-            // or one the paste guard refused).
-            let guarded = paste.as_ref().err().map(String::as_str)
-                == Some(crate::paste::GuardFailure::Guarded.message());
-            let secret = info.password_at_start == Some(true) || guarded;
             if let (Some(id), Some(audio), false) = (row, &info.audio, secret) {
                 let pcm = std::mem::take(&mut *audio.lock().unwrap());
                 let bucket = info.base_bucket.map(bucket_name);

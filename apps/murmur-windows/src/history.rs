@@ -99,8 +99,8 @@ pub struct Details {
     /// `server:llm_timeout` = too slow, the rules' text was used); `None` =
     /// no AI cleanup step (or a row from before the column).
     pub cleanup: Option<String>,
-    /// D171: the dictation never started (its one speech engine failed):
-    /// the message shown then. The row has no text; its recording, when
+    /// D171, D246: the dictation failed; why, in one of our own sentences
+    /// (`crate::fail_reason`). The row has no text; its recording, when
     /// kept, can be retried.
     pub error: Option<String>,
 }
@@ -272,7 +272,10 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
             style: row.get(18)?,
             total_ms: row.get(19)?,
             cleanup: row.get(20)?,
-            error: row.get(21)?,
+            // Rows from before D246 have the whole message.
+            error: row
+                .get::<_, Option<String>>(21)?
+                .map(|m| crate::fail_reason::of(&m)),
         },
     })
 }
@@ -775,13 +778,14 @@ impl History {
     }
 
     /// The newest row with text to insert again (paste / copy last): not
-    /// a selection read aloud nor an answer.
+    /// a selection read aloud, an answer nor a failed dictation.
     pub fn latest_text(&self, r: Retention, now: i64) -> rusqlite::Result<Option<Entry>> {
         let min_ts = cutoff(r, now).unwrap_or(i64::MIN);
         self.conn
             .query_row(
                 &format!(
                     "SELECT {COLUMNS} FROM history WHERE ts >= ?1 AND kind NOT IN (?2, ?3)
+                       AND error IS NULL
                      ORDER BY ts DESC, id DESC LIMIT 1"
                 ),
                 params![min_ts, KIND_SPOKEN, KIND_ANSWER],
@@ -995,6 +999,63 @@ mod tests {
         assert_eq!(h.record(&entry(2, "x"), Retention::Never, 2).unwrap(), None);
         assert_eq!(h.count().unwrap(), 0);
         assert!(h.latest(Retention::Never, 2).unwrap().is_none());
+    }
+
+    fn failed(ts: i64, error: &str) -> Entry {
+        Entry {
+            ts,
+            app: "notepad.exe".into(),
+            duration_ms: 2_000,
+            details: Details {
+                error: Some(error.into()),
+                ..Details::default()
+            },
+            ..Entry::default()
+        }
+    }
+
+    #[test]
+    fn a_failed_row_and_its_recording_follow_the_same_limits() {
+        let h = History::open_in_memory().unwrap();
+        let now = 10 * DAY_MS;
+        let add = |e: &Entry, r| {
+            let id = h.record(e, r, now).unwrap()?;
+            h.record_audio(id, &[7; 4], None, 2).unwrap();
+            Some(id)
+        };
+        let old = add(&failed(now - 2 * DAY_MS, "x"), Retention::Keep).unwrap();
+        let ids: Vec<i64> = (1..4)
+            .map(|n| add(&failed(now - 10 + n, "x"), Retention::Keep).unwrap())
+            .collect();
+        let kept = |id| h.has_audio(id).unwrap();
+        assert_eq!(
+            (kept(old), kept(ids[0]), kept(ids[1]), kept(ids[2])),
+            (false, false, true, true),
+            "the newest two"
+        );
+        h.prune(Retention::Day, now).unwrap();
+        assert_eq!(h.count().unwrap(), 3, "auto-delete");
+        assert_eq!(add(&failed(now, "x"), Retention::Never), None);
+        assert_eq!((h.count().unwrap(), kept(ids[2])), (0, false));
+    }
+
+    #[test]
+    fn a_failed_row_is_no_text_and_an_older_one_loses_its_details() {
+        let h = History::open_in_memory().unwrap();
+        h.record(&entry(1, "typed"), Retention::Keep, 1).unwrap();
+        let old =
+            "Speech to text is set to the Murmur server, which failed (ws://box.example:7313).";
+        h.record(&failed(2, old), Retention::Keep, 2).unwrap();
+        let item = h
+            .item(h.latest(Retention::Keep, 2).unwrap().unwrap())
+            .unwrap();
+        assert_eq!(
+            item.entry.details.error.as_deref(),
+            Some("Speech to text is set to the Murmur server, which failed.")
+        );
+        assert_eq!((item.final_text.as_str(), item.ai_edited), ("", false));
+        let text = h.latest_text(Retention::Keep, 2).unwrap().unwrap();
+        assert_eq!(text.best_text(), "typed", "paste last");
     }
 
     #[test]

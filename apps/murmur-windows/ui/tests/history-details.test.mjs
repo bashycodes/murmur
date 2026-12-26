@@ -2,7 +2,7 @@
 // recorded show "Not recorded" and never throw. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detailRows, NOT_RECORDED, NOT_USED } from "../dist/lib/history-details.js";
+import { detailRows, NOT_RECORDED, NOT_USED, shownText } from "../dist/lib/history-details.js";
 
 const TS = new Date(2026, 10, 3, 14, 5).getTime();
 const value = (rows, label) => rows.find(([k]) => k === label)?.[1];
@@ -83,4 +83,10 @@ test("the cleanup outcome names the model and how it went", () => {
   );
   assert.equal(row("server:llm_timeout", null, "AI too slow, formatted text used"), "the Murmur server · AI too slow, formatted text used");
   assert.equal(row("cloud:formatted", "m", null), "m");
+});
+
+test("a failed dictation says why, any other row shows its text (D246)", () => {
+  assert.equal(shownText({ final_text: "", error: "It took too long." }), "Not transcribed. It took too long.");
+  assert.equal(shownText({ final_text: "Hello.", error: null }), "Hello.");
+  assert.equal(shownText({ final_text: "" }), "");
 });
