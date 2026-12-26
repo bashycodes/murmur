@@ -38,7 +38,7 @@ class OrgSetupActivity : Activity() {
     private lateinit var stop: Button
     private lateinit var skip: Button
     private lateinit var status: DevUi.Result
-    /** The model to download: its size, and that it can use mobile data (D41). */
+    /** The models to download: their size, and that it can use mobile data (D41). */
     private lateinit var size: DevUi.Result
     private lateinit var progress: DevUi.Progress
     private lateinit var steps: LinearLayout
@@ -158,12 +158,12 @@ class OrgSetupActivity : Activity() {
         val at = org.step
         if (at != Step.CONNECT && key.text.isNotEmpty()) fill { key.text = "" }
         val o = org.offer
-        val job = ServerDownloads.job?.takeIf { org.busy && it.modelId == o?.model?.id }
+        val job = ServerDownloads.job?.takeIf { org.busy && it.modelId == o?.part?.model?.id }
         go.text = when {
             org.busy -> when (at) { Step.CONNECT -> "Connecting…"; Step.SETTINGS -> "Setting up…"; else -> "Getting the model…" }
             at == Step.DONE -> "Finish"
             e?.code == OrgSetup.NO_SETUP -> "Close"
-            o != null -> if (o.left < o.plan.bytes) "Resume" else "Download"
+            o != null -> if (o.left < o.bytes) "Resume" else "Download"
             e != null && !asks -> "Try again"
             at == Step.CONNECT -> "Connect"
             else -> "Continue"
@@ -178,7 +178,11 @@ class OrgSetupActivity : Activity() {
         show(skip, firstRun && at != Step.DONE && e?.code != OrgSetup.NO_SETUP)
         show(progress.view, job != null)
         show(stop, job != null)
-        if (job != null) progress.set(if (job.total > 0) job.done.toFloat() / job.total else 0f, ServerModelPages.progress(job.title, job.done, job.total))
+        if (job != null && o != null) {
+            // One progress over all of them; what is only checked has its own.
+            val (done, total) = if (o.part.left > 0) o.before + job.done to o.bytes else job.done to job.total
+            progress.set(if (total > 0) done.toFloat() / total else 0f, ServerModelPages.progress(job.title, done, total))
+        }
         when {
             org.busy -> status.show("")
             e?.code == OrgSetup.AI_PLAINTEXT -> status.show("AI server ${e.message} isn't encrypted: others could read your key and text.", Tone.WARN)
@@ -186,9 +190,9 @@ class OrgSetupActivity : Activity() {
             at == Step.DONE -> status.show("Setup is done.", Tone.OK)
             else -> status.show("")
         }
-        size.show(if (o != null && !org.busy) ServerModelPages.offer(o.left, o.plan.bytes) else "")
+        size.show(if (o != null && !org.busy) ServerModelPages.offer(o.left, o.bytes) else "")
         // Rebuilt only when it changed: a download's progress must not take TalkBack's place on the page.
-        val now = listOf(at, org.busy, org.aiLine, org.name, o?.model?.title, org.notes, org.asking)
+        val now = listOf(at, org.busy, org.aiLine, org.name, o?.title, org.notes, org.asking)
         if (now != drawn) { drawn = now; drawSteps(); drawLeft() }
     }
 
@@ -202,7 +206,7 @@ class OrgSetupActivity : Activity() {
         }
         step(Step.CONNECT, "Connection", org.aiLine)
         step(Step.SETTINGS, "Settings", org.name)
-        step(Step.MODEL, "Speech model", org.offer?.model?.title.orEmpty())
+        step(Step.MODEL, "Speech model", org.offer?.title.orEmpty())
     }
 
     /** What is left for the person: functions that wait for a yes to OpenRouter, and a line per missing piece. */

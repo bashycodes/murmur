@@ -418,6 +418,10 @@ fn org_model_comes_from_the_library() {
     std::fs::write(lib.join("synthetic/ggml-x.bin"), b"weights").unwrap();
     let tag = "kind = \"stt\"\ntitle = \"Synthetic\"\nengine = \"whisper\"\n";
     std::fs::write(lib.join("synthetic/model.toml"), tag).unwrap();
+    std::fs::create_dir_all(lib.join("example-he")).unwrap();
+    std::fs::write(lib.join("example-he/tokens.txt"), b"tokens").unwrap();
+    let tag = "kind = \"hebrew\"\ntitle = \"Example Hebrew\"\nengine = \"parakeet\"\n";
+    std::fs::write(lib.join("example-he/model.toml"), tag).unwrap();
     let s = InProcessServer::start_with(|c| {
         c.org_setup = Some(file.clone());
         c.library.dir = Some(lib);
@@ -433,19 +437,27 @@ fn org_model_comes_from_the_library() {
     let library = "[speech_model_source]\nlibrary = \"synthetic\"\n";
     // The server reads its library on its own, after it has started.
     let t0 = std::time::Instant::now();
-    while ask(library)["ok"] != true {
+    while ask(library)["value"]["models"].as_array().map(Vec::len) != Some(2) {
         assert!(t0.elapsed().as_secs() < 20, "{}", ask(library));
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let r = ask(library);
     assert_eq!(r["value"]["id"], "synthetic", "{r}");
-    assert_eq!(r["value"]["models"][0]["title"], "Synthetic");
+    assert_eq!(r["value"]["models"][1]["title"], "Synthetic");
+    // Hebrew on this phone: its models too, for the app to take one (D242).
+    let hebrew = |top: &str| ask(&format!("{top}{library}"))["value"]["hebrew"].clone();
+    let he = serde_json::json!(["example-he"]);
+    let none = serde_json::json!([]);
+    assert_eq!(r["value"]["hebrew"], none);
+    assert_eq!(hebrew("languages = [\"en\", \"he\"]\n"), he);
+    let elsewhere = "languages = [\"he\"]\n[engines]\nhebrew_speech = \"server\"\n";
+    assert_eq!(hebrew(elsewhere), none);
     let gone = ask("[speech_model_source]\nlibrary = \"synthetik\"\n");
     assert_eq!(gone["message"], murmur_remote::org_connect::MODEL_GONE);
     // A folder is for PCs: the list, for the app to pick from.
     let r = ask("[speech_model_source]\nfolder = 'C:\\Models'\n");
     assert_eq!(r["value"]["id"], serde_json::Value::Null, "{r}");
-    assert_eq!(r["value"]["models"].as_array().unwrap().len(), 1);
+    assert_eq!(r["value"]["models"].as_array().unwrap().len(), 2);
     // No longer named: nothing left to do.
     assert_eq!(
         ask("name = \"Example Org\"\n")["value"],

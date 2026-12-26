@@ -23,6 +23,7 @@ import dev.murmur.server.ServerInstaller
 import dev.murmur.server.ServerModelPages
 import dev.murmur.server.ServerSlots
 import dev.murmur.server.Slot
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutionException
@@ -61,7 +62,8 @@ object OrgNative {
  *     then test that AI server: a failure is a note;
  *  2. the organization setup's settings ([OrgSettings]), once each time the person connects: later
  *     changes on the server reach nobody by themselves;
- *  3. its speech model, from the server's library ([offer]: asked first with its size, D41).
+ *  3. its speech model and, when Hebrew runs on this phone, a Hebrew one (D242), from the server's
+ *     library ([offer]: asked first with their size, D41).
  *
  * One run for the whole app: it goes on while the page is turned or closed, so other pages may be
  * open when it saves ([onMain]). It never holds the typed key ([Form] goes to the worker and is
@@ -73,8 +75,19 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** What the person typed. Not a data class: no key in `toString`. [plainOk] = the address they said yes to without encryption, [aiPlainOk] the AI server's. */
     class Form(val address: String, val key: String, val fingerprint: String, val plainOk: String, val aiPlainOk: String = "")
 
-    /** The speech model to download: [left] bytes of it aren't on this phone. */
-    class Offer(val model: LibraryModel, val plan: Plan, val left: Long)
+    /** A speech model to get: [left] bytes of it aren't on this phone. */
+    class Part(val model: LibraryModel, val plan: Plan, val left: Long)
+
+    /** The [parts] still to get, one after the other; [now] is the one that runs, those before it are in use. Only what is to download counts. */
+    class Offer(val parts: List<Part>, val now: Int = 0) {
+        private val fetched = parts.filter { it.left > 0 }
+        val left = fetched.sumOf { it.left }
+        val bytes = fetched.sumOf { it.plan.bytes }
+        val title = parts.joinToString(" and ") { it.model.title }
+        val part get() = parts[now]
+        /** Of [bytes], what the parts before this one brought. */
+        val before = parts.take(now).filter { it.left > 0 }.sumOf { it.plan.bytes }
+    }
 
     /** What is saved: the server's address in one field, whether its setup was applied, the organization's name, a model still to install. */
     data class View(val address: String, val applied: Boolean, val name: String, val modelPending: Boolean)
@@ -283,12 +296,12 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
             }
             setupNotes = done.notes
             asking = done.ask
-            sayWhatIsLeft(done = false)
+            sayWhatIsLeft(setOf(Functions.Fn.SPEECH, Functions.Fn.HEBREW_SPEECH))
         }
     }
 
-    /** What is left for the person: step 2's lines and the models this phone lacks, said as soon as they are known. */
-    private fun sayWhatIsLeft(done: Boolean) { notes = listOf(aiNote).filter { it.isNotEmpty() } + setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, done) }
+    /** What is left for the person: step 2's lines and the models this phone lacks, said as soon as they are known. [coming]: step 3 is still to see to these. */
+    private fun sayWhatIsLeft(coming: Set<Functions.Fn>) { notes = listOf(aiNote).filter { it.isNotEmpty() } + setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, coming) }
 
     private fun save(d: DevSettings, s: Settings) {
         app.dev.save(d)
@@ -317,19 +330,36 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         if (!r.has("models")) { finish(); return false }
         val all = (LibraryJson.parseList(r.put("ok", true).toString()) as? ListResult.Ok)?.models.orEmpty()
         val m = if (!r.isNull("id")) all.firstOrNull { it.id == r.getString("id") } ?: fail(NO_MODEL)
-        else {
-            // The setup names a folder on a PC. A phone that already has a speech model needs no other.
-            if (app.engine.phoneSpeechReady()) { installed(); return false }
-            pick(all) ?: fail(NO_MODEL)
-        }
-        val o = offered(m, plan(m, all).getOrElse { fail("Ask your admin for another model: ${it.message}.") })
-        // Already here: only checked, as Use does.
-        if (o.left == 0L) return download(o)
+        // The setup names a folder on a PC. A phone that already has a speech model needs no other.
+        else if (app.engine.phoneSpeechReady()) null
+        else pick(all) ?: fail(NO_MODEL)
+        val main = m?.let { it to plan(it, all).getOrElse { e -> fail("Ask your admin for another model: ${e.message}.") } }
+        val hebrew = if (main?.second?.slot?.screen == HEBREW) null else hebrew(r.getJSONArray("hebrew"), all)
+        // What is here already goes first: it is only checked, as Use does.
+        val parts = listOfNotNull(main, hebrew).map { (model, plan) -> part(model, plan) }.sortedBy { it.left > 0 }
+        if (parts.isEmpty()) { installed(); return false }
+        sayWhatIsLeft(setOfNotNull(Functions.Fn.SPEECH, Functions.Fn.HEBREW_SPEECH.takeIf { _ -> parts.any { it.plan.slot.screen == HEBREW } }))
+        return go(Offer(parts))
+    }
+
+    /** Downloads ask first ([offer]), what is here doesn't. */
+    private fun go(o: Offer): Boolean {
+        if (o.part.left == 0L) return download(o)
         offer = o
         return false
     }
 
-    private fun offered(m: LibraryModel, plan: Plan) = Offer(m, plan, plan.fetches.sumOf { it.left() })
+    private fun part(m: LibraryModel, plan: Plan) = Part(m, plan, plan.fetches.sumOf { it.left() })
+
+    /** The first of the server's Hebrew models ([ids]) that this phone can run. One that is here already stays the one. */
+    private fun hebrew(ids: JSONArray, all: List<LibraryModel>): Pair<LibraryModel, Plan>? {
+        val here = app.engine.hebrewModel()?.let { File(it.first) }
+        return (0 until ids.length()).firstNotNullOfOrNull { i ->
+            val m = all.firstOrNull { it.id == ids.getString(i) }
+            val plan = m?.let { plan(it, all).getOrNull() }
+            if (plan == null || here != null && here != plan.target) null else m to plan
+        }
+    }
 
     private fun plan(m: LibraryModel, all: List<LibraryModel>) = ServerSlots.plan(m, app.engine.modelDirs(), all)
 
@@ -349,30 +379,40 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     private fun download(o: Offer): Boolean {
-        if (o.left > 0) ServerDownloads.noSpace(o.plan)?.let { fail(it) }
+        val p = o.part
+        if (p.left > 0) ServerDownloads.noSpace(p.plan, o.parts.drop(o.now + 1).sumOf { it.left })?.let { fail(it) }
         offer = o
-        if (!ServerDownloads.start(app, o.model, o.plan, o.plan.slot.screen, server().toString()) { ended(o, it) }) fail("Another model is downloading.")
+        if (!ServerDownloads.start(app, p.model, p.plan, p.plan.slot.screen, server().toString()) { ended(o, it) }) fail("Another model is downloading.")
         return true
     }
 
     private fun ended(o: Offer, r: ServerInstaller.Outcome) {
+        var going = false
+        // What the next try has to get: not what is in use by now.
+        fun rest(from: Int) = Offer(o.parts.drop(from).map { part(it.model, it.plan) })
         try {
             when (r) {
                 is ServerInstaller.Outcome.Done -> {
-                    onMain { app.engine.dictateWith(o.plan.slot, r.plan.target) }
-                    installed()
+                    onMain { app.engine.dictateWith(o.part.plan.slot, r.plan.target) }
+                    val next = o.now + 1
+                    going = when {
+                        next == o.parts.size -> { installed(); false }
+                        // The yes was to all of them.
+                        o.part.left > 0 -> try { download(Offer(o.parts, next)) } catch (e: Failed) { offer = rest(next); throw e }
+                        else -> go(rest(next))
+                    }
                 }
                 is ServerInstaller.Outcome.Failed -> {
                     // Unless it only stopped, the next try asks the server again: an admin may have corrected it.
-                    offer = if (r.resumable) offered(o.model, o.plan) else null
+                    offer = if (r.resumable) rest(o.now) else null
                     error = AdminResult.Err(r.failure.kind, ServerModelPages.failed(r.failure, r.resumable))
                 }
-                ServerInstaller.Outcome.Cancelled -> offer = offered(o.model, o.plan)
+                ServerInstaller.Outcome.Cancelled -> offer = rest(o.now)
             }
         } catch (e: Failed) {
             failed(e.err)
         } finally {
-            busy = false
+            if (!going) busy = false
             changed()
         }
     }
@@ -384,7 +424,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     private fun finish() {
         offer = null
-        sayWhatIsLeft(done = true)
+        sayWhatIsLeft(emptySet())
         step = Step.DONE
     }
 
@@ -395,6 +435,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         const val PLAINTEXT = "plaintext"
         /** The same for the AI server, which got nothing: the message is its address. */
         const val AI_PLAINTEXT = "ai_plaintext"
+        private val HEBREW = Slot.HEBREW_ZIPFORMER.screen
         const val NO_MODEL = "The server has no speech model for this phone. Ask your admin."
     }
 }

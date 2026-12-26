@@ -1086,6 +1086,21 @@ impl Prefs {
         })
     }
 
+    /// The Hebrew model the settings point at is on this PC, whole: a download
+    /// that broke off leaves its folder, but only a catalogue model's is
+    /// pointed at before it is.
+    pub fn hebrew_model_present(&self, appdata: Option<&str>) -> bool {
+        let Some(path) = self.resolved_hebrew_dir(appdata) else {
+            return false;
+        };
+        let dir = crate::core_adapter::models_dir(appdata);
+        let mut known = crate::model_download::CATALOG.iter();
+        match known.find(|e| e.dest_path(&dir) == path) {
+            Some(e) => e.installed(&dir),
+            None => path.exists(),
+        }
+    }
+
     /// The language-ID model file: [`Prefs::lid_model_path`] when set and
     /// the file is there, else `<models>\ggml-tiny-q5_1.bin`. A stale
     /// override (its file gone) falls back to the models folder, so a

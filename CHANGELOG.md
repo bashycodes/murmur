@@ -43,6 +43,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- Windows and Android: "Set up with my organization" also gets a Hebrew speech model from the server when Hebrew is among the organization's languages, in one download that shows its whole size first. If one model fails, the other stays and Try again gets the rest.
+- murmur-server: `check-config` and the log warn when the organization setup runs Hebrew on the device but the library has no Hebrew speech model.
 - Windows and Android: the key for your Murmur server is called "Murmur key" everywhere. Its field was "Access token" on Windows and "Token" on Android.
 - Android: the Engines row in Settings is one short line: the names of the engines you set up, or what is wrong with one you use, such as "Murmur server: not reachable".
 

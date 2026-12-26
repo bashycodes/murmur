@@ -142,7 +142,7 @@ Keep it under one page.
 
 # Where each function runs: device, server (this server), own_ai (your AI
 # server), openrouter or off. commands can't run on server; it also covers
-# plugins. hebrew_speech is Android's.
+# plugins. hebrew_speech is Android's; on Windows Hebrew runs where speech does.
 [engines]
 speech = "device"
 hebrew_speech = "device"
@@ -162,7 +162,8 @@ voice_model = "example-tts"
 timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 
 # The device's own speech model: this server's library or a folder on the PC,
-# not both.
+# not both. With "he" in languages, a Hebrew model comes from the same place by
+# itself (below).
 [speech_model_source]
 library = "parakeet-tdt-0.6b-v2-int8"   # an id from `murmur-server library list`
 # folder = 'C:\Models\parakeet'          # single quotes; a \\server\share works too
@@ -193,6 +194,22 @@ editor replaces it.
   stop handing out a setup, delete the file.
 * A `library` id that isn't a speech model of this server is only a warning
   in the log and `check-config`: the setup is still served.
+* With `he` in `languages` and Hebrew on the device, the apps also get a Hebrew
+  model, in the same step (D242). There is no entry for it: with a `library` id
+  it is the first model of this server's library with `kind = "hebrew"` that the
+  device can run, in the order `zipformer-he-int8`,
+  `parakeet-tdt-0.6b-v3-he-int8`, `ivrit-whisper-large-v3-turbo-q5_0` (Windows
+  only, wants a GPU), then your own by id. To choose, keep one in the library. A
+  device that has a Hebrew model keeps it, and `library` may name the Hebrew one
+  itself.
+  * Hebrew is on the device unless `hebrew_speech` (Android) or `speech`
+    (Windows) says another engine. `languages = []` gets none.
+  * Keep `whisper-tiny-lid` in the library too: with several languages the
+    device tells Hebrew apart with it.
+  * `check-config` and the log warn when Hebrew is to run on the device and the
+    library has no Hebrew model. The other settings still work.
+* With a `folder`, a PC takes every speech model in it, one per kind: put the
+  Hebrew model (and the language detection one) next to the main one.
 * The name and the folder can't hold invisible characters (direction marks,
   zero-width ones): they could make one folder look like another.
 * The file never carries keys, the server's or AI server's address, a
@@ -230,8 +247,10 @@ Engines → Murmur server → *Organization*.
 * Someone who types a plain key on a PC that has an admin key for this server
   saved keeps the admin key, unless the address changed from `https://` to
   `http://`.
-* The app shows a `folder`'s name and opens it only after a click. A `library`
-  model is downloaded from this server and checked.
+* The app shows a `folder`'s name and opens it only after a click. Models from
+  the `library` are one question with the size of what is missing and one
+  download, checked. If one of two fails, the other one stays and *Try again*
+  gets the rest.
 * `openrouter` as an engine still asks each person, and needs their own
   OpenRouter key.
 * An app from before this feature is set up by hand as before.
@@ -242,8 +261,8 @@ Engines → Murmur server → *Organization*.
   * `cleanup_level = "none"` turns AI cleanup off, and `timeout_ms` is its
     *Give up after*.
   * A `folder` is on a PC, so a phone without a speech model takes one of
-    this server's library that it can run; without one the page says so. The
-    download shows its size and asks first.
+    this server's library that it can run, and a Hebrew one as above; without
+    one the page says so.
 
 ## Offer plugins
 

@@ -21,7 +21,7 @@ use murmur_windows::core_api::CleanupLevel;
 use murmur_windows::credentials::{self, CredentialStore, MemoryStore};
 use murmur_windows::dev_settings::BuildCaps;
 use murmur_windows::functions;
-use murmur_windows::model_download::State;
+use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
 use serde_json::{json, Value};
@@ -179,12 +179,16 @@ impl Server {
         std::fs::write(self.dir.join("org-setup.toml"), toml).unwrap();
     }
 
-    /// A model of the library.
+    /// A default speech model of the library.
     fn model(&self, id: &str, bytes: &[u8]) {
+        self.model_of("stt", id, bytes);
+    }
+
+    fn model_of(&self, kind: &str, id: &str, bytes: &[u8]) {
         let d = self.dir.join("models").join(id);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("ggml-synthetic.bin"), bytes).unwrap();
-        let tag = "kind = \"stt\"\ntitle = \"Synthetic\"\nengine = \"whisper\"\n";
+        let tag = format!("kind = \"{kind}\"\ntitle = \"Synthetic\"\nengine = \"whisper\"\n");
         std::fs::write(d.join("model.toml"), tag).unwrap();
         if self.running.is_some() {
             self.listed();
@@ -314,8 +318,33 @@ impl Pc {
     fn install(&self, folder: &str) -> Result<(Vec<State>, Option<String>), Failure> {
         let mut seen = Vec::new();
         let never = AtomicBool::new(false);
-        let note = org::install_model(self, folder, &never, &mut |p| seen.push(p.state))?;
+        let mut see = |p: Progress| seen.push(p.state);
+        let note = org::install_model(self, folder, u64::MAX, &never, &mut see)?;
         Ok((seen, note))
+    }
+
+    /// The library's models after a yes to `bytes`, and all of the progress.
+    fn get(&self, bytes: usize) -> (Result<Option<String>, Failure>, Vec<Progress>) {
+        let mut seen = Vec::new();
+        let never = AtomicBool::new(false);
+        let mut see = |p| seen.push(p);
+        let r = org::install_model(self, "", bytes as u64, &never, &mut see);
+        (r, seen)
+    }
+
+    /// The question it stops at.
+    fn asks(&self, bytes: usize) -> String {
+        let (r, seen) = self.get(bytes);
+        let e = r.unwrap_err();
+        assert_eq!((e.code.as_str(), seen.len()), (org::SIZE, 0));
+        e.text
+    }
+
+    /// The default and the Hebrew model that it dictates with.
+    fn models(&self) -> [Option<Vec<u8>>; 2] {
+        let (p, ad) = (self.prefs(), self.appdata.to_str());
+        let hebrew = p.resolved_hebrew_dir(ad).unwrap();
+        [p.resolved_model_path(ad), hebrew].map(|f| std::fs::read(f).ok())
     }
 }
 
@@ -395,7 +424,155 @@ timeout_ms = 15000
 library = "synthetic"
 "#;
 
+const HEBREW: &[u8] = b"synthetic hebrew whisper weights";
+const LID: &[u8] = b"synthetic language id";
+
+/// A connected PC and its server, which has both models and the one that tells
+/// the languages apart, and a setup file from before D242.
+fn with_both_models() -> (Tmp, Server, Pc) {
+    let (d, server, pc) = dirs();
+    let s = Server::start(&server, "");
+    s.org_setup(
+        "languages = [\"en\", \"he\"]\n[engines]\nspeech = \"device\"\nhebrew_speech = \"device\"\n\
+         [speech_model_source]\nlibrary = \"synthetic\"\n",
+    );
+    s.model("synthetic", MODEL);
+    s.model_of("hebrew", "example-he", HEBREW);
+    s.model_of("lid", "example-lid", LID);
+    let pc = Pc::new(pc);
+    pc.connect(&s.form(ADMIN)).unwrap();
+    assert!(pc.apply(false).unwrap().model);
+    (d, s, pc)
+}
+
 // ------------------------------------------------------------ the tests
+
+/// D242: one question with the size of both, one progress over both.
+#[test]
+fn one_step_brings_the_hebrew_model_too() {
+    let (_d, _s, pc) = with_both_models();
+    let all = MODEL.len() + HEBREW.len() + LID.len();
+    assert_eq!(pc.asks(0), all.to_string());
+    assert_eq!(pc.asks(all - 1), all.to_string());
+    let (r, seen) = pc.get(all);
+    assert_eq!(r.unwrap(), None);
+    assert!(seen.iter().all(|p| p.total == all as u64));
+    assert!(seen.windows(2).all(|w| w[0].received <= w[1].received));
+    let end = |p: &&Progress| p.state == State::Done;
+    let ends: Vec<_> = seen.iter().filter(end).map(|p| &*p.id).collect();
+    assert_eq!(
+        ends,
+        [
+            "server:synthetic",
+            "server:example-he",
+            "server:example-lid"
+        ]
+    );
+    assert_eq!(seen.last().unwrap().received, all as u64);
+    pc.start_app();
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
+    let p = pc.prefs();
+    assert!(p.hebrew_model_present(pc.appdata.to_str()));
+    assert!(p.lid_model_present(pc.appdata.to_str()));
+    assert!(!pc.state().model_pending);
+}
+
+/// Only what isn't here is counted and downloaded.
+#[test]
+fn a_model_that_is_here_is_not_downloaded_again() {
+    let (_d, s, pc) = with_both_models();
+    let main = pc.appdata.join("Murmur/models/server/synthetic");
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::write(main.join("ggml-synthetic.bin"), MODEL).unwrap();
+    let rest = HEBREW.len() + LID.len();
+    assert_eq!(pc.asks(0), rest.to_string());
+    pc.get(rest).0.unwrap();
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
+
+    // A Hebrew model the person has is kept, also when the server has others.
+    s.model_of("hebrew", "a-newer-he", b"another");
+    let was = pc.prefs();
+    pc.apply(true).unwrap();
+    assert_eq!(pc.get(0).0.unwrap(), None);
+    assert_eq!(pc.prefs(), was);
+    // One that isn't the server's either: nothing at all for Hebrew.
+    let own = pc.appdata.join("own-he.bin");
+    std::fs::write(&own, "own").unwrap();
+    pc.edit(|p| p.hebrew_model_dir = own.to_str().map(Into::into));
+    pc.apply(true).unwrap();
+    let (r, seen) = pc.get(0);
+    r.unwrap();
+    assert!(seen.iter().all(|p| p.id == "server:synthetic"));
+    assert_eq!(pc.models()[1].as_deref(), Some(&b"own"[..]));
+}
+
+/// The first stays in use, and a retry downloads only the other.
+#[test]
+fn a_second_model_that_fails_or_is_stopped_is_tried_again_alone() {
+    let (_d, _s, pc) = with_both_models();
+    let all = MODEL.len() + HEBREW.len() + LID.len();
+    let rest = HEBREW.len() + LID.len();
+    let dir = pc.appdata.join("Murmur/models/server/example-he");
+    let in_the_way = dir.join("ggml-synthetic.bin.part");
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    let e = pc.get(all).0.unwrap_err();
+    assert!(e.text.starts_with("The speech model isn't installed: "));
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), None]);
+    assert!(pc.state().model_pending);
+    std::fs::remove_dir(&in_the_way).unwrap();
+
+    // Stopped once the first one is done.
+    let stop = AtomicBool::new(false);
+    let r = org::install_model(&pc, "", all as u64, &stop, &mut |p| {
+        stop.fetch_or(p.state == State::Done, Ordering::SeqCst);
+    });
+    assert_eq!(r.unwrap_err().code, org::CANCELLED);
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), None]);
+
+    assert_eq!(pc.asks(0), rest.to_string());
+    // The yes was to more than what is left: no new question.
+    let (r, seen) = pc.get(all);
+    r.unwrap();
+    let fetched = |p: &&Progress| p.state == State::Downloading && p.id == "server:synthetic";
+    assert!(
+        seen.iter()
+            .filter(fetched)
+            .all(|p| [0, MODEL.len() as u64].contains(&p.received)),
+        "the first is only checked"
+    );
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
+    assert!(!pc.state().model_pending);
+}
+
+/// Files from before D242, and servers without a Hebrew model: as before.
+#[test]
+fn no_hebrew_model_where_none_is_asked_for_or_there_is_none() {
+    let (_d, s, pc) = with_both_models();
+    let source = "[speech_model_source]\nlibrary = \"synthetic\"\n";
+    let again = |toml: &str| {
+        s.org_setup(toml);
+        let _ = std::fs::remove_dir_all(pc.appdata.join("Murmur/models"));
+        assert!(pc.apply(true).unwrap().model);
+        pc.asks(0)
+    };
+    let one = MODEL.len().to_string();
+    assert_eq!(again(source), one);
+    assert_eq!(again(&format!("languages = [\"en\"]\n{source}")), one);
+    // Hebrew runs where speech to text does on a PC.
+    let away = "languages = [\"he\"]\n[engines]\nspeech = \"off\"\nhebrew_speech = \"device\"\n";
+    assert_eq!(again(&format!("{away}{source}")), one);
+    // The named model is the Hebrew one.
+    let hebrew = "languages = [\"he\"]\n[speech_model_source]\nlibrary = \"example-he\"\n";
+    assert_eq!(again(hebrew), HEBREW.len().to_string());
+    std::fs::remove_dir_all(s.dir.join("models/example-he")).unwrap();
+    let t0 = Instant::now();
+    while again(&format!("languages = [\"he\"]\n{source}")) != one {
+        assert!(t0.elapsed() < Duration::from_secs(20), "it left the list");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    pc.get(MODEL.len()).0.unwrap();
+    assert!(!pc.state().model_pending);
+}
 
 /// One field, with either kind of key. What it is for, the Murmur server says,
 /// and the AI server is asked only once a key is saved for it: the test.

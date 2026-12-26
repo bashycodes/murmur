@@ -111,6 +111,14 @@ impl Slot {
         }
     }
 
+    /// The Hebrew route's.
+    pub fn is_hebrew(self) -> bool {
+        matches!(
+            self,
+            Slot::HebrewZipformer | Slot::HebrewParakeet | Slot::HebrewWhisper
+        )
+    }
+
     fn of_catalogue(e: &CatalogEntry) -> Slot {
         match (e.engine, e.language.is_some()) {
             (ModelEngine::Llm, _) => Slot::Llm,
@@ -274,6 +282,57 @@ fn custom_installed(m: &LibraryModel, models_dir: &Path) -> bool {
     m.files
         .iter()
         .all(|f| present(&join_rel(&dir, &f.name), f.size))
+}
+
+/// Bytes a download of `m` (planned as `p`) counts in its [`Progress`].
+pub fn size(m: &LibraryModel, p: &Plan) -> u64 {
+    p.catalogue.map_or_else(|| m.size(), |e| e.size())
+}
+
+/// Bytes a download of `m` still brings: not the files that are here with their
+/// size, nor what an earlier try left. `all` = the server's whole list.
+pub fn left(m: &LibraryModel, p: &Plan, all: &[LibraryModel], models_dir: &Path) -> u64 {
+    let rest = |target: PathBuf, part: PathBuf, size: u64| {
+        let got = std::fs::metadata(part).map_or(0, |m| m.len());
+        match present(&target, size) {
+            true => 0,
+            false => size - if got < size { got } else { 0 },
+        }
+    };
+    let Some(e) = p.catalogue else {
+        let dir = custom_dir(models_dir, &m.id);
+        let files = m.files.iter().map(|f| {
+            let to = join_rel(&dir, &f.name);
+            rest(to.clone(), custom_part(&to), f.size)
+        });
+        return files.sum();
+    };
+    e.all_files()
+        .filter(|(f, extra)| !extra || pinned(m, all, f).is_some())
+        .map(|(f, extra)| {
+            let to = e.file_path(models_dir, f, extra);
+            let part = md::part_path(&to, f);
+            rest(to, part, f.size)
+        })
+        .sum()
+}
+
+/// Where a custom model's file is written before it is checked.
+fn custom_part(dest: &Path) -> PathBuf {
+    let name = dest.file_name().unwrap_or_default().to_string_lossy();
+    dest.with_file_name(format!("{name}.part"))
+}
+
+/// The server's file with `f`'s pin, and its model: `m`'s own copy first.
+fn pinned<'a>(
+    m: &'a LibraryModel,
+    all: &'a [LibraryModel],
+    f: &ModelFile,
+) -> Option<(&'a LibraryModel, &'a LibraryFile)> {
+    let same = |s: &&LibraryFile| s.sha256 == f.sha256 && s.size == f.size;
+    std::iter::once(m)
+        .chain(all)
+        .find_map(|m| m.files.iter().find(same).map(|s| (m, s)))
 }
 
 /// Point the prefs at `path` for `slot`.
@@ -454,11 +513,7 @@ impl md::FileSource for ServerSource<'_> {
         cancel: &AtomicBool,
         tick: &mut dyn FnMut(u64),
     ) -> Result<(), Stop> {
-        let pinned = |s: &LibraryFile| s.sha256 == f.sha256 && s.size == f.size;
-        let found = std::iter::once(self.model)
-            .chain(self.all.iter())
-            .find_map(|m| m.files.iter().find(|s| pinned(s)).map(|s| (m, s)));
-        let Some((m, s)) = found else {
+        let Some((m, s)) = pinned(self.model, self.all, f) else {
             return Err(Stop::Failed(format!(
                 "{} is not on the Murmur server with the fingerprint built into this version",
                 f.name
@@ -475,6 +530,10 @@ impl md::FileSource for ServerSource<'_> {
                 cancel.load(Ordering::SeqCst)
             })
             .map_err(stop_of)
+    }
+
+    fn has(&self, f: &ModelFile) -> bool {
+        pinned(self.model, self.all, f).is_some()
     }
 }
 
@@ -560,12 +619,7 @@ pub fn install_custom(
             return Err(Stop::Cancelled);
         }
         let dest = join_rel(&dir, &f.name);
-        let part = dest.with_file_name(format!(
-            "{}.part",
-            dest.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        ));
+        let part = custom_part(&dest);
         client
             .download(
                 &m.id,

@@ -9,7 +9,8 @@
 //! 2. [`apply`]: fetch the organization setup (D214) and make its settings
 //!    this person's. Once: later changes on the server reach nobody by
 //!    themselves, and [`apply`] runs again only when the person asks.
-//! 3. [`install_model`]: the speech model it names.
+//! 3. [`install_model`]: the speech model it names, and a Hebrew one of the
+//!    same place when Hebrew runs on this PC (D242).
 //!
 //! What the key is for, when it may be sent and what a failure says is
 //! `murmur_remote::org_connect`'s (shared with Android), when a setup applies
@@ -17,13 +18,15 @@
 //! they run without Tauri in `tests/org_setup.rs`.
 //!
 //! No consent is given for the person: OpenRouter still asks ([`Applied::ask`]),
-//! and a folder is opened only after they saw its name, because opening a
-//! network folder sends this PC's sign-in to that computer.
+//! a download starts only after they saw its size, and a folder is opened only
+//! after they saw its name, because opening a network folder sends this PC's
+//! sign-in to that computer.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use murmur_core::engines::{Engine, Function};
+use murmur_protocol::library::{hebrew_models, LibraryModel};
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
 use murmur_remote::library::LibraryClient;
 use murmur_remote::org_connect::{self, MODEL_GONE};
@@ -35,7 +38,7 @@ use crate::core_api::CleanupLevel;
 use crate::credentials::{self, CredentialStore};
 use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
-use crate::model_download::{engine_built, InstalledModel, Progress, Stop};
+use crate::model_download::{engine_built, InstalledModel, Progress, State, Stop};
 use crate::model_import::{self, FolderPick, SlotView};
 use crate::prefs::Prefs;
 use crate::server_admin::client_name;
@@ -51,6 +54,9 @@ pub trait App {
     fn keys_changed(&self);
     fn appdata(&self) -> Option<String>;
 }
+
+/// [`Failure::code`]: the bytes to download (the text), for the person's yes.
+pub const SIZE: &str = "size";
 
 /// The download's id for `Downloads`, whatever model it gets.
 pub const JOB_ID: &str = "organization";
@@ -319,13 +325,15 @@ fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u6
     done
 }
 
-/// Step 3: get the speech model the setup names now. Again after a failure
-/// goes on where a download stopped; files that are already here are only
-/// checked. `folder`: the one the person saw and said yes to. Answers what is
-/// still to do, when the setup no longer names a model.
+/// Step 3: get the speech models the setup asks for now, each in use as soon as
+/// it is here. Again after a failure goes on where a download stopped; files
+/// that are already here are only checked. `folder` and `bytes`: the folder and
+/// the download's size the person saw and said yes to. Answers what is still to
+/// do, when the setup no longer names a model.
 pub fn install_model(
     app: &dyn App,
     folder: &str,
+    bytes: u64,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(Progress),
 ) -> Result<Option<String>, Failure> {
@@ -333,7 +341,7 @@ pub fn install_model(
     let path = state_path(appdata.as_deref());
     let dev = app.prefs().developer;
     let client = crate::server_admin::client(&dev)?;
-    let Some(source) = org_setup::pending_model(&client, &path)? else {
+    let Some((source, setup)) = org_setup::pending_model(&client, &path)? else {
         return Ok(no_model(app));
     };
     let dir = crate::core_adapter::models_dir(appdata.as_deref());
@@ -341,60 +349,133 @@ pub fn install_model(
         Stop::Cancelled => Failure::new(CANCELLED, "Stopped."),
         Stop::Failed(m) => Failure::new("", format!("The speech model isn't installed: {m}")),
     };
-    type Use = Box<dyn FnOnce(&mut Prefs)>;
-    let use_it: Use = match source {
+    let use_it = |f: &dyn Fn(&mut Prefs)| {
+        let mut p = app.prefs();
+        f(&mut p);
+        app.save(p)
+    };
+    match source {
         SpeechModelSource::Folder(f) if f != folder => return Err(Failure::new(FOLDER, f)),
         SpeechModelSource::Folder(f) => {
             let folder = Path::new(&f);
             let pick = pick_all(folder, &dir, cancel)?;
             let done =
                 model_import::import_folder(folder, &dir, pick, cancel, emit).map_err(stopped)?;
+            // Also when the other one failed.
+            use_it(&|p| done.use_models(p, &dir))?;
             if done.view.cancelled {
                 return Err(stopped(Stop::Cancelled));
             }
             if let Some(e) = done.errors().into_iter().next() {
                 return Err(stopped(Stop::Failed(e)));
             }
-            Box::new(move |p| done.use_models(p, &dir))
         }
         SpeechModelSource::Library(id) => {
             let cfg = crate::router_adapter::server_config(&dev, &dev.token())?;
             let client = LibraryClient::new(cfg.clone(), &client_name())?;
-            let models = client.list()?.models;
-            let Some(m) = models.iter().find(|m| m.id == id) else {
-                return Err(Failure::new("", MODEL_GONE));
-            };
-            let unusable = |e| Failure::new("", format!("Ask your admin for another model: {e}."));
-            let plan = library::plan(m, &engine_built).map_err(unusable)?;
-            match plan.catalogue {
-                Some(e) => {
-                    let from = library::Origin::Server(cfg);
-                    let no_hf = || Err("downloads come from the Murmur server".to_string());
-                    library::download_catalogue(
-                        e,
-                        &dir,
-                        &from,
-                        &client_name(),
-                        &no_hf,
-                        cancel,
-                        emit,
-                    )
-                    .map_err(stopped)?;
-                    Box::new(move |p| e.apply_to(p, &dir))
-                }
-                None => {
-                    let to = library::install_custom(&client, m, &plan, &dir, cancel, emit)
+            let all = client.list()?.models;
+            let get = from_library(app, &setup, &id, &all, &dir)?;
+            let left: u64 = get
+                .iter()
+                .map(|(m, p)| library::left(m, p, &all, &dir))
+                .sum();
+            if left > bytes {
+                return Err(Failure::new(SIZE, left.to_string()));
+            }
+            // One progress over all of them.
+            let total = get.iter().map(|(m, p)| library::size(m, p)).sum();
+            let mut before = 0;
+            for (m, plan) in &get {
+                let mut emit = |p: Progress| {
+                    emit(Progress {
+                        received: before + p.received,
+                        total,
+                        ..p
+                    })
+                };
+                let progress_id = match plan.catalogue {
+                    Some(e) => {
+                        let from = library::Origin::Server(cfg.clone());
+                        let no_hf = || Err("downloads come from the Murmur server".to_string());
+                        library::download_catalogue(
+                            e,
+                            &dir,
+                            &from,
+                            &client_name(),
+                            &no_hf,
+                            cancel,
+                            &mut emit,
+                        )
                         .map_err(stopped)?;
-                    Box::new(move |p| library::apply(plan.slot, &to, p))
-                }
+                        use_it(&|p| e.apply_to(p, &dir))?;
+                        e.id.to_string()
+                    }
+                    None => {
+                        let to = library::install_custom(&client, m, plan, &dir, cancel, &mut emit)
+                            .map_err(stopped)?;
+                        use_it(&|p| library::apply(plan.slot, &to, p))?;
+                        library::progress_id(&m.id)
+                    }
+                };
+                // The model lists show it as done now, whatever the next one does.
+                emit(Progress {
+                    id: progress_id,
+                    received: library::size(m, plan),
+                    total,
+                    state: State::Done,
+                    error: None,
+                    path: None,
+                });
+                before += library::size(m, plan);
             }
         }
-    };
-    let mut p = app.prefs();
-    use_it(&mut p);
-    app.save(p)?;
+    }
     org_setup::model_installed(&path)?;
     Ok(None)
+}
+
+/// What to get from the server's library (`all`): the model `id` the setup names
+/// and, when Hebrew runs on this PC, the first of the library's Hebrew models
+/// that it can run (D242). A Hebrew model that is here already stays the one.
+fn from_library<'a>(
+    app: &dyn App,
+    setup: &OrgSetup,
+    id: &str,
+    all: &'a [LibraryModel],
+    dir: &Path,
+) -> Result<Vec<(&'a LibraryModel, library::Plan)>, Failure> {
+    let plan = |m| library::plan(m, &engine_built);
+    let Some(named) = all.iter().find(|m| m.id == id) else {
+        return Err(Failure::new("", MODEL_GONE));
+    };
+    let unusable = |e| Failure::new("", format!("Ask your admin for another model: {e}."));
+    let mut get = vec![(named, plan(named).map_err(unusable)?)];
+    // Hebrew runs where speech to text does: no engine of its own here.
+    if get[0].1.slot.is_hebrew() || !setup.hebrew_on_device(Function::Speech) {
+        return Ok(get);
+    }
+    let (p, appdata) = (app.prefs(), app.appdata());
+    let appdata = appdata.as_deref();
+    let here = p.hebrew_model_present(appdata);
+    let hebrew = hebrew_models(all)
+        .into_iter()
+        .filter_map(|m| Some((m, plan(m).ok()?)))
+        .find(|(m, to)| {
+            !here || library::in_use(to.slot, &library::target(m, to, dir), &p, appdata)
+        });
+    if let Some(hebrew) = hebrew {
+        get.push(hebrew);
+        // What tells Hebrew from the other languages: a catalogue model brings it.
+        if hebrew.1.catalogue.is_none() && !p.lid_model_present(appdata) {
+            let plans = all.iter().filter_map(|m| Some((m, plan(m).ok()?)));
+            get.extend(
+                plans
+                    .into_iter()
+                    .find(|(_, p)| p.slot == library::Slot::Lid),
+            );
+        }
+    }
+    Ok(get)
 }
 
 /// Every model setup can use in `folder`, or why it can't be used.

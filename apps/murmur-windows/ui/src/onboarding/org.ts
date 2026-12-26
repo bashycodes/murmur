@@ -53,6 +53,8 @@ let agreed = false;
 let plainOk = "";
 /** The same for the AI server's address, which the server names once it knows the key. */
 let aiPlainOk = "";
+/** The download the person said yes to, in bytes: what is left of it after a break is no new question. */
+let bytes = 0;
 let ai: AiServer = { line: "", note: "" };
 let started = 0;
 
@@ -135,6 +137,7 @@ async function allow(f: string): Promise<void> {
 async function run(): Promise<void> {
   // The folder the last line named: this click is the yes to it.
   const folder = s.failed?.code === "folder" ? s.failed.text : "";
+  if (s.failed?.code === "size") bytes = Number(s.failed.text);
   s = { ...s, running: true, failed: null };
   plainNote();
   render();
@@ -159,7 +162,7 @@ async function run(): Promise<void> {
     }
     if (s.step === 2) {
       started = Date.now();
-      const note = s.model ? await invoke<string | null>("org_install_model", { folder }) : null;
+      const note = s.model ? await invoke<string | null>("org_install_model", { folder, bytes }) : null;
       if (note) {
         // The organization no longer names one.
         s.model = false;
@@ -194,6 +197,7 @@ export const orgStep = {
           agreed = false;
           aiPlainOk = "";
         }
+        bytes = 0;
         s = { ...s, step: 0, failed: null };
         render();
       });
@@ -208,7 +212,8 @@ export const orgStep = {
       void run();
     });
     void onEvent<DlProgress>("model:download", (e) => {
-      if (!s.running || s.step !== 2) return;
+      // One model that is done isn't the end: org_install_model says when.
+      if (!s.running || s.step !== 2 || e.payload.state === "done") return;
       const p = e.payload;
       const pct = p.total ? Math.floor((p.received / p.total) * 100) : 0;
       const bar = $<HTMLElement>("ob_org_bar");
@@ -226,6 +231,7 @@ export const orgStep = {
     applied = null;
     agreed = false;
     plainOk = aiPlainOk = "";
+    bytes = 0;
     ai = { line: "", note: "" };
     input("ob_org_address").value = saved.address;
     input("ob_org_key").value = "";

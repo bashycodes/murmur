@@ -5,8 +5,8 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_org_setup.py [port] [folder for the pictures] [light|dark]
 Counts what a new user types and clicks from the first screen to the ready
-app: 2 fields, 3 clicks (4 when the speech model is in a folder, which is
-shown before it is opened). Then every failure line and its button, the
+app: 2 fields, 4 clicks (the last but one is the yes to the download's size, or
+to the folder the speech model is in). Then every failure line and its button, the
 questions before an unencrypted public address, a retry that goes on from the
 failed step, Stop, a server with no setup, the OpenRouter yes, and on a PC
 that is already set up: the question before anything changes, and Reset. Also
@@ -128,10 +128,15 @@ def walk(pg, theme):
     shot("02-form")
     who.type("#ob_org_address", ADDRESS)
     who.type("#ob_org_key", KEY)
-    pg.evaluate("window.__orgMs = 250")
+    pg.evaluate("window.__orgMs = 250; window.__orgBytes = 765e6")
     who.click(NEXT)
     pg.wait_for_timeout(100)
     shot("03-connecting")
+    settled(pg, "Download")
+    check("the download's size is asked about", status(pg) == "Download 765 MB of speech models from your Murmur server?", status(pg))
+    check("nothing is downloaded before the yes", not pg.is_visible("#ob_org_dl"))
+    shot("03-size")
+    who.click(NEXT)
     pg.wait_for_function("document.querySelector('#ob_org_bar').getAttribute('aria-valuenow') > 30")
     check("Back is Stop while the model comes in", pg.inner_text(BACK) == "Stop")
     check("the key left the page", pg.input_value("#ob_org_key") == "")
@@ -146,7 +151,8 @@ def walk(pg, theme):
     shot("05-ready")
     who.click(NEXT)
     pg.wait_for_selector("#onboarding", state="hidden")
-    check("2 fields, 3 clicks", (who.fields, who.clicks) == (2, 3), f"{who.fields}, {who.clicks}")
+    check("the yes is to that size", [c["bytes"] for c in calls(pg, "org_install_model")] == [0, 765e6])
+    check("2 fields, 4 clicks", (who.fields, who.clicks) == (2, 4), f"{who.fields}, {who.clicks}")
     saved = calls(pg, "set_prefs")[-1]["prefs"]
     check("Finish saves setup as done", saved["onboarded"] is True)
     check("Finish keeps what the setup changed", saved["languages"] == ["en", "he"], str(saved["languages"]))
@@ -319,13 +325,19 @@ def walk(pg, theme):
     # Stop, then on.
     fresh(pg)
     to_form(pg)
-    pg.evaluate("window.__orgMs = 100")
+    pg.evaluate("window.__orgMs = 100; window.__orgBytes = 765e6")
+    pg.click(NEXT)
+    settled(pg, "Download")
     pg.click(NEXT)
     pg.wait_for_function("document.querySelector('#ob_org_bar').getAttribute('aria-valuenow') > 20")
     pg.click(BACK)
     settled(pg, "Try again")
     check("Stop stops", status(pg) == "Stopped.", status(pg))
     shot("stopped")
+    pg.evaluate("window.__orgBytes = 72e6")
+    pg.click(NEXT)
+    settled(pg, "Finish")
+    check("what is left is no new question", [c["bytes"] for c in calls(pg, "org_install_model")] == [0, 765e6, 765e6])
 
     # 5. No organization setup: the normal steps, with the server saved.
     fresh(pg)

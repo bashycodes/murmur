@@ -304,6 +304,11 @@ pub trait FileSource {
         cancel: &AtomicBool,
         tick: &mut dyn FnMut(u64),
     ) -> Result<(), Stop>;
+
+    /// It has `f`. A missing extra is left out: the model works without it.
+    fn has(&self, _f: &ModelFile) -> bool {
+        true
+    }
 }
 
 /// Hugging Face through a [`Fetch`] (D31): stream into `part`, compare
@@ -370,6 +375,9 @@ pub fn run_from(
     let mut done: u64 = 0;
     report(0, State::Downloading);
     for (f, extra) in e.all_files() {
+        if extra && !e.present(models_dir, f, extra) && !src.has(f) {
+            continue;
+        }
         let target = e.file_path(models_dir, f, extra);
         // Already there and intact (an earlier, cancelled try): keep it.
         if std::fs::metadata(&target).is_ok_and(|m| m.len() == f.size) {
@@ -969,6 +977,40 @@ mod tests {
         run(&e, &d, &mem, &AtomicBool::new(false), &mut |_| {}).unwrap();
         assert_eq!(*mem.opens.lock().unwrap(), vec![url.to_string()]);
         assert!(e.complete(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// D242: a server without the language-ID model still gives its Hebrew one.
+    #[test]
+    fn an_extra_the_source_lacks_is_left_out() {
+        struct NoExtras(Mem);
+        impl FileSource for NoExtras {
+            fn fetch(
+                &self,
+                f: &ModelFile,
+                target: &Path,
+                part: &Path,
+                cancel: &AtomicBool,
+                tick: &mut dyn FnMut(u64),
+            ) -> Result<(), Stop> {
+                HfSource(&self.0).fetch(f, target, part, cancel, tick)
+            }
+            fn has(&self, _: &ModelFile) -> bool {
+                false
+            }
+        }
+        let (mut e, mem) = entry_of(ModelEngine::SherpaOnline, vec![("tokens.txt", b"tok")]);
+        e.extras = Box::leak(
+            vec![ModelFile {
+                name: "lid.bin",
+                ..e.files[0]
+            }]
+            .into_boxed_slice(),
+        );
+        let d = tmp("no-extra");
+        let (src, never) = (NoExtras(mem), AtomicBool::new(false));
+        run_from(&e, &d, &src, &never, &mut |_| {}).unwrap();
+        assert!(e.installed(&d) && !e.complete(&d));
         let _ = std::fs::remove_dir_all(&d);
     }
 

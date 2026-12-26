@@ -1269,7 +1269,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   // D222 "Set up with my organization" (src/org_setup.rs), synthetic. A check
   // sets window.__orgFail[command] = { code, text } to make that step fail,
   // __orgMs to slow the steps down, __orgAi, __orgAiNote, __orgApplied and
-  // __orgNote to change what the steps answer.
+  // __orgNote to change what the steps answer; __orgBytes = what is to download,
+  // which is asked about first.
   const org = { address: "", key_saved: false, applied: false, name: "" };
   let orgStop = false;
   window.__orgFail = {};
@@ -1297,16 +1298,17 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       prefs = { ...prefs, languages: ["en", "he"] };
       return { notes: [], ask: [], model: true, ...window.__orgApplied };
     },
-    org_install_model: async ({ folder }) => {
+    org_install_model: async ({ folder, bytes }) => {
       const fails = window.__orgFail.org_install_model;
       if (fails?.code !== "folder" || fails.text !== folder) await orgStep("org_install_model", 1);
       if (window.__orgNote) return window.__orgNote;
+      if ((window.__orgBytes ?? 0) > bytes) throw { code: "size", text: String(window.__orgBytes) };
       orgStop = false;
-      const total = 188e6;
+      const total = window.__orgBytes ?? 188e6;
       for (let i = 1; i <= 10; i++) {
         await new Promise((r) => setTimeout(r, window.__orgMs || 30));
         if (orgStop) throw { code: "cancelled", text: "Stopped." };
-        window.__emit("model:download", { id: "whisper-base", received: (total * i) / 10, total, state: "downloading" });
+        window.__emit("model:download", { id: i < 9 ? "parakeet-tdt-0.6b-v2-int8" : "zipformer-he-int8", received: (total * i) / 10, total, state: "downloading" });
       }
       modelStatus = { state: "ready", path: modelStatus.path, load_ms: 900 };
       return null;
