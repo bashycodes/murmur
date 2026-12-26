@@ -3,12 +3,14 @@ package dev.murmur.admin
 import android.os.Handler
 import android.os.Looper
 import dev.murmur.MurmurApp
+import dev.murmur.core.AsrEngine
 import dev.murmur.core.BlockingCalls
 import dev.murmur.data.CloudPage
 import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.Functions
+import dev.murmur.data.HebrewModels
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OrgSettings
 import dev.murmur.data.Settings
@@ -78,8 +80,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** A speech model to get: [left] bytes of it aren't on this phone. */
     class Part(val model: LibraryModel, val plan: Plan, val left: Long)
 
-    /** The [parts] still to get, one after the other; [now] is the one that runs, those before it are in use. Only what is to download counts. */
-    class Offer(val parts: List<Part>, val now: Int = 0) {
+    /** The [parts] still to get, one after the other; [now] is the one that runs, those before it are in use. Only what is to download counts. [agreed]: the person tapped yes to it. */
+    class Offer(val parts: List<Part>, val now: Int = 0, val agreed: Boolean = false) {
         private val fetched = parts.filter { it.left > 0 }
         val left = fetched.sumOf { it.left }
         val bytes = fetched.sumOf { it.plan.bytes }
@@ -325,14 +327,18 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** True: a download goes on and ends in [ended]. */
     private fun model(): Boolean {
         ServerDownloads.awaitOwn(app)
-        offer?.let { return download(it) }
+        offer?.let { return download(Offer(it.parts, it.now, agreed = true)) }
         val r = ask("model", "server" to server(), "state" to state)
         if (!r.has("models")) { finish(); return false }
         val all = (LibraryJson.parseList(r.put("ok", true).toString()) as? ListResult.Ok)?.models.orEmpty()
         val m = if (!r.isNull("id")) all.firstOrNull { it.id == r.getString("id") } ?: fail(NO_MODEL)
-        // The setup names a folder on a PC. A phone that already has a speech model needs no other.
-        else if (app.engine.phoneSpeechReady()) null
-        else pick(all) ?: fail(NO_MODEL)
+        // The setup names a folder on a PC. A phone that already has a speech model needs no other: for Hebrew alone the
+        // Hebrew one, else the default one, though Automatic with only a Hebrew model can dictate too.
+        else app.settings.load().language.let { l ->
+            val ready = app.engine.phoneSpeechReady()
+            if (ready && (HebrewModels.isHebrew(l) || app.engine.defaultModelInstalled())) null
+            else pick(all, l) ?: if (ready) null else pick(all, app.loadLanguage()) ?: fail(NO_MODEL)
+        }
         val main = m?.let { it to plan(it, all).getOrElse { e -> fail("Ask your admin for another model: ${e.message}.") } }
         val hebrew = if (main?.second?.slot?.screen == HEBREW) null else hebrew(r.getJSONArray("hebrew"), all)
         // What is here already goes first: it is only checked, as Use does.
@@ -342,37 +348,43 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         return go(Offer(parts))
     }
 
-    /** Downloads ask first ([offer]), what is here doesn't. */
+    /** Downloads ask first ([offer]), once; what is here doesn't. */
     private fun go(o: Offer): Boolean {
-        if (o.part.left == 0L) return download(o)
+        if (o.agreed || o.part.left == 0L) return download(o)
         offer = o
         return false
     }
 
     private fun part(m: LibraryModel, plan: Plan) = Part(m, plan, plan.fetches.sumOf { it.left() })
 
-    /** The first of the server's Hebrew models ([ids]) that this phone can run. One that is here already stays the one. */
+    /** The first of the server's Hebrew models ([ids]) that this phone can run. One that is here already stays the one, and gets what tells Hebrew from other languages. */
     private fun hebrew(ids: JSONArray, all: List<LibraryModel>): Pair<LibraryModel, Plan>? {
-        val here = app.engine.hebrewModel()?.let { File(it.first) }
+        val here = app.engine.hebrewModel()?.let { (path, m) -> File(path) to m.engine }
         return (0 until ids.length()).firstNotNullOfOrNull { i ->
             val m = all.firstOrNull { it.id == ids.getString(i) }
             val plan = m?.let { plan(it, all).getOrNull() }
-            if (plan == null || here != null && here != plan.target) null else m to plan
+            if (plan == null || here != null && here.first != plan.target) null else m to plan
+        } ?: here?.takeIf { automaticHebrew() }?.let { (dir, engine) ->
+            val slot = if (engine == AsrEngine.PARAKEET) Slot.HEBREW_PARAKEET else Slot.HEBREW_ZIPFORMER
+            ServerSlots.lidOnly(slot, dir, app.engine.modelDirs(), all)
         }
     }
 
+    /** Automatic, with Hebrew on this phone. */
+    private fun automaticHebrew() = app.settings.load().language == Settings.LANGUAGE_AUTO &&
+        app.dev.load().functions[Functions.Fn.HEBREW_SPEECH] == Functions.Engine.DEVICE
+
     private fun plan(m: LibraryModel, all: List<LibraryModel>) = ServerSlots.plan(m, app.engine.modelDirs(), all)
 
-    /** The first model of the server's that is for the language spoken here, in the order the app's own list has them. */
-    private fun pick(all: List<LibraryModel>): LibraryModel? {
-        val language = app.loadLanguage()
+    /** The first model of the server's that is for [language], in the order the app's own list has them. */
+    private fun pick(all: List<LibraryModel>, language: String): LibraryModel? {
         val order = ServerCatalog.ALL.map { it.id }
         fun rank(m: LibraryModel) = order.indexOf(m.catalogueId).let { if (it < 0) order.size else it }
         fun fits(m: LibraryModel): Boolean = when (plan(m, all).getOrNull()?.slot) {
             // Parakeet is English only.
             Slot.STT_PARAKEET -> language == "en" || language == Settings.LANGUAGE_AUTO
             Slot.STT_WHISPER -> m.language == null || language == Settings.LANGUAGE_AUTO || m.language == language
-            Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> dev.murmur.data.HebrewModels.isHebrew(language)
+            Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> HebrewModels.isHebrew(language)
             Slot.LLM, null -> false
         }
         return all.filter(::fits).minWithOrNull(compareBy({ it.kind != ModelKind.HEBREW }, ::rank))
@@ -398,7 +410,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
                     going = when {
                         next == o.parts.size -> { installed(); false }
                         // The yes was to all of them.
-                        o.part.left > 0 -> try { download(Offer(o.parts, next)) } catch (e: Failed) { offer = rest(next); throw e }
+                        o.agreed -> try { download(Offer(o.parts, next, agreed = true)) } catch (e: Failed) { offer = rest(next); throw e }
                         else -> go(rest(next))
                     }
                 }
@@ -425,6 +437,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     private fun finish() {
         offer = null
         sayWhatIsLeft(emptySet())
+        val e = app.engine
+        if (automaticHebrew() && e.hebrewModel() != null && e.defaultModelInstalled() && e.lidPath() == null) notes = notes + NOT_APART
         step = Step.DONE
     }
 
@@ -436,6 +450,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         /** The same for the AI server, which got nothing: the message is its address. */
         const val AI_PLAINTEXT = "ai_plaintext"
         private val HEBREW = Slot.HEBREW_ZIPFORMER.screen
+        /** Without the language-ID model Automatic goes by the keyboard (D113). */
+        const val NOT_APART = "Automatic can't tell Hebrew apart yet: it follows your keyboard."
         const val NO_MODEL = "The server has no speech model for this phone. Ask your admin."
     }
 }

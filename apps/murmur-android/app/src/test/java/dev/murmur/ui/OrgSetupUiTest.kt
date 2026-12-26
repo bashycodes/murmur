@@ -23,6 +23,7 @@ import dev.murmur.data.FakeCustomAddress
 import dev.murmur.data.FirstRun
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.HebrewModels
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.SpeechEngines
@@ -90,6 +91,8 @@ class OrgSetupUiTest {
         var publicAi: String? = null
         /** The library's Hebrew models, listed for this phone when the setup puts Hebrew on it (D242). */
         var hebrew = emptyList<JSONObject>()
+        /** The library's language-ID model. */
+        var lid = emptyList<JSONObject>()
         /** What the AI server's test says. */
         var aiNote = ""
 
@@ -124,7 +127,7 @@ class OrgSetupUiTest {
                 "applied" -> { applied = server!!.getString("host"); pending = setup.has("speech_model_source"); JSONObject() }
                 "model" -> if (!pending) JSONObject() else JSONObject()
                     .put("id", setup.getJSONObject("speech_model_source").opt("library") ?: JSONObject.NULL)
-                    .put("hebrew", JSONArray(hebrew.map { it.getString("id") })).put("models", JSONArray(listOf(MODEL) + hebrew))
+                    .put("hebrew", JSONArray(hebrew.map { it.getString("id") })).put("models", JSONArray(listOf(MODEL) + hebrew + lid))
                 "installed" -> { pending = false; JSONObject() }
                 else -> error("unexpected $request")
             }
@@ -149,7 +152,8 @@ class OrgSetupUiTest {
             onProgress(file.size / 2)
             during()
             fail?.takeIf { failing in listOf(null, modelId) }?.let { f -> RandomAccessFile(part, "rw").use { it.setLength(kept) }; fail = null; return f }
-            dest.writeText(WEIGHTS)
+            // Only its size says that the language-ID model is there.
+            if (file.sha256 == HebrewModels.LID.sha256) RandomAccessFile(dest, "rw").use { it.setLength(file.size) } else dest.writeText(WEIGHTS)
             return null
         }
     }
@@ -600,6 +604,111 @@ class OrgSetupUiTest {
         assertNotNull(app.engine.hebrewModel())
     }
 
+    /** Not what the server listed: it is looked up and asked about again, alone. */
+    @Test fun aSecondModelWithAWrongChecksumIsNotUsed() {
+        hebrewToo()
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        library.failing = "example-he"
+        library.fail = LibraryFailure("mismatch", "the file differs")
+        tap(a, "Download"); rested()
+        assertEquals(Step.MODEL, app.org.step)
+        assertTrue(app.engine.defaultModelInstalled() && app.engine.hebrewModel() == null && native.pending)
+        library.got.clear()
+        tap(a, "Try again"); rested()
+        assertEquals("the first is only checked", setOf("synthetic"), library.got.toSet())
+        assertEquals(listOf("Example Hebrew"), app.org.offer!!.parts.map { it.model.title })
+        tap(a, button(a, "Resume")?.text?.toString() ?: "Download"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertNotNull(app.engine.hebrewModel())
+    }
+
+    /** Android ended the app between the two: the first is in use, the second is asked about. */
+    @Test fun aSetupThatEndedBetweenTwoModelsGoesOnWithTheSecond() {
+        hebrewToo()
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        library.during = { if (library.got.last() == "example-he") ServerDownloads.job!!.cancel.set(true) }
+        library.failing = "example-he"
+        library.fail = LibraryFailure("cancelled", "cancelled")
+        tap(a, "Download"); rested()
+        library.during = {}
+        assertTrue(app.engine.defaultModelInstalled() && native.pending)
+        val org = OrgSetup(app)
+        org.restore(Step.MODEL, false, "$address:443")
+        org.run()
+        waitFor("the question") { !org.busy }
+        assertEquals(listOf("Example Hebrew") to 28L, org.offer!!.run { parts.map { it.model.title } to left })
+        org.run()
+        waitFor("the second") { !org.busy }
+        assertEquals(Step.DONE, org.step)
+        assertNotNull(app.engine.hebrewModel())
+    }
+
+    /** Stopped while the model that is here is checked: the tap on Download is the yes to all of it. */
+    @Test fun aStopWhileTheFirstIsCheckedAsksOnce() {
+        hebrewToo()
+        here(WEIGHTS)
+        library.during = { ServerDownloads.job!!.cancel.set(true); library.during = {} }
+        library.fail = LibraryFailure("cancelled", "cancelled")
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals(Step.MODEL to 28L, app.org.step to app.org.offer!!.left)
+        assertTrue(texts(a).toString(), texts(a).any { MOBILE in it })
+        tap(a, "Download"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertNotNull(app.engine.hebrewModel())
+    }
+
+    /** A folder is on a PC, and Automatic dictates with the Hebrew model alone: the main model is still missing. */
+    @Test fun aFolderAndOnlyAHebrewModelStillGetsTheMainOne() {
+        hebrewToo()
+        setUpFully()
+        File(app.settings.modelPath!!).delete()
+        assertTrue("Automatic resolves to Hebrew", app.engine.phoneSpeechReady() && !app.engine.defaultModelInstalled())
+        native.setup.put("speech_model_source", JSONObject().put("folder", "C:\\Models"))
+        library.got.clear()
+        val a = open().get()
+        app.org.startOver(); type(a); connect(a)
+        tap(a, "Download"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertTrue(app.engine.defaultModelInstalled())
+        assertTrue("synthetic" in library.got)
+    }
+
+    /** Automatic needs the language-ID model: it is in the one question when the server has it, else a line says what happens. */
+    @Test fun languagesThatCantBeToldApartAreSaid() {
+        hebrewToo()
+        val a = setUpFully()
+        assertTrue(texts(a).toString(), OrgSetup.NOT_APART in texts(a))
+        a.finish()
+        // The server has it now, but not this phone's Hebrew model any more.
+        native.lid = listOf(LID)
+        native.hebrew = listOf(JSONObject(HEBREW.toString()).put("id", "another-he"))
+        val was = app.engine.hebrewModel()
+        val b = open().get()
+        type(b); connect(b)
+        assertEquals(HebrewModels.LID.size, app.org.offer!!.left)
+        tap(b, "Download"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertNotNull(app.engine.lidPath())
+        assertEquals("the same Hebrew model", was, app.engine.hebrewModel())
+        assertFalse(OrgSetup.NOT_APART in texts(b))
+    }
+
+    /** The language-ID model is part of the first question and its total. */
+    @Test fun theLanguageIdModelIsInTheQuestion() {
+        hebrewToo()
+        native.lid = listOf(LID)
+        val a = open().get()
+        type(a); tap(a, "Connect"); rested()
+        assertEquals(List(2) { 35L + HebrewModels.LID.size }, app.org.offer!!.run { listOf(left, bytes) })
+        tap(a, "Download"); rested()
+        assertEquals(Step.DONE, app.org.step)
+        assertNotNull(app.engine.lidPath())
+        assertFalse(OrgSetup.NOT_APART in texts(a))
+    }
+
     /** This phone can't run the server's Hebrew model: the named one still comes, and a line says what is missing. */
     @Test fun aHebrewModelThisPhoneCantRunIsLeftOut() {
         hebrewToo()
@@ -1038,6 +1147,8 @@ class OrgSetupUiTest {
         const val SHA = "9a129038d9a00aed0cf6a7ea059ca50a813449061ab87848cf1a13eafdf33b2c"
         val HEBREW: JSONObject = JSONObject("""{"id":"example-he","title":"Example Hebrew","kind":"hebrew","engine":"parakeet"}""")
             .put("files", JSONArray(listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt").map { JSONObject("""{"name":"$it","size":7,"sha256":"$SHA"}""") }))
+        val LID: JSONObject = JSONObject("""{"id":"example-lid","title":"Example detection","kind":"lid","engine":"whisper"}""")
+            .put("files", JSONArray(listOf(HebrewModels.LID.run { JSONObject().put("name", name).put("size", size).put("sha256", sha256) })))
         val MODEL: JSONObject = JSONObject("""{"id":"synthetic","title":"Synthetic","kind":"stt","engine":"whisper","files":[{"name":"ggml-x.bin","size":7,"sha256":"$SHA"}]}""")
     }
 }
