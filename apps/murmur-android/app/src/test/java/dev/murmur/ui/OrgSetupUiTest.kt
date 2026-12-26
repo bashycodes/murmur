@@ -192,7 +192,8 @@ class OrgSetupUiTest {
         idle()
     }
 
-    private fun rested() = waitFor("the step") { !app.org.busy }
+    /** The thread too: it tells the page only after [dev.murmur.admin.OrgSetup.busy] is false. */
+    private fun rested() = waitFor("the step") { !app.org.busy && Thread.getAllStackTraces().keys.none { it.name == "org-setup" } }
 
     /** Connect, and yes to the question when there is one. */
     private fun connect(a: Activity) { tap(a, "Connect"); if (dialog() != null) answer(AlertDialog.BUTTON_POSITIVE); rested() }
