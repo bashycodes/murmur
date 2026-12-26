@@ -16,9 +16,9 @@ use crate::model_download::{entry, SPEAKERS_ID};
 use crate::speaker_model::{self, Listen, FRAME_MS, VOICES};
 
 /// A change of speaker with less speech than this (10 ms frames) goes with
-/// the speech next to it. With 1 s, a 16-meeting English set (AMI) is cut
-/// 2.6 times a minute; every "yes" would otherwise be a request of its own.
-const MIN_TURN: usize = 100;
+/// the speech next to it. Quick replies in an argument are 0.6-0.7 s (D247);
+/// every shorter "yes" would otherwise be a request of its own.
+const MIN_TURN: usize = 50;
 
 /// The voices of a track with more than one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +164,12 @@ impl Speakers {
             .collect()
     }
 
+    /// How long anyone speaks in this time.
+    pub fn speech_ms(&self, start_ms: u64, end_ms: u64) -> u64 {
+        let span = self.span(start_ms, end_ms);
+        span.iter().filter(|f| **f != 0).count() as u64 * FRAME_MS
+    }
+
     fn span(&self, start_ms: u64, end_ms: u64) -> &[u8] {
         let at = |ms: u64| ((ms / FRAME_MS) as usize).min(self.frames.len());
         self.frames.get(at(start_ms)..at(end_ms)).unwrap_or(&[])
@@ -258,7 +264,7 @@ mod tests {
             track(&[(0, 9_000)]),
             track(&[(A, 9_000), (0, 5_000), (A, 9_000)]),
             // Someone says yes now and then.
-            track(&[(A, 9_000), (B, 600), (A, 9_000), (0, 900), (B, 900)]),
+            track(&[(A, 9_000), (B, 300), (A, 9_000), (0, 900), (B, 450)]),
         ] {
             assert_eq!(Speakers::new(t), None);
         }
@@ -268,7 +274,7 @@ mod tests {
             (A | B, 3_000),
             (B, 200),
             (A | B, 2_000),
-            (A, 900),
+            (A, 450),
         ]);
         assert_eq!(stretches(&t).len(), 2);
         assert_eq!(Speakers::new(t), None);
@@ -278,12 +284,12 @@ mod tests {
     }
 
     #[test]
-    fn a_change_under_a_second_goes_with_the_speech_next_to_it() {
+    fn a_change_under_half_a_second_goes_with_the_speech_next_to_it() {
         // B says yes while A talks, C a word right before B's turn.
         let t = [
             (A, 3_000),
-            (B, 500),
-            (A, 3_000),
+            (B, 490),
+            (A, 3_010),
             (0, 2_000),
             (C, 400),
             (B, 5_000),
@@ -294,8 +300,27 @@ mod tests {
         let pieces = [piece(0, 6_500), piece(8_500, 8_900), piece(8_900, 13_900)];
         assert_eq!(s.label(&pieces), [Some(1), None, Some(2)]);
         // Short turns of one voice with only yeses between them are one.
-        let t = track(&[(A, 700), (B, 300), (A, 700), (B, 2_000)]);
-        assert_eq!(Speakers::new(t).unwrap().cuts_ms, [1_700]);
+        let t = track(&[(A, 400), (B, 200), (A, 400), (B, 2_000)]);
+        assert_eq!(Speakers::new(t).unwrap().cuts_ms, [1_000]);
+    }
+
+    /// D247: a question and its quick answer are two people's.
+    #[test]
+    fn a_quick_reply_keeps_its_speaker() {
+        for reply in [500, 600] {
+            let t = [(A, 3_000), (B, reply), (A, 3_000)];
+            let s = Speakers::new(track(&t)).unwrap();
+            let back = 3_000 + reply as u64;
+            assert_eq!(s.cuts_ms, [3_000, back]);
+            let pieces = [
+                piece(0, 3_000),
+                piece(3_000, back),
+                piece(back, back + 3_000),
+            ];
+            assert_eq!(s.label(&pieces), [Some(1), Some(2), Some(1)]);
+        }
+        let t = [(A, 3_000), (B, 490), (A, 3_000)];
+        assert_eq!(Speakers::new(track(&t)), None);
     }
 
     #[test]
@@ -319,6 +344,6 @@ mod tests {
         assert_eq!(labels[..3], [Some(1), Some(2), None]);
         assert_eq!(labels[4], None);
         assert_eq!(s.voice(2_000, 11_500), Some(1), "7 of 9.5 s are B's");
-        assert_eq!(Speakers::new(track(&[(A, 900), (B, 900), (C, 900)])), None);
+        assert_eq!(Speakers::new(track(&[(A, 450), (B, 450), (C, 450)])), None);
     }
 }
