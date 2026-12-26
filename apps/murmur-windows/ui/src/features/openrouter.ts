@@ -743,7 +743,11 @@ async function cuModelsNow(outId: string): Promise<void> {
     if (r.models) {
       if (args.key) {
         const k = await orCall<KeyState>("dev_cloud_set_custom_key", { key: args.key, baseUrl }, "or_cleanup_msg", "Key saved in Credential Manager");
-        if (!k) return;
+        if (!k) {
+          // The error is beside the key; what is saved now may be another address.
+          out.textContent = "";
+          return await loadOr();
+        }
         keyInput.value = "";
         await loadOr();
       }

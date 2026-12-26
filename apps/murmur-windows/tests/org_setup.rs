@@ -262,6 +262,8 @@ struct Pc {
     creds: Vault,
     /// What the router works with.
     router: Mutex<DevSettings>,
+    /// It saves as Settings › Engines does (`save_cloud`), not as setup.
+    engines: AtomicBool,
     /// Free bytes on its drive.
     free: AtomicU64,
 }
@@ -277,6 +279,7 @@ impl Pc {
                 unreadable: AtomicBool::new(false),
             },
             router: Mutex::default(),
+            engines: AtomicBool::new(false),
             appdata,
             free: AtomicU64::new(u64::MAX),
         };
@@ -371,6 +374,16 @@ impl App for Pc {
     }
 
     fn save(&self, prefs: Prefs) -> Result<(), String> {
+        if self.engines.load(Ordering::SeqCst) {
+            // In the order of the app's `save_cloud`: the router, the file, memory.
+            let mut all = self.prefs();
+            all.developer = prefs.developer;
+            *self.router.lock().unwrap() = all.developer.clone();
+            self.creds.write()?;
+            all.save(&self.prefs_path()).map_err(|e| e.to_string())?;
+            *self.prefs.lock().unwrap() = all;
+            return Ok(());
+        }
         // In the order of the app's `save_functions`: the developer section in
         // memory, the file, the rest in memory, the router.
         let dev = prefs.developer.clone();
@@ -387,6 +400,7 @@ impl App for Pc {
     }
 
     fn use_unsaved(&self, dev: &DevSettings) {
+        self.prefs.lock().unwrap().developer = dev.clone();
         *self.router.lock().unwrap() = dev.clone();
     }
 
@@ -1389,14 +1403,15 @@ fn an_engines_key_that_cannot_be_saved_leaves_the_old_one() {
     let (_d, _, dir) = dirs();
     let new_at = "http://10.0.0.5:4000";
     let save = |pc: &Pc| murmur_windows::undo::save_ai_key(pc, new_at, AI_KEY, NOW);
-    for (n, stays_full) in [(2, false), (1, false), (0, false), (2, true)] {
+    for (n, stays_full) in [(2, false), (1, false), (0, false), (1, true), (2, true)] {
         let pc = set_up_before(dir.join(format!("{n}-{stays_full}")));
+        pc.engines.store(true, Ordering::SeqCst);
         let (dev, ai_key) = (pc.prefs().developer, pc.creds.get(credentials::CUSTOM));
         pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
         pc.creds.left.store(n, Ordering::SeqCst);
         let e = save(&pc).unwrap_err();
         let same = pc.creds.get(credentials::CUSTOM) == ai_key;
-        assert_eq!(same, !stays_full, "write {n}: the key");
+        assert_eq!(same, !(stays_full && n == 2), "write {n}: the key");
         assert_eq!(e.half, stays_full, "write {n}");
         let said = e.line.contains("Not everything could be put back");
         assert_eq!(said, stays_full, "write {n}: {}", e.line);

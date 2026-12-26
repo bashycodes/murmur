@@ -570,7 +570,8 @@ pub(super) fn dev_cloud_clear_key(state: tauri::State<'_, AppState>) -> Result<K
 pub(super) struct Running<'a> {
     pub(super) app: &'a AppHandle,
     pub(super) state: &'a AppState,
-    /// How the page saves `Prefs`, the developer section included.
+    /// How the page saves: `save_functions` all of `Prefs`, `save_cloud` only
+    /// their developer section.
     pub(super) save: fn(&AppHandle, &AppState, Prefs) -> Result<(), String>,
 }
 
@@ -586,6 +587,7 @@ impl crate::undo::App for Running<'_> {
     }
 
     fn use_unsaved(&self, dev: &DevSettings) {
+        self.state.prefs.write().unwrap().developer = dev.clone();
         if let Some(r) = self.state.router.get() {
             let _ = r.apply(dev); // the save's error is the one to show
         }

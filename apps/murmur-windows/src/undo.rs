@@ -12,11 +12,12 @@ use crate::prefs::Prefs;
 /// The running app, for what saves more than one thing.
 pub trait App {
     fn prefs(&self) -> Prefs;
-    /// Save `prefs`, the developer section included, and use them now. When the
-    /// file can't be written, either [`Self::prefs`] or the router may have the
+    /// Save `prefs`, the developer section included (Settings › Engines saves
+    /// only that one), and use them now. When the file can't be written, either [`Self::prefs`] or the router may have the
     /// new developer section already.
     fn save(&self, prefs: Prefs) -> Result<(), String>;
-    /// The router works with `dev`, after a [`Self::save`] that failed.
+    /// After a [`Self::save`] that failed: [`Self::prefs`] and the router both
+    /// have the developer section `dev`.
     fn use_unsaved(&self, dev: &DevSettings);
     fn creds(&self) -> &dyn CredentialStore;
     /// The saved keys changed: use them now.
