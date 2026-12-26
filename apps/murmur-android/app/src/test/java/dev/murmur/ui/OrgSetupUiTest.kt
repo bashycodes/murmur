@@ -720,10 +720,14 @@ class OrgSetupUiTest {
         }
         assertEquals(listOf(FirstRun.Step.WELCOME, FirstRun.Step.MIC), app.settings.firstRun)
         assertTrue("a dictation has its engine", SpeechEngines.planned(app.dev.load(), app.engine.phoneSpeechReady()).isNotEmpty())
-        // Try it: nothing about a model is left to say.
+        // Try it: nothing about a model or a key is left to say.
         app.settings.firstRun = listOf(FirstRun.Step.WELCOME, FirstRun.Step.TRY)
-        val last = texts(Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get())
-        assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) })
+        fun tryIt() = texts(Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get())
+        val last = tryIt()
+        assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) || it.startsWith("Keys are missing") })
+        // Because the typed key was saved for the AI server too (D237).
+        app.cloudKeys.remove(LiteLLM.ID)
+        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings › Engines: AI server key, if it needs one." in tryIt())
         a.finish()
     }
 
