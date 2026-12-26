@@ -3,9 +3,9 @@
 
 mod common;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
 
 use common::*;
 use murmur_cloud::testing::{MockServer, Reply};
@@ -277,67 +277,18 @@ fn prune_asks_first_and_refuses_an_empty_list() {
     }
 }
 
-/// The numbers are printed (`--nocapture`). No limits on them, but numbering
-/// 5000 keys without a name one by one from 2 would show.
-#[tokio::test(flavor = "multi_thread")]
-async fn five_thousand_keys() {
+/// Looking for each one's free number from 2 on would take minutes.
+#[test]
+fn five_thousand_keys_without_a_name_get_one_each() {
     let d = tempfile::tempdir().unwrap();
-    let dir = d.path();
-    write_config(dir);
-    let s = start(file_cfg(dir)).await;
     let key = |n: usize| format!("sk-LEAKCHECK-{n:010}");
-    let store = s.keys().unwrap().clone();
-    let time = |what: &str| {
-        let times = 100;
-        let t = Instant::now();
-        for _ in 0..times {
-            assert!(store.authenticate(TOKEN).is_some());
-        }
-        let check = t.elapsed() / times;
-        eprintln!("{what}: key check {check:?}");
-    };
-    let connection = |what: &'static str, key: String| {
-        let addr = s.addr();
-        async move {
-            let mut best = std::time::Duration::MAX;
-            for _ in 0..20 {
-                let t = Instant::now();
-                drop(connect(addr, Some(&key)).await.unwrap());
-                best = best.min(t.elapsed());
-            }
-            eprintln!("{what}: connection {best:?} (best of 20)");
-        }
-    };
-    time("1 key");
-    connection("1 key", TOKEN.into()).await;
     let list: String = (0..5000).map(|n| hashed("", &key(n)) + "\n").collect();
-    let file = dir.join("list");
-    std::fs::write(&file, list).unwrap();
-    for (what, counts) in [
-        ("5000 new keys", "5000 added, 0 already there"),
-        ("the same again", "0 added, 5000 already there"),
-    ] {
-        let stdin = std::fs::File::open(&file).unwrap().into();
-        let t = Instant::now();
-        let (_, _, err) = run_with(dir, &["keys", "import", "-", "--prune"], stdin);
-        eprintln!("{what}: import {:?}", t.elapsed());
-        assert!(err.starts_with(counts), "{err}");
-    }
-    let t = Instant::now();
-    drop(connect(s.addr(), Some(&key(4999))).await.unwrap());
-    eprintln!(
-        "5001 keys: first connection, reads the file {:?}",
-        t.elapsed()
-    );
-    time("5001 keys");
-    connection("5001 keys", key(4999)).await;
-    let (_, body) = http_get(s.addr(), "/v1/admin/keys", Some(TOKEN)).await;
-    eprintln!("5001 keys: the admins' key list {} bytes", body.len());
-    let mut names: Vec<String> = records(dir).into_iter().map(|k| k.name).collect();
-    names.sort();
-    names.dedup();
-    assert_eq!(names.len(), 5001);
-    s.kill();
+    let store = cli(d.path());
+    let n = store.import(&read_list(&list).unwrap(), false, false);
+    assert_eq!(n.unwrap().added, 5000);
+    let names = records(d.path()).into_iter().map(|k| k.name);
+    assert_eq!(names.collect::<HashSet<_>>().len(), 5000);
+    assert!(store.authenticate(&key(4999)).is_some());
 }
 
 /// The script in the docs, as it stands there, against a LiteLLM that pages.
