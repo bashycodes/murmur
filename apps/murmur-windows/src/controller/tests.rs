@@ -3118,6 +3118,7 @@ fn a_dictation_keeps_its_recording_for_retry() {
 #[test]
 fn a_failed_start_keeps_an_error_row_with_the_recording() {
     let mut r = with_history(rig(Fake::default(), Prefs::default()));
+    *r.fake.password.lock().unwrap() = Some(false);
     r.at(0, Input::Hotkey(HotkeyAction::PttDown));
     r.fake.feed_audio(&[1000; 16_000]);
     let session = r.c.current_session().unwrap();
@@ -3160,6 +3161,7 @@ fn scripted(result: CommitResult, prefs: Prefs) -> Rig {
 
 /// 1 s of speech, released; the commit's answer is still to come.
 fn speak_and_release(r: &mut Rig) {
+    r.fake.password.lock().unwrap().get_or_insert(false);
     r.at(0, Input::Hotkey(HotkeyAction::PttDown));
     r.fake.feed_audio(&[1000; 16_000]);
     r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
@@ -3285,6 +3287,69 @@ fn a_paste_dropped_by_the_timeout_keeps_the_words() {
         (all[0].best_text(), &all[0].pasted),
         ("said in time", &None)
     );
+}
+
+/// D246: Tab into a password field, speak, and it fails or times out: the
+/// row stays, its recording doesn't. A field nobody could read counts too.
+#[test]
+fn a_failure_in_a_password_field_keeps_no_recording() {
+    for (at_start, now, kept) in [
+        (Some(false), Some(false), true),
+        (Some(false), Some(true), false),
+        (Some(false), None, false),
+        (None, Some(false), false),
+    ] {
+        for timeout in [false, true] {
+            let result = if timeout {
+                CommitResult::text(CommitStatus::RawTranscript, "said in time", false)
+            } else {
+                CommitResult::failed("boom")
+            };
+            let mut r = scripted(result, Prefs::default());
+            speak_and_release(&mut r);
+            let done = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            let session = r.c.current_session().unwrap();
+            r.c.wait_context(session);
+            {
+                let mut g = r.c.shared.sessions.lock().unwrap();
+                g.get_mut(&session).unwrap().password_at_start = at_start;
+            }
+            *r.fake.password.lock().unwrap() = now;
+            if timeout {
+                r.at(TIMED_OUT_AT, Input::Tick);
+            } else {
+                r.c.handle(done);
+            }
+            let all = rows(&r);
+            assert_eq!(all.len(), 1);
+            // The words stay, as after a paste the guard refused.
+            let words = if timeout { "said in time" } else { "" };
+            assert_eq!(all[0].best_text(), words);
+            assert_eq!(
+                kept_audio(&r, all[0].id).is_some(),
+                kept,
+                "{at_start:?} {now:?} timeout {timeout}"
+            );
+        }
+    }
+}
+
+/// D246: Ctrl+Win, then Alt is a command as soon as Alt is down: when the
+/// microphone dies then, no row and no recording of the instruction.
+#[test]
+fn a_dictation_turned_command_that_fails_leaves_no_row() {
+    let mut r = with_history(rig(Fake::default(), Prefs::default()));
+    *r.fake.password.lock().unwrap() = Some(false);
+    r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+    r.at(50, Input::Hotkey(HotkeyAction::CommandDown));
+    r.fake.feed_audio(&[1000; 16_000]);
+    let session = r.c.current_session().unwrap();
+    r.c.handle(Input::StartFailed {
+        session,
+        message: "Microphone stopped working (unplugged)".into(),
+    });
+    assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
+    assert!(rows(&r).is_empty());
 }
 
 /// D246: no row for silence, for Esc, or while History is off.

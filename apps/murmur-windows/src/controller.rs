@@ -717,6 +717,7 @@ impl Controller {
         }
         let tick = input == Input::Tick;
         let ptt_down = input == Input::Hotkey(HotkeyAction::PttDown);
+        let command_down = input == Input::Hotkey(HotkeyAction::CommandDown);
         let processing = match self.machine.phase() {
             Phase::Processing { session, .. } => Some(*session),
             _ => None,
@@ -724,6 +725,12 @@ impl Controller {
         let processing_ms = self.prefs.read().unwrap().policy().processing_timeout_ms;
         self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
+        // Ctrl+Win, then Alt: a command from here on, also when it fails.
+        if let (true, Phase::Listening(l)) = (command_down, self.machine.phase()) {
+            if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&l.session) {
+                i.command.get_or_insert_default();
+            }
+        }
         // A Tick that ends processing with an error = the processing timeout.
         let timed_out =
             processing.filter(|_| tick && matches!(self.machine.phase(), Phase::Error { .. }));
@@ -1025,6 +1032,13 @@ impl Controller {
         }
     }
 
+    /// D246: may the words of a dictation that reached no paste guard belong
+    /// to a password field? One focused at the start or now; a field nobody
+    /// could read counts as one. Bounded (UIA), a few hundred ms.
+    fn maybe_password(&self, at_start: Option<bool>) -> bool {
+        at_start != Some(false) || self.platform.focused_is_password() != Some(false)
+    }
+
     /// D171, D246: a dictation that failed is never lost: an error row that
     /// says why, with its recording (when kept) for Retry. Runs after the
     /// capture ended, so the recording is whole.
@@ -1039,6 +1053,10 @@ impl Controller {
         if info.samples.load(Ordering::Relaxed) == 0 {
             return;
         }
+        // Never a password field's recording.
+        let audio = info
+            .audio
+            .filter(|_| !self.maybe_password(info.password_at_start));
         let ctx = info.context.unwrap_or_default();
         let entry = history::Entry {
             ts: history::now_ms(),
@@ -1067,10 +1085,7 @@ impl Controller {
                 None
             }
         };
-        // Never a password field's recording.
-        if let (Some(id), Some(audio), false) =
-            (row, &info.audio, info.password_at_start == Some(true))
-        {
+        if let (Some(id), Some(audio)) = (row, audio) {
             let pcm = std::mem::take(&mut *audio.lock().unwrap());
             let bucket = info.base_bucket.map(bucket_name);
             if let Err(e) = g.record_audio(id, &pcm, bucket, keep) {
@@ -1135,6 +1150,12 @@ impl Controller {
         }
         let mut row = None;
         if let Some(h) = &self.history {
+            // Retry: the recording, never a password field's (at the start,
+            // or one the paste guard refused; the timeout came before it).
+            let why = paste.as_ref().err().map(String::as_str);
+            let secret = info.password_at_start == Some(true)
+                || why == Some(crate::paste::GuardFailure::Guarded.message())
+                || (why == Some(PASTE_CANCELLED) && self.maybe_password(info.password_at_start));
             let ctx = info.context.clone().unwrap_or_default();
             let entry = history::Entry {
                 id: 0,
@@ -1173,11 +1194,6 @@ impl Controller {
                 Ok(id) => row = id,
                 Err(e) => eprintln!("[history] {e}"),
             }
-            // Retry: the recording, never a password field's (at the start,
-            // or one the paste guard refused).
-            let guarded = paste.as_ref().err().map(String::as_str)
-                == Some(crate::paste::GuardFailure::Guarded.message());
-            let secret = info.password_at_start == Some(true) || guarded;
             if let (Some(id), Some(audio), false) = (row, &info.audio, secret) {
                 let pcm = std::mem::take(&mut *audio.lock().unwrap());
                 let bucket = info.base_bucket.map(bucket_name);

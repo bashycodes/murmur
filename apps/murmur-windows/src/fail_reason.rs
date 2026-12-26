@@ -1,5 +1,5 @@
-//! D246: why a dictation failed, as its History row keeps it. The words are
-//! the phone's (`FailReason` in `Retry.kt`, D241). Only sentences written
+//! D246: why a dictation failed, as its History row keeps it. It follows
+//! the phone's words where it has them (`FailReason` in `Retry.kt`, D241). Only sentences written
 //! here or by the router are kept: an engine's or a server's own words can
 //! hold an address, a path, a key or dictated text.
 
@@ -16,10 +16,7 @@ const KNOWN: [(&str, &str); 14] = [
         "Too many wrong keys",
         "Too many wrong keys from this address.",
     ),
-    (
-        "Microphone stopped working",
-        "The microphone stopped working.",
-    ),
+    (crate::audio::MIC_FAILED, "The microphone stopped working."),
     (
         "Speech model not found",
         "The speech model is missing on this PC.",
@@ -40,7 +37,10 @@ const KNOWN: [(&str, &str); 14] = [
         "Server unreachable (no server address set",
         "No server configured — set it up in Settings → Engines.",
     ),
-    ("Server unreachable", "The Murmur server can't be reached."),
+    (
+        crate::router_adapter::SERVER_UNREACHABLE,
+        "The Murmur server can't be reached.",
+    ),
     ("Cloud STT failed", "Cloud speech to text failed."),
     (
         "Murmur server settings are invalid",
