@@ -127,9 +127,9 @@ internal class PhonePage(
         val s = app.settings.load()
         refreshModel(s)
         asr?.select(if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER)
-        whisper?.setSubtitle(fileName(app.settings.modelPath) ?: "None imported")
-        parakeet?.setSubtitle(fileName(app.settings.parakeetPath) ?: "None imported")
-        llm?.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None imported")
+        whisper?.setSubtitle(fileName(app.settings.modelPath) ?: "None yet")
+        parakeet?.setSubtitle(fileName(app.settings.parakeetPath) ?: "None yet")
+        llm?.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None yet")
         keepWarm?.let { if (it.isChecked != d.keepLocalWarm) it.isChecked = d.keepLocalWarm }
         keepBoth?.let {
             if (it.isChecked != s.keepBothLanguages) it.isChecked = s.keepBothLanguages
@@ -159,7 +159,7 @@ internal class PhonePage(
         if (f == null) {
             val offered = offered()
             offered?.let { modelPage = it }
-            title.text = if (offered != null) "No model yet" else "No model imported"
+            title.text = "No model yet"
             modelSub?.text = if (offered != null) "Download one to dictate on this phone, offline" else "Import one to dictate without the Murmur server or the internet"
             importButton?.text = if (offered != null) "Choose a model" else "Import a model"
         } else {

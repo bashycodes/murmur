@@ -87,7 +87,7 @@ class SpeechUiTest {
     @Test fun modelCardOpensImport() {
         app.settings.modelPath = null; app.settings.parakeetPath = null
         val a = launch()
-        assertTrue("No model imported" in texts(a))
+        assertTrue("No model yet" in texts(a))
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Import a model" }.performClick()
         assertEquals(ModelImportActivity::class.java.name, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.component?.className)
     }

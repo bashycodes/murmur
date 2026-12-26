@@ -167,7 +167,7 @@
       "title": "Whisper small English"
     },
     {
-      "about": "Hebrew · recommended, small and fast",
+      "about": "Hebrew · small and fast",
       "catalogue_id": "zipformer-he-int8",
       "engine": "sherpa_online",
       "files": [

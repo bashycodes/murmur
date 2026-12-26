@@ -154,7 +154,9 @@ class PhoneModelsUiTest {
         UiTestKit.assertTouchTargets(a, "parakeet")
         // Hebrew, with the language-detection file that comes along.
         val he = texts(open(Screen.HEBREW))
-        for (want in listOf("Zipformer Hebrew", "Download 104 MB", "Parakeet Hebrew", "Recommended")) assertTrue("$want in $he", want in he)
+        for (want in listOf("Zipformer Hebrew", "Hebrew · small and fast", "Download 104 MB", "Parakeet Hebrew", "Recommended")) assertTrue("$want in $he", want in he)
+        assertEquals("said once: $he", 1, he.count { it.contains("recommended", ignoreCase = true) })
+        assertFalse("a download is no import: $he", he.any { "None imported" in it })
         val whisper = texts(open(Screen.WHISPER))
         assertEquals(6, whisper.count { it.startsWith("Download ") })
         assertFalse("it is on the Parakeet page", "Recommended" in whisper)

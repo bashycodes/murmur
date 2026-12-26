@@ -118,7 +118,7 @@ class ModelImportActivity : Activity() {
 
             sectionLabel("IMPORTED")
             card {
-                if (items.isEmpty()) emptyState("None imported yet", "Imported models are copied into the app's private storage.")
+                if (items.isEmpty()) emptyState("None yet", "Imported models are copied into the app's private storage.")
                 for (f in items) {
                     val active = f.absolutePath == current
                     stateRow(if (folder) R.drawable.ic_scr_folder else R.drawable.ic_scr_file, f.name, ModelPages.imported(bytes(f), active), if (active) "In use" else "", if (active) Tone.OK else Tone.NEUTRAL)

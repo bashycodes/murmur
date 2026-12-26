@@ -108,7 +108,7 @@ object ModelPages {
         if (bytes >= 1_000_000_000) String.format(Locale.ROOT, "%.1f GB", bytes / 1e9) else "${bytes / 1_000_000} MB"
 
     /** Status card "Active model" value. */
-    fun active(name: String?): String = name ?: "None imported"
+    fun active(name: String?): String = name ?: "None yet"
 
     fun engine(s: Screen) = when (s) {
         Screen.WHISPER -> "whisper.cpp (ggml)"

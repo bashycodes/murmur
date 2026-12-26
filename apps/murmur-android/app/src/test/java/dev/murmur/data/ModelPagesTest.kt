@@ -37,7 +37,7 @@ class ModelPagesTest {
     }
 
     @Test fun statusCard() {
-        assertEquals("None imported", ModelPages.active(null))
+        assertEquals("None yet", ModelPages.active(null))
         assertEquals("ggml-base.en-q5_1.bin", ModelPages.active("ggml-base.en-q5_1.bin"))
         assertEquals("whisper.cpp (ggml)", ModelPages.engine(Screen.WHISPER))
         assertEquals("Parakeet-TDT via sherpa-onnx", ModelPages.engine(Screen.PARAKEET))

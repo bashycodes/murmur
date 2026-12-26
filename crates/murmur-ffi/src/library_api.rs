@@ -97,7 +97,8 @@ pub fn catalogue() -> String {
             Some(json!({
                 "id": e.id, "title": e.title, "kind": c.kind, "language": e.language,
                 "catalogue_id": e.id, "engine": c.engine, "files": files,
-                "about": e.desc, "fit": fit.key(),
+                // The phone marks the recommended one itself, for the person's language.
+                "about": e.desc.replace("recommended, ", ""), "fit": fit.key(),
             }))
         })
         .collect();
@@ -237,6 +238,8 @@ mod tests {
         assert_eq!(of("id").len(), 10);
         assert!(of("kind").iter().all(|k| matches!(*k, "stt" | "hebrew")));
         assert!(!of("fit").iter().any(|f| f.contains("turbo")));
+        // The phone marks one model itself, for the person's language.
+        assert!(!of("about").iter().any(|a| a.contains("recommended")));
     }
 
     #[test]
