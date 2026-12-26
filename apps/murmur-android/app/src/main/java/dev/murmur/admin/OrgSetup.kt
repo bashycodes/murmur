@@ -303,7 +303,13 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /** What is left for the person: step 2's lines and the models this phone lacks, said as soon as they are known. [coming]: step 3 is still to see to these. */
-    private fun sayWhatIsLeft(coming: Set<Functions.Fn>) { notes = listOf(aiNote).filter { it.isNotEmpty() } + setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, coming) }
+    private fun sayWhatIsLeft(coming: Set<Functions.Fn>) {
+        val e = app.engine
+        // Automatic with only a Hebrew model dictates, but everything in Hebrew.
+        val onlyHebrew = app.settings.load().language == Settings.LANGUAGE_AUTO && e.hebrewModel() != null && !e.defaultModelInstalled()
+        val setup = app.functionsSetup().run { copy(phoneSpeech = phoneSpeech && !onlyHebrew) }
+        notes = listOf(aiNote).filter { it.isNotEmpty() } + setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), setup, org, coming)
+    }
 
     private fun save(d: DevSettings, s: Settings) {
         app.dev.save(d)

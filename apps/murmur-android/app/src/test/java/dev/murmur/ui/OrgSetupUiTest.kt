@@ -676,6 +676,21 @@ class OrgSetupUiTest {
         assertTrue("synthetic" in library.got)
     }
 
+    /** The same, but the server has no main model this phone can run: setup ends and says so. */
+    @Test fun aHebrewModelAloneIsNotDoneInSilence() {
+        hebrewToo()
+        setUpFully()
+        File(app.settings.modelPath!!).delete()
+        native.setup.put("speech_model_source", JSONObject().put("folder", "C:\\Models"))
+        MODEL.put("kind", "llm").put("engine", "gguf")
+        try {
+            val a = open().get()
+            app.org.startOver(); type(a); connect(a)
+            assertEquals(Step.DONE, app.org.step)
+            assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Speech to text." in texts(a))
+        } finally { MODEL.put("kind", "stt").put("engine", "whisper") }
+    }
+
     /** Automatic needs the language-ID model: it is in the one question when the server has it, else a line says what happens. */
     @Test fun languagesThatCantBeToldApartAreSaid() {
         hebrewToo()
