@@ -261,7 +261,7 @@ class SettingsActivity : Activity() {
             refreshers += {
                 val s = app.settings.load()
                 val d = app.dev.load()
-                language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
+                language.setSubtitle(SettingsSummary.language(s, app.resolveLanguage(s, app.dictationGoesOffPhone()).language))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
                 bubble.setSubtitle(SettingsSummary.bubble(s, carouselItems()))
                 apps.setSubtitle(SettingsSummary.apps(s))

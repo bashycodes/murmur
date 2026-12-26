@@ -306,7 +306,8 @@ class MurmurApp : Application() {
             s.language, java.util.Locale.getDefault().language, engine.loadedAsr(), installedLanguages(),
             keyboard = if (s.language == Settings.LANGUAGE_KEYBOARD || s.language == Settings.LANGUAGE_AUTO) keyboardLanguage() else null,
             offPhone = offPhone, lid = engine.lidPath(s) != null, heard = lidHeard,
-            only = s.language == Settings.LANGUAGE_AUTO && !engine.defaultModelInstalled(s),
+            // A Parakeet model is another one also while Whisper is selected.
+            only = s.language == Settings.LANGUAGE_AUTO && !engine.defaultModelInstalled(s.copy(asrEngine = AsrEngine.PARAKEET)),
         )
 
     /** The language whose model the phone keeps loaded for the next dictation ([LanguageDefault.Resolved.load]). */

@@ -374,7 +374,7 @@ object LanguageDefault {
      * language themselves, so Automatic sends none there (D113); [lid] = the phone has its
      * language-ID model (D119), so Automatic on the phone detects too, starting on the model of
      * [heard] (the language last identified; before any, the keyboard's, as D113); [only] = the phone
-     * has no default model, so Automatic on it is the language of the one that is [installed] (D239).
+     * has no other speech model, so Automatic on it is the language of the one that is [installed] (D239).
      */
     fun resolve(
         setting: String, deviceLanguage: String?, asr: LoadedAsr?, installed: Set<String> = emptySet(), keyboard: String? = null,
