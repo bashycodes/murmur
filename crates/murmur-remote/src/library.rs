@@ -796,14 +796,13 @@ mod tests {
         r
     }
 
-    /// The client with a stand-in on this machine for huggingface.co.
+    /// The client with a stand-in on this machine for huggingface.co. The rest of
+    /// its configuration stays, so a key in it would be seen in the requests.
     fn stand_in(port: u16) -> LibraryClient {
         let mut c = LibraryClient::hugging_face().unwrap();
-        c.cfg = ServerConfig {
-            host: "127.0.0.1".into(),
-            port,
-            ..Default::default()
-        };
+        c.cfg.host = "127.0.0.1".into();
+        c.cfg.port = port;
+        c.cfg.tls = false;
         c.hugging_face = Some(|to| to.host == "127.0.0.1");
         c
     }
@@ -915,6 +914,81 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::Mismatch, "{e}");
         assert!(!dest.exists() && !part.exists());
+    }
+
+    #[test]
+    fn an_answer_that_is_not_the_file_leaves_nothing() {
+        let long = |head: &str| {
+            assert!(!head.contains("range:"));
+            let all = [body(), vec![7; 10]].concat();
+            http(
+                "200 OK",
+                &format!("content-length: {}\r\n", all.len()),
+                &all,
+            )
+        };
+        // The bytes are the right ones, so only the range can say it.
+        let elsewhere = |range: &'static str| {
+            move |head: &str| {
+                assert!(head.contains("range: bytes=100-"), "{head}");
+                let rest = &body()[100..];
+                let h = format!("content-length: {}\r\n{range}", rest.len());
+                http("206 Partial Content", &h, rest)
+            }
+        };
+        let other = "content-range: bytes 0-49999/50000\r\n";
+        for ((port, _), have, kind, why) in [
+            (serve(long), 0, ErrorKind::Mismatch, "larger than expected"),
+            (
+                serve(elsewhere(other)),
+                100,
+                ErrorKind::Protocol,
+                "another range",
+            ),
+            (
+                serve(elsewhere("")),
+                100,
+                ErrorKind::Protocol,
+                "another range",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+            std::fs::write(&part, &body()[..have]).unwrap();
+            let e = stand_in(port)
+                .download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| false)
+                .unwrap_err();
+            assert_eq!(e.kind, kind, "{e}");
+            assert!(e.message.contains(why), "{e}");
+            assert!(!dest.exists() && !part.exists(), "{why}");
+        }
+    }
+
+    /// A cancel with the last byte: the file is there whole, or not at all.
+    #[test]
+    fn a_cancel_as_the_file_completes_never_halves_it() {
+        let (port, _) = serve(|_| {
+            let all = body();
+            http(
+                "200 OK",
+                &format!("content-length: {}\r\n", all.len()),
+                &all,
+            )
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+        let stop = std::cell::Cell::new(false);
+        let c = stand_in(port);
+        let mut seen = |n| stop.set(n == body().len() as u64);
+        let r = c.download_pinned(&pinned(&body()), &dest, &part, &mut seen, &|| stop.get());
+        assert!(stop.get());
+        assert_eq!(std::fs::read(&dest).ok(), r.is_ok().then(body), "{r:?}");
+        // Checked again and cancelled: it stays.
+        c.download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| false)
+            .unwrap();
+        let r = c.download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| true);
+        assert_eq!(r.unwrap_err().kind, ErrorKind::Cancelled);
+        assert_eq!(std::fs::read(&dest).unwrap(), body());
     }
 
     #[test]
