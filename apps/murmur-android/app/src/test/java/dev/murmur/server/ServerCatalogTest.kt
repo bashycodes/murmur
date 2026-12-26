@@ -46,6 +46,13 @@ class ServerCatalogTest {
         assertTrue("LID pin differs from the shared catalogue: $call", call.contains("\"${p.name}\"") && call.contains(size))
     }
 
+    /** D238: without an entry a model of the phone's list would install as an unknown one, under another name. */
+    @Test fun everyModelThePhoneOffersIsHere() {
+        val offered = LibraryJson.parseList(javaClass.classLoader!!.getResource("phone-models.json")!!.readText()) as ListResult.Ok
+        assertTrue(offered.models.isNotEmpty())
+        assertEquals(emptyList<String>(), offered.models.map { it.id }.filter { ServerCatalog.entry(it) == null })
+    }
+
     @Test fun everyIdIsASharedCatalogueId() {
         val ids = Regex("""id: "([^"]+)"""").findAll(catalogue).map { it.groupValues[1] }.toSet() +
             Regex("""pub const \w+_ID: &str = "([^"]+)"""").findAll(catalogue).map { it.groupValues[1] }.toSet()
