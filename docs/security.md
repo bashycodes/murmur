@@ -12,7 +12,7 @@ key as well (`keys import --ai`).
 |---|---|
 | Guessing keys | Every route has the same check and the same lockout (D112): 10 wrong keys in a minute lock the address out of all of them, longer each time. The server's own keys have 43 random characters, and a plain key with fewer than 16 isn't imported |
 | Leaking a key | The server keeps only its SHA-256. No key and no hash gets into its log or an answer, and an error about a list has only the line's number |
-| Listening in | Plain `http://` is allowed (D111), and the log warns at startup when there is no `[tls]`. The app asks before it sends a key to a public address that way |
+| Listening in | Plain `http://` is allowed (D111). Without `[tls]`, the log warns at startup when the server listens on every address or on a public one. The app asks before it sends a key to a public address that way |
 
 *Set up with my organization* (Windows D222, Android D225) sends the key last. A
 mistyped address first has to answer like a murmur-server, without the key. A
@@ -20,13 +20,17 @@ certificate that isn't trusted stops everything before that. A plain `http://`
 connection to a public address (D111) sends nothing until the person clicks
 *Connect anyway*, a yes for that address alone; the addresses checked are the
 ones connected to. The app uses the key for the AI server only when the Murmur
-server says that it is that one's key too. That server's address comes from the
-Murmur server: a plain `http://` one on the internet is a second question, and
-the app sends that server nothing and changes no setting or key until the yes to
-that address (D234). The Murmur server can't give the yes. A saved AI server key
-goes, with text or audio, only to the host it was typed for, and doesn't follow
-that host from `https://` to `http://`. Nor does a saved Murmur key. A stranger
-who runs a murmur-server at the mistyped address still gets the key.
+server says that it is that one's key too, and a saved key only when the app has
+no AI server key yet. Once it is saved, one request to the AI server tests it.
+That server's address comes from the Murmur server: a plain `http://` one on the
+internet is a second question, and the app sends that server nothing and changes
+no setting or key until the yes to that address (D234). The Murmur server can't
+give the yes. A saved AI server key goes, with text or audio, only to the host
+it was typed for, and doesn't follow that host from `https://` to `http://`.
+This setup doesn't take a saved Murmur key to another server or to `http://`
+either, but an address edited in Settings does: on Windows also with the key
+field left alone, on Android while the key is in it (D228). A stranger who runs
+a murmur-server at the mistyped address still gets the key.
 
 Known limits:
 

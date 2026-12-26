@@ -4,10 +4,10 @@
 //!
 //! The key goes out last. First the address must answer like a Murmur server,
 //! asked without the key ([`AdminClient::expect_murmur`]), so a typo in the
-//! address gives it to nobody. TLS errors stop the request before that. An
-//! unencrypted connection is allowed to any address (D111), but to a public
-//! one the person is asked first ([`PLAINTEXT`]): the key may be their key for
-//! the AI server, too.
+//! address gives it only to somebody who runs one there. TLS errors stop the
+//! request before that. An unencrypted connection is allowed to any address
+//! (D111), but to a public one the person is asked first ([`PLAINTEXT`]): the
+//! key may be their key for the AI server, too.
 //!
 //! Whether it is, the Murmur server says ([`Connected::ai_key`], D236), and
 //! only then may the app use it for the AI server the Murmur server names.
