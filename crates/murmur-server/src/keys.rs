@@ -994,10 +994,29 @@ fn listed(line: &str) -> Result<Listed, String> {
         _ if key.contains('"') || !key.bytes().all(|b| b.is_ascii_graphic()) => {
             return Err("the key has a space, a quote or another character no key has".into())
         }
+        // As the key itself it would let in anybody who sees the hash, and
+        // not the person whose key it is.
+        _ if looks_hashed(key) => {
+            return Err(
+                "this looks like a hash: put sha256: before its 64 hex digits \
+                 (a real key that looks like this can be listed as its hash)"
+                    .into(),
+            )
+        }
         _ => sha256_hex(key),
     };
     let name = name.into();
     Ok(Listed { name, hash })
+}
+
+/// 64 hex digits, alone or after something like `sha-256:` or `sha256=`.
+fn looks_hashed(key: &str) -> bool {
+    let Some(start) = key.len().checked_sub(64) else {
+        return false;
+    };
+    let (kind, digits) = key.as_bytes().split_at(start);
+    let sha = |k: &[u8]| k.eq_ignore_ascii_case(b"sha");
+    digits.iter().all(u8::is_ascii_hexdigit) && (kind.is_empty() || kind.get(..3).is_some_and(sha))
 }
 
 fn hashes(list: &[Listed]) -> HashSet<&str> {
@@ -1311,6 +1330,22 @@ mod tests {
         assert_ne!(k2.id, k.id);
         assert_eq!(s.list().len(), 3);
         assert_eq!(s.active(), 2);
+    }
+
+    #[test]
+    fn a_list_may_come_from_any_editor() {
+        let key = "sk-LEAKCHECK-ann-000001";
+        let hash = sha256_hex(key);
+        let upper = hash.to_ascii_uppercase();
+        let text = format!(
+            "\u{feff}ann,{key}\r\n  \r\n ben , {key}\t\r\nc,sha256:{upper}\r\nd, SHA256:{hash} "
+        );
+        let list = read_list(&text).unwrap();
+        let names: Vec<_> = list.iter().map(|l| imported_name(&l.name)).collect();
+        assert_eq!(names, ["ann", "ben", "c", "d"]);
+        assert!(list.iter().all(|l| l.hash == hash));
+        // Digits like a hash's, but a key by its start.
+        assert!(read_list(&format!("ann,sk-or-v1-{hash}")).is_ok());
     }
 
     #[test]

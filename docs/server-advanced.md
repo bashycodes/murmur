@@ -319,7 +319,9 @@ bob,sha256:<64 hex digits>
   name it was imported with, also when the list has a new one.
 * A line has one comma, so a name can't contain any. One bad line stops the
   import before it changes anything, and the error has the line's number.
-* Without `sha256:` the text is taken as the key itself, also when it is a hash.
+* A hash needs `sha256:` in front. Without it, 64 hex digits are refused, because
+  whoever sees the hash could use it as the key. If a real key looks like that,
+  list its hash.
 * A plain key needs at least 16 characters. **A hash can't be checked for that**:
   make sure the other system's keys are long and random, because anybody who
   reaches the server may guess (§3 has the limit on wrong keys).

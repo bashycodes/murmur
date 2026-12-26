@@ -199,6 +199,16 @@ fn a_bad_line_changes_nothing_and_only_its_number_is_shown() {
         ),
         (hashed("Eve, desk", EVE), "one comma"),
         ("name,key".into(), "shorter than 16"),
+        ("key_alias,token".into(), "shorter than 16"),
+        (format!("eve,{}", sha256_hex(EVE)), "put sha256: before"),
+        (
+            format!("eve,sha-256:{}", sha256_hex(EVE)),
+            "put sha256: before",
+        ),
+        (
+            format!("eve,SHA256={}", sha256_hex(EVE)),
+            "put sha256: before",
+        ),
         ("eve,sk-short-1234".into(), "shorter than 16"),
         (format!("eve,sha256:{half}"), "64 hex"),
         (
