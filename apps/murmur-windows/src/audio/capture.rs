@@ -72,7 +72,7 @@ fn build(
         eprintln!("[audio] stream error: {e}");
         crate::debug_log::event("audio", &format!("stream error: {e}"));
         on_error(match side {
-            Side::Input => format!("Microphone stopped working ({e})"),
+            Side::Input => format!("{} ({e})", super::MIC_FAILED),
             Side::Loopback => format!("System audio stopped recording ({e})"),
         });
     };

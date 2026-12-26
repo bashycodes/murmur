@@ -38,6 +38,15 @@ const STYLES: Record<string, string> = {
   excited: "Excited",
 };
 
+/** What a failed dictation says first (D246, the phone's words); all that an
+ *  earlier version without text says. */
+export const FAILED = "Not transcribed";
+
+/** A row's text, or why it has none. */
+export function shownText(h: { final_text: string; error?: string | null }): string {
+  return h.final_text || (h.error ? `${FAILED}. ${h.error}` : "");
+}
+
 function kind(h: DetailsRow): string {
   if (h.spoken) return "Command Mode (read aloud)";
   if (h.answered) return "Command Mode (answer)";

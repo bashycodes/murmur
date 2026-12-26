@@ -6,6 +6,9 @@ pub mod capture;
 
 pub const TARGET_RATE: u32 = 16_000;
 
+/// How the error of a microphone that failed while recording begins.
+pub const MIC_FAILED: &str = "Microphone stopped working";
+
 /// Streaming downmix + resample to 16 kHz mono i16 (linear interpolation,
 /// boxcar pre-filter when decimating). State carries across chunks so
 /// chunked and one-shot processing produce identical output.
