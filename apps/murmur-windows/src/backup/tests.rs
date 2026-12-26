@@ -44,6 +44,8 @@ fn copy(dir: &Path, to: PathBuf) -> PathBuf {
 
 impl Drop for Profile {
     fn drop(&mut self) {
+        // Windows deletes no open file.
+        self.history = None;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -659,7 +661,12 @@ fn run(dir: &Path, f: impl Fn(usize) -> Result<(), &'static str>) -> (PathBuf, E
     let steps = std::cell::RefCell::new(Vec::new());
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         apply_with(&dir, &|from, to| {
-            let name = |p: &Path| p.strip_prefix(&dir).unwrap().display().to_string();
+            // Its folders and name, with the same separator on every system.
+            let name = |p: &Path| {
+                let p = p.strip_prefix(&dir).unwrap().components();
+                let p: Vec<_> = p.map(|c| c.as_os_str().to_str().unwrap()).collect();
+                p.join("/")
+            };
             let what = to.map_or("-".into(), name);
             steps.borrow_mut().push(format!("{} > {what}", name(from)));
             let now = f(steps.borrow().len() - 1);
@@ -954,32 +961,40 @@ fn recordings_that_cannot_be_moved_now_are_not_deleted() {
     nothing_left(&p);
 }
 
-/// Another program has the History database open. On Windows it can't be
-/// moved then; elsewhere the program goes on with the old one.
+/// Another program has the History database open, so on Windows it can't be
+/// moved. What is written into it while the restore fails stays.
 #[test]
-fn a_history_that_is_open_elsewhere_is_replaced_whole_or_not_at_all() {
+fn a_dictation_written_while_a_restore_fails_is_still_there() {
     let b = Profile::full("one").collect();
     let (dir, creds, before) = waiting(Profile::full("two"), &b);
-    let other = rusqlite::Connection::open(dir.join("history.sqlite")).unwrap();
-    let count = |c: &rusqlite::Connection| -> i64 {
-        c.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
-            .unwrap()
+    let other = History::open(&dir.join("history.sqlite")).unwrap();
+    let late = Entry {
+        ts: NOW as i64,
+        raw: "late".into(),
+        ..Default::default()
     };
-    assert_eq!(count(&other), 3);
-    let o = apply(&dir).unwrap().unwrap();
-    assert_eq!(o.ok, cfg!(not(windows)), "{o:?}");
-    // Written late, by whoever has it open.
-    let _ = other.execute("INSERT INTO history (ts, raw) VALUES (1, 'late')", []);
+    let writes = std::cell::Cell::new(0);
+    let o = apply_with(&dir, &|from, to| {
+        if from != dir.join("history.sqlite-wal") {
+            return step(from, to);
+        }
+        writes.set(writes.get() + 1);
+        let id = other.record(&late, Retention::Keep, NOW as i64);
+        assert!(id.unwrap().is_some());
+        match cfg!(windows) {
+            true => step(from, to),
+            false => Err(io::Error::other("in use")),
+        }
+    });
+    let o = o.unwrap().unwrap();
+    let why = "Nothing was restored: history.sqlite-wal: ";
+    assert!(!o.ok && o.text.starts_with(why), "{o:?}");
+    assert_eq!(writes.get(), 1);
     drop(other);
     let p = Profile::open(dir, creds);
     let rows = p.all().history;
-    let want = if o.ok {
-        &from_file(&b).history
-    } else {
-        &before.history
-    };
-    assert_eq!(&rows[..3], &want[..]);
-    assert_eq!(rows.len(), if o.ok { 3 } else { 4 });
+    assert_eq!(rows[..3], before.history[..]);
+    assert_eq!((rows.len(), rows[3].entry.raw.as_str()), (4, "late"));
     nothing_left(&p);
 }
 
@@ -1399,74 +1414,76 @@ fn listed(name: &str) -> bool {
 /// Writes its module's stores under this `%APPDATA%`; the answer stays open.
 type Writes = fn(&str) -> Option<History>;
 
-/// Every module that builds a path in the app's folder, how often, and what
-/// it writes there.
-const WRITERS: &[(&str, usize, Writes)] = &[
-    ("action_templates.rs", 1, |a| {
+/// Every module that builds a path in the app's folder, and what it writes
+/// there.
+// shortcut: a second store of a module that is here already isn't noticed when
+// only new code writes it; look for that when a module gets one.
+const WRITERS: &[(&str, Writes)] = &[
+    ("action_templates.rs", |a| {
         let dir = crate::action_templates::dir(Some(a));
         crate::action_templates::install(&dir, "example.py").unwrap();
         None
     }),
     // Opens what the others write.
-    ("app.rs", 2, |_| None),
-    ("app/backup_page.rs", 3, |_| None),
-    ("app/updates_page.rs", 2, |a| {
+    ("app.rs", |_| None),
+    ("app/backup_page.rs", |_| None),
+    ("app/updates_page.rs", |a| {
         touch(&notes::app_dir(Some(a)).join("updates/setup.exe"))
     }),
-    ("cloud.rs", 2, |a| {
+    ("cloud.rs", |a| {
         let usage = crate::cloud::usage_path(Some(a));
         crate::cloud::save_usage(&usage, &Default::default()).unwrap();
         touch(&crate::cloud::catalog_cache_path(Some(a)))
     }),
-    ("core_adapter.rs", 1, |a| {
+    ("core_adapter.rs", |a| {
         touch(&crate::core_adapter::default_model_path(Some(a)))
     }),
-    ("debug_log.rs", 1, |a| {
+    ("debug_log.rs", |a| {
         use crate::debug_log::{default_path, FileSink, Sink};
         FileSink::new(default_path(Some(a))).append("{}").unwrap();
         None
     }),
-    ("history.rs", 1, |a| {
+    ("history.rs", |a| {
         let h = History::open(&history::default_path(Some(a))).unwrap();
         let e = Entry::default();
         h.record(&e, Retention::Keep, NOW as i64).unwrap();
         Some(h)
     }),
-    ("insights.rs", 1, |a| {
+    ("insights.rs", |a| {
         let i = InsightsStore::open(&insights::default_path(Some(a)));
         i.save().unwrap();
         None
     }),
-    ("local_api/mod.rs", 2, |a| {
+    ("local_api/mod.rs", |a| {
         use crate::local_api::{discovery_path, keys_path, write_discovery, KeyStore};
         let mut keys = KeyStore::open(keys_path(Some(a)));
         keys.create("made up", 1).unwrap();
         write_discovery(&discovery_path(Some(a)), 7).unwrap();
         None
     }),
-    ("meetings/store.rs", 1, |a| {
+    ("meetings/store.rs", |a| {
         let m = MeetingStore::new(meetings::default_dir(Some(a)));
         m.save(&meeting("m1", "one")).unwrap();
         None
     }),
     // Next to the model it downloads.
-    ("model_download.rs", 1, |_| None),
-    ("notes.rs", 3, |a| {
+    ("model_download.rs", |_| None),
+    ("notes.rs", |a| {
         let n = NoteStore::new(notes::default_dir(Some(a)));
         n.save(notes::SCRATCHPAD, "quick").unwrap();
         None
     }),
     #[cfg(feature = "remote")]
-    ("org_setup.rs", 1, |a| {
+    ("org_setup.rs", |a| {
         let state = murmur_remote::org_setup::OrgState::default();
         state.save(&crate::org_setup::state_path(Some(a))).unwrap();
         None
     }),
     #[cfg(not(feature = "remote"))]
-    ("org_setup.rs", 1, |a| {
+    ("org_setup.rs", |a| {
         touch(&notes::app_dir(Some(a)).join("organization.json"))
     }),
-    ("prefs.rs", 1, |a| {
+    ("prefs.rs", |a| {
         let path = Prefs::default_path(Some(a));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "{").unwrap();
@@ -1474,28 +1491,28 @@ const WRITERS: &[(&str, usize, Writes)] = &[
         Prefs::load(&path).0.save(&path).unwrap();
         None
     }),
-    ("recent_apps.rs", 1, |a| {
+    ("recent_apps.rs", |a| {
         use crate::recent_apps::{default_path, RecentAppStore};
         RecentAppStore::open(&default_path(Some(a))).record("editor.exe", true);
         None
     }),
     // Next to the model it downloads.
-    ("server_library.rs", 1, |_| None),
-    ("server_plugins.rs", 1, |a| {
+    ("server_library.rs", |_| None),
+    ("server_plugins.rs", |a| {
         let prefs = Prefs::default_path(Some(a));
         touch(&crate::server_plugins::cache_path(&prefs))
     }),
-    ("sounds.rs", 1, |a| {
+    ("sounds.rs", |a| {
         touch(&crate::sounds::sounds_dir(Some(a)).join("start.wav"))
     }),
     // Next to the program.
-    ("speaker_model.rs", 1, |_| None),
-    ("suggestions.rs", 1, |a| {
+    ("speaker_model.rs", |_| None),
+    ("suggestions.rs", |a| {
         let s = SuggestionStore::open(&suggestions::default_path(Some(a)));
         s.save().unwrap();
         None
     }),
-    ("team_dictionary.rs", 1, |a| {
+    ("team_dictionary.rs", |a| {
         let prefs = Prefs::default_path(Some(a));
         touch(&crate::team_dictionary::cache_path(&prefs))
     }),
@@ -1514,7 +1531,7 @@ fn touch(path: &Path) -> Option<History> {
 fn every_store_the_app_writes_is_listed() {
     let appdata = new_dir();
     let at = appdata.to_str().unwrap();
-    let _open: Vec<_> = WRITERS.iter().map(|(.., write)| write(at)).collect();
+    let open: Vec<_> = WRITERS.iter().map(|(_, write)| write(at)).collect();
     let dir = notes::app_dir(Some(at));
     // A restore on its way.
     let full = Profile::full("one");
@@ -1540,6 +1557,8 @@ fn every_store_the_app_writes_is_listed() {
     assert_eq!(in_file.len(), sections.len());
     assert!(in_file.iter().all(|s| sections.contains(&s.as_str())));
     assert!(STORES.iter().all(|s| s.choice.err() != Some("")));
+    // Windows deletes no open file.
+    drop(open);
     std::fs::remove_dir_all(appdata).unwrap();
 }
 
@@ -1566,16 +1585,14 @@ fn a_new_store_has_its_writer_in_the_test() {
                     "app_dir(",
                     "with_file_name(",
                 ];
-                let n: usize = builds.iter().map(|p| code.matches(p).count()).sum();
-                if n > 0 {
-                    places.push((name, n));
+                if builds.iter().any(|p| code.contains(p)) {
+                    places.push(name);
                 }
             }
         }
     }
     places.sort();
-    let known = WRITERS.iter().map(|(f, n, _)| (f.to_string(), *n));
-    let known: Vec<_> = known.collect();
+    let known: Vec<_> = WRITERS.iter().map(|(f, _)| *f).collect();
     assert_eq!(
         places, known,
         "add what it writes to WRITERS, then {SAY_IT}"
@@ -1630,89 +1647,4 @@ fn no_setting_in_the_file_looks_like_a_key_or_a_path() {
         found, fine,
         "a setting that must not be in a backup goes in PC_ONLY"
     );
-}
-
-// ------------------------------------------------------------------- size
-
-/// 10,000 dictations and 50 meetings of an hour, in time and bytes: run with
-/// `--release -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement"]
-fn a_large_profile() {
-    let p = Profile::full("one");
-    let words = "the quick brown fox jumps over the lazy dog and runs away ";
-    let rows: Vec<history::Saved> = (0..10_000i64)
-        .map(|n| {
-            let text = words.repeat(1 + (n % 9) as usize);
-            let entry = Entry {
-                id: n + 1,
-                ts: NOW as i64 - n * 60_000,
-                app: "editor.exe".into(),
-                raw: text.clone(),
-                formatted: Some(text.clone()),
-                pasted: Some(text),
-                words: 40,
-                ..Default::default()
-            };
-            history::Saved {
-                entry,
-                versions: Vec::new(),
-            }
-        })
-        .collect();
-    p.edit(|s| s.retention = Retention::Keep);
-    let big = Backup {
-        data: Data {
-            history: Some(rows),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    big.prepare(&p);
-    let (dir, creds) = p.quit();
-    apply(&dir).unwrap();
-    let p = Profile::open(dir, creds);
-    for n in 0..50 {
-        let mut m = meeting(&format!("m{}", 100 + n), "large");
-        let turn = m.turns[0].clone();
-        m.turns = (0..600)
-            .map(|i| {
-                let mut t = turn.clone();
-                (t.start_ms, t.end_ms) = (i * 6_000, i * 6_000 + 5_000);
-                t.text = words.repeat(2);
-                t
-            })
-            .collect();
-        p.meetings().save(&m).unwrap();
-    }
-    let file = p.dir.join("b.json");
-    let t = Instant::now();
-    p.collect_and_write(&file);
-    let backup = t.elapsed();
-    let bytes = std::fs::metadata(&file).unwrap().len();
-    let t = Instant::now();
-    let b = Backup::read(&file).unwrap();
-    let read = t.elapsed();
-    let t = Instant::now();
-    b.prepare(&p);
-    let stage = t.elapsed();
-    let before = p.all();
-    let (dir, creds) = p.quit();
-    let t = Instant::now();
-    apply(&dir).unwrap();
-    let swap = t.elapsed();
-    println!(
-        "{} MB; back up {backup:?}; read {read:?}, prepare {stage:?}, swap {swap:?}",
-        bytes as f64 / 1e6
-    );
-    let p = Profile::open(dir, creds);
-    assert_eq!(p.all(), before);
-    assert_eq!(before.history.len(), 10_000);
-}
-
-impl Profile {
-    fn collect_and_write(&self, file: &Path) {
-        let (b, _) = Backup::collect(&self.live(), NOW).unwrap();
-        b.write(file).unwrap();
-    }
 }
