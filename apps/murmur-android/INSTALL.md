@@ -51,7 +51,7 @@ murmur-server gen-token --out ~/.config/murmur-server/token        # writes a ne
 murmur-server --config config.toml                                # crates/murmur-server/dist/config.example.toml
 ```
 
-Your VPN client (or `ip -4 addr`) shows the 100.x address; the token is the content of that file. Copy it to the phone over a channel you trust
+Your VPN client (or `ip -4 addr`) shows the 100.x address; the Murmur key is the content of that file. Copy it to the phone over a channel you trust
 (e.g. your VPN's file transfer or typing it); never paste it into a chat.
 
 **2. Install + permissions (phone).** Copy the APK to the phone and open it in Files ("Install
@@ -106,7 +106,7 @@ dictate on the phone instead, import a model (§2, §5) or tick *Settings → Se
 - [ ] Same with no model imported: the error says "Server unreachable (…) — phone fallback
       unavailable: No speech model imported…".
 - [ ] logcat (`MurmurService`, `MurmurEngine`, `MurmurA11y`): no `blocking native call on the main
-      thread`, no crash; the token never appears.
+      thread`, no crash; the Murmur key never appears.
 
 Record the results (and the stop → text latency for server vs phone) in `PROJECT_CONTEXT.md`.
 
@@ -189,7 +189,7 @@ platform tools' shell can trigger it (it requires `android.permission.DUMP`, whi
 hold); release builds have no receiver (checked by `verify<Variant>NoDebugWavReceiver` and the
 release unit tests).
 
-The server token and cloud keys are scrubbed from every line, and the clipboard is never read.
+The Murmur key and the cloud keys are scrubbed from every line, and the clipboard is never read.
 With the toggle off nothing is written; `MurmurService commit …` (timings only, never text) is
 always logged and since D22 also carries `wait=…ms segments=… pre_asr=…ms client=…ms`
 (`client=-` when the result did not come through the router).

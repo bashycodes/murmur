@@ -190,7 +190,7 @@ class OrgSetupActivity : Activity() {
             val done = org.step > s
             steps.stateRow(null, title, line, if (done) "Done" else if (org.busy && org.step == s) "Working…" else "Not done", if (done) Tone.OK else Tone.NEUTRAL)
         }
-        step(Step.CONNECT, "Sign in", org.aiLine)
+        step(Step.CONNECT, "Connection", org.aiLine)
         step(Step.SETTINGS, "Settings", org.name)
         step(Step.MODEL, "Speech model", org.offer?.model?.title.orEmpty())
     }
@@ -223,7 +223,7 @@ class OrgSetupActivity : Activity() {
 
     private fun connect() {
         if ((org.replaces || reset) && !agreed) {
-            val keys = if (key.text.isBlank()) "" else "\n\nYour saved Murmur key and AI server key too; an admin key for this server stays."
+            val keys = if (key.text.isBlank()) "" else "\n\nYour Murmur key too, and your AI server key if the new one is for it; this server's admin key stays."
             ui.confirm(
                 "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
                 onYes = { agreed = true; connect() }, onNo = { if (reset && key.text.isBlank()) finish() },

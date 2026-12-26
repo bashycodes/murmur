@@ -458,7 +458,7 @@ before the paste.
 | `src/overlay.rs` | Pill hit-testing so the hands-free ✕/✓ are clickable while the canvas stays click-through |
 | `src/hotkeys/watchdog.rs` | Hook-liveness watchdog (probe + re-install after a `LowLevelHooksTimeout` removal) |
 | `src/router_adapter.rs` | D17: `CoreApi` on `murmur_router::Router` (every build), `LocalBackend` over the `MurmurCoreAdapter` slot, remote = `murmur_remote::factory` (feature `remote`), router errors → pill text, last-route record (Developer page, S/L badge) |
-| `src/dev_settings.rs` | Developer settings: `prefs.json` `"developer"` section, form validation (host/port/pin/token/timeouts, public host ⇒ TLS), mapping to the router's `RouterConfig` JSON (pinned by `crates/murmur-router/fixtures`) |
+| `src/dev_settings.rs` | Developer settings: `prefs.json` `"developer"` section, form validation (host/port/pin/Murmur key/timeouts, public host ⇒ TLS), mapping to the router's `RouterConfig` JSON (pinned by `crates/murmur-router/fixtures`) |
 | `src/credentials.rs` | `CredentialStore`: Credential Manager (`murmur/cloud/openrouter`, `CredWriteW`/`CredReadW`/`CredDeleteW`) on Windows, `MemoryStore` stand-in elsewhere; masking, key validation, host binding, D28 key migration |
 | `src/debug_log.rs` | Opt-in debug log: bounded queue + writer thread, JSONL file sink (last 500), schema, secret scrubbing |
 | `src/cloud.rs` | Pure OpenRouter helpers: failure texts, engine / LLM rows, `cloud_usage.json` load/save, usage split view, catalogue cache path, the startup D28 migration (settings + keys + usage) |

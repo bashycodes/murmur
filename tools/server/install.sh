@@ -448,7 +448,7 @@ cat <<EOF
 
 Next steps (docs/server-advanced.md):
   * logs (expect "ready workers=1 asr=parakeet"):  ${SUDO}$JOURNAL
-  * LLM cleanup loaded: GET /v1/health with the token shows "llm":true
+  * LLM cleanup loaded: GET /v1/health with the Murmur key shows "llm":true
   * the Murmur key for the apps:                   ${SUDO}cat $TOKEN
     (that is the admin key "owner"; one key per device:
      ${SUDO}env LD_LIBRARY_PATH=$LIB_DIR $BIN keys add <name> --config $CONF)

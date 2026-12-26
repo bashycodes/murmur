@@ -142,7 +142,7 @@ def walk(pg, theme):
     check("no note on an encrypted address", pg.inner_text("#ob_org_plain") == "")
     rows = pg.locator("[data-ob-org-step]")
     said = [(r.get_attribute("role"), r.inner_text().split("\n")[0]) for r in rows.all()]
-    check("each step is announced", said == [("status", t) for t in ("Sign in", "Settings", "Speech model")], str(said))
+    check("each step is announced", said == [("status", t) for t in ("Connection", "Settings", "Speech model")], str(said))
     shot("05-ready")
     who.click(NEXT)
     pg.wait_for_selector("#onboarding", state="hidden")
