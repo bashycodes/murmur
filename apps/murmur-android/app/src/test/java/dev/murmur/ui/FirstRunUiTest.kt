@@ -4,8 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -20,16 +23,20 @@ import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
+import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
 import dev.murmur.data.DevSettings
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FirstRun.Step
+import dev.murmur.data.Functions
+import dev.murmur.data.LanguageDefault
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.SpeechEngines
 import dev.murmur.policy.OwnAppGate
 import dev.murmur.server.Hub
 import dev.murmur.server.LibraryFailure
+import dev.murmur.server.LibraryFile
 import dev.murmur.server.LibraryJson
 import dev.murmur.server.ListResult
 import dev.murmur.server.PhoneModels
@@ -82,6 +89,7 @@ class FirstRunUiTest {
 
     @Before fun setUp() {
         FakeAndroidKeystore.install()
+        forget()
         val list = LibraryJson.parseList(javaClass.classLoader!!.getResource("phone-models.json")!!.readText())
         PhoneModels.source = { list }
         ServerDownloads.transport = { hub }
@@ -118,6 +126,9 @@ class FirstRunUiTest {
     private fun ended() = waitFor("the download") { ServerDownloads.job == null && !running("server-model-download") }
 
     // ---- the phone ----
+
+    /** The process ended: only the saved state and the settings are left. */
+    private fun forget() { FirstRunActivity.blocked = false; FirstRunActivity.away = null }
 
     private fun grant(vararg items: Item) {
         for (i in items) when (i) {
@@ -168,6 +179,25 @@ class FirstRunUiTest {
         assertNull("not again", shadowOf(home).nextStartedActivity)
         shows(home, "Dictation can't start yet. Allow Microphone")
         shows(home, MainActivity.SETUP_CLEANUP)
+    }
+
+    /** What 1.16.9 leaves on a phone where nobody changed anything, then this version's start. */
+    @Test fun anUpdateFrom1NeverSeesIt() {
+        ctx.getSharedPreferences(Backup.SETTINGS_PREFS, Context.MODE_PRIVATE).edit().clear()
+            .putString("language", "auto").putBoolean("language_default_device", true).putBoolean("language_default_keyboard", true).putBoolean("language_default_auto", true)
+            .putString("app_buckets", "").putBoolean("app_buckets_code_group", true)
+            .putString("carousel_order", "").putStringSet("carousel_hidden", emptySet()).commit()
+        ctx.getSharedPreferences(Backup.DEV_PREFS, Context.MODE_PRIVATE).edit().clear()
+            .putBoolean("connect_timeout_default_2500", true).putLong("server.connect_timeout_ms", 2500).putBoolean("tls_in_host_scheme", true)
+            .putBoolean("give_up_after_single_limit", true).commit()
+        app.onCreate()
+        assertEquals(emptyList<Step>(), app.settings.firstRun)
+        val c = Robolectric.buildActivity(MainActivity::class.java).also { open += it }.setup().visible()
+        assertEquals("What's new, as before", SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
+        assertNull(shadowOf(c.get()).nextStartedActivity)
+        app.settings.whatsNewPending = false
+        c.pause().stop().restart().start().resume()
+        assertNull("nor later", shadowOf(c.get()).nextStartedActivity)
     }
 
     // ---- this phone only ----
@@ -291,7 +321,7 @@ class FirstRunUiTest {
         assertTrue(texts(a).toString(), texts(a).none { it.startsWith("Resume") || it.startsWith("Download") })
     }
 
-    @Test fun mobileDataIsAskedForAndNoRoomIsSaid() {
+    @Test fun mobileDataIsAskedFor() {
         mobileData(app, true)
         val a = at(Step.WELCOME, Step.MODEL).get()
         tap(a, "Download 661 MB")
@@ -299,7 +329,62 @@ class FirstRunUiTest {
         assertEquals("Download 661 MB?", shadowOf(d).title)
         d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
         assertNull(ServerDownloads.job)
+        assertEquals("no", 0, hub.asked.size)
         assertEquals(Step.MODEL, step)
+        tap(a, "Download 661 MB")
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle(); ended()
+        assertTrue("yes", app.engine.phoneSpeechReady())
+        shows(a, "Continue")
+    }
+
+    @Test fun withoutRoomItIsSaidAndNothingStarts() {
+        val m = (PhoneModels.source() as ListResult.Ok).models.first { it.id == "whisper-base-q5_1" }
+        val huge = m.copy(id = "huge", title = "Huge", catalogueId = null, files = listOf(LibraryFile("huge.bin", 1L shl 60, "0".repeat(64))))
+        PhoneModels.source = { ListResult.Ok(listOf(huge)) }
+        mobileData(app, true)
+        val a = at(Step.WELCOME, Step.MODEL).get()
+        tap(a, texts(a).first { it.startsWith("Download ") })
+        shows(a, "Not enough free space: needs 1152921504.6 GB")
+        assertNull("not even a question", ShadowAlertDialog.getLatestAlertDialog())
+        assertEquals(0, hub.asked.size)
+        tap(a, "Skip")
+        assertEquals(Step.MIC, step)
+    }
+
+    /** Set by the organization's sign-in, which goes on after Back: a download would stop at once. */
+    @Test fun aServerSetMeanwhileTakesTheDownloadAway() {
+        val a = at(Step.WELCOME, Step.MODEL).get()
+        assertNotNull(button(a, "Download 661 MB"))
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", token = "a-token-0123456789"))
+        aSecond()
+        assertEquals(listOf("Speech model", "This phone uses your Murmur server.", "Continue"), texts(a).filter { it.isNotEmpty() })
+    }
+
+    /** The app's own reading of D239's Automatic, with an unknown keyboard: Hebrew only while no other speech model is here. */
+    @Test fun automaticIsHebrewOnlyWithoutAnotherModel() {
+        fun setting() = texts(Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx)).also { open += it }.setup().visible().get()).first { it.startsWith("Automatic") }
+        Locale.setDefault(Locale("he"))
+        tap(at(Step.WELCOME, Step.MODEL).get(), "Download 104 MB"); ended()
+        assertEquals(LanguageDefault.Resolved("he", LanguageDefault.Source.MODEL), app.resolveLanguage())
+        assertEquals("Automatic (Hebrew)", setting())
+
+        app.settings.modelPath = File(ctx.filesDir, "ggml-base.en-q5_1.bin").apply { writeText("x") }.path
+        assertEquals("a default model", "auto", app.effectiveLanguage())
+        app.settings.modelPath = null
+        assertEquals("he", app.effectiveLanguage())
+
+        val parakeet = File(ctx.filesDir, "a-parakeet").apply { mkdirs() }
+        for (f in listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")) File(parakeet, f).writeText("x")
+        app.settings.parakeetPath = parakeet.path
+        assertEquals("Whisper is selected", AsrEngine.WHISPER, app.settings.load().asrEngine)
+        assertEquals("a Parakeet model all the same", "auto", app.effectiveLanguage())
+        app.settings.parakeetPath = null
+        assertEquals("he", app.effectiveLanguage())
+
+        app.dev.save(app.dev.load().run { copy(host = "murmur.example.com", token = "a-token-0123456789", functions = functions + (Functions.Fn.SPEECH to Functions.Engine.SERVER)) })
+        assertTrue(app.dictationGoesOffPhone())
+        assertEquals("the server detects it", "auto", app.resolveLanguage(offPhone = app.dictationGoesOffPhone()).language)
+        assertEquals("Automatic", setting())
     }
 
     @Test fun skippedModelIsOfferedAtTheEnd() {
@@ -383,7 +468,7 @@ class FirstRunUiTest {
         tap(a, "Open App info")
         val info = shadowOf(a).nextStartedActivity
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS to "package:${ctx.packageName}", info.action to info.dataString)
-        val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy()
+        val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy(); forget()
         val c2 = page(state)
         val b = c2.get()
         assertEquals(s, step)
@@ -393,6 +478,36 @@ class FirstRunUiTest {
         c2.away { grant(item) }
         assertTrue("$step", step > s)
         showsNot(b, "Allow restricted settings")
+    }
+
+    /** singleTask: the icon ends the setup's page and opens a new one without its state. */
+    @Test fun theIconFindsTheWayOutOfABlockToo() {
+        val c = at(Step.WELCOME, Step.MODEL, Step.ACCESSIBILITY)
+        tap(c.get(), "Turn on")
+        c.pause().stop().destroy()
+        val c2 = page()
+        shows(c2.get(), "Greyed out? App info › ⋮ › Allow restricted settings.")
+        tap(c2.get(), "Open App info")
+        c2.pause().stop().destroy()
+        val a = page().get()
+        assertNull("allowed: now the switch", button(a, "Open App info"))
+        assertNotNull(button(a, "Turn on"))
+    }
+
+    /** A phone without Android's page for it. */
+    @Test fun withoutTheSettingsPageAppInfoOpens() {
+        shadowOf(ctx).checkActivities(true)
+        val restore = page().get()
+        tap(restore, "Restore a backup")
+        assertEquals("No app to pick a file with", ShadowToast.getTextOfLatestToast())
+        val info = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+        @Suppress("DEPRECATION")
+        shadowOf(ctx.packageManager).addResolveInfoForIntent(info, ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "com.example.settings"; name = "AppInfo" } })
+        for ((s, on) in listOf(Step.OVERLAY to "Allow", Step.ACCESSIBILITY to "Turn on", Step.BATTERY to "Allow")) {
+            val a = at(Step.WELCOME, s).get()
+            tap(a, on)
+            assertEquals("$s", Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened(a))
+        }
     }
 
     @Test fun displayOverOtherAppsIsNotBlockedBefore15() {
@@ -416,19 +531,34 @@ class FirstRunUiTest {
         assertTrue(texts(a).toString(), texts(a).none { "Greyed out" in it || "App info" in it })
     }
 
-    /** After two refusals Android shows no question any more. */
-    @Test fun aRefusedMicrophoneLeadsToAppInfo() {
-        val a = at(Step.WELCOME, Step.MIC).get()
-        val mic = arrayOf(Manifest.permission.RECORD_AUDIO)
-        shadowOf(ctx.packageManager).setShouldShowRequestPermissionRationale(mic[0], true)
-        a.onRequestPermissionsResult(1, mic, intArrayOf(PackageManager.PERMISSION_DENIED)); idle()
+    @Test fun aRefusedMicrophoneLeadsToAppInfo() = refused(Step.MIC, "Grant", Manifest.permission.RECORD_AUDIO)
+    @Test fun refusedNotificationsLeadToAppInfo() = refused(Step.NOTIFICATIONS, "Allow", Manifest.permission.POST_NOTIFICATIONS)
+
+    /** After two refusals Android shows no question any more; one that was only closed comes again. */
+    private fun refused(s: Step, ask: String, permission: String) {
+        fun answer(a: FirstRunActivity, seconds: Long, again: Boolean) {
+            tap(a, ask)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
+            shadowOf(ctx.packageManager).setShouldShowRequestPermissionRationale(permission, again)
+            a.onRequestPermissionsResult(1, arrayOf(permission), intArrayOf(PackageManager.PERMISSION_DENIED)); idle()
+        }
+        val a = at(Step.WELCOME, s).get()
+        answer(a, 3, again = false)
+        assertNull("closed without an answer", button(a, "Open App info"))
+        answer(a, 3, again = true)
         assertNull("the first refusal can be asked again", button(a, "Open App info"))
-        shadowOf(ctx.packageManager).setShouldShowRequestPermissionRationale(mic[0], false)
-        a.onRequestPermissionsResult(1, mic, intArrayOf(PackageManager.PERMISSION_DENIED)); idle()
+        answer(a, 3, again = false)
         shows(a, "Nothing happens? App info › Permissions.")
-        assertNotNull(button(a, "Grant"))
+        assertNotNull(button(a, ask))
         tap(a, "Open App info")
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened(a))
+
+        forget()
+        val b = at(Step.WELCOME, s).get()
+        answer(b, 0, again = false)
+        shows(b, "Nothing happens? App info › Permissions.")
+        tap(b, "Skip")
+        assertTrue("$step", step > s)
     }
 
     // ---- away and back ----
@@ -441,7 +571,7 @@ class FirstRunUiTest {
             app.settings.firstRun = wayTo(s)
             val c = page()
             val was = texts(c.get())
-            val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy()
+            val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy(); forget()
             assertEquals("$s, from the recent apps", was, texts(page(state).get()))
             assertEquals("$s, from the icon", was, texts(page().get()))
             assertEquals(wayTo(s), app.settings.firstRun)
@@ -455,7 +585,7 @@ class FirstRunUiTest {
         val c = page()
         tap(c.get(), OrgSetupActivity.TITLE)
         assertEquals(OrgSetupActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
-        val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy()
+        val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy(); forget()
         assertNull("Android brings it back itself", shadowOf(page(state).get()).nextStartedActivity)
         assertEquals("from the icon", OrgSetupActivity::class.java.name, shadowOf(page().get()).nextStartedActivity.component?.className)
         assertEquals(Step.ORGANIZATION, step)
@@ -489,7 +619,7 @@ class FirstRunUiTest {
 
     // ---- a backup ----
 
-    private fun restore(a: FirstRunActivity, json: String, answer: Int = AlertDialog.BUTTON_POSITIVE) {
+    private fun restore(a: FirstRunActivity, json: String, answer: Int = AlertDialog.BUTTON_POSITIVE, meanwhile: () -> Unit = {}) {
         tap(a, "Restore a backup")
         val asked = shadowOf(a).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, asked.intent.action)
@@ -498,6 +628,7 @@ class FirstRunUiTest {
         shadowOf(a).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(uri))
         waitFor("the file") { !running("backup-read") && ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true }
         ShadowAlertDialog.getLatestAlertDialog().getButton(answer).performClick(); idle()
+        meanwhile()
         waitFor("the restore") { !running("backup-restore") }
     }
 
@@ -515,6 +646,27 @@ class FirstRunUiTest {
         assertEquals("he", app.settings.load().language)
         assertEquals("as Settings says it", "Restored. Enter again: Murmur server token.", ShadowToast.getTextOfLatestToast())
         assertEquals("a backup can't bring those", "Microphone", heading(a).text)
+        assertEquals(listOf(Step.WELCOME, Step.MIC), app.settings.firstRun)
+        // The toast is gone by then.
+        app.settings.firstRun = listOf(Step.WELCOME, Step.TRY); aSecond()
+        shows(a, "Keys are missing. Enter in Settings › Engines: Murmur server token.")
+        walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Keys are missing") }.performClick()
+        assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        app.dev.save(app.dev.load().copy(token = "a-token-0123456789")); aSecond()
+        showsNot(a, "Keys are missing")
+    }
+
+    /** The phone was turned meanwhile: the page that is there now goes on. */
+    @Test fun aRestoreOutlivesItsPage() {
+        val json = BackupIo(app).export()
+        val c = page()
+        val hold = java.util.concurrent.CountDownLatch(1)
+        app.documentsIo.submit { hold.await() }
+        val old = c.get()
+        restore(old, json) { assertTrue("it waits", running("backup-restore")); c.recreate(); hold.countDown() }
+        aSecond()
+        assertTrue(c.get() !== old && old.isDestroyed)
+        assertEquals("Microphone", heading(c.get()).text)
         assertEquals(listOf(Step.WELCOME, Step.MIC), app.settings.firstRun)
     }
 

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -24,8 +25,10 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.bubble.DictationScreen
 import dev.murmur.core.AsrEngine
+import dev.murmur.data.BackupIo
 import dev.murmur.data.FirstRun
 import dev.murmur.data.FirstRun.Step
+import dev.murmur.data.Prose
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.ShellPages
@@ -56,14 +59,15 @@ class FirstRunActivity : Activity(), DictationScreen {
     private val onDownload: () -> Unit = { if (!isDestroyed) refresh() }
     override val dictates get() = step == Step.TRY
 
-    /** The person was at the system's page for this permission and it is still missing: Android may block it ([blockable]). */
-    private var blocked = false
-    /** The system's page that is open: false = the permission's, true = App info. */
-    private var away: Boolean? = null
+    /** When Android was last asked for a permission, and whether it had been refused before. */
+    private var askedAt = 0L
+    private var refused = false
     private var orgOpen = false
     /** The model picked instead of the recommended one, and whether the list of them is open. */
     private var picked: String? = null
     private var others = false
+    /** Whether a server was set when the page was drawn: it has the models then ([ServerDownloads.start]). */
+    private var server = false
     /** Why the last tap started no download. */
     private var problem: String? = null
 
@@ -138,7 +142,7 @@ class FirstRunActivity : Activity(), DictationScreen {
     private fun update() {
         val now = way.lastOrNull()
         when {
-            now != step -> draw()
+            now != step || now == Step.MODEL && app.dev.hasServer() != server -> draw()
             now?.item != null && now.item !in missing() -> next()
             else -> refresh()
         }
@@ -153,10 +157,11 @@ class FirstRunActivity : Activity(), DictationScreen {
         }
     }
 
-    /** No, or no prompt at all after two of them: App info still can. */
+    /** Refused for good: twice, or Android answers at once without asking. App info still can. A prompt that was only closed comes again. */
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(permissions[0])) { blocked = true; draw() }
+        val forGood = refused || SystemClock.elapsedRealtime() - askedAt < 1_000
+        if (forGood && grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(permissions[0])) { blocked = true; draw() }
     }
 
     // ---- the pages ----
@@ -164,6 +169,7 @@ class FirstRunActivity : Activity(), DictationScreen {
     private fun draw() {
         val s = way.lastOrNull()
         step = s
+        server = app.dev.hasServer()
         if (s == null) return finish()
         with(ui) {
             var top: DevUi.TopBar? = null
@@ -196,15 +202,15 @@ class FirstRunActivity : Activity(), DictationScreen {
     private fun LinearLayout.skip(what: String) = with(ui) { action("Skip", DevUi.Style.QUIET, ::next).apply { contentDescription = "Skip $what" } }
 
     private fun LinearLayout.welcome(): () -> Unit = with(ui) {
-        fun way(text: String, about: String, style: DevUi.Style, onClick: () -> Unit) {
+        fun choice(text: String, about: String, style: DevUi.Style, onClick: () -> Unit) {
             action(text, style, onClick).contentDescription = "$text. $about"
             note(about).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         head(ShellPages.APP_NAME).apply { textSize = TypeScale.STAT; setPadding(dp(4), dp(48), dp(4), 0) }
         note("Speak, and it's written.", sizeSp = TypeScale.ROW)
         space()
-        way("Use this phone only", "Works offline. Downloads a speech model.", DevUi.Style.PRIMARY) { go(way + Step.MODEL) }
-        way(OrgSetupActivity.TITLE, OrgSetupActivity.SUBTITLE, DevUi.Style.TONAL) { go(way + Step.ORGANIZATION) }
+        choice("Use this phone only", "Works offline. Downloads a speech model.", DevUi.Style.PRIMARY) { go(way + Step.MODEL) }
+        choice(OrgSetupActivity.TITLE, OrgSetupActivity.SUBTITLE, DevUi.Style.TONAL) { go(way + Step.ORGANIZATION) }
         action("Restore a backup", DevUi.Style.QUIET, restore::pick)
         action("Set up later", DevUi.Style.QUIET, ::end);
         {}
@@ -214,18 +220,19 @@ class FirstRunActivity : Activity(), DictationScreen {
         val blockable = blockable(r)
         head(r.title)
         note(if (r.subtitle == SetupChecklist.A11Y_DISCLOSURE) SetupChecklist.A11Y_USE else r.subtitle, sizeSp = TypeScale.ROW)
-        val prompt = r.item == Item.MIC || r.item == Item.NOTIFICATIONS
+        val asks = PermissionsActivity.permission(r.item)
         when {
             blocked && blockable -> note(SetupChecklist.RESTRICTED, p.text, TypeScale.ROW).contentDescription = SetupChecklist.RESTRICTED.replace("⋮", "More options")
-            blocked && prompt -> note("Nothing happens? App info › Permissions.", p.text, TypeScale.ROW)
+            blocked && asks != null -> note("Nothing happens? App info › Permissions.", p.text, TypeScale.ROW)
             blockable -> note("Greyed out? Tap it, then come back.")
         }
         space()
-        val info = blocked && (blockable || prompt)
+        val info = blocked && (blockable || asks != null)
         if (info) action("Open App info", DevUi.Style.PRIMARY) { away = true; PermissionsActivity.appInfo(this@FirstRunActivity) }
         r.action?.let { a ->
             action(a, if (info) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
                 if (blockable) away = false
+                if (asks != null) { askedAt = SystemClock.elapsedRealtime(); refused = shouldShowRequestPermissionRationale(asks) }
                 PermissionsActivity.act(this@FirstRunActivity, r.item)
             }.contentDescription = "$a ${r.title}"
         }
@@ -278,8 +285,7 @@ class FirstRunActivity : Activity(), DictationScreen {
 
     private fun LinearLayout.model(): () -> Unit = with(ui) {
         head("Speech model")
-        // Its server has the models then ([ServerDownloads.start]).
-        val none = if (app.dev.hasServer()) "This phone uses your Murmur server." else if (models.isEmpty()) "No model for this phone." else null
+        val none = if (server) "This phone uses your Murmur server." else if (models.isEmpty()) "No model for this phone." else null
         if (none != null) {
             note(none, sizeSp = TypeScale.ROW)
             space()
@@ -340,10 +346,14 @@ class FirstRunActivity : Activity(), DictationScreen {
             // What still keeps a dictation from working, each with the page that fixes it.
             val org = !ready && !own && app.org.view()?.modelPending == true
             val permissions = ShellPages.permissionsCallout(PermissionsActivity.setupState(this@FirstRunActivity))
-            if (drawn != permissions to org) {
-                drawn = permissions to org
+            // A backup brings none.
+            val keys = BackupIo(app).missingKeys()
+            val now = Triple(permissions, keys, org)
+            if (drawn != now) {
+                drawn = now
                 left.removeAllViews()
                 permissions?.let { (lead, text) -> left.opens(text, lead, PermissionsActivity.intent(context)) }
+                if (keys.isNotEmpty()) left.opens("Enter in Settings › Engines: ${Prose.list(keys)}.", "Keys are missing.", EnginesActivity.intent(context))
                 if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG, OrgSetupActivity.intent(context))
             }
             state(m)
@@ -372,6 +382,12 @@ class FirstRunActivity : Activity(), DictationScreen {
     }
 
     companion object {
+        // Of the app, not of one page: a tap on the icon ends the page and opens a new one without its state.
+        /** The person was at the system's page for this permission and it is still missing: Android may block it ([blockable]). */
+        internal var blocked = false
+        /** The system's page that is open: false = the permission's, true = App info. */
+        internal var away: Boolean? = null
+
         private const val REQ_ORG = 3
         private const val REQ_RESTORE = 4
         private const val BLOCKED = "blocked"
