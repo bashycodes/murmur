@@ -110,6 +110,10 @@ fn check_config_reports_the_file() {
             "[speech_model_source]\nlibrary = 'LEAKCHECK-value'\n",
             ": ok, warning: `speech_model_source.library` is not a speech model",
         ),
+        (
+            "languages = ['he']\n[engines]\nhebrew_speech = 'device'\n",
+            ": ok, warning: Hebrew runs on the device, but this server's library has no Hebrew",
+        ),
         ("# only a comment\n", ": error: the file sets nothing\n"),
     ] {
         std::fs::write(&file, text).unwrap();

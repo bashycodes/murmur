@@ -800,14 +800,19 @@ pub fn model_name(library: Option<&Path>, path: &str) -> Option<murmur_protocol:
     Some(murmur_protocol::ServerModel { id, title })
 }
 
-/// `id` is a speech model's tagged folder in the library `dir`. Unlike a
-/// scan it hashes nothing, so `check-config` can ask too.
-pub(crate) fn has_speech_model(dir: &Path, id: &str) -> bool {
-    is_safe_name(id)
-        && std::fs::read_to_string(dir.join(id).join(TAG_FILE))
-            .ok()
-            .and_then(|t| parse_tag(&t).ok())
-            .is_some_and(|t| matches!(t.kind, ModelKind::Stt | ModelKind::Hebrew))
+/// The kind of the tagged folder `id` in the library `dir`. Unlike a scan it
+/// hashes nothing, so `check-config` can ask too.
+pub(crate) fn kind_of(dir: &Path, id: &str) -> Option<ModelKind> {
+    let tag = is_safe_name(id).then(|| dir.join(id).join(TAG_FILE))?;
+    let tag = parse_tag(&std::fs::read_to_string(tag).ok()?).ok()?;
+    Some(tag.kind)
+}
+
+/// The library `dir` has a Hebrew speech model ([`kind_of`]).
+pub(crate) fn has_hebrew_model(dir: &Path) -> bool {
+    let all = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    all.filter_map(|f| kind_of(dir, f.file_name().to_str()?))
+        .any(|k| k == ModelKind::Hebrew)
 }
 
 /// The library's model folder that holds `p` (both canonicalised when they
