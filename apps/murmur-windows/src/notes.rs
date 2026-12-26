@@ -498,12 +498,12 @@ impl AutoSave {
         self.store.list(query)
     }
 
-    /// [`NoteStore::saved`] with the unsaved edits, or why one can't be written.
-    pub fn saved(&mut self) -> Result<Vec<Note>, String> {
+    /// The store with the unsaved edits in it, or why one can't be written.
+    pub fn flushed(&mut self) -> Result<NoteStore, String> {
         for (_, r) in self.flush_all() {
             r?;
         }
-        self.store.saved()
+        Ok(self.store.clone())
     }
 
     pub fn create(&mut self) -> Result<String, String> {

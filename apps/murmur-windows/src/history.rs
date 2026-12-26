@@ -22,7 +22,7 @@
 //! write and on open, so switching to `never` wipes existing rows.
 
 use crate::prefs::Retention;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "history.sqlite";
@@ -393,6 +393,12 @@ impl History {
             let _ = std::fs::create_dir_all(dir);
         }
         Self::init(Connection::open(path)?)
+    }
+
+    /// The database the app has open at `path`, once more, only to read.
+    pub fn reader(path: &Path) -> rusqlite::Result<History> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(History { conn })
     }
 
     pub fn open_in_memory() -> rusqlite::Result<History> {

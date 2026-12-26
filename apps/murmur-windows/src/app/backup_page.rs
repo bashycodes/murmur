@@ -42,7 +42,7 @@ fn live<'a>(st: &'a AppState, dir: &'a Path) -> Live<'a> {
         insights: &st.insights,
         suggestions: &st.suggestions,
         notes: &st.notes,
-        history: st.history.as_deref(),
+        history: st.history.is_some(),
         creds: &*st.creds,
         dir,
     }

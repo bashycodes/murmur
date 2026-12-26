@@ -112,6 +112,7 @@ const PC_ONLY: &[&str] = &[
     "/llm_model_path",
     "/whats_new_2",
     "/developer/token_dpapi",
+    "/developer/debug_log",
 ];
 
 const NOT_ONE: &str = "This file isn't a Murmur backup.";
@@ -168,7 +169,9 @@ pub struct Live<'a> {
     pub insights: &'a Mutex<InsightsStore>,
     pub suggestions: &'a Mutex<SuggestionStore>,
     pub notes: &'a Mutex<AutoSave>,
-    pub history: Option<&'a Mutex<History>>,
+    /// It is open. A backup reads its file next to it: the window waits for
+    /// the one connection the app has.
+    pub history: bool,
     pub creds: &'a dyn CredentialStore,
     /// `%APPDATA%\Murmur`.
     pub dir: &'a Path,
@@ -188,15 +191,20 @@ impl Backup {
             }
             (v, p.retention)
         };
-        let history = live.history.ok_or("History can't be opened")?;
-        let history = history.lock().unwrap().saved(retention, now_ms as i64);
+        if !live.history {
+            return Err("History can't be opened".into());
+        }
+        let history = History::reader(&live.dir.join(history::FILE_NAME))
+            .and_then(|h| h.saved(retention, now_ms as i64));
+        // Read after the lock is let go: an editor waits for it.
+        let notes = live.notes.lock().unwrap().flushed()?;
         let (meetings, unread) =
             MeetingStore::new(live.dir.join(meetings::MEETINGS_DIR)).saved()?;
         let data = Data {
             settings: Some(settings),
             insights: Some(live.insights.lock().unwrap().saved()),
             learn_suggestions: Some(live.suggestions.lock().unwrap().data.clone()),
-            notes: Some(live.notes.lock().unwrap().saved()?),
+            notes: Some(notes.saved()?),
             history: Some(history.map_err(|e| format!("History can't be read: {e}"))?),
             meetings: Some(meetings),
         };
@@ -220,7 +228,7 @@ impl Backup {
             .and_then(|()| std::fs::metadata(&part))
             .map_err(|e| e.to_string())
             .and_then(|m| match m.len() <= MAX_BYTES {
-                true => std::fs::rename(&part, path).map_err(|e| e.to_string()),
+                true => step(&part, Some(path)).map_err(|e| e.to_string()),
                 false => Err("your data is too large for one file".into()),
             });
         written.inspect_err(|_| {
@@ -401,8 +409,12 @@ impl Backup {
             plan.put.push(suggestions::FILE_NAME.into());
         }
         if let Some(rows) = &d.history {
-            let now_here = live.history.map(|h| h.lock().unwrap());
-            stage_history(&new, rows, now_here.as_deref(), keep, now_ms as i64)?;
+            let now_here = live
+                .history
+                .then(|| History::reader(&live.dir.join(history::FILE_NAME)))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            stage_history(&new, rows, now_here.as_ref(), keep, now_ms as i64)?;
             plan.put.push(history::FILE_NAME.into());
         }
         if let Some(n) = &d.notes {
@@ -546,18 +558,21 @@ fn settings_here(
     file.lid_model_path = own.lid_model_path;
     file.llm_model_path = own.llm_model_path;
     file.whats_new_2 = own.whats_new_2;
+    file.developer.debug_log = own.developer.debug_log;
     // Whoever restores has Murmur running: no first-run setup again.
     file.onboarded |= own.onboarded;
 
     let mut keys = Vec::new();
     let dev = &mut file.developer;
-    // A key stays with the server it was saved for (D228).
-    dev.token_dpapi = match dev.server.takes_token_of(&own.developer.server) {
-        true => own.developer.token_dpapi,
-        false => String::new(),
-    };
+    // A key stays with the server it was saved for (D228), and so does the
+    // certificate it goes to: the file's may be an older one, or a stranger's.
+    dev.token_dpapi.clear();
+    if dev.server.takes_token_of(&own.developer.server) {
+        dev.token_dpapi = own.developer.token_dpapi;
+        dev.server.tls_pin_sha256 = own.developer.server.tls_pin_sha256;
+    }
     if !dev.server.host.is_empty() && dev.token_dpapi.is_empty() {
-        keys.push("Murmur server token".to_string());
+        keys.push("Murmur key".to_string());
     }
     // A yes to OpenRouter is asked for again, as on the phone (D178).
     let or = &mut dev.cloud.openrouter;
@@ -568,6 +583,15 @@ fn settings_here(
         keys.push("OpenRouter key".into());
     }
 
+    // One that can't be saved, even off, would fail every later save.
+    let (mut ids, mut refused) = (HashSet::new(), Vec::new());
+    file.voice_actions.items.retain(|a| {
+        let ok = ids.insert(a.id.clone()) && voice_actions::refused(a).is_none();
+        if !ok {
+            refused.push(a.name.trim().to_string());
+        }
+        ok
+    });
     let mut off = Vec::new();
     for a in file.voice_actions.items.iter_mut().filter(|a| a.enabled) {
         if !stays_on(a, &own.voice_actions) {
@@ -612,6 +636,12 @@ fn settings_here(
     }
     if let Some(line) = file.no_speech_model(appdata) {
         said.push_str(&format!(" {line}"));
+    }
+    if !refused.is_empty() {
+        let refused = refused.join(", ");
+        said.push_str(&format!(
+            " Plugins left out, this PC can't save them: {refused}."
+        ));
     }
     if !off.is_empty() {
         let off = off.join(", ");
@@ -665,6 +695,9 @@ struct Plan {
     put: Vec<String>,
     /// What the page says once it is done.
     said: String,
+    /// In [`SAID`]: nothing was restored.
+    #[serde(default)]
+    failed: bool,
 }
 
 /// What became of a restore, for the page.
@@ -748,9 +781,12 @@ fn apply_with(dir: &Path, step: Step) -> Result<Option<Outcome>, String> {
         eprintln!("[backup] {e}");
     }
     let said = done.join(SAID);
-    Ok(said.exists().then(|| Outcome {
-        ok: true,
-        text: read_plan(&said).said,
+    Ok(said.exists().then(|| {
+        let plan = read_plan(&said);
+        Outcome {
+            ok: !plan.failed,
+            text: plan.said,
+        }
     }))
 }
 
@@ -781,6 +817,7 @@ fn read_plan(path: &Path) -> Plan {
             away: moved_out(&put),
             put,
             said: "Restored. Look in Settings › Engines which keys to enter again.".into(),
+            failed: false,
         }
     })
 }
@@ -861,6 +898,17 @@ fn swap(dir: &Path, plan: &Plan, step: Step) -> io::Result<()> {
 fn put_back(dir: &Path, plan: &Plan, step: Step, why: &io::Error) -> Result<Outcome, String> {
     let ready = dir.join(READY);
     let (old, new) = (ready.join(OLD), ready.join(NEW));
+    let text = format!("Nothing was restored: {why}");
+    // Until the page has shown it.
+    let say = || {
+        let plan = Plan {
+            said: text.clone(),
+            failed: true,
+            ..Default::default()
+        };
+        std::fs::create_dir_all(dir.join(DONE))?;
+        write_synced(&dir.join(DONE).join(SAID), &plan)
+    };
     let back = || {
         for name in plan.away.iter().chain(&plan.put).rev() {
             let (here, was, next) = (dir.join(name), old.join(name), new.join(name));
@@ -871,6 +919,9 @@ fn put_back(dir: &Path, plan: &Plan, step: Step, why: &io::Error) -> Result<Outc
                 named(name, step(&was, Some(&here)))?;
             }
         }
+        if let Err(e) = say() {
+            eprintln!("[backup] {e}");
+        }
         // Or the next start would try again, over newer data.
         step(&ready.join(PLAN), None)
     };
@@ -878,10 +929,7 @@ fn put_back(dir: &Path, plan: &Plan, step: Step, why: &io::Error) -> Result<Outc
     if let Err(e) = step(&ready, None) {
         eprintln!("[backup] {e}");
     }
-    Ok(Outcome {
-        ok: false,
-        text: format!("Nothing was restored: {why}"),
-    })
+    Ok(Outcome { ok: false, text })
 }
 
 fn named<T>(name: &str, r: io::Result<T>) -> io::Result<T> {
@@ -890,6 +938,9 @@ fn named<T>(name: &str, r: io::Result<T>) -> io::Result<T> {
 
 /// Delete one that was never ready, and the old stores of one that is done,
 /// except what a backup doesn't hold (recordings, files that aren't the app's).
+// shortcut: those move by a rename, so the old data of a `meetings` folder that
+// is a junction to another drive stays, and each start tries again; copy them
+// when somebody has one.
 fn clean_up(dir: &Path, step: Step) -> io::Result<()> {
     step(&dir.join(PART), None)?;
     if !waits(&dir.join(READY))? {

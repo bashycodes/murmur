@@ -158,7 +158,7 @@ impl Profile {
             insights: &self.insights,
             suggestions: &self.suggestions,
             notes: &self.notes,
-            history: self.history.as_ref(),
+            history: self.history.is_some(),
             creds: &*self.creds,
             dir: &self.dir,
         }
@@ -314,7 +314,7 @@ fn everything_is_there_on_an_empty_profile() {
     before.prefs.voice_actions.items[0].enabled = false;
     assert_eq!(to.all(), before);
     let off = "Plugins switched off: Lamp. Turn on the ones you trust.";
-    let want = format!("Restored. Enter again: Murmur server token. {off}");
+    let want = format!("Restored. Enter again: Murmur key. {off}");
     assert_eq!(said, want);
 }
 
@@ -413,6 +413,9 @@ fn a_backup_is_whole_while_the_app_writes() {
                 };
                 p.history().apply_retry(1, &r, NOW as i64).unwrap();
                 p.note("note-1", &format!("{n}"));
+                for (id, r) in p.notes.lock().unwrap().flush_all() {
+                    r.unwrap_or_else(|e| panic!("{id}: {e}"));
+                }
                 p.meetings().save(&meeting("m1", &format!("{n}"))).unwrap();
             }
         });
@@ -452,7 +455,14 @@ fn a_file_that_cannot_be_read_now_fails_the_backup() {
     let why = |file: &str| {
         let p = Profile::full("one");
         hold(&p.dir.join(file));
-        Backup::collect(&p.live(), NOW).err().unwrap()
+        std::thread::scope(|s| {
+            let backup = s.spawn(|| Backup::collect(&p.live(), NOW).err().unwrap());
+            std::thread::sleep(Duration::from_millis(500));
+            // It tries again for seconds, and no window waits for it.
+            assert!(!backup.is_finished());
+            assert!(p.notes.try_lock().is_ok() && p.history.as_ref().unwrap().try_lock().is_ok());
+            backup.join().unwrap()
+        })
     };
     std::thread::scope(|s| {
         let meeting = s.spawn(|| why("meetings/m1.json"));
@@ -727,21 +737,28 @@ fn a_crash_at_any_step_is_finished_at_the_next_start() {
 
 #[test]
 fn it_is_said_until_the_page_has_shown_it() {
-    let (dir, creds, _) = waiting(Profile::full("two"), &Profile::full("one").collect());
-    let done = apply(&dir).unwrap().unwrap();
-    // Murmur was closed before its window came up.
-    let p = Profile::open(dir, creds);
-    p.note("note-1", "written since");
-    let (dir, creds) = p.quit();
-    assert_eq!(apply(&dir).unwrap(), Some(done));
-    shown(&dir);
-    assert_eq!(apply(&dir).unwrap(), None);
-    let p = Profile::open(dir, creds);
-    assert_eq!(
-        p.notes.lock().unwrap().load("note-1").unwrap(),
-        "written since"
-    );
-    nothing_left(&p);
+    let b = Profile::full("one").collect();
+    for ok in [true, false] {
+        let (dir, creds, _) = waiting(Profile::full("two"), &b);
+        // The last move of the swap works or not.
+        let done = apply_with(&dir, &|from, to| match to {
+            Some(to) if !ok && to.ends_with(DONE) => Err(io::Error::other("in use")),
+            _ => step(from, to),
+        });
+        let done = done.unwrap().unwrap();
+        assert_eq!(done.ok, ok);
+        // Murmur was closed before its window came up.
+        let p = Profile::open(dir, creds);
+        p.note("note-1", "written since");
+        let (dir, creds) = p.quit();
+        assert_eq!(apply(&dir).unwrap(), Some(done));
+        shown(&dir);
+        assert_eq!(apply(&dir).unwrap(), None);
+        let p = Profile::open(dir, creds);
+        let note = p.notes.lock().unwrap().load("note-1").unwrap();
+        assert_eq!(note, "written since");
+        nothing_left(&p);
+    }
 }
 
 #[test]
@@ -758,7 +775,7 @@ fn a_step_that_fails_puts_everything_back_or_only_leaves_old_files() {
             assert!(!o.ok);
             assert!(o.text.starts_with("Nothing was restored: "), "{}", o.text);
             assert!(o.text.ends_with("in use"), "{}", o.text);
-            assert!(apply(&dir).unwrap().is_none(), "not tried again");
+            assert_eq!(apply(&dir).unwrap(), Some(o), "said, not tried again");
         } else if at == swapped(&steps) + 1 {
             // It can't be told that the new stores were opened.
             assert!(r.unwrap_err().contains("in use"));
@@ -800,7 +817,7 @@ fn a_crash_while_the_old_data_is_put_back_leaves_one_or_the_other() {
             _ => Ok(()),
         });
         assert!(crashed.is_none());
-        let forward = apply(&dir).unwrap().is_some();
+        let forward = apply(&dir).unwrap().unwrap().ok;
         let p = Profile::open(dir, creds.clone());
         let want = if forward { &whole } else { &before };
         assert_eq!(&p.all(), want, "{what}");
@@ -830,7 +847,7 @@ fn restored_stores_that_do_not_open_go_and_the_old_data_comes_back() {
         let name = file.split('/').next().unwrap();
         let why = format!("Nothing was restored: {name}: ");
         assert!(!o.ok && o.text.starts_with(&why), "{o:?}");
-        assert!(apply(&dir).unwrap().is_none(), "not tried again");
+        assert_eq!(apply(&dir).unwrap(), Some(o), "said, not tried again");
         let p = Profile::open(dir, creds.clone());
         assert_eq!(p.all(), before, "{file}");
         assert!(p.meetings().has_audio("m1"));
@@ -902,6 +919,26 @@ fn a_damaged_plan_does_not_keep_murmur_from_starting() {
         }
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The place the backup goes to can't be written for a moment.
+#[test]
+#[cfg(unix)]
+fn a_backups_last_step_waits_too() {
+    let p = Profile::full("one");
+    let file = p.dir.join("b.json");
+    // No file replaces a folder.
+    std::fs::create_dir(&file).unwrap();
+    let free = {
+        let file = file.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::remove_dir(file).unwrap();
+        })
+    };
+    p.collect().write(&file).unwrap();
+    free.join().unwrap();
+    assert!(Backup::read(&file).is_ok());
 }
 
 /// The two steps next to the swap wait for a virus scanner too.
@@ -1037,7 +1074,9 @@ fn a_locked_store_restores_nothing() {
         !o.ok && o.text.starts_with("Nothing was restored: notes: "),
         "{o:?}"
     );
-    assert_eq!(Profile::open(dir, creds).all(), before);
+    let p = Profile::open(dir, creds);
+    assert_eq!(p.all(), before);
+    nothing_left(&p);
 }
 
 /// A disk that is full or refuses while the new stores are written: nothing
@@ -1059,6 +1098,22 @@ fn a_restore_that_cannot_be_prepared_changes_nothing() {
     let p = Profile::open(dir, creds);
     assert_eq!(p.all(), before);
     nothing_left(&p);
+}
+
+/// A History that can't be opened here is what a restore is for.
+#[test]
+fn a_damaged_history_is_replaced() {
+    let b = Profile::full("one").collect();
+    let mut p = Profile::empty();
+    p.history = None;
+    std::fs::write(p.dir.join("history.sqlite"), "no database".repeat(99)).unwrap();
+    let why = Backup::collect(&p.live(), NOW).err().unwrap();
+    assert_eq!(why, "History can't be opened");
+    b.prepare(&p);
+    let (dir, creds) = (std::mem::take(&mut p.dir), p.creds.clone());
+    assert!(apply(&dir).unwrap().unwrap().ok);
+    let now = Profile::open(dir, creds).all();
+    assert_eq!(now.history, b.data.history.unwrap());
 }
 
 /// Every amount of space that is too little, on a real full disk: run the
@@ -1206,16 +1261,21 @@ fn a_restored_murmur_server_never_gets_another_ones_token() {
         };
         let mut here = server(&row[0], &row[1]).unwrap();
         here.developer.token_dpapi = protect("0123456789abcdef").unwrap();
+        here.developer.server.tls_pin_sha256 = "a".repeat(64);
         let Some(mut file) = server(&row[2], &row[3]) else {
             continue;
         };
         // A token in a file someone wrote by hand is never used.
         file.developer.token_dpapi = protect("from-the-file-0123").unwrap();
+        file.developer.server.tls_pin_sha256 = "b".repeat(64);
         let (p, said) = settings_here(file, &here, &*MemoryStore::new(), false, NOW, None);
         let token = unprotect(&p.developer.token_dpapi).unwrap_or_default();
         let goes = row[4].as_bool().unwrap();
         assert_eq!(token, if goes { "0123456789abcdef" } else { "" }, "{row}");
-        assert_eq!(said.contains("Murmur server token"), !goes, "{row}");
+        // Nor does it reach a server the file names the certificate of.
+        let pin = &p.developer.server.tls_pin_sha256;
+        assert_eq!(*pin, if goes { "a" } else { "b" }.repeat(64), "{row}");
+        assert_eq!(said.contains("Murmur key"), !goes, "{row}");
         seen += 1;
     }
     assert!(seen > 5);
@@ -1271,10 +1331,9 @@ fn a_plugin_of_a_file_arrives_off_unless_an_import_would_keep_it_on() {
     mine.voice_actions.items[2].enabled = false;
     let mut file = prefs(json!([
         plugin("Same", "hold", runs(&here)),
-        plugin("Changed", "hold", runs("/bin/other")),
+        plugin("Changed", "hold", runs(&format!("{here}.bat"))),
         plugin("Off here", "hold", runs(&here)),
         plugin("New", "hold", runs(&here)),
-        plugin("Share", "hold", runs(r"\/server.example.com\share\x.bat")),
         plugin("Same hook", "hold", posts(hook)),
         plugin(
             "Moved hook",
@@ -1287,9 +1346,11 @@ fn a_plugin_of_a_file_arrives_off_unless_an_import_would_keep_it_on() {
         plugin("Script after", "meeting_end", runs(&here)),
         plugin("Todo", "hold", runs(&here)),
         plugin("Off", "hold", runs(&here)),
+        plugin("Relative", "hold", runs("x.bat")),
+        plugin("Same", "hold", runs(&here)),
     ]));
-    file.voice_actions.items[11].template = "ticktick".into();
-    file.voice_actions.items[12].enabled = false;
+    file.voice_actions.items[10].template = "ticktick".into();
+    file.voice_actions.items[11].enabled = false;
     // The shortcut and the icon are no other plugin.
     file.voice_actions.items[0].icon = "home".into();
     file.voice_actions.items[0].trigger = Trigger::Hold {
@@ -1299,18 +1360,26 @@ fn a_plugin_of_a_file_arrives_off_unless_an_import_would_keep_it_on() {
     let (p, said) = settings_here(file, &mine, &*MemoryStore::new(), false, NOW, None);
     let on = p.voice_actions.items.iter().filter(|a| a.enabled);
     let on: Vec<&str> = on.map(|a| a.name.as_str()).collect();
-    let hooks: &[&str] = match cfg!(feature = "webhook") {
-        true => &["Same", "Same hook", "New hook"],
-        // This build can't send.
-        false => &["Same"],
+    // A build that can't send leaves its webhooks out.
+    let send = cfg!(feature = "webhook");
+    let (hooks, off, out) = match send {
+        true => (
+            &["Same", "Same hook", "New hook"][..],
+            "Changed, Off here, New, Moved hook, After, Script after, Todo",
+            "Broken hook, Relative, Same",
+        ),
+        false => (
+            &["Same"][..],
+            "Changed, Off here, New, Script after, Todo",
+            "Same hook, Moved hook, New hook, Broken hook, After, Relative, Same",
+        ),
     };
     assert_eq!(on, hooks);
-    let off = p.voice_actions.items[..12].iter().filter(|a| !a.enabled);
-    let off: Vec<&str> = off.map(|a| a.name.as_str()).collect();
+    assert_eq!(p.validate(), Ok(()), "or no setting could be saved");
     let want = format!(
         " Enter again: Todo token. Make new Local API keys. \
-         Plugins switched off: {}. Turn on the ones you trust.",
-        off.join(", ")
+         Plugins left out, this PC can't save them: {out}. \
+         Plugins switched off: {off}. Turn on the ones you trust."
     );
     assert_eq!(said, want);
 }
@@ -1330,7 +1399,7 @@ fn a_new_pc_hears_that_its_speech_model_is_missing() {
         settings_here(file.clone(), here, &*keys, false, NOW, appdata).1
     };
     let (appdata, here) = (new_dir(), Prefs::default());
-    let missing = " No speech model yet. Add one in Settings → Speech to text.";
+    let missing = " No speech model yet. Add one in Settings → Functions → Speech to text.";
     assert_eq!(said(&file, &here, &appdata), missing);
     // It is there, in its place or where this PC's own setting says.
     let model = crate::core_adapter::default_model_path(appdata.to_str());
@@ -1381,6 +1450,7 @@ fn what_belongs_to_a_pc_stays_there() {
             *v.pointer_mut(path).unwrap() = match *path {
                 "/asr_threads" => (tag.len()).into(),
                 "/whats_new_2" => (tag == "here").into(),
+                "/developer/debug_log" => (tag != "here").into(),
                 _ => tag.into(),
             };
         }

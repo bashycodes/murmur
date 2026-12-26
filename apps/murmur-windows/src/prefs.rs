@@ -1121,7 +1121,7 @@ impl Prefs {
         };
         let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
         (on_pc && !model.exists())
-            .then_some("No speech model yet. Add one in Settings → Speech to text.")
+            .then_some("No speech model yet. Add one in Settings → Functions → Speech to text.")
     }
 }
 

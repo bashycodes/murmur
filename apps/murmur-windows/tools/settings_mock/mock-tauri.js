@@ -1132,7 +1132,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     backup_cancel: () => null,
     backup_restore: () => { if (window.__restoreFails) throw window.__restoreFails; return null; },
     backup_outcome: () => ({
-      ok: { ok: true, text: "Restored. Enter again: Murmur server token. Pick OpenRouter again in Settings › Functions: it needs your OK. No speech model yet. Add one in Settings → Speech to text. Plugins switched off: Desk lamp. Turn on the ones you trust." },
+      ok: { ok: true, text: "Restored. Enter again: Murmur key. Pick OpenRouter again in Settings › Functions: it needs your OK. No speech model yet. Add one in Settings → Functions → Speech to text. Plugins switched off: Desk lamp. Turn on the ones you trust." },
       failed: { ok: false, text: "Nothing was restored: notes: The process cannot access the file because it is being used by another process." },
     })[new URLSearchParams(location.search).get("restore")] ?? null,
     // Native picker: window.__pickResult overrides (null = the user cancelled).
