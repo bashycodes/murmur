@@ -100,7 +100,7 @@ object FailReason {
             "load" -> NOT_LOADED
             else -> when {
                 m == DictationController.LOAD_TIMEOUT -> "The speech model took too long to load."
-                m.startsWith("The phone speech model did not load") -> NOT_LOADED
+                m.startsWith(DictationController.PHONE_LOAD_FAILED) -> NOT_LOADED
                 else -> OTHER
             }
         }

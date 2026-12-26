@@ -22,6 +22,7 @@ import dev.murmur.core.RouteDiag
 import dev.murmur.core.RouterErrors
 import dev.murmur.core.SessionConfig
 import dev.murmur.core.SessionRoute
+import dev.murmur.core.Timings
 import dev.murmur.debug.DebugLogger
 import dev.murmur.debug.DictationTrace
 import dev.murmur.debug.InsertOutcome
@@ -325,15 +326,16 @@ class DictationController(
         /** D55: audio held while waiting: [LOAD_WAIT_MS] plus 5 s for the start (~5 MB of PCM). */
         const val LOAD_HOLD_SAMPLES = ((LOAD_WAIT_MS + 5_000L) / 1000L * SAMPLE_RATE).toInt()
         const val LOAD_TIMEOUT = "The speech model took too long to load. Try again."
+        /** How a load failure of the phone's model starts; its detail may follow. */
+        const val PHONE_LOAD_FAILED = "The phone speech model did not load"
 
         /** The router kind of a commit ERROR: a lockout by its route's fallback code (D112), else by the error's prefix. */
         fun commitKind(r: CommitResult): String? =
             if (r.route?.fallback == RouterErrors.THROTTLED) RouterErrors.THROTTLED else CoreException.kindOf(r.error)
 
         /** A commit ERROR caused by the router (both engines off, server-only and unreachable). */
-        fun routerFailure(r: CommitResult): String? {
-            val kind = commitKind(r) ?: return null
-            if (kind !in RouterErrors.KINDS) return null
+        fun routerFailure(r: CommitResult, kind: String? = commitKind(r)): String? {
+            if (kind == null || kind !in RouterErrors.KINDS) return null
             return RouterErrors.userMessage(kind, r.error ?: kind)
         }
 
@@ -1239,10 +1241,13 @@ class DictationController(
                 _state.value = DictationState.Error(DictationState.ErrorKind.FailedToTranscribe)
                 val why = "no result after $budget ms"
                 // D241: a dictation is never dropped: it goes to History like any other failure.
-                if (cmd == null) recordHistory(pluginRun, CommitResult(CommitStatus.ERROR, error = why, fallbackReason = FailReason.TIMEOUT), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                val length = Timings(audioMs = (kept?.size ?: 0) * 1000L / SAMPLE_RATE)
+                if (cmd == null) recordHistory(pluginRun, CommitResult(CommitStatus.ERROR, error = why, timings = length, fallbackReason = FailReason.TIMEOUT), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                 done(InsertOutcome.TIMEOUT, error = why)
             }
             val job = this
+            // Why a re-run's start was refused; its result has only the message.
+            var rerunKind: String? = null
             /**
              * D58 / D119: re-runs the whole kept recording with [cfg] (the new language) on the
              * engine serving it, after [prev]'s session is dropped. Null = handled (error shown,
@@ -1281,6 +1286,7 @@ class DictationController(
                         replay(c, cfg.copy(lidRerun = true), ctx, pcmAll, gen, got.phoneOnly) { !isActive || generation != gen }
                             .also { diag = try { c.lastRouteDiag() } catch (_: Throwable) { null } }
                     } catch (e: CoreException) {
+                        rerunKind = e.kind
                         CommitResult(CommitStatus.ERROR, error = e.message ?: "start failed")
                     }
                 }
@@ -1331,8 +1337,9 @@ class DictationController(
                 return@launch
             }
             if (result.status == CommitStatus.ERROR) {
-                if (cmd == null) recordHistory(pluginRun, result.copy(fallbackReason = FailReason.of(commitKind(result), result.error)), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
-                val routed = routerFailure(result)
+                val kind = rerunKind ?: commitKind(result)
+                if (cmd == null) recordHistory(pluginRun, result.copy(fallbackReason = FailReason.of(kind, result.error)), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                val routed = routerFailure(result, kind)
                 _state.value = DictationState.Error(
                     if (routed != null) DictationState.ErrorKind.EngineUnavailable(routed) else DictationState.ErrorKind.FailedToTranscribe,
                 )

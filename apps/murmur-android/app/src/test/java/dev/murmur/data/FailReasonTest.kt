@@ -33,7 +33,7 @@ class FailReasonTest {
             Triple("no_engine_enabled", "both off", "Dictation disabled — set up an engine in Settings → Engines and choose it in Settings → Functions."),
             Triple("model_not_found", "model not found: /data/x.bin", "The speech model is missing on this phone."),
             Triple("load", "model load failed: bad magic", FailReason.NOT_LOADED),
-            Triple(null, "The phone speech model did not load: out of memory", FailReason.NOT_LOADED),
+            Triple(null, "${DictationController.PHONE_LOAD_FAILED}: out of memory", FailReason.NOT_LOADED),
             Triple(null, DictationController.LOAD_TIMEOUT, "The speech model took too long to load."),
             Triple("bad_config", "https:// is required for http://user:pw@example.com", RouterErrors.CLOUD_NEEDS_TLS + "."),
             Triple("bad_config", "bad host user:pw@example.com", "The engine settings aren't valid."),
@@ -49,7 +49,7 @@ class FailReasonTest {
             "server_unavailable: Speech to text is set to the Murmur server, which failed ($secret).",
             "server_unavailable: Speech to text is set to this device, which couldn't load its speech model ($secret).",
             "server_unavailable: connect_failed: $secret; failover failed", "error: $secret", "bad commit json: $secret",
-            "model not found: $secret", "The phone speech model did not load: $secret", secret, "session superseded", "",
+            "model not found: $secret", "${DictationController.PHONE_LOAD_FAILED}: $secret", secret, "session superseded", "",
         )) {
             val r = FailReason.of(null, m)
             assertFalse(r, listOf("sk-", "user", "example", "florist", "(").any { it in r })

@@ -474,6 +474,7 @@ class EngineHolderTest {
         gates["x"]!!.countDown()
         val e = runBlocking { runCatching { got.await() }.exceptionOrNull() }
         assertEquals("The phone speech model did not load: No speech model imported.", e?.message)
+        assertEquals(dev.murmur.data.FailReason.NOT_LOADED, dev.murmur.data.FailReason.of(null, e?.message))
     }
 
     @Test fun theOnDemandRouteWaitsForTheRouterAndStartsOnItsNormalRoute() {
