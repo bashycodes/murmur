@@ -99,6 +99,22 @@ fn a_key_that_ends_halfway_is_refused() {
     assert_eq!(s.count(), 3);
 }
 
+/// The question without the key isn't one of the server's allowed wrong keys.
+#[test]
+fn setup_works_where_one_wrong_key_locks_the_address() {
+    let mut cfg = server_cfg(mock_model("x"));
+    cfg.auth_throttle.max_failures = 1;
+    cfg.auth_throttle.exempt_loopback = false;
+    let s = with_keys(cfg);
+    let at = server_config(s.addr(), "");
+    assert!(go(&at, PLAIN).is_ok());
+    assert_eq!(
+        code_of(go(&at, "sk-LEAKCHECK-mistyped")),
+        code::UNAUTHORIZED
+    );
+    assert_eq!(code_of(go(&at, PLAIN)), code::THROTTLED);
+}
+
 #[test]
 fn too_many_wrong_keys_say_how_long_to_wait() {
     // 127.0.0.1 is exempt from the lockout, so the answer is made up.

@@ -195,9 +195,9 @@ Wrong keys are rate-limited per address (D112; an IPv6 address counts as
 its /64): after 10 failed attempts within 60 s, that address gets `429 Too Many Requests` (with `Retry-After`)
 on every authenticated route for 30 s, even with the right key. Each repeat
 lockout doubles the wait, up to 15 min; 15 min without one resets it, and a
-successful login clears the count. Loopback is never locked out, and
-`auth = "none"` has nothing to throttle. Each lockout logs one warning with
-the address. Tune it in `config.toml` (`max_failures = 0` turns it off):
+successful login clears the count. A request without a key isn't counted.
+Loopback is never locked out, and `auth = "none"` has nothing to throttle. Each
+lockout logs one warning with the address. Tune it in `config.toml` (`max_failures = 0` turns it off):
 
 ```toml
 [auth_throttle]

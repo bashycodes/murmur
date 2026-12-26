@@ -153,7 +153,7 @@ impl AuthThrottle {
         }
     }
 
-    /// A wrong or missing key from `ip`. Returns the lockout this failure
+    /// A wrong key from `ip`. Returns the lockout this failure
     /// started, if any.
     pub fn failed(&self, ip: IpAddr) -> Option<Duration> {
         let peer = ip;

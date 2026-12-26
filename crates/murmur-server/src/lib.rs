@@ -560,14 +560,13 @@ pub(crate) async fn authorize(
         .unwrap_or("");
     loop {
         state.throttle.check(peer).map_err(Denied::Throttled)?;
+        // No key is no guess: organization setup asks that way first (D237).
+        if got.is_empty() {
+            return Err(Denied::Unauthorized);
+        }
         // Before the look at the key: a change saved in between is waited for.
         let ending = store.is_ending();
-        let key = if got.is_empty() {
-            None
-        } else {
-            store.authenticate(got)
-        };
-        let Some(key) = key else {
+        let Some(key) = store.authenticate(got) else {
             state.throttle.failed(peer);
             return Err(Denied::Unauthorized);
         };
