@@ -141,7 +141,7 @@ class FirstRunUiTest {
     }
 
     private fun page(state: Bundle? = null) = Robolectric.buildActivity(FirstRunActivity::class.java, FirstRunActivity.intent(ctx)).also { open += it }.run { if (state == null) setup() else setup(state) }.visible()
-    private fun at(vararg way: Step): ActivityController<FirstRunActivity> { app.settings.firstRun = way.toList(); return page() }
+    private fun at(vararg way: Step): ActivityController<FirstRunActivity> { forget(); app.settings.firstRun = way.toList(); return page() }
     private val step get() = app.settings.firstRun.last()
 
     private fun button(a: Activity, text: String) = walk(a.window.decorView).filterIsInstance<Button>().firstOrNull { it.text.toString() == text && visible(it) }
