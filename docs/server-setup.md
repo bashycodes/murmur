@@ -250,8 +250,8 @@ editor replaces it.
   refused like any unknown one. Every key can read the file, so put nothing
   secret in it.
 
-**What a person does:** *Set up with my organization* (Windows: in setup;
-Android: on Home), the server's address and one key, *Connect*. The key can be
+**What a person does:** *Set up with my organization* (in the app's
+first setup), the server's address and one key, *Connect*. The key can be
 their AI key, if sign-in is on, or a Murmur key you made; the app finds out
 which. Someone who is already set up finds the same under Settings → Engines →
 Murmur server → *Organization*.

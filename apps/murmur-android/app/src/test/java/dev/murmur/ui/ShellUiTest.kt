@@ -18,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -34,6 +35,8 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class ShellUiTest {
+    @Before fun setUpDone() = UiTestKit.pastFirstRun()
+
     @After fun reset() { ShadowSettings.setCanDrawOverlays(false) }
 
     private fun launch() = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get().also { idle() }

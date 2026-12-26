@@ -20,10 +20,12 @@ import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevStore
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FakeCustomAddress
+import dev.murmur.data.FirstRun
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
+import dev.murmur.data.SpeechEngines
 import dev.murmur.server.LibraryFailure
 import dev.murmur.server.LibraryFile
 import dev.murmur.server.LibraryModel
@@ -687,13 +689,63 @@ class OrgSetupUiTest {
         assertTrue(native.did("connect").isEmpty() && native.did("applied").isEmpty())
     }
 
-    @Test fun aFreshPhoneOffersItOnHome() {
+    /** D239: the first-run setup offers it, not Home. */
+    @Test fun homeDoesNotOfferIt() {
         val home = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
-        waitFor("the card") { texts(home).any { it.startsWith(OrgSetupActivity.TITLE) } }
-        setUpServerOnly()
-        val later = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
         idle()
-        assertFalse(texts(later).any { it.startsWith(OrgSetupActivity.TITLE) })
+        assertFalse(texts(home).toString(), texts(home).any { it.startsWith(OrgSetupActivity.TITLE) })
+    }
+
+    /** Its page as the first-run setup opened it, and that setup at its next step once it got the page's answer. */
+    private fun firstRun(use: (Activity) -> Unit): FirstRunActivity {
+        app.settings.firstRun = listOf(FirstRun.Step.WELCOME)
+        val a = Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get()
+        tap(a, OrgSetupActivity.TITLE)
+        val asked = shadowOf(a).nextStartedActivityForResult
+        val page = Robolectric.buildActivity(OrgSetupActivity::class.java, asked.intent).setup().visible().get()
+        use(page)
+        assertTrue(page.isFinishing)
+        shadowOf(a).receiveResult(asked.intent, shadowOf(page).resultCode, null); idle()
+        return a
+    }
+
+    @Test fun theFirstRunSetupGoesOnWhenItIsDone() {
+        val a = firstRun { p ->
+            assertNotNull("may be skipped", button(p, "Skip"))
+            type(p); tap(p, "Connect"); rested(); tap(p, "Download"); rested()
+            assertEquals("Finish is the one way on now", null, button(p, "Skip"))
+            tap(p, "Finish")
+        }
+        assertEquals(listOf(FirstRun.Step.WELCOME, FirstRun.Step.MIC), app.settings.firstRun)
+        assertTrue("a dictation has its engine", SpeechEngines.planned(app.dev.load(), app.engine.phoneSpeechReady()).isNotEmpty())
+        // Try it: nothing about a model is left to say.
+        app.settings.firstRun = listOf(FirstRun.Step.WELCOME, FirstRun.Step.TRY)
+        val last = texts(Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get())
+        assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) })
+        a.finish()
+    }
+
+    @Test fun theFirstRunSetupGoesOnWithoutItToo() {
+        firstRun { tap(it, "Skip") }
+        assertEquals(FirstRun.Step.MIC, app.settings.firstRun.last())
+        // An organization without a setup closes the page with the same answer.
+        native.failOnce["next"] = OrgSetup.NO_SETUP to "Your organization has no setup."
+        firstRun { p -> type(p); tap(p, "Connect"); if (dialog() != null) answer(AlertDialog.BUTTON_POSITIVE); rested(); tap(p, "Close") }
+        assertEquals(FirstRun.Step.MIC, app.settings.firstRun.last())
+        // Back is back.
+        firstRun { it.finish() }
+        assertEquals(listOf(FirstRun.Step.WELCOME), app.settings.firstRun)
+    }
+
+    /** Skipped before its model was here: the last step leads back to it. */
+    @Test fun theFirstRunSetupEndsWithTheMissingModel() {
+        firstRun { p -> type(p); tap(p, "Connect"); rested(); tap(p, "Skip") }
+        app.dev.save(app.dev.load().run { copy(functions = functions + (Fn.SPEECH to Engine.DEVICE)) })
+        app.settings.firstRun = listOf(FirstRun.Step.WELCOME, FirstRun.Step.TRY)
+        val a = Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get()
+        val line = walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith(MainActivity.FINISH_ORG) }
+        line.performClick()
+        assertEquals(OrgSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
     }
 
     private fun setUpServerOnly() = app.dev.save(app.dev.load().copy(host = address, port = 443, token = TOKEN))

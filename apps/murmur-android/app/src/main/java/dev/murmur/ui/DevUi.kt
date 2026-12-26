@@ -203,6 +203,13 @@ internal class DevUi(val activity: Activity) {
         isAccessibilityHeading = true
     }.also(::addView)
 
+    /** TalkBack starts at this [heading], and reads the [top] bar's button after it. */
+    fun startAt(heading: View, top: TopBar?) {
+        heading.id = View.generateViewId()
+        top?.nav?.accessibilityTraversalAfter = heading.id
+        heading.post { heading.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
+    }
+
     /**
      * Grey explanatory text. Full column width (a wrap-content TextView can measure its widest
      * line a few px short and clip the last glyph at the end edge), with 4 dp inner padding.
@@ -721,9 +728,9 @@ internal class DevUi(val activity: Activity) {
 
     // ---- actions + results ----
 
-    enum class Style { PRIMARY, TONAL, DANGER }
+    enum class Style { PRIMARY, TONAL, DANGER, QUIET }
 
-    /** Full-width page action ("Test connection"): PRIMARY filled dark, TONAL / DANGER outlined. Put a [result] right after it. */
+    /** Full-width page action ("Test connection"): PRIMARY filled dark, TONAL / DANGER outlined, QUIET text alone. Put a [result] right after it. */
     fun LinearLayout.action(text: String, style: Style = Style.TONAL, onClick: () -> Unit): Button {
         val b = baseButton(text).apply {
             textSize = TypeScale.BUTTON
@@ -732,6 +739,7 @@ internal class DevUi(val activity: Activity) {
                 Style.PRIMARY -> { setTextColor(t.onButton); background = ripple(rounded(t.button, 10), 10) }
                 Style.TONAL -> { setTextColor(p.text); background = ripple(outlined(p.surface, 10), 10) }
                 Style.DANGER -> { setTextColor(p.danger); background = ripple(outlined(p.surface, 10), 10) }
+                Style.QUIET -> { setTextColor(p.muted); background = ripple(null, 10) }
             }
             setOnClickListener { onClick() }
         }

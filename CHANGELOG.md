@@ -19,7 +19,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Added
 
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
-- Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
+- Android: a fresh install opens a short setup. Pick this phone only, your organization or a backup, allow what dictation needs one page at a time (with the way out when Android blocks Accessibility), and try it. Every step can be skipped, and "Set up later" goes to Home. An update never shows it.
+- Android: "Set up with my organization" in the first setup and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
 - Android: without a Murmur server, download a speech model on the phone (Settings › Engines › This phone › Choose a model): English, Hebrew and many languages, each with its size, one of them recommended. It asks first on mobile data, goes on after a break, and the model is in use once it is checked.
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
@@ -47,8 +48,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
-- Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
 - Android: with a Hebrew speech model as the only one, Automatic dictates in Hebrew whatever the keyboard. Before, it said no speech model was there unless the keyboard was Hebrew.
+- Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
 - Windows, Meetings: a summary no longer shows up twice, or with a task called "assistant", when a small AI model starts its answer over.
 - Windows, Meetings: with a larger AI model on a Murmur server, a long meeting's notes are shortened as often as needed, instead of failing as "the meeting is too long" after three rounds.
 - Plugins: importing a file over a plugin that is on now switches it off, unless only its icon, shortcut or layout changed. One that starts after meetings always goes off, and no longer stays an after-meeting plugin when the file's copy isn't one.
