@@ -52,6 +52,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 mod admin_page;
 mod apps_page;
+mod backup_page;
 mod bar;
 mod cloud_page;
 mod dev_page;
@@ -106,6 +107,7 @@ mod updates_page {
 mod webviews;
 use admin_page::*;
 use apps_page::*;
+use backup_page::*;
 use bar::*;
 use cloud_page::*;
 use dev_page::*;
@@ -569,11 +571,16 @@ pub fn run() {
     let instance = crate::single_instance::win::claim_or_exit();
     let appdata = std::env::var("APPDATA").ok();
     let path = Prefs::default_path(appdata.as_deref());
+    // D240: a restore that waits, before anything opens a store.
+    let restored = match crate::backup::apply(&notes::app_dir(appdata.as_deref())) {
+        Ok(r) => r,
+        Err(e) => return say_half_restored(&e),
+    };
     let (mut prefs, outcome) = Prefs::load(&path);
     if let LoadOutcome::Corrupt(bak) = &outcome {
         eprintln!("[prefs] corrupt prefs moved to {}", bak.display());
     }
-    let open_window = prefs.opens_window_at_start();
+    let open_window = prefs.opens_window_at_start() || restored.is_some();
     let creds = credentials::system_store();
     let usage_path = crate::cloud::usage_path(appdata.as_deref());
     // D28, once: a D18 provider list becomes the single OpenRouter config,
@@ -596,6 +603,10 @@ pub fn run() {
         if let Err(e) = prefs.save(&path) {
             eprintln!("[cloud] could not save the migrated settings: {e}");
         }
+    }
+    if restored.as_ref().is_some_and(|r| r.ok) {
+        // The restored setting may be off where the entry is there.
+        let _ = autostart::set(prefs.launch_at_login);
     }
     autostart::refresh(prefs.launch_at_login);
     let prefs = Arc::new(RwLock::new(prefs));
@@ -712,6 +723,7 @@ pub fn run() {
             local_api: OnceLock::new(),
             paint: Arc::new(crate::overlay::PaintWatch::default()),
         })
+        .manage(Restore::new(restored))
         .invoke_handler(tauri::generate_handler![
             get_prefs,
             keyboard_language,
@@ -831,6 +843,10 @@ pub fn run() {
             debug_log_set,
             debug_log_clear,
             debug_log_open_folder,
+            backup_save,
+            backup_open,
+            backup_restore,
+            backup_outcome,
             meeting_state,
             meeting_toggle,
             meeting_list,
