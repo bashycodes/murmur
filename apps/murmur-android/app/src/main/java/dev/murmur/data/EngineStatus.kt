@@ -1,5 +1,7 @@
 package dev.murmur.data
 
+import dev.murmur.core.Lockout
+
 /**
  * Settings → Engines (ui/EnginesActivity): each engine card's status badge, as on Windows. A
  * connection engine is "Not set up" until its address or key is saved, then "Not tested" until a
@@ -21,6 +23,22 @@ object EngineStatus {
         else -> Badge.ERROR
     }
 
+    /** [e]'s address or key is saved (This phone: [phone]). */
+    fun setUp(d: DevSettings, e: Functions.Engine, openRouterKey: Boolean): Boolean = when (e) {
+        Functions.Engine.SERVER -> d.serverConfigured
+        Functions.Engine.OWN_AI -> LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null
+        Functions.Engine.OPENROUTER -> openRouterKey
+        Functions.Engine.DEVICE, Functions.Engine.OFF -> false
+    }
+
+    /** A failed check's [error] code in a word or two, where the cause has no room; the engine's page names it. */
+    fun short(error: String): String = when (error) {
+        Lockout.CODE -> "locked out"
+        "auth_failed" -> "key rejected"
+        "connect_failed", "timeout" -> "not reachable"
+        else -> "error"
+    }
+
     /** This phone: ready once it has a speech model to dictate with. */
     fun phone(speechReady: Boolean): Badge = if (speechReady) Badge.READY else Badge.NOT_SET_UP
 
@@ -34,22 +52,22 @@ object EngineStatus {
      * other settings, or new settings saved since, leaves the engine "Not tested".
      */
     class Tests {
-        private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val atMs: Long)
+        private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val error: String?, val atMs: Long)
         private val last = HashMap<String, Entry>()
         private val running = HashSet<String>()
 
         /**
          * [atMs]: when the check started. Kept only while [current] (the saved setup now) is still
          * [setup], and never over a result of a check that started later (D207: a slow quiet check
-         * cannot undo a newer Test).
+         * cannot undo a newer Test). [error]: a failure's code, for [short].
          */
         @Synchronized fun record(
-            engine: String, setup: String, ok: Boolean, cause: String? = null,
+            engine: String, setup: String, ok: Boolean, cause: String? = null, error: String? = null,
             atMs: Long = System.currentTimeMillis(), current: (() -> String)? = null,
         ) {
             if (current != null && current() != setup) return
             if ((last[engine]?.atMs ?: Long.MIN_VALUE) > atMs) return
-            last[engine] = Entry(setup, ok, cause, atMs)
+            last[engine] = Entry(setup, ok, cause, error, atMs)
         }
 
         /** No result for [setup] younger than [maxAgeMs]: a quiet check would ask again. */
@@ -74,6 +92,10 @@ object EngineStatus {
         @Synchronized fun result(engine: String, setup: String): Boolean? = last[engine]?.takeIf { it.setup == setup }?.ok
 
         @Synchronized fun cause(engine: String, setup: String): String? = last[engine]?.takeIf { it.setup == setup && !it.ok }?.cause
+
+        /** The code of [setup]'s last check when that failed ("" = none given); null also once it is [stale]: it may work again. */
+        @Synchronized fun error(engine: String, setup: String, nowMs: Long): String? =
+            last[engine]?.takeIf { !it.ok && !stale(engine, setup, nowMs) }?.let { it.error.orEmpty() }
     }
 
     /** D207: a quiet check's result is reused this long, so reopening Engines does not ask again. */

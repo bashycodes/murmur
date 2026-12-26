@@ -41,6 +41,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
 
+### Changed
+
+- Android: the Engines row in Settings is one short line: the names of the engines you set up, or what is wrong with one you use, such as "Murmur server: not reachable".
+
 ### Fixed
 
 - Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.

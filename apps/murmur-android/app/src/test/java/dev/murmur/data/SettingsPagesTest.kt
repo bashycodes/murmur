@@ -2,11 +2,17 @@ package dev.murmur.data
 
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.CleanupLevel
-import dev.murmur.core.HealthReport
-import dev.murmur.core.Rtt
+import dev.murmur.core.Lockout
 import dev.murmur.core.RouterJson
 import dev.murmur.core.ServerModelName
 import dev.murmur.core.ServerModelNames
+import dev.murmur.data.Functions.Engine.DEVICE
+import dev.murmur.data.Functions.Engine.OPENROUTER
+import dev.murmur.data.Functions.Engine.OWN_AI
+import dev.murmur.data.Functions.Engine.SERVER
+import dev.murmur.data.Functions.Fn.CLEANUP
+import dev.murmur.data.Functions.Fn.READ_ALOUD
+import dev.murmur.data.Functions.Fn.SPEECH
 import dev.murmur.data.SettingsPages.Page
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,19 +175,60 @@ class SettingsPagesTest {
         assertEquals(true, SpeechEngines.phoneReady(Settings(), LoadSet.Both, none))
     }
 
-    @Test fun serverRowFromTheLastHealthProbe() {
-        val ok = HealthReport(ok = true, rttMs = Rtt(30, 41, 60))
-        assertEquals("Connected · 41 ms", SettingsSummary.server(dev, ok))
-        assertEquals("Not reachable", SettingsSummary.server(dev, HealthReport(ok = false, error = "connect_failed")))
-        assertEquals("Checking…", SettingsSummary.server(dev, null, checking = true))
-        assertEquals("Not checked yet", SettingsSummary.server(dev, null))
-        assertEquals("Not set up", SettingsSummary.server(DevSettings.defaults(), ok))
-        assertEquals("Off · 100.64.0.10", SettingsSummary.server(dev.copy(allowServer = false), ok))
-        // A1: the Engines row says what uses the server, never "Off" beside a function that uses it.
-        val readAloud = dev.copy(allowServer = false, functions = mapOf(Functions.Fn.READ_ALOUD to Functions.Engine.SERVER))
-        assertEquals("Used by Read aloud · Connected · 41 ms", SettingsSummary.serverUse(readAloud, ok))
-        assertEquals("Not used · Not checked yet", SettingsSummary.serverUse(dev, null))
-        assertEquals("Not set up", SettingsSummary.serverUse(DevSettings.defaults(), ok))
+    private fun on(vararg m: Pair<Functions.Fn, Functions.Engine>) = dev.copy(functions = m.toMap())
+
+    /** [d] with an AI server set up, its address the consent (D121). */
+    private fun withAi(d: DevSettings) = CloudPage.withCustom(d) { CustomCleanupSettings("http://10.0.0.5:4000/v1", "example-chat").withConsent(1) }
+
+    @Test fun enginesRowNamesTheSetUpEngines() {
+        FakeCustomAddress.install()
+        val key = Functions.Setup(openRouterKey = true)
+        assertEquals("This phone", SettingsSummary.engines(DevSettings.defaults(), Functions.Setup()))
+        assertEquals("OpenRouter", SettingsSummary.engines(DevSettings.defaults(), key))
+        assertEquals("Murmur server", SettingsSummary.engines(dev, Functions.Setup()))
+        // Not checked, used or not: only the names.
+        assertEquals("Murmur server · OpenRouter", SettingsSummary.engines(dev, key))
+        assertEquals("Murmur server · OpenRouter", SettingsSummary.engines(on(READ_ALOUD to SERVER, CLEANUP to OPENROUTER), key))
+        assertEquals("Murmur server · AI server · OpenRouter", SettingsSummary.engines(withAi(dev), key))
+    }
+
+    @Test fun enginesRowSaysOnlyWhatIsWrongWithAnEngineInUse() {
+        FakeCustomAddress.install()
+        val key = Functions.Setup(openRouterKey = true)
+        val used = on(READ_ALOUD to SERVER, CLEANUP to OPENROUTER)
+        fun row(d: DevSettings, setup: Functions.Setup, vararg errors: Pair<Functions.Engine, String>) = SettingsSummary.engines(d, setup, errors.toMap())
+
+        // The Murmur server.
+        assertEquals("Murmur server: not reachable", row(used, key, SERVER to "connect_failed"))
+        assertEquals("Murmur server: not reachable", row(used, key, SERVER to "timeout"))
+        assertEquals("Murmur server: locked out", row(used, key, SERVER to Lockout.CODE))
+        assertEquals("Murmur server: key rejected", row(used, key, SERVER to "auth_failed"))
+        assertEquals("Murmur server: error", row(used, key, SERVER to "cert_untrusted"))
+        assertEquals("Read aloud needs a key", "Murmur server: no key", row(used.copy(token = ""), key))
+        val speech = on(SPEECH to SERVER).copy(token = "")
+        assertEquals("speech needs one only if the server says so", "Murmur server · OpenRouter", row(speech, key))
+        assertEquals("Murmur server: no key", row(speech, key, SERVER to "auth_failed"))
+        assertEquals("Murmur server: not set up", row(used.copy(host = "", token = ""), key))
+
+        // OpenRouter.
+        assertEquals("OpenRouter: no key", row(used, Functions.Setup()))
+        assertEquals("OpenRouter: key rejected", row(used, key, OPENROUTER to "auth_failed"))
+        assertEquals("OpenRouter: not reachable", row(used, key, OPENROUTER to "connect_failed"))
+
+        // The AI server: its key is optional, and only for its own address (D228).
+        val ai = withAi(on(CLEANUP to OWN_AI))
+        assertEquals("Murmur server · AI server", row(ai, Functions.Setup()))
+        assertEquals("AI server: not reachable", row(ai, Functions.Setup(), OWN_AI to "connect_failed"))
+        assertEquals("AI server: no key", row(ai, Functions.Setup(), OWN_AI to "auth_failed"))
+        assertEquals("AI server: no key", row(CloudPage.withCustom(ai) { copy(consentAtMs = 0) }, Functions.Setup(ownAiKey = true)))
+        assertEquals("AI server: key rejected", row(ai, Functions.Setup(ownAiKey = true), OWN_AI to "auth_failed"))
+        assertEquals("AI server: not set up", row(CloudPage.withCustom(ai) { copy(model = "") }, Functions.Setup()))
+        assertEquals("AI server: error", row(ai, Functions.Setup(), OWN_AI to ""))
+
+        // Two problems: the first, in the Engines page's order.
+        assertEquals("Murmur server: not reachable", row(used, Functions.Setup(), SERVER to "connect_failed"))
+        // No function uses it: its problem isn't one.
+        assertEquals("Murmur server · OpenRouter", row(on(SPEECH to DEVICE), key, SERVER to "connect_failed", OPENROUTER to "auth_failed"))
     }
 
     /**
@@ -194,9 +241,6 @@ class SettingsPagesTest {
         val older = newer.copy(models = ServerModelNames())
         val models = newer.serverModelNames()
         val speech = "parakeet-unified-en-0.6b-int8 · Hebrew: Hebrew (zipformer)"
-        assertEquals("Connected · 4 ms · $speech", SettingsSummary.serverEngine(dev, newer))
-        assertEquals("Connected · 4 ms", SettingsSummary.serverEngine(dev, older))
-        assertEquals("Not reachable", SettingsSummary.serverEngine(dev, newer.copy(ok = false)))
         val onServer = dev.copy(functions = mapOf(Functions.Fn.SPEECH to Functions.Engine.SERVER, Functions.Fn.CLEANUP to Functions.Engine.SERVER))
         assertEquals("Murmur server · $speech", FunctionStatus.text(Functions.Fn.SPEECH, onServer, models))
         assertEquals("Murmur server", FunctionStatus.text(Functions.Fn.SPEECH, onServer, older.serverModelNames()))
@@ -213,20 +257,13 @@ class SettingsPagesTest {
         assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", ShellPages.cleanupLine(onServer, models).text)
     }
 
-    @Test fun cloudRowNamesTheProviderKeyAndThisMonthsCost() {
-        FakeCustomAddress.install()
-        val d = DevSettings.defaults()
+    @Test fun openRouterLineSaysTheKeyAndThisMonthsCost() {
         val u = CloudUsage("2026-10", listOf(CloudUsage.ProviderUsage("openrouter", costUsd = 0.30), CloudUsage.ProviderUsage("openrouter", costUsd = 0.12, purpose = CloudUsage.PURPOSE_CLEANUP)))
-        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.cloud(d, true, u))
-        assertEquals("OpenRouter · no key · \$0 this month", SettingsSummary.cloud(d, false, CloudUsage()))
-        // D52: the proxy's spend is not OpenRouter's.
+        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.openRouter(true, u))
+        assertEquals("OpenRouter · no key · \$0 this month", SettingsSummary.openRouter(false, CloudUsage()))
+        // D52: the AI server's spend is not OpenRouter's.
         val custom = u.copy(providers = u.providers + CloudUsage.ProviderUsage(LiteLLM.ID, requests = 4, costUsd = 3.0, purpose = CloudUsage.PURPOSE_CLEANUP))
-        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.cloud(d, true, custom))
-        // D78: LiteLLM is named with its host and the cost it reported (never OpenRouter's).
-        val ll = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000/v1", "gpt-4o-mini")))
-        assertEquals("AI server · 10.0.0.5 · \$3.00 this month", SettingsSummary.cloud(ll, false, custom))
-        assertEquals("AI server · 10.0.0.5", SettingsSummary.cloud(ll, true, u))
-        assertEquals("AI server · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
+        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.openRouter(true, custom))
     }
 
     @Test fun cloudSpeechRowStaysWithTheAiServerForCleanup() {
