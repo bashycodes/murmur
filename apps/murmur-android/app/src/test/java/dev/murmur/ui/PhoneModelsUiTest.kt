@@ -71,11 +71,17 @@ class PhoneModelsUiTest {
         /** Runs once, when [upTo] of the file is here; what it returns ends the download. */
         @Volatile var then: (() -> LibraryFailure?)? = null
         @Volatile var upTo = 0.5
+        /** Runs when a file has its name. */
+        @Volatile var done: () -> Unit = {}
+        /** A file here that has the right size and isn't the model's. */
+        @Volatile var wrong: File? = null
 
         override fun list(): ListResult = error("the list needs no network")
 
         override fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure? {
-            if (dest.length() == file.size) { onProgress(file.size); return null }
+            if (dest.length() == file.size && dest != wrong) { onProgress(file.size); return null }
+            onProgress(part.length())
+            if (cancelled()) return LibraryFailure("cancelled", "cancelled")
             asked += file.name to part.length()
             first(); first = {}
             fun reach(n: Long) { RandomAccessFile(part, "rw").use { it.setLength(n) }; onProgress(n) }
@@ -86,6 +92,8 @@ class PhoneModelsUiTest {
             if (cancelled()) return LibraryFailure("cancelled", "cancelled")
             reach(file.size)
             check(part.renameTo(dest))
+            if (dest == wrong) wrong = null
+            done()
             return null
         }
     }
@@ -277,6 +285,76 @@ class PhoneModelsUiTest {
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
     }
 
+    private val parakeet get() = File(app.engine.parakeetDir(), "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
+
+    /** Two models of several files; the second is in use. */
+    private fun twoParakeets(): Activity {
+        val a = open(Screen.PARAKEET)
+        tap(a, "Download 661 MB, Parakeet TDT 0.6B"); ended()
+        tap(a, "Download 663 MB, Parakeet unified 0.6B"); ended()
+        mobileData(app, true)
+        hub.asked.clear()
+        return a
+    }
+
+    @Test fun useNeedsNoNetwork() {
+        val a = twoParakeets()
+        tap(a, "Use, Parakeet TDT 0.6B"); ended()
+        assertNull(dialog())
+        assertEquals(parakeet.absolutePath, app.settings.parakeetPath)
+        assertEquals(0, hub.asked.size)
+    }
+
+    /** Its size counted as here when the button was tapped, so nobody agreed to fetch it. */
+    @Test fun aWrongFileThatIsHereIsNotFetchedWithoutAsking() {
+        val a = twoParakeets()
+        hub.wrong = File(parakeet, "encoder.int8.onnx")
+        tap(a, "Use, Parakeet TDT 0.6B"); ended()
+        assertEquals(0, hub.asked.size)
+        shows(a, "The downloaded file was wrong, so it was deleted. Try again.")
+        tap(a, "Resume 652 MB, Parakeet TDT 0.6B")
+        assertEquals("Download 652 MB?", shadowOf(dialog()).title.toString())
+        answer(AlertDialog.BUTTON_POSITIVE); ended()
+        assertEquals(listOf("encoder.int8.onnx"), hub.asked.map { it.first })
+        assertEquals(parakeet.absolutePath, app.settings.parakeetPath)
+    }
+
+    /** A yes to 7 MB is not a yes to a wrong file beside them. */
+    @Test fun aYesIsForTheSizeThatWasShown() {
+        twoParakeets()
+        hub.wrong = File(parakeet, "encoder.int8.onnx")
+        File(parakeet, "decoder.int8.onnx").delete()
+        // The first page is closed.
+        ServerDownloads.listeners.clear()
+        val b = open(Screen.PARAKEET)
+        tap(b, "Resume 7 MB, Parakeet TDT 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
+        assertFalse("${hub.asked}", hub.asked.any { it.first == "encoder.int8.onnx" })
+        shows(b, "The downloaded file was wrong, so it was deleted. Try again.")
+    }
+
+    private fun setServer() = app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
+
+    /** Set by hand, by an organization's setup or by a backup: nothing more comes from Hugging Face. */
+    @Test fun aServerThatIsSetMeanwhileStopsIt() {
+        hub.then = { setServer(); null }
+        val a = open(Screen.WHISPER)
+        tap(a, "Download 59 MB, Whisper base English"); ended()
+        assertFalse(baseEn.exists())
+        assertEquals("what arrived is kept", BASE_EN / 2, basePart.length())
+        assertNull(app.settings.modelPath)
+        shows(a, "Download stopped: this phone uses your Murmur server now.")
+        shows(a, "FROM THE MURMUR SERVER")
+    }
+
+    @Test fun aServerThatIsSetAsItEndsKeepsTheModelInUse() {
+        app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.PARAKEET))
+        hub.done = ::setServer
+        tap(open(Screen.WHISPER), "Download 59 MB, Whisper base English"); ended()
+        assertTrue(baseEn.exists())
+        assertNull(app.settings.modelPath)
+        assertEquals(AsrEngine.PARAKEET, app.settings.load().asrEngine)
+    }
+
     /** A document's name and size, as a file manager gives them. */
     class Documents : ContentProvider() {
         override fun onCreate() = true
@@ -305,6 +383,22 @@ class PhoneModelsUiTest {
         assertEquals("the download's own", BASE_EN / 2, part)
         assertEquals(2_000_004L, imported)
         assertEquals("the checked file is the last one", BASE_EN, baseEn.length())
+    }
+
+    @Test fun aCancelAsTheLastFileCompletesLeavesAWholeModel() {
+        fun cancel() { ServerDownloads.job!!.cancel.set(true) }
+        val m = PhoneModels.recommended(app, "he")!!
+        val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
+        hub.done = { if (plan.installed) cancel() }
+        val a = open(Screen.HEBREW)
+        tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
+        assertTrue(plan.installed)
+        assertEquals(plan.target.absolutePath, app.settings.hebrewModelPath)
+        // And while a model that is here is only checked.
+        app.settings.hebrewModelPath = null
+        val b = open(Screen.HEBREW)
+        tap(b, "Use, Zipformer Hebrew"); ServerDownloads.job?.cancel?.set(true); ended()
+        assertTrue(plan.installed)
     }
 
     @Test fun itGoesOnAfterABreakAndAfterARestartOfTheApp() {
@@ -410,7 +504,7 @@ class PhoneModelsUiTest {
         hub.then = { go.await(); LibraryFailure("network", "connection reset") }
         tap(a, "Download 59 MB, Whisper base English")
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
-        shot(a, "2-downloading")
+        shot(open(Screen.WHISPER), "2-downloading")
         go.countDown(); ended()
         shows(a, "Download stopped")
         shot(a, "3-stopped")

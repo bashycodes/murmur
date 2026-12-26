@@ -166,7 +166,8 @@ hosts and only encrypted. Like any web server, Hugging Face sees the device's
 IP address and which file it asks for. The Android app sends it nothing else:
 no key, no app name, no version.
 
-With a Murmur server set, the Android app gets models from that server only.
+With a Murmur server set, the Android app gets models from that server only. A
+download from Hugging Face that is running when one is set stops.
 
 ## Leak scan
 

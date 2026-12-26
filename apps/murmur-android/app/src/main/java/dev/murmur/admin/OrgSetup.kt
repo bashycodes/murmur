@@ -309,6 +309,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     /** True: a download goes on and ends in [ended]. */
     private fun model(): Boolean {
+        ServerDownloads.awaitOwn(app)
         offer?.let { return download(it) }
         val r = ask("model", "server" to server(), "state" to state)
         if (!r.has("models")) { finish(); return false }

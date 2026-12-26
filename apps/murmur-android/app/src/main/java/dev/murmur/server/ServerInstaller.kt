@@ -15,22 +15,32 @@ import org.json.JSONObject
 class ServerInstaller(private val transport: LibraryTransport) {
     sealed interface Outcome {
         data class Done(val plan: Plan) : Outcome
-        /** [resumable]: a `.part` was kept, so another try continues where this one stopped. */
+        /** [resumable]: something was kept ([Plan.started]), so another try continues where this one stopped. */
         data class Failed(val failure: LibraryFailure, val resumable: Boolean) : Outcome
         data object Cancelled : Outcome
     }
 
-    /** [onProgress] gets (bytes on disk for the whole model, total bytes). */
-    fun install(model: LibraryModel, plan: Plan, onProgress: (Long, Long) -> Unit, cancelled: () -> Boolean): Outcome {
+    /**
+     * [onProgress] gets (bytes on disk for the whole model, total bytes). [refuse] is asked before bytes of a
+     * file are fetched and while they are: why they may not be, or null.
+     */
+    fun install(
+        model: LibraryModel, plan: Plan, onProgress: (Long, Long) -> Unit, cancelled: () -> Boolean,
+        refuse: (Fetch) -> LibraryFailure? = { null },
+    ): Outcome {
         val total = plan.bytes
         var before = 0L
         for (f in plan.fetches) {
             if (cancelled()) return Outcome.Cancelled
             f.dest.parentFile?.mkdirs()
-            val failure = transport.download(f.modelId ?: model.id, f.file, f.dest, f.part, { n -> onProgress(before + n, total) }, cancelled)
+            var refused: LibraryFailure? = null
+            val failure = transport.download(f.modelId ?: model.id, f.file, f.dest, f.part, { n ->
+                if (n < f.file.size && refused == null) refused = refuse(f)
+                onProgress(before + n, total)
+            }, { refused != null || cancelled() })
             if (failure != null) {
-                if (failure.kind == "cancelled") return Outcome.Cancelled
-                return Outcome.Failed(failure, resumable = failure.kind == "network" && f.part.isFile)
+                val why = if (failure.kind == "cancelled") refused.takeUnless { cancelled() } ?: return Outcome.Cancelled else failure
+                return Outcome.Failed(why, resumable = why.kind == "network" && plan.started)
             }
             before += f.file.size
             onProgress(before, total)

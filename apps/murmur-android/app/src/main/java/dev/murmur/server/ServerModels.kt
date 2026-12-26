@@ -30,7 +30,8 @@ internal object ServerModels {
  * the app's own list is in use at once, with or without a screen (D238).
  */
 internal object ServerDownloads {
-    class Job(val modelId: String, val title: String, val screen: ModelPages.Screen) {
+    /** [own]: a model of the app's own list, from Hugging Face. */
+    class Job(val modelId: String, val title: String, val screen: ModelPages.Screen, val own: Boolean) {
         val cancel = AtomicBoolean(false)
         @Volatile var done = 0L
         @Volatile var total = 0L
@@ -61,9 +62,13 @@ internal object ServerDownloads {
         return if (dir.usableSpace < left + 100_000_000) ServerModelPages.noSpace(left, dir.usableSpace) else null
     }
 
+    /** A download from Hugging Face stops once a server is set: waits for that. Not on the main thread. */
+    fun awaitOwn(app: MurmurApp) { while (job?.own == true && app.dev.hasServer()) Thread.sleep(50) }
+
     /**
-     * [serverJson]: null = a model of the app's own list ([PhoneModels]). [meteredToo] false: it stops
-     * when the network becomes a metered one, and what arrived is kept.
+     * [serverJson]: null = a model of the app's own list ([PhoneModels]). It fetches only what [plan] lacks
+     * now, whose size the tap showed, and stops when a server is set, which has the phone's models then.
+     * [meteredToo] false: it stops when the network becomes a metered one. What arrived is kept.
      * [onEnd]: whoever started it takes the result there, on the download's thread, and there is no [last].
      */
     @Synchronized
@@ -73,33 +78,34 @@ internal object ServerDownloads {
     ): Boolean {
         if (job != null) return false
         val own = serverJson == null
-        val j = Job(model.id, model.title, screen).apply { done = plan.bytesOnDisk; total = plan.bytes }
+        val j = Job(model.id, model.title, screen, own).apply { done = plan.bytesOnDisk; total = plan.bytes }
+        val here = if (own) plan.fetches.filter { it.dest.length() == it.file.size } else emptyList()
+        fun refuse(f: Fetch): LibraryFailure? = when {
+            f in here -> { f.dest.delete(); LibraryFailure("mismatch", "${f.file.name} here is not the expected file") }
+            !meteredToo && metered(app) -> LibraryFailure("network", "this is mobile data now")
+            else -> null
+        }
         job = j
         last = null
         notifyMain()
         thread(name = "server-model-download") {
             var lastShown = 0L
-            var paused = false
-            var outcome = ServerInstaller(transport(serverJson)).install(model, plan, { done, total ->
+            val outcome = ServerInstaller(transport(serverJson)).install(model, plan, { done, total ->
                 j.done = done; j.total = total
                 val now = System.currentTimeMillis()
                 if (now - lastShown >= 500) {
                     lastShown = now
                     notifyMain()
-                    if (!meteredToo && done < total && metered(app)) paused = true
                 }
-            }, { j.cancel.get() || paused })
-            if (outcome == ServerInstaller.Outcome.Cancelled) {
-                if (j.cancel.get()) plan.fetches.forEach { it.part.delete() }
-                else outcome = ServerInstaller.Outcome.Failed(LibraryFailure("network", "this is mobile data now"), resumable = true)
-            }
+            }, { j.cancel.get() || own && app.dev.hasServer() }, ::refuse)
+            if (outcome == ServerInstaller.Outcome.Cancelled && j.cancel.get()) plan.fetches.forEach { it.part.delete() }
             if (outcome is ServerInstaller.Outcome.Failed) app.debugLog.event("model_download", "${model.id}: ${outcome.failure.kind}: ${outcome.failure.message}")
             if (onEnd == null) last = when (outcome) {
                 is ServerInstaller.Outcome.Done -> Last(screen, model.id, "${model.title} is ready.", Tone.OK, plan.target.takeUnless { own })
-                ServerInstaller.Outcome.Cancelled -> Last(screen, model.id, "Download cancelled; nothing of the unfinished file was kept.", Tone.NEUTRAL, null)
+                ServerInstaller.Outcome.Cancelled -> Last(screen, model.id, if (j.cancel.get()) "Download cancelled; nothing of the unfinished file was kept." else "Download stopped: this phone uses your Murmur server now.", Tone.NEUTRAL, null)
                 is ServerInstaller.Outcome.Failed -> Last(screen, model.id, if (own) ServerModelPages.ownFailed(outcome.failure, outcome.resumable) else ServerModelPages.failed(outcome.failure, outcome.resumable), Tone.BAD, null)
             }
-            if (own && outcome is ServerInstaller.Outcome.Done) main.post { app.engine.dictateWith(plan.slot, plan.target) }
+            if (own && outcome is ServerInstaller.Outcome.Done) main.post { if (!app.dev.hasServer()) app.engine.dictateWith(plan.slot, plan.target) }
             job = null
             onEnd?.invoke(outcome)
             notifyMain()
