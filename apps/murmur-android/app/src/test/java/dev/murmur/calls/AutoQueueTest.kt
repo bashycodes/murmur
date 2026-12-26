@@ -73,6 +73,23 @@ class AutoQueueTest {
         assertEquals(1, idx.queries)
     }
 
+    /** D245: Send to Samsung takes the file off the index for a moment, so it comes back as a new entry. */
+    @Test fun aRecordingSentToSamsungIsNotANewCall() {
+        val q = queue(); q.enable()
+        idx.add("a.m4a"); idx.add("b.m4a")
+        q.scan()
+        val a = q.next("en")!!
+        q.finished(a.autoId!!, CallJobState.Done("t1", a.name), null)
+        q.sentToSamsung("a.m4a"); idx.add("a.m4a")
+        assertEquals(0, queue().scan()) // also after a restart
+        // One still waiting under its old id is not started on a file that has moved.
+        q.sentToSamsung("b.m4a"); idx.add("b.m4a")
+        assertEquals(0, q.scan())
+        assertNull(q.next("en"))
+        idx.add("c.m4a")
+        assertEquals(1, q.scan())
+    }
+
     @Test fun doneIsNeverRedoneAndOldestGoesFirst() {
         val q = queue(); q.enable()
         val a = idx.add("a.m4a"); val b = idx.add("b.m4a")
