@@ -163,7 +163,8 @@ timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 
 # The device's own speech model: this server's library or a folder on the PC,
 # not both. With "he" in languages, a Hebrew model comes from the same place by
-# itself (below).
+# itself (below): for ["en", "he"] the library needs an English model, a Hebrew
+# one such as zipformer-he-int8, and whisper-tiny-lid, which tells them apart.
 [speech_model_source]
 library = "parakeet-tdt-0.6b-v2-int8"   # an id from `murmur-server library list`
 # folder = 'C:\Models\parakeet'          # single quotes; a \\server\share works too
@@ -204,10 +205,13 @@ editor replaces it.
   itself.
   * Hebrew is on the device unless `hebrew_speech` (Android) or `speech`
     (Windows) says another engine. `languages = []` gets none.
-  * Keep `whisper-tiny-lid` in the library too: with several languages the
-    device tells Hebrew apart with it.
+  * With several languages the library needs `whisper-tiny-lid` too. It comes in
+    the same step. Without it a PC takes everything for the main model's
+    language until the person picks one, and a phone follows its keyboard; the
+    apps say so at the end.
   * `check-config` and the log warn when Hebrew is to run on the device and the
-    library has no Hebrew model. The other settings still work.
+    library lacks the Hebrew model or `whisper-tiny-lid`. The other settings
+    still work.
 * With a `folder`, a PC takes every speech model in it, one per kind: put the
   Hebrew model (and the language detection one) next to the main one.
 * The name and the folder can't hold invisible characters (direction marks,
@@ -249,8 +253,8 @@ Engines → Murmur server → *Organization*.
   `http://`.
 * The app shows a `folder`'s name and opens it only after a click. Models from
   the `library` are one question with the size of what is missing and one
-  download, checked. If one of two fails, the other one stays and *Try again*
-  gets the rest.
+  download, checked. If one fails, those before it stay and *Try again* gets
+  the rest.
 * `openrouter` as an engine still asks each person, and needs their own
   OpenRouter key.
 * An app from before this feature is set up by hand as before.
