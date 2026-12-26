@@ -84,7 +84,7 @@ internal object RetryUi {
         fun select(i: Int) {
             val v = versions[i]
             val newest = i == versions.lastIndex
-            target.text = if (newest) newestText else v.text.trim().ifEmpty { "(no speech)" }
+            target.text = if (newest) newestText else v.shown
             target.alpha = if (newest) 1f else 0.62f
             describe(target.text.toString())
             pills.forEachIndexed { j, t ->

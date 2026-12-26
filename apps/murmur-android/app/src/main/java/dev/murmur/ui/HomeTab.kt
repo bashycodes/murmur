@@ -230,7 +230,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         /** A5: the search field's hint and TalkBack label, and its clear button. */
         const val SEARCH = "Search dictations"
         const val CLEAR = "Clear search"
-        /** Tapping a "(no speech)" card. */
+        /** Tapping a card without text: "(no speech)" or a failed dictation. */
         const val NOTHING = "Nothing to copy"
     }
 

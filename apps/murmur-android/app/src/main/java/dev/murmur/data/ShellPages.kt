@@ -149,8 +149,8 @@ object ShellPages {
     fun usualRoute(rows: List<HistoryRow>): RouteKind? =
         rows.mapNotNull(::route).groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
-    /** The card's text: what was inserted (formatted), or "(no speech)". */
-    fun cardText(r: HistoryRow): String = HistoryView.text(r, raw = false).trim().ifEmpty { "(no speech)" }
+    /** The card's text: what was inserted (formatted), else [FailReason.noText]. */
+    fun cardText(r: HistoryRow): String = HistoryView.text(r, raw = false).trim()
 
     private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
     private val MONTH_DAY_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)

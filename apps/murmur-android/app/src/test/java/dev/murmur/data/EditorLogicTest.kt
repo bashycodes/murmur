@@ -219,6 +219,11 @@ class HistoryViewTest {
         assertEquals("um hello world", HistoryView.text(rows[0], raw = true))
         assertEquals("Hello world.", HistoryView.text(rows[0], raw = false))
         assertEquals("(no speech)", HistoryView.text(rows[2], raw = false))
+        // Blank is no text: the other one shows, and Copy takes it.
+        val blankFinal = row(4, "hello", "\n", CommitStatus.RAW_TRANSCRIPT)
+        assertEquals("hello", HistoryView.text(blankFinal, raw = false))
+        assertEquals("hello", HistoryPages.copyText(blankFinal))
+        assertEquals("Hi.", HistoryView.text(row(5, " ", "Hi."), raw = true))
     }
 
     @Test fun labelsAndDiff() {

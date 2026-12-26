@@ -57,9 +57,9 @@ object HistoryView {
     fun text(r: HistoryRow, raw: Boolean): String {
         // Command Mode: raw = the spoken instruction, else the AI's result (never the instruction in its place).
         if (r.isSpoken && !raw) return dev.murmur.bubble.PreviewContent.reading(r.commandOriginal.orEmpty(), READ_ALOUD)
-        if (r.isCommand) return (if (raw) r.asrText else r.finalText).ifEmpty { if (raw) "(no instruction)" else "(no result)" }
-        val t = if (raw) r.asrText.ifEmpty { r.finalText } else r.finalText.ifEmpty { r.asrText }
-        return t.ifEmpty { "(no speech)" }
+        if (r.isCommand) return (if (raw) r.asrText else r.finalText).ifBlank { if (raw) "(no instruction)" else "(no result)" }
+        val t = if (raw) r.asrText.ifBlank { r.finalText } else r.finalText.ifBlank { r.asrText }
+        return t.ifBlank { FailReason.noText(r.status, r.fallbackReason) }
     }
 
     /** A spoken command's label and text lead. */
