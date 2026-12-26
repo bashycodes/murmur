@@ -5,7 +5,7 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/check_first_screen.py [port] [folder for the pictures]
 "Use this PC only" and "Set up with my organization" look the same and work by
 mouse and by keyboard, Back from the organization returns here (from Settings'
-own button it closes), and a build without the server engine (?remote=0) shows
+own button, or on a re-run once something was saved, it closes), and a build without the server engine (?remote=0) shows
 one choice and no gap. At the smallest window and with Windows' text at 200%,
 light and dark; writes a picture of each.
 """
@@ -144,10 +144,67 @@ def first_screen(b, scheme):
         ctx.close()
 
 
+def back_paths(b):
+    """Back from the organization's screen, by what that screen has saved."""
+    pg = b.new_page(viewport={"width": 1040, "height": 675})
+    pg.on("pageerror", lambda e: fails.append(f"page error: {e}"))
+    org_next = "[data-ob-step=org] [data-ob=next]"
+
+    def connect(stops_at):
+        pg.evaluate("c => { window.__orgFail = { [c]: { code: 'connect_failed', text: 'No answer.' } }; }", stops_at)
+        pg.click(ORG)
+        pg.fill("#ob_org_address", "https://murmur.example.com")
+        pg.fill("#ob_org_key", "sk-synthetic")
+        pg.click(org_next)
+        if pg.is_visible("#ob_org_dlg_ok"):
+            pg.click("#ob_org_dlg_ok")
+        pg.wait_for_function("s => document.querySelector(s).textContent === 'Try again'", arg=org_next)
+
+    def rerun():
+        pg.goto(f"http://127.0.0.1:{port}/settings.html")
+        pg.wait_for_timeout(400)
+        pg.evaluate("window.__goPage('settings-app')")
+        pg.click("#run_setup")
+        pg.wait_for_selector(ORG)
+
+    # First run, nothing saved: what was half entered stays.
+    pg.goto(f"http://127.0.0.1:{port}/settings.html?onboard=1")
+    pg.wait_for_selector(PC)
+    pg.click(PC)
+    pg.click("[data-ob-engine=server]")
+    pg.fill("#ob_host", "murmur.example.com")
+    back(pg)
+    connect("org_connect")
+    back(pg)
+    pg.click(PC)
+    kept = (pg.get_attribute("[data-ob-engine=server]", "aria-checked"), pg.input_value("#ob_host"))
+    check("first run, nothing saved: engine and address stay", kept == ("true", "murmur.example.com"), str(kept))
+
+    rerun()
+    connect("org_connect")
+    back(pg)
+    check("re-run, nothing saved: Back returns to the first screen", pg.is_visible(PC))
+
+    # The key was replaced: no summary may say that nothing changes. Typing again doesn't undo that.
+    rerun()
+    connect("org_apply")
+    pg.fill("#ob_org_key", "sk-another")
+    back(pg)
+    check("re-run, connection saved: Back closes setup", not pg.is_visible("#onboarding"))
+
+    # The settings were applied: "This PC" there would be compared with the old ones and not saved.
+    rerun()
+    connect("org_install_model")
+    back(pg)
+    check("re-run, settings applied: Back closes setup", not pg.is_visible("#onboarding"))
+    pg.close()
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         first_screen(b, scheme)
+    back_paths(b)
     b.close()
 
 print("FAILED: " + ", ".join(fails) if fails else "all ok")

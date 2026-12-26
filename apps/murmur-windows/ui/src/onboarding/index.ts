@@ -197,10 +197,10 @@ export const onboarding = {
         initialChoices();
         show("engine");
       },
-      back: () => {
-        if (orgFromSettings) return void finish();
-        // It may have saved a server before it stopped.
-        initialChoices();
+      back: (wrote) => {
+        // A re-run compares with the settings it opened with (D95), and they are not those anymore.
+        if (orgFromSettings || (wrote && st.rerunSnapshot)) return void finish();
+        if (wrote) initialChoices();
         show("welcome");
       },
     });

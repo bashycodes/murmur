@@ -40,8 +40,8 @@ interface Host {
   finish(): void;
   /** The numbered steps, from the engine. */
   general(): void;
-  /** Where the screen was opened from: setup's first screen, or Settings. */
-  back(): void;
+  /** `wrote`: this screen saved something since it was opened. */
+  back(wrote: boolean): void;
 }
 
 let host: Host;
@@ -55,6 +55,8 @@ let plainOk = "";
 /** The same for the AI server's address, which the server names once it knows the key. */
 let aiPlainOk = "";
 let ai: AiServer = { line: "", note: "" };
+/** Something was saved since the screen was opened; typing starts the steps over, not this. */
+let wrote = false;
 let started = 0;
 
 const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
@@ -149,6 +151,7 @@ async function run(): Promise<void> {
         ai_plain_ok: aiPlainOk,
       };
       ai = await invoke<AiServer>("org_connect", { form });
+      wrote = true;
       input("ob_org_key").value = "";
       await done();
     }
@@ -225,7 +228,7 @@ export const orgStep = {
     saved = await invoke<Saved>("org_view").catch(() => saved);
     s = { step: 0, running: false, failed: null, model: false, onboarded: !!prefsStore.get()?.onboarded };
     applied = null;
-    agreed = false;
+    agreed = wrote = false;
     plainOk = aiPlainOk = "";
     ai = { line: "", note: "" };
     input("ob_org_address").value = saved.address;
@@ -256,7 +259,7 @@ export const orgStep = {
       return;
     }
     input("ob_org_key").value = "";
-    host.back();
+    host.back(wrote);
   },
 };
 

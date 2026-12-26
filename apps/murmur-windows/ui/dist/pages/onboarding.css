@@ -424,6 +424,7 @@ body.lw-ob-open .lw-settings {
 
 /* ---- set up with my organization (D222) ---- */
 
+.lw-ob-later,
 .lw-ob-org {
   align-self: flex-start;
 }

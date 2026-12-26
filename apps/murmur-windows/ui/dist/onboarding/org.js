@@ -22,6 +22,8 @@ let plainOk = "";
 /** The same for the AI server's address, which the server names once it knows the key. */
 let aiPlainOk = "";
 let ai = { line: "", note: "" };
+/** Something was saved since the screen was opened; typing starts the steps over, not this. */
+let wrote = false;
 let started = 0;
 const input = (id) => $(id);
 function render() {
@@ -113,6 +115,7 @@ async function run() {
                 ai_plain_ok: aiPlainOk,
             };
             ai = await invoke("org_connect", { form });
+            wrote = true;
             input("ob_org_key").value = "";
             await done();
         }
@@ -192,7 +195,7 @@ export const orgStep = {
         saved = await invoke("org_view").catch(() => saved);
         s = { step: 0, running: false, failed: null, model: false, onboarded: !!prefsStore.get()?.onboarded };
         applied = null;
-        agreed = false;
+        agreed = wrote = false;
         plainOk = aiPlainOk = "";
         ai = { line: "", note: "" };
         input("ob_org_address").value = saved.address;
@@ -226,7 +229,7 @@ export const orgStep = {
             return;
         }
         input("ob_org_key").value = "";
-        host.back();
+        host.back(wrote);
     },
 };
 /** Settings › Murmur server › Organization. */

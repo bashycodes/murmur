@@ -72,7 +72,7 @@ const welcome = `
         ${choice("next", "Use this PC only", "Works offline. Downloads a speech model.")}
         ${choice("org", "Set up with my organization", "Sets the server, engines and speech model for you.", " hidden")}
       </div>
-      <button type="button" class="fl-btn fl-btn-ghost lw-ob-org" data-ob="skip">Set up later</button>
+      <button type="button" class="fl-btn fl-btn-ghost lw-ob-later" data-ob="skip">Set up later</button>
     </div>
   </section>
   <section class="lw-ob-art" aria-hidden="true">
