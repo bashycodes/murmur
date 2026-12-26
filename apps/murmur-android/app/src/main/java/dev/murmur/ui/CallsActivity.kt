@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 
 /**
  * Calls (D46): pick a call recording with the system picker, transcribe it on the phone in
- * Hebrew or English, keep the transcript. The list shows each transcript's date, length and
+ * Hebrew, English or whatever is spoken, keep the transcript. The list shows each transcript's date, length and
  * first line; one opens with the full text, Copy and Delete. The picked file is only read.
  * The job runs in [CallJobService]; this page shows its progress while open.
  * D49: "Transcribe new call recordings" (opt-in, READ_MEDIA_AUDIO) queues every recording made
@@ -90,7 +90,7 @@ class CallsActivity : Activity() {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             note("Transcribe call recordings on this phone.")
             sectionLabel("Language of the call")
-            val langs = listOf("he", "en")
+            val langs = listOf(dev.murmur.data.Settings.LANGUAGE_AUTO, "he", "en")
             val current = language()
             segmented(langs.map(CallsView::languageName), langs.indexOf(current).coerceAtLeast(0)) { i -> setLanguage(langs[i]) }
             action(CHOOSE, DevUi.Style.PRIMARY) { pick() }

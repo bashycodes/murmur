@@ -79,7 +79,7 @@ class CallsUiTest {
 
     /** The list offers the audio picker. */
     private fun assertChooser(t: List<String>) {
-        assertTrue(t.toString(), CallsActivity.CHOOSE in t && "Hebrew" in t && "English" in t)
+        assertTrue(t.toString(), CallsActivity.CHOOSE in t && "Automatic" in t && "Hebrew" in t && "English" in t)
     }
 
     @Test fun emptyListSaysWhatToDo() {
