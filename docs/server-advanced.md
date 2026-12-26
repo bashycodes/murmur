@@ -10,8 +10,7 @@ the commands as `docker exec murmur-server murmur-server …`). Design and rules
 `docs/hybrid-architecture.md` §2.6 (transport security) and §3 (server),
 `docs/protocol.md` §1.
 
-The server only listens: it makes no outbound connections, unless you turn on
-AI key sign-in (§4), which asks your AI server whether a key is good. It never
+The server only listens: it makes no outbound connections. It never
 writes audio or text to disk (unless you turn on the debug capture, §9).
 
 Running with no internet at all (server, PCs and phones on a closed
@@ -223,7 +222,7 @@ client addresses and is fine).
 ## 4. Keys (who may connect)
 
 Every person or device gets its own **key** (D38): a named secret, pasted into
-the app's Token field. Keys are managed with the CLI, on the server, and a
+the app's **Murmur key** field. Keys are managed with the CLI, on the server, and a
 running server picks changes up without a restart.
 
 ```sh
@@ -232,7 +231,6 @@ sudo murmur-server keys add laptop --admin   # admin keys can manage keys from t
 sudo murmur-server keys list                 # name, id, admin, created, last used, last connected, client, dictations, audio minutes, downloads
 sudo murmur-server keys revoke phone         # by name or id
 sudo murmur-server keys revoke owner --force # --force: even the last admin key
-sudo murmur-server keys revoke --sign-in-keys # every key made by AI key sign-in, see below
 sudo murmur-server keys import keys.csv      # keys people already have, see below
 ```
 
@@ -325,9 +323,10 @@ bob,sha256:<64 hex digits>
 * A plain key needs at least 16 characters. **A hash can't be checked for that**:
   make sure the other system's keys are long and random, because anybody who
   reaches the server may guess (§3 has the limit on wrong keys).
-* `--ai` says that these keys also work on your AI server. Apps can read it as
-  `ai_key` in `GET /v1/whoami`. The last import counts: without `--ai` the mark
-  goes away.
+* `--ai` says that these keys also work on your AI server. *Set up with my
+  organization* then sets that up with the same key; without it the app never
+  sends the key there (D237). Apps read it as `ai_key` in `GET /v1/whoami`. The
+  last import counts: without `--ai` the mark goes away.
 * A list with plain keys is as secret as the keys: delete it afterwards.
 * *Users & keys* in the apps takes a key list of up to 1 MiB, about 3500 keys in
   use, revoked ones included. With more, use `keys list` and `keys revoke` here.
@@ -383,54 +382,6 @@ The master key isn't in LiteLLM's list. The script fits the code of LiteLLM
 1.75.8, 1.77.0, 1.80.0 and 1.115.1. In Docker and Kubernetes only the last line
 changes: [`docs/container.md`](container.md) §4.
 
-### AI key sign-in
-
-With `ai_url` and `ai_sign_in = true`, a person's app can get its key by
-itself (D220; how to turn it on: [`docs/server-setup.md`](server-setup.md)
-§"Sign in with an AI key"). `POST /v1/sign-in` takes their AI key, and the
-server asks `GET {ai_url}/models` with it (`/v1` is added to an address without
-a path, as in the apps). On an OpenAI-compatible server this lists the models
-and costs nothing.
-
-* Every sign-in also tries a made-up key, which the AI server must refuse,
-  and then the person's key again. A bad key stops at the first call.
-* At most 30 sign-ins a minute from everybody together, and 8 s for each one's
-  check, looking up the AI server's name included. Redirects are not followed,
-  and no proxy is used. A plain `http://` AI server on the internet needs
-  `ai_sign_in_plain_http = true` (D234). An `https://` one with a private certificate
-  authority: add it to the system's store, or point `SSL_CERT_FILE` at a file
-  with your authorities.
-* The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
-  admin key. Signing in again on the same device keeps the key's name, id and
-  usage and replaces its secret; the old secret stops working. A reinstalled
-  app is a new device, and so is one that signs in at another address of the
-  server, such as its name instead of its IP address (D234): the old key stays
-  until you revoke it. Someone who signs in for the first time and then cancels leaves a key, too.
-  In `keys list`, *last connected* of such a key stays at that day; revoke it by
-  its id (`keys revoke k-…`) or under *Users & keys*. The server
-  keeps at most 1000 of these keys, revoked ones included: the one revoked
-  longest ago makes room, and with none revoked nobody new can sign in. One
-  person with a working AI key can make up 1000 devices in about half an hour;
-  revoke them to make room.
-* `murmur-server keys revoke --sign-in-keys` revokes all of these keys at once,
-  for when you can't tell whose is whose. It says how many there are and asks
-  first; `--yes` skips the question and is needed without a terminal, as in a
-  script or `docker exec` without `-it`. Admin keys and keys added by name
-  stay, also one called `signin-…`. People whose AI key still works sign in
-  again.
-* `keys.json` holds a hash of the app's random device id with the key. The AI
-  key is not stored or logged anywhere.
-* A person whose AI key is limited to certain routes needs `/v1/models` among
-  them. A LiteLLM key that is over its budget still signs in: listing models
-  costs nothing, so LiteLLM allows it.
-* The log says why a sign-in failed: `the AI server refused the key (HTTP
-  401)`, `could not connect to the AI server`, `the AI server accepts any key`
-  … HTTP 400 or 403 for keys you know are good means something else answers,
-  such as a proxy in front of the AI server. `check-config` shows the status of
-  a made-up key; it can't see this by itself, because a refusal is what it
-  hopes for. Fix it soon: each of those counts as a wrong key, and 10 in a
-  minute lock the person's address out of every route.
-
 ### Team dictionary
 
 One word list per server, shared by everyone who uses it (D115). Every app
@@ -464,13 +415,13 @@ dictionary wins over the same word here. Admin keys edit it in the apps'
 
 Nothing to do. The first start (or the first `keys` command) imports the
 existing `token_file` as the admin key `owner`, and the apps keep using the
-same token. `gen-token --out PATH` still writes a token file (fresh installs
+same key. `gen-token --out PATH` still writes a token file (fresh installs
 use it for the first key); regenerating the file and restarting moves the
 `owner` key to the new secret, as rotation did before. Once `owner` is
 revoked it is never re-imported. A server with a `keys.json` needs no
 `token_file` at all.
 
-* Read the owner token to paste into the apps: `sudo cat /etc/murmur-server/token`
+* Read the owner's key to paste into the apps: `sudo cat /etc/murmur-server/token`
   (system install) or `cat ~/.config/murmur-server/token` (user install).
 * The system unit hands the token file to the service through
   `LoadCredential`, so the dynamic service user never reads `/etc` directly.
@@ -513,8 +464,7 @@ openssl x509 -in cert.pem -outform DER | sha256sum | cut -d' ' -f1
 Any peer with a valid key may connect (D111), so the firewall decides who can
 reach the port. The system unit has a commented `IPAddressDeny=any` /
 `IPAddressAllow=…` example: uncomment it to let the kernel allow only your
-client ranges (and stop the server reaching anything else; with AI key
-sign-in on, list the AI server's address too). With ufw:
+client ranges (and stop the server reaching anything else). With ufw:
 
 ```sh
 sudo ufw allow in on <vpn-iface> to any port 7313 proto tcp        # VPN
@@ -542,7 +492,7 @@ the `DOCKER-USER` iptables chain.
 | Port (`server.port`) | `7313` (or your `--port`) |
 | Use TLS (`server.tls`) | off on a VPN and plain LAN. On when `[tls]` is configured. Never forced: plain `ws://` works to any address (D111) |
 | Certificate pin (`server.tls_pin_sha256`) | the `sha256sum` above (TLS only) |
-| Token (`server.token`) | a key's secret (`keys add`), or the token file's content for the `owner` key |
+| Murmur key (`server.token`) | a key's secret (`keys add`), or the token file's content for the `owner` key |
 | Timeouts | defaults (connect 800 ms, commit base 3000 ms) |
 
 Then press **Test connection**. It should show `OK · … · parakeet`. Hints for
@@ -556,7 +506,7 @@ the common errors:
 **Test session** runs one second of silence through the full route and
 expects EMPTY `no_speech`.
 
-Windows stores the token encrypted with DPAPI, and Android stores it with
+Windows stores the Murmur key encrypted with DPAPI, and Android stores it with
 Keystore. Neither puts it in exported settings.
 
 ## 8. Update or remove

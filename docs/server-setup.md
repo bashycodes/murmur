@@ -70,11 +70,11 @@ Find this machine's address: `hostname -I` lists it (the LAN one looks
 like `192.168.1.20`, a VPN one like `100.x.y.z`).
 
 * **Windows:** Settings → Engines → Murmur server. **Address**: `192.168.1.20` (no
-  `ws://`, no port), and `7313` in the port box next to it. **Access
-  token**: the key. **Save**, then **Test connection**: it says
+  `ws://`, no port), and `7313` in the port box next to it. **Murmur
+  key**: the key. **Save**, then **Test connection**: it says
   `Connected.`
 * **Android:** Settings → Engines → Murmur server. **Host or IP**: `192.168.1.20`;
-  **Port**: `7313`; **Token**: the key. Press **Test connection**.
+  **Port**: `7313`; **Murmur key**: the key. Press **Test connection**.
 
 A wrong key fails with `auth_failed`; a wrong address, a stopped server or
 a firewall fails to connect.
@@ -103,7 +103,8 @@ example), the server can name it to the apps: Windows' setup and Settings →
 Engines then fill its address into "AI server" for you. Only
 the address travels; each user still types their own key in the app, and
 the app calls the AI server directly, never through murmur-server (D121).
-The key itself reaches murmur-server only if you turn on sign-in (below).
+One key can do for both: import your AI server's keys with `--ai`
+([server-advanced.md](server-advanced.md#import-keys-people-already-have)).
 
 ```sh
 docker run … -e MURMUR_AI_URL=http://ai.example.lan:4000 …
@@ -118,61 +119,10 @@ with my organization* and *Reset to organization defaults*
 ([below](#hand-new-apps-their-settings)), which ask first in an app that is
 already set up.
 
-## Sign in with an AI key
-
-Off by default. With it on, a new person needs no key from you: their app
-sends their AI key once, murmur-server asks the AI server above whether the
-key is good, and hands that device its own Murmur key (D220). In the apps this
-is **Set up with my organization** (below).
-
-```sh
-docker run … -e MURMUR_AI_URL=https://ai.example.com -e MURMUR_AI_SIGN_IN=1 …
-docker exec murmur-server murmur-server check-config     # "AI key sign-in: on, …", or why it can't work
-```
-
-With Compose, set `MURMUR_AI_SIGN_IN=1` in the environment or `.env`. Without
-Docker, put `ai_sign_in = true` next to `ai_url` in `config.toml` (it wins
-over the environment).
-
-* **Whoever has a working AI key gets in**, also one that has spent its LiteLLM
-  budget. The new key can dictate and download models; it is never an admin
-  key.
-* **Use only an AI server whose keys you hand out yourself**, such as your own
-  LiteLLM. With a public provider, anyone who has an account there gets in.
-* The AI server must check keys on `GET /v1/models`, as LiteLLM with a master
-  key does. One that lists its models to anybody (Ollama, OpenRouter) can't
-  be used: sign-in then refuses everyone, and the log says why.
-* A plain `http://` address works only if the AI server is on this machine,
-  your LAN or your VPN. Over the internet use `https://`. If yours can't have
-  it, `ai_sign_in_plain_http = true` (`MURMUR_AI_SIGN_IN_PLAIN_HTTP=1`) allows
-  `http://` there too. Others on the way can then read people's AI keys, or
-  answer for the AI server and let anyone in; the log and `check-config` say so.
-  murmur-server sends a person's key there before their app can ask them.
-* People's AI keys travel to murmur-server, so set up `[tls]`
-  ([server-advanced.md](server-advanced.md) §5) or use a VPN.
-
-**To shut someone out**, remove their AI key first, then revoke their Murmur
-keys: with only one of the two done, they still have a way in. Nothing records
-whose a Murmur key is. `murmur-server keys list` and *Users & keys* show
-`signin-<device>`, a name the device chose itself, and one person can have
-several. The server's log has a line `AI key sign-in: key issued` with the
-address and the key's id for each. If in doubt, revoke every sign-in key; people
-whose AI key still works just sign in again:
-
-```sh
-docker exec -it murmur-server murmur-server keys revoke --sign-in-keys
-```
-
-Connections those keys have open close within a few seconds, or once a running
-dictation is done.
-
-More: [server-advanced.md](server-advanced.md) §4; what it protects against and
-what it doesn't: [security.md](security.md).
-
 ## Hand new apps their settings
 
 One organization setup file on the server holds the settings a new person's
-app starts with, so nobody has to type them (D214). Any app signed in with a
+app starts with, so nobody has to type them (D214). Any app with a Murmur
 key can fetch it. The settings are defaults the person can change, not rules.
 The Windows (D222) and Android (D225) apps use it.
 
@@ -251,10 +201,11 @@ editor replaces it.
   secret in it.
 
 **What a person does:** *Set up with my organization* (Windows: in setup;
-Android: on Home), the server's address and one key, *Connect*. The key can be
-their AI key, if sign-in is on, or a Murmur key you made; the app finds out
-which. Someone who is already set up finds the same under Settings → Engines →
-Murmur server → *Organization*.
+Android: on Home), the server's address and their Murmur key, *Connect*. That is a
+key you made, or one they already have and you imported. Imported with `--ai`, it
+sets up your AI server too. Otherwise the app never sends it there, and says when
+a function needs that server's own key. Someone who is already set up finds the
+same under Settings → Engines → Murmur server → *Organization*.
 
 * Give out the address with `https://` (a plain name or IP means an
   unencrypted connection: on a LAN or VPN the app only notes it, at a public
@@ -263,12 +214,9 @@ Murmur server → *Organization*.
 * The AI server's address comes from `ai_url`, and people's devices call it
   directly, so the app shows its name. Before it uses a plain `http://` one on
   the internet it asks each person, as their key and text then travel
-  unencrypted; *Cancel* leaves their app as it was, but can leave a key on the
-  server that nobody uses ([how to find it](server-advanced.md#ai-key-sign-in)). With
-  `ai_sign_in_plain_http` on, *Cancel* comes too late for their AI key:
-  murmur-server has already sent it there to check it. The app doesn't use one like
+  unencrypted; *Cancel* leaves their app as it was. The app doesn't use one like
   `http://localhost:4000`, which only works on the server itself; the page then
-  says so. An AI key someone saved for another AI server isn't sent to yours:
+  says so. A key someone saved for another AI server isn't sent to yours:
   they type the one for yours.
 * The setup is applied once. A later edit reaches new people, and those who
   set up again or press *Reset to organization defaults*; nobody else's
@@ -276,7 +224,7 @@ Murmur server → *Organization*.
   app, also after a Reset.
 * If the speech model can't be fetched, correct the file: *Try again* asks for
   it anew.
-* Someone who types an AI key on a PC that has an admin key for this server
+* Someone who types a plain key on a PC that has an admin key for this server
   saved keeps the admin key, unless the address changed from `https://` to
   `http://`.
 * The app shows a `folder`'s name and opens it only after a click. A `library`
@@ -302,7 +250,7 @@ gets a plugin by itself. Each person picks one, sees what it does and where it
 sends, and adds it switched off.
 
 > Everyone with a key can read this file, web addresses included. If an
-> address has a token in it, everyone has that token. Never put an AI key in
+> address has a token in it, everyone has that token. Never put a key in
 > it.
 
 1. Make the plugins in an app and test them.

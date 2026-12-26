@@ -18,14 +18,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
-- Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
+- Windows: "Set up with my organization" in setup. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model. When the server says that the key is your AI server's key too, that server is set up with it. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
+- Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model from the server. When the server says that the key is your AI server's key too, that server is set up with it. Later the same place has "Reset to organization defaults".
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
-- murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. The Windows and Android apps use it.
 - Windows and Android: "Set up with my organization" asks "Connect anyway" when the organization's AI server is on the internet without encryption, instead of leaving it out. Cancel leaves the app as it was.
-- murmur-server: `ai_sign_in_plain_http` / `MURMUR_AI_SIGN_IN_PLAIN_HTTP` (off by default) allows AI key sign-in with an `http://` AI server on the internet. People's AI keys then travel to it unencrypted.
-- murmur-server: `keys revoke --sign-in-keys` revokes every key made by AI key sign-in at once, after saying how many and asking (`--yes` skips the question). Admin keys and keys added by name stay.
 - Windows: the other people on a call are told apart as Speaker 1, Speaker 2 and so on in a meeting's transcript, copied text and summary, once you get the speaker model (Settings › Speech to text › Advanced › Speaker labels, 107 MB). It runs on this PC after the meeting; a voice it isn't sure of stays Others, and meetings already transcribed stay as they are.
 - Windows: click a speaker's label in a meeting's transcript to give them a name. All their lines, the copied text and the search use it, and so does the next summary or Regenerate. Two labels can share a name, and an empty one brings the number back.
 - Windows: ask a question about a meeting on its new Ask tab. The engine you chose for Summaries answers from that meeting's transcript and Context, in the question's language, and says so when the meeting doesn't cover it. Questions and answers stay with the meeting, the search finds them, and each can be copied or deleted. A Murmur server from before this version can't answer; the page says so.
@@ -39,10 +36,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when your Murmur server has a newer Murmur, the sidebar shows its version and what it adds. One click downloads, checks and installs it and starts Murmur again. It waits for a running dictation or meeting, and you can cancel until it installs. It starts to work with the first release signed with Murmur's release key.
 - Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
-- murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed.
+- murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed, and `--ai` says that they are your AI server's keys too.
 
 ### Changed
 
+- Windows and Android: the key for your Murmur server is called "Murmur key" everywhere. Its field was "Access token" on Windows and "Token" on Android.
 - Android: the Engines row in Settings is one short line: the names of the engines you set up, or what is wrong with one you use, such as "Murmur server: not reachable".
 
 ### Fixed
@@ -67,16 +65,16 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Windows, Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
-- Android: picking your AI server for a function no longer allows a saved AI key at an address it wasn't typed for; the function's page then asks for that server's key.
+- Android: picking your AI server for a function no longer allows a saved AI server key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
 - Android: at the largest font size, the names of the tabs at the bottom (Home, Dictionary, Style, Snippets) are no longer cut off.
-- Android: restoring a backup no longer sends your saved AI key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.
+- Android: restoring a backup no longer sends your saved AI server key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.
 - Android: changing your AI server and its key while a model loads no longer sends the new key to the old server.
 - Windows: changing your AI server and its key just as a meeting or a Local API request starts no longer sends the new key to the old server.
 - Your own AI server: when the saved key is for another address, AI cleanup, Translate and commands now say that the server has no key saved.
-- Windows: an AI key that can't be saved for a new AI server address leaves the old address and its key as they were.
+- Windows: an AI server key that can't be saved for a new AI server address leaves the old address and its key as they were.
 - Windows: when you change your AI server's address from https:// to http://, the saved key is no longer sent there; the app asks for the key.
-- Windows: after you remove an AI key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
+- Windows: after you remove an AI server key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
 
 ## [2.6.3] - 2026-12-20
 
