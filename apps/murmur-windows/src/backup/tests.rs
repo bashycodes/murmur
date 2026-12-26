@@ -981,17 +981,23 @@ fn recordings_that_cannot_be_moved_now_are_not_deleted() {
     let b = Profile::full("one").collect();
     let (dir, creds, _) = waiting(Profile::full("two"), &b);
     let old = dir.join(DONE).join(OLD).join("meetings");
-    let free = std::cell::RefCell::new(None);
+    // Until the restore is over, however long this machine takes for it.
+    use std::os::unix::fs::PermissionsExt;
+    let set = |m| std::fs::set_permissions(&old, PermissionsExt::from_mode(m)).unwrap();
     let r = apply_with(&dir, &|from, to| {
+        if to.is_none() && from.ends_with(OLD) && old.exists() {
+            // Or the lock would save them from a wrong deletion.
+            set(0o700);
+        }
         step(from, to)?;
         if to.is_some_and(|t| t.ends_with(DONE)) {
-            *free.borrow_mut() = Some(held_for_a_moment(&old));
+            set(0);
         }
         Ok(())
     });
-    assert!(r.unwrap().unwrap().ok);
-    free.into_inner().unwrap().join().unwrap();
     assert!(old.exists());
+    set(0o700);
+    assert!(r.unwrap().unwrap().ok);
     assert!(apply(&dir).unwrap().unwrap().ok);
     let p = Profile::open(dir, creds);
     assert!(p.meetings().has_audio("m1"));
