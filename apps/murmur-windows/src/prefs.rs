@@ -1138,6 +1138,21 @@ impl Prefs {
         (on_pc && !model.exists())
             .then_some("No speech model yet. Add one in Settings → Functions → Speech to text.")
     }
+
+    /// The line for several languages on this PC, Hebrew with a model of its own,
+    /// and nothing that tells them apart: all of it goes to the default model.
+    pub fn no_language_id(&self, appdata: Option<&str>) -> Option<&'static str> {
+        use murmur_core::engines::{Engine, Function};
+        let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
+        (on_pc
+            && !self.keyboard_language
+            && self.languages.len() != 1
+            && self.hebrew_model_present(appdata)
+            && !self.lid_model_present(appdata))
+        .then_some(
+            "Automatic can't tell Hebrew apart yet: pick the language in Settings → General.",
+        )
+    }
 }
 
 /// Pretty JSON to `path`, atomically (tmp + rename) so a crash never leaves

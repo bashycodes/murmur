@@ -7,7 +7,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -252,6 +252,8 @@ struct Pc {
     appdata: PathBuf,
     prefs: Mutex<Prefs>,
     creds: Vault,
+    /// Free bytes on its drive.
+    free: AtomicU64,
 }
 
 impl Pc {
@@ -263,6 +265,7 @@ impl Pc {
                 left: AtomicUsize::new(usize::MAX),
             },
             appdata,
+            free: AtomicU64::new(u64::MAX),
         };
         pc.start_app();
         pc
@@ -319,8 +322,8 @@ impl Pc {
         let mut seen = Vec::new();
         let never = AtomicBool::new(false);
         let mut see = |p: Progress| seen.push(p.state);
-        let note = org::install_model(self, folder, u64::MAX, &never, &mut see)?;
-        Ok((seen, note))
+        let done = org::install_model(self, folder, u64::MAX, &never, &mut see)?;
+        Ok((seen, done.note))
     }
 
     /// The library's models after a yes to `bytes`, and all of the progress.
@@ -329,7 +332,7 @@ impl Pc {
         let never = AtomicBool::new(false);
         let mut see = |p| seen.push(p);
         let r = org::install_model(self, "", bytes as u64, &never, &mut see);
-        (r, seen)
+        (r.map(|done| done.note), seen)
     }
 
     /// The question it stops at.
@@ -376,6 +379,10 @@ impl App for Pc {
 
     fn appdata(&self) -> Option<String> {
         self.appdata.to_str().map(String::from)
+    }
+
+    fn free_disk(&self, _dir: &Path) -> Option<u64> {
+        Some(self.free.load(Ordering::SeqCst))
     }
 }
 
@@ -486,7 +493,14 @@ fn a_model_that_is_here_is_not_downloaded_again() {
     std::fs::write(main.join("ggml-synthetic.bin"), MODEL).unwrap();
     let rest = HEBREW.len() + LID.len();
     assert_eq!(pc.asks(0), rest.to_string());
-    pc.get(rest).0.unwrap();
+    let (r, seen) = pc.get(rest);
+    r.unwrap();
+    // The progress is of the question's bytes, not of what was here.
+    let counts = |p: &Progress| p.total == rest as u64 && p.received <= p.total;
+    assert!(seen.iter().all(counts), "{seen:?}");
+    let first = |p: &&Progress| p.id == "server:synthetic";
+    assert!(seen.iter().filter(first).all(|p| p.received == 0));
+    assert_eq!(seen.last().unwrap().received, rest as u64);
     assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
 
     // A Hebrew model the person has is kept, also when the server has others.
@@ -533,15 +547,104 @@ fn a_second_model_that_fails_or_is_stopped_is_tried_again_alone() {
     // The yes was to more than what is left: no new question.
     let (r, seen) = pc.get(all);
     r.unwrap();
-    let fetched = |p: &&Progress| p.state == State::Downloading && p.id == "server:synthetic";
+    let first = |p: &&Progress| p.id == "server:synthetic";
     assert!(
         seen.iter()
-            .filter(fetched)
-            .all(|p| [0, MODEL.len() as u64].contains(&p.received)),
-        "the first is only checked"
+            .filter(first)
+            .all(|p| p.received == MODEL.len() as u64),
+        "the first is only checked, and the progress goes on where it was"
     );
     assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
     assert!(!pc.state().model_pending);
+}
+
+/// The app ends between the two: the next start has the first and asks for the rest.
+#[test]
+fn a_setup_that_ended_between_two_models_goes_on_with_the_second() {
+    let (_d, _s, pc) = with_both_models();
+    let all = (MODEL.len() + HEBREW.len() + LID.len()) as u64;
+    let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        org::install_model(&pc, "", all, &AtomicBool::new(false), &mut |p| {
+            assert!(p.state != State::Done, "the app ends here");
+        })
+    }));
+    assert!(end.is_err());
+    pc.start_app();
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), None]);
+    assert!(pc.state().model_pending);
+    let rest = HEBREW.len() + LID.len();
+    assert_eq!(pc.asks(0), rest.to_string());
+    pc.get(rest).0.unwrap();
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
+}
+
+/// The second model isn't what the server listed: it is never used, the first is.
+#[test]
+fn a_second_model_with_a_wrong_checksum_is_not_used() {
+    let (_d, _s, pc) = with_both_models();
+    let all = MODEL.len() + HEBREW.len() + LID.len();
+    // An earlier try's start of another file: the whole doesn't have the checksum.
+    let part = pc
+        .appdata
+        .join("Murmur/models/server/example-he/ggml-synthetic.bin.part");
+    std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+    std::fs::write(&part, "another").unwrap();
+    let e = pc.get(all).0.unwrap_err();
+    assert!(e.text.contains("SHA-256"), "{e:?}");
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), None]);
+    assert!(pc.state().model_pending);
+    pc.get(all).0.unwrap();
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
+}
+
+/// Without the model that tells the languages apart all goes to the default one:
+/// it is said, and got as soon as the server has it.
+#[test]
+fn languages_that_cant_be_told_apart_are_said() {
+    let (_d, s, pc) = with_both_models();
+    std::fs::remove_dir_all(s.dir.join("models/example-lid")).unwrap();
+    let two = MODEL.len() + HEBREW.len();
+    let t0 = Instant::now();
+    while pc.asks(0) != two.to_string() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "it left the list");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let note = pc.get(two).0.unwrap().expect("a line");
+    assert!(note.contains("can't tell Hebrew apart"), "{note}");
+    // Said again by a later run too, and not for one language.
+    assert_eq!(pc.apply(false).unwrap().notes, [note]);
+    pc.edit(|p| p.languages = vec!["he".into()]);
+    assert!(pc.apply(false).unwrap().notes.is_empty());
+
+    // Also for a Hebrew model of the person's own.
+    let own = pc.appdata.join("own-he.bin");
+    std::fs::write(&own, "own").unwrap();
+    pc.edit(|p| p.hebrew_model_dir = own.to_str().map(Into::into));
+    s.model_of("lid", "example-lid", LID);
+    assert!(pc.apply(true).unwrap().model);
+    assert_eq!(pc.asks(0), LID.len().to_string());
+    assert_eq!(pc.get(LID.len()).0.unwrap(), None);
+    assert!(pc.prefs().lid_model_present(pc.appdata.to_str()));
+    assert_eq!(pc.models()[1].as_deref(), Some(&b"own"[..]));
+}
+
+/// Room for all of it, or nothing is downloaded.
+#[test]
+fn a_full_disk_is_said_before_the_download() {
+    let (_d, _s, pc) = with_both_models();
+    let all = MODEL.len() + HEBREW.len() + LID.len();
+    pc.free.store(100_000_000, Ordering::SeqCst);
+    let (r, seen) = pc.get(all);
+    let e = r.unwrap_err();
+    assert_eq!(e.code, "");
+    assert!(e.text.starts_with("Not enough free space: "), "{e:?}");
+    assert!(seen.is_empty());
+    pc.free.store(100_000_000 + all as u64, Ordering::SeqCst);
+    pc.get(all).0.unwrap();
+    // Nothing left to get needs no room.
+    pc.apply(true).unwrap();
+    pc.free.store(0, Ordering::SeqCst);
+    pc.get(0).0.unwrap();
 }
 
 /// Files from before D242, and servers without a Hebrew model: as before.

@@ -86,7 +86,7 @@ pub(super) async fn org_install_model(
     app: AppHandle,
     folder: String,
     bytes: u64,
-) -> Result<Option<String>, Failure> {
+) -> Result<org::Installed, Failure> {
     use crate::model_download::{Progress, State};
     step(app, move |a| {
         let cancel = a.state.downloads.begin(org::JOB_ID)?;

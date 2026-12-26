@@ -396,6 +396,32 @@ def walk(pg, theme):
     check("a model the setup dropped is not Ready", status(pg).startswith("No speech model yet."), status(pg))
     check("and not a step that is Done", not pg.is_visible("[data-ob-org-step] >> nth=2"))
 
+    fresh(pg)
+    apart = "Automatic can't tell Hebrew apart yet: pick the language in Settings → General."
+    pg.evaluate("t => { window.__orgSaid = t; }", apart)
+    to_form(pg).click(NEXT)
+    settled(pg, "Finish")
+    check("a note about models that are here", status(pg) == apart and pg.is_visible("[data-ob-org-step] >> nth=2"), status(pg))
+
+    # A folder with one good model, on a PC that is set up: Back saves the settings.
+    fresh(pg, "")
+    pg.evaluate("window.__goPage('settings-server')")
+    pg.click("#org_setup button")
+    fail(pg, "org_install_model", "folder", r"\\files.example.com\models")
+    pg.fill("#ob_org_address", ADDRESS)
+    pg.fill("#ob_org_key", KEY)
+    pg.click(NEXT)
+    pg.click("#ob_org_dlg_ok")
+    settled(pg, "Open folder")
+    pg.evaluate("window.__orgGot = { model_path: 'C:\\\\new\\\\ggml-new.bin' }")
+    fail(pg, "org_install_model", "", "The speech model isn't installed: the Hebrew one is damaged")
+    pg.click(NEXT)
+    settled(pg, "Try again")
+    pg.click(BACK)
+    pg.wait_for_timeout(200)
+    kept = pg.evaluate("window.__TAURI__.core.invoke('get_prefs').then(p => p.model_path)")
+    check("Back keeps the model that came before the failure", kept == r"C:\new\ggml-new.bin", str(kept))
+
     # 7. Already set up: from Settings, asks first; then Reset.
     fresh(pg, "")
     pg.evaluate("window.__goPage('settings-server')")

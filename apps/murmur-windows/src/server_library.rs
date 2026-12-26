@@ -284,11 +284,6 @@ fn custom_installed(m: &LibraryModel, models_dir: &Path) -> bool {
         .all(|f| present(&join_rel(&dir, &f.name), f.size))
 }
 
-/// Bytes a download of `m` (planned as `p`) counts in its [`Progress`].
-pub fn size(m: &LibraryModel, p: &Plan) -> u64 {
-    p.catalogue.map_or_else(|| m.size(), |e| e.size())
-}
-
 /// Bytes a download of `m` still brings: not the files that are here with their
 /// size, nor what an earlier try left. `all` = the server's whole list.
 pub fn left(m: &LibraryModel, p: &Plan, all: &[LibraryModel], models_dir: &Path) -> u64 {
@@ -315,6 +310,14 @@ pub fn left(m: &LibraryModel, p: &Plan, all: &[LibraryModel], models_dir: &Path)
             rest(to, part, f.size)
         })
         .sum()
+}
+
+/// `m`, planned as `p`, is a catalogue model with extras (the language-ID model),
+/// and the server has them.
+pub fn brings_extras(m: &LibraryModel, p: &Plan, all: &[LibraryModel]) -> bool {
+    p.catalogue.is_some_and(|e| {
+        !e.extras.is_empty() && e.extras.iter().all(|f| pinned(m, all, f).is_some())
+    })
 }
 
 /// Where a custom model's file is written before it is checked.

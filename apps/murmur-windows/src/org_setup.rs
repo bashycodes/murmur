@@ -53,6 +53,10 @@ pub trait App {
     /// The saved keys changed: use them now.
     fn keys_changed(&self);
     fn appdata(&self) -> Option<String>;
+    /// Free bytes on the drive of `dir`; `None` = not known.
+    fn free_disk(&self, dir: &Path) -> Option<u64> {
+        crate::machine_fit::free_disk(dir)
+    }
 }
 
 /// [`Failure::code`]: the bytes to download (the text), for the person's yes.
@@ -234,14 +238,26 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
     }
     done.model = state.model_pending;
     if !done.model {
-        done.notes.extend(no_model(app));
+        done.notes.extend(model_note(app));
     }
     Ok(done)
 }
 
-fn no_model(app: &dyn App) -> Option<String> {
-    let line = app.prefs().no_speech_model(app.appdata().as_deref());
-    line.map(Into::into)
+/// What the models on this PC still lack for the settings.
+fn model_note(app: &dyn App) -> Option<String> {
+    let (p, appdata) = (app.prefs(), app.appdata());
+    let appdata = appdata.as_deref();
+    let line = p.no_speech_model(appdata);
+    line.or_else(|| p.no_language_id(appdata)).map(Into::into)
+}
+
+/// Step 3's end.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Installed {
+    /// False: the setup no longer names a model.
+    pub model: bool,
+    /// What the person still has to do, a line.
+    pub note: Option<String>,
 }
 
 /// Each entry of `s` in its setting. A missing entry leaves its setting alone.
@@ -328,21 +344,23 @@ fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u6
 /// Step 3: get the speech models the setup asks for now, each in use as soon as
 /// it is here. Again after a failure goes on where a download stopped; files
 /// that are already here are only checked. `folder` and `bytes`: the folder and
-/// the download's size the person saw and said yes to. Answers what is still to
-/// do, when the setup no longer names a model.
+/// the download's size the person saw and said yes to.
 pub fn install_model(
     app: &dyn App,
     folder: &str,
     bytes: u64,
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(Progress),
-) -> Result<Option<String>, Failure> {
+) -> Result<Installed, Failure> {
     let appdata = app.appdata();
     let path = state_path(appdata.as_deref());
     let dev = app.prefs().developer;
     let client = crate::server_admin::client(&dev)?;
     let Some((source, setup)) = org_setup::pending_model(&client, &path)? else {
-        return Ok(no_model(app));
+        return Ok(Installed {
+            model: false,
+            note: model_note(app),
+        });
     };
     let dir = crate::core_adapter::models_dir(appdata.as_deref());
     let stopped = |s: Stop| match s {
@@ -375,24 +393,36 @@ pub fn install_model(
             let client = LibraryClient::new(cfg.clone(), &client_name())?;
             let all = client.list()?.models;
             let get = from_library(app, &setup, &id, &all, &dir)?;
-            let left: u64 = get
-                .iter()
-                .map(|(m, p)| library::left(m, p, &all, &dir))
-                .sum();
-            if left > bytes {
-                return Err(Failure::new(SIZE, left.to_string()));
+            let left = || -> u64 {
+                let each = get.iter().map(|(m, p)| library::left(m, p, &all, &dir));
+                each.sum()
+            };
+            let to_get = left();
+            let room = to_get + murmur_core::model_fit::DISK_MARGIN;
+            if let Some(free) = app.free_disk(&dir).filter(|f| to_get > 0 && *f < room) {
+                let mb = |b: u64| b.div_ceil(1_000_000);
+                let line = format!(
+                    "Not enough free space: the speech models need {} MB, {} MB are free.",
+                    mb(room),
+                    free / 1_000_000
+                );
+                return Err(Failure::new("", line));
             }
-            // One progress over all of them.
-            let total = get.iter().map(|(m, p)| library::size(m, p)).sum();
-            let mut before = 0;
+            if to_get > bytes {
+                return Err(Failure::new(SIZE, to_get.to_string()));
+            }
+            // One progress over all of them, of what the person said yes to:
+            // what is here already isn't in it, what an earlier try got is.
+            let mut received = 0;
+            let mut emit = |p: Progress| {
+                received = received.max(bytes.saturating_sub(left()));
+                emit(Progress {
+                    received,
+                    total: bytes,
+                    ..p
+                })
+            };
             for (m, plan) in &get {
-                let mut emit = |p: Progress| {
-                    emit(Progress {
-                        received: before + p.received,
-                        total,
-                        ..p
-                    })
-                };
                 let progress_id = match plan.catalogue {
                     Some(e) => {
                         let from = library::Origin::Server(cfg.clone());
@@ -418,25 +448,29 @@ pub fn install_model(
                     }
                 };
                 // The model lists show it as done now, whatever the next one does.
+                // The bytes are `emit`'s.
                 emit(Progress {
                     id: progress_id,
-                    received: library::size(m, plan),
-                    total,
+                    received: 0,
+                    total: 0,
                     state: State::Done,
                     error: None,
                     path: None,
                 });
-                before += library::size(m, plan);
             }
         }
     }
     org_setup::model_installed(&path)?;
-    Ok(None)
+    Ok(Installed {
+        model: true,
+        note: model_note(app),
+    })
 }
 
 /// What to get from the server's library (`all`): the model `id` the setup names
 /// and, when Hebrew runs on this PC, the first of the library's Hebrew models
 /// that it can run (D242). A Hebrew model that is here already stays the one.
+/// With several languages, also what tells Hebrew from the others.
 fn from_library<'a>(
     app: &dyn App,
     setup: &OrgSetup,
@@ -451,28 +485,29 @@ fn from_library<'a>(
     let unusable = |e| Failure::new("", format!("Ask your admin for another model: {e}."));
     let mut get = vec![(named, plan(named).map_err(unusable)?)];
     // Hebrew runs where speech to text does: no engine of its own here.
-    if get[0].1.slot.is_hebrew() || !setup.hebrew_on_device(Function::Speech) {
+    if !setup.hebrew_on_device(Function::Speech) {
         return Ok(get);
     }
     let (p, appdata) = (app.prefs(), app.appdata());
     let appdata = appdata.as_deref();
     let here = p.hebrew_model_present(appdata);
-    let hebrew = hebrew_models(all)
-        .into_iter()
-        .filter_map(|m| Some((m, plan(m).ok()?)))
-        .find(|(m, to)| {
-            !here || library::in_use(to.slot, &library::target(m, to, dir), &p, appdata)
-        });
-    if let Some(hebrew) = hebrew {
-        get.push(hebrew);
-        // What tells Hebrew from the other languages: a catalogue model brings it.
-        if hebrew.1.catalogue.is_none() && !p.lid_model_present(appdata) {
-            let plans = all.iter().filter_map(|m| Some((m, plan(m).ok()?)));
-            get.extend(
-                plans
-                    .into_iter()
-                    .find(|(_, p)| p.slot == library::Slot::Lid),
-            );
+    if !get[0].1.slot.is_hebrew() {
+        let hebrew = hebrew_models(all)
+            .into_iter()
+            .filter_map(|m| Some((m, plan(m).ok()?)))
+            .find(|(m, to)| {
+                !here || library::in_use(to.slot, &library::target(m, to, dir), &p, appdata)
+            });
+        get.extend(hebrew);
+    }
+    let several = setup.languages.iter().flatten().count() > 1;
+    let hebrew = here || get.iter().any(|(_, p)| p.slot.is_hebrew());
+    if several && hebrew && !p.lid_model_present(appdata) {
+        // A catalogue model brings it along.
+        let brought = |(m, p): &(_, _)| library::brings_extras(m, p, all);
+        if !get.iter().any(brought) {
+            let mut plans = all.iter().filter_map(|m| Some((m, plan(m).ok()?)));
+            get.extend(plans.find(|(_, p)| p.slot == library::Slot::Lid));
         }
     }
     Ok(get)

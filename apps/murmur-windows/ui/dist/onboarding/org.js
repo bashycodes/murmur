@@ -129,17 +129,19 @@ async function run() {
         }
         if (s.step === 2) {
             started = Date.now();
-            const note = s.model ? await invoke("org_install_model", { folder, bytes }) : null;
-            if (note) {
-                // The organization no longer names one.
-                s.model = false;
-                applied?.notes.push(note);
+            if (s.model) {
+                const got = await invoke("org_install_model", { folder, bytes });
+                s.model = got.model;
+                if (got.note)
+                    applied?.notes.push(got.note);
             }
             await done();
         }
     }
     catch (e) {
         s = { ...s, failed: asFailure(e) };
+        // What came before the failure is saved, a model too: Back saves these pages' settings.
+        await host.reload().catch((x) => console.error("reload after a failed step", x));
     }
     s = { ...s, running: false };
     render();
