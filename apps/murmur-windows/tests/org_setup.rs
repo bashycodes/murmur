@@ -590,7 +590,7 @@ fn a_second_model_with_a_wrong_checksum_is_not_used() {
     std::fs::create_dir_all(part.parent().unwrap()).unwrap();
     std::fs::write(&part, "another").unwrap();
     let e = pc.get(all).0.unwrap_err();
-    assert!(e.text.contains("SHA-256"), "{e:?}");
+    assert!(e.text.contains("did not match its fingerprint"), "{e:?}");
     assert_eq!(pc.models(), [Some(MODEL.to_vec()), None]);
     assert!(pc.state().model_pending);
     pc.get(all).0.unwrap();
