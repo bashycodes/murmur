@@ -306,9 +306,9 @@ struct SessionInfo {
     target: Option<crate::paste::FocusTarget>,
     /// The focused control was a password field at start (UIA snapshot).
     password_at_start: Option<bool>,
-    /// The same when the recording ended (outer `None` = not read yet): at
-    /// an exit the focus is on the tray, not on the field (D248).
-    password_at_stop: Option<Option<bool>>,
+    /// The same when the recording ended, `None` also when the dictation's
+    /// window was not in front then or nothing was read yet (D248).
+    password_at_stop: Option<bool>,
     /// Debug log only (all unset while it is off): `hold` / `tap` /
     /// `handsfree`, the stop time, speech/silence tracker fed by the mic
     /// and its last-speech → stop value, the live route last shown, the
@@ -429,13 +429,13 @@ pub struct Controller {
 }
 
 /// The controller on its own thread, and the way to end it (D248).
-pub struct Running {
+pub struct ControllerHandle {
     tx: Sender<Input>,
     /// Disconnected once the thread is gone.
     gone: Mutex<Option<Receiver<()>>>,
 }
 
-impl Running {
+impl ControllerHandle {
     /// Murmur is closing: keep the dictation in progress, for at most
     /// [`EXIT_WAIT`]. A second call has nothing left to wait for. Not on the
     /// UI thread when that can be avoided: a UI Automation read may need it.
@@ -1071,20 +1071,33 @@ impl Controller {
             Some(CommitOutcome::Text(_)) => self.record(session, &Err(PASTE_CANCELLED.to_string())),
             Some(CommitOutcome::Empty | CommitOutcome::Notice(_)) => {}
             Some(CommitOutcome::Failed(message)) => self.record_failed(session, &message),
+            None if self.exiting && self.said_nothing(session) => {}
             None => self.record_failed(session, why),
         }
+    }
+
+    /// D248: the engine's own check finds no speech in the recording. Without
+    /// a recording nobody knows: `false`.
+    fn said_nothing(&self, session: SessionId) -> bool {
+        let g = self.shared.sessions.lock().unwrap();
+        let audio = g.get(&session).and_then(|i| i.rerun_audio.clone());
+        drop(g);
+        audio.is_some_and(|a| {
+            let pcm = a.lock().unwrap();
+            let pcm: Vec<f32> = pcm.iter().map(|&s| f32::from(s) / 32768.0).collect();
+            murmur_core::vad::detect(&pcm).is_none_or(|sp| sp.only_taps())
+        })
     }
 
     /// D246: may the words of a dictation that reached no paste guard belong
     /// to a password field? One focused at the start or now; a field nobody
     /// could read counts as one. Bounded (UIA), a few hundred ms. At an exit
-    /// "now" is the end of the recording (D248).
-    fn maybe_password(&self, at_start: Option<bool>, at_stop: Option<Option<bool>>) -> bool {
-        at_start != Some(false)
-            || at_stop
-                .filter(|_| self.exiting)
-                .unwrap_or_else(|| self.platform.focused_is_password())
-                != Some(false)
+    /// the focus may be on the tray, so the end of the recording counts (D248).
+    fn maybe_password(&self, at_start: Option<bool>, at_stop: Option<bool>) -> bool {
+        if self.exiting {
+            return at_start != Some(false) || at_stop != Some(false);
+        }
+        at_start != Some(false) || self.platform.focused_is_password() != Some(false)
     }
 
     /// D171, D246: a dictation that failed is never lost: an error row that
@@ -1198,12 +1211,14 @@ impl Controller {
         }
         let mut row = None;
         if let Some(h) = &self.history {
-            // Retry: the recording, never a password field's (at the start,
-            // or one the paste guard refused; the timeout came before it).
+            // Retry: the recording, never a password field's (at the start or
+            // the end, or one the paste guard refused; a timeout comes before
+            // the guard, and at an exit the guard sees the tray).
             let why = paste.as_ref().err().map(String::as_str);
             let secret = info.password_at_start == Some(true)
+                || info.password_at_stop == Some(true)
                 || why == Some(crate::paste::GuardFailure::Guarded.message())
-                || (why == Some(PASTE_CANCELLED)
+                || ((why == Some(PASTE_CANCELLED) || (self.exiting && why.is_some()))
                     && self.maybe_password(info.password_at_start, info.password_at_stop));
             let ctx = info.context.clone().unwrap_or_default();
             let entry = history::Entry {
@@ -1462,7 +1477,7 @@ impl Controller {
     }
 
     /// [`Controller::run`] on its own thread.
-    pub fn spawn(self, rx: Receiver<Input>) -> std::io::Result<Running> {
+    pub fn spawn(self, rx: Receiver<Input>) -> std::io::Result<ControllerHandle> {
         let tx = self.tx.clone();
         let (alive, gone) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -1471,7 +1486,7 @@ impl Controller {
                 let _alive = alive;
                 self.run(rx)
             })?;
-        Ok(Running {
+        Ok(ControllerHandle {
             tx,
             gone: Mutex::new(Some(gone)),
         })
@@ -1497,6 +1512,13 @@ impl Controller {
             }
             self.record_unfinished(session, crate::fail_reason::CLOSED);
         }
+        // History off: no row can come of it.
+        if self.history.is_none()
+            || self.prefs.read().unwrap().retention == crate::prefs::Retention::Never
+        {
+            return;
+        }
+        // Also for a command or after Esc: a paste that did happen is a row.
         let until = std::time::Instant::now() + EXIT_PASTE_WAIT;
         while !self.pasting().is_empty() {
             let left = until.saturating_duration_since(std::time::Instant::now());
@@ -2026,19 +2048,23 @@ impl Controller {
     }
 
     /// D248: is a password field focused as the recording ends? Read on its
-    /// own thread, only for a recording that is kept.
+    /// own thread, only for a recording that is kept, and only believed while
+    /// the dictation's window is in front (not the tray or another app).
     fn note_password_at_stop(&self, session: SessionId) {
-        let kept = |i: &SessionInfo| i.audio.is_some() && i.command.is_none();
         let g = self.shared.sessions.lock().unwrap();
-        if !g.get(&session).is_some_and(kept) {
+        let kept = |i: &&SessionInfo| i.audio.is_some() && i.command.is_none();
+        let Some(target) = g.get(&session).filter(kept).map(|i| i.target.clone()) else {
             return;
-        }
+        };
         drop(g);
         let (platform, shared) = (self.platform.clone(), self.shared.clone());
         std::thread::spawn(move || {
+            let in_front = || platform.focus_target() == target;
+            let before = in_front();
             let password = platform.focused_is_password();
+            let password = password.filter(|_| before && in_front());
             if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
-                i.password_at_stop = Some(password);
+                i.password_at_stop = password;
             }
         });
     }

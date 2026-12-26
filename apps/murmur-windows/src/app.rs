@@ -145,7 +145,7 @@ struct AppState {
     /// Controller's "dictation running" flag (Test session must not race it).
     dictating: OnceLock<Arc<std::sync::atomic::AtomicBool>>,
     /// The dictation controller, to end it when the app closes (D248).
-    controller: OnceLock<crate::controller::Running>,
+    controller: OnceLock<crate::controller::ControllerHandle>,
     /// Controller input (overlay ✕/✓ clicks).
     input: OnceLock<mpsc::Sender<Input>>,
     /// Box (CSS px) of the bubble's "Fix →" link while the overlay shows
