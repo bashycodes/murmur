@@ -985,7 +985,7 @@ fn recordings_that_cannot_be_moved_now_are_not_deleted() {
     use std::os::unix::fs::PermissionsExt;
     let set = |m| std::fs::set_permissions(&old, PermissionsExt::from_mode(m)).unwrap();
     let r = apply_with(&dir, &|from, to| {
-        if to.is_none() && from.ends_with(OLD) {
+        if to.is_none() && from.ends_with(OLD) && old.exists() {
             // Or the lock would save them from a wrong deletion.
             set(0o700);
         }
