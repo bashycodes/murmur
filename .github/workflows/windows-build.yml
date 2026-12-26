@@ -385,6 +385,40 @@ jobs:
           path: apps/murmur-windows/dist-ci/hybrid/
           if-no-files-found: error
 
+  # The same tests on Linux: some are `cfg(unix)` (file permissions), so the
+  # Windows job never runs them, and agents build here on Linux. Without this
+  # one that fails there is found by every branch instead of by its own.
+  linux-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            features: ""
+          - name: client-only
+            features: "--no-default-features --features local"
+    name: linux-tests (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: apps/murmur-windows
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/murmur-windows -> target
+          cache-on-failure: true
+          # Bump with the Windows job's (whisper-rs-sys doesn't track GGML_*).
+          key: ${{ matrix.name }}-ggml-native-off
+      - name: cargo test
+        run: |
+          # The workflow's own are for MSVC.
+          unset LIBCLANG_PATH CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE
+          cargo test --locked --no-fail-fast ${{ matrix.features }}
+
   # Tag pushes only: attach the installers to the GitHub release (created
   # here or by android-build, whichever finishes first). Unsigned, as above.
   release:
