@@ -40,6 +40,8 @@ pub(crate) struct ServerCleanState {
     no_clean: Option<NoClean>,
     /// A background re-probe is running.
     probing: bool,
+    /// Bumped whenever `no_clean` is cleared: the hello may be a new one.
+    renewed: u64,
 }
 
 /// The time source of [`ServerClean`]'s "no clean" expiry.
@@ -70,6 +72,7 @@ impl ServerClean {
                 now: Arc::new(Instant::now),
                 no_clean: None,
                 probing: false,
+                renewed: 0,
             })),
         }
     }
@@ -118,14 +121,24 @@ impl ServerClean {
     /// the server build changes. A stale "no" starts one background
     /// re-probe and reads as unknown.
     fn llm(&self, b: &Arc<dyn Backend>) -> Option<bool> {
-        // The backend's own lock: taken before ours, never inside it.
-        let h = b.server_hello()?;
-        let mut st = self.st.lk();
+        // The backend's own lock: taken before ours, never inside it. So the
+        // hello can be renewed between the two: read it again then, or an
+        // old "no" would count as a new one.
+        let (h, mut st) = loop {
+            let seen = self.st.lk().renewed;
+            let h = b.server_hello()?;
+            let st = self.st.lk();
+            if st.renewed == seen {
+                break (h, st);
+            }
+        };
         if h.features
             .iter()
             .any(|f| f == murmur_protocol::FEATURE_CLEAN)
         {
-            st.no_clean = None;
+            if st.no_clean.take().is_some() {
+                st.renewed += 1;
+            }
             return Some(true);
         }
         let now = (st.now)();
@@ -153,6 +166,7 @@ impl ServerClean {
                     let _ = b2.warm();
                     let mut g = shared.lk();
                     g.probing = false;
+                    g.renewed += 1;
                     if g.epoch == epoch {
                         g.no_clean = None;
                     }
@@ -182,6 +196,7 @@ impl ServerClean {
         }
         // The call read a current hello: a "no" counts from now.
         st.no_clean = None;
+        st.renewed += 1;
         match f {
             None => {
                 if !st.circuit.sticky {

@@ -40,6 +40,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
 - murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed, and `--ai` says that they are your AI server's keys too.
+- Android Calls: the language can be Automatic, like dictation's, and is by default when dictation's is. With the language detection model a call may switch between Hebrew and English. Everything stays on the phone.
+- Android Calls, Samsung phones (try-out): "Send to Samsung" on a call transcript writes it into the call's recording and opens it in Samsung Voice Recorder. The sound isn't touched. If writing fails, Murmur puts the recording back, and tries again later when it can't at once; if only opening it fails, the transcript stays in it. The first tap asks for All files access.
 
 ### Changed
 
@@ -59,6 +61,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: downloading a Hebrew speech model in Settings no longer fails when your Murmur server lacks the language-detection model.
 - Windows: when setup takes speech models from a folder and one fails, those that worked are used.
+- Windows and Android: after your Murmur server got its first AI model, a dictation at the moment Murmur checked the server again could still go to the next AI cleanup engine in your order.
 - Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
 - Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.

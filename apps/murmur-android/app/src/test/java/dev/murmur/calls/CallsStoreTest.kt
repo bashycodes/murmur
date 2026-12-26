@@ -68,7 +68,7 @@ class CallsStoreTest {
         assertEquals("0:00", CallsView.clock(0)); assertEquals("4:05", CallsView.clock(245_400)); assertEquals("1:02:03", CallsView.clock(3_723_000))
         val withError = t("x", 1, "hello", "there").let { it.copy(segments = it.segments + MeetingSegment(20_000, 25_000, "", error = "timeout")) }
         assertEquals("[0:00] hello\n[0:10] there\n[0:20] (not transcribed: timeout)", CallsView.text(withError))
-        assertEquals("Hebrew", CallsView.languageName("he")); assertEquals("English", CallsView.languageName("en"))
+        assertEquals("Hebrew", CallsView.languageName("he")); assertEquals("English", CallsView.languageName("en")); assertEquals("Automatic", CallsView.languageName("auto"))
         assertEquals("Transcribing a.m4a · 42 %", CallsView.progressLabel("a.m4a", 0.425f, false))
         assertTrue(CallsView.progressLabel("a.m4a", null, true).startsWith("Loading"))
     }
