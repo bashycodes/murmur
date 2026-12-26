@@ -147,7 +147,7 @@ object SettingsSummary {
 
     /** The "Hebrew model" row (Speech to text, Model on this phone); [installed] = its label, null = none. */
     fun hebrewModel(installed: String?): String =
-        installed?.let { "$it · used when the language is Hebrew" } ?: "None imported · Hebrew uses whisper"
+        installed?.let { "$it · used when the language is Hebrew" } ?: "None yet · Hebrew uses whisper"
 
     /** D54 "Keep both languages loaded": what it does, or why it does nothing with one language model. */
     fun keepBothLanguages(hebrewInstalled: Boolean, defaultInstalled: Boolean): String =
@@ -269,7 +269,7 @@ object SettingsSummary {
         s.mockEngine -> "Mock engine (test sentence)"
         s.asrEngine == AsrEngine.PARAKEET && parakeet != null -> "Parakeet · works offline"
         whisper != null -> "Whisper · works offline"
-        else -> "No model imported"
+        else -> "No model yet"
     }
 
     /** Cloud engine line: "Sends audio · asks first" until consent, then its model. */

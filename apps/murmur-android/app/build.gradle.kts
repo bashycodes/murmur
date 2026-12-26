@@ -138,8 +138,8 @@ val jniStubDir = providers.gradleProperty("murmur.jniStubDir").orNull
 val jniLibDir = providers.gradleProperty("murmur.jniLibDir").orNull
 tasks.withType<Test>().configureEach {
     systemProperty("murmur.versionFile", murmurVersionFile.absolutePath)
-    // ServerCatalogTest: the Android pins equal the Windows catalogue's (one set of hashes), the ids and engines murmur-protocol's.
-    systemProperty("murmur.windowsCatalog", rootProject.file("../murmur-windows/src/model_download.rs").absolutePath)
+    // ServerCatalogTest: the Android pins equal the shared catalogue's (one set of hashes), the ids and engines murmur-protocol's.
+    systemProperty("murmur.catalogue", rootProject.file("../../crates/murmur-core/src/catalogue.rs").absolutePath)
     systemProperty("murmur.protocolLibrary", rootProject.file("../../crates/murmur-protocol/src/library.rs").absolutePath)
     if (jniStubDir != null) {
         systemProperty("java.library.path", jniStubDir)
@@ -188,7 +188,7 @@ val networkPermissions = setOf(
     "android.permission.ACCESS_WIFI_STATE",
     "android.permission.CHANGE_WIFI_STATE",
 )
-// ACCESS_NETWORK_STATE: an app update asks before it uses mobile data (D233).
+// ACCESS_NETWORK_STATE: an app update (D233) and a speech model (D238) ask before they use mobile data.
 val allowedNetworkPermissions = setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE")
 
 abstract class VerifyManifestNetwork : DefaultTask() {

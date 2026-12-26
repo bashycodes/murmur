@@ -12,7 +12,7 @@ the notices its licence asks for ("Built with Llama", NVIDIA's notice),
 then the full texts (third_party/licenses/), each once. A folder without a
 row is listed as "licence unconfirmed" rather than given one.
 
---check-catalog: every catalogue entry of model_download.rs has a row whose
+--check-catalog: every catalogue entry of catalogue.rs has a row whose
 licence equals the entry's `license`, and every row names texts that exist.
 
 --gemma-notice: the notice file of the bundle's Gemma zip (D99). Gemma Terms

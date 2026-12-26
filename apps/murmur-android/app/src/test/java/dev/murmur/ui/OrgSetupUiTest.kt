@@ -26,9 +26,13 @@ import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.server.LibraryFailure
 import dev.murmur.server.LibraryFile
+import dev.murmur.server.LibraryModel
 import dev.murmur.server.LibraryTransport
 import dev.murmur.server.ListResult
+import dev.murmur.server.ModelKind
+import dev.murmur.server.ServerCatalog
 import dev.murmur.server.ServerDownloads
+import dev.murmur.server.ServerSlots
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
@@ -449,6 +453,30 @@ class OrgSetupUiTest {
         assertEquals(listOf(1, 2, 1), listOf("connect", "next", "applied").map { native.did(it).size })
         assertEquals("en", app.settings.load().language)
         assertEquals(2, library.downloads)
+    }
+
+    /** D238: the phone's own download gives way to the organization's model. */
+    @Test fun aDownloadFromTheAppsOwnListGivesWay() {
+        // Hugging Face says nothing more.
+        val own = object : LibraryTransport by library {
+            override fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure {
+                while (!cancelled()) Thread.sleep(5)
+                return LibraryFailure("cancelled", "cancelled")
+            }
+        }
+        ServerDownloads.transport = { if (it == null) own else library }
+        val m = ServerCatalog.entry("whisper-base-en-q5_1")!!.run { LibraryModel(id, title, ModelKind.STT, "stt", null, id, "whisper", pins) }
+        val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
+        assertTrue(ServerDownloads.start(app, m, plan, plan.slot.screen, serverJson = null))
+        try {
+            val a = setUpFully()
+            assertEquals(texts(a).toString(), Step.DONE, app.org.step)
+            assertEquals(1, library.downloads)
+            assertTrue(app.settings.modelPath!!.endsWith("synthetic-ggml-x.bin"))
+        } finally {
+            ServerDownloads.job?.cancel?.set(true)
+            waitFor("its end") { ServerDownloads.job == null }
+        }
     }
 
     private fun here(content: String, name: String = "synthetic-ggml-x.bin") = app.engine.modelDirs().models.run { mkdirs(); File(this, name).apply { writeText(content) } }

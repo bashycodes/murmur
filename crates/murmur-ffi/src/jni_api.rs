@@ -1481,9 +1481,8 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeMeetingClose(
 }
 
 // ---- D41 model library (JNI_CONTRACT.md "Model library"; feature `library`) --
-// Static natives on `dev.murmur.server.ServerLibraryNative`, a class only
-// the `hybrid` / `remote` flavours compile; the `local` library has neither
-// these symbols nor any network code. Both calls block (worker thread).
+// Static natives on `dev.murmur.server.ServerLibraryNative`. Both calls block
+// (worker thread). A null server = the app's own list (D238).
 
 #[cfg(feature = "library")]
 #[no_mangle]
@@ -1492,12 +1491,14 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeList(
     _c: JClass,
     server: JString,
 ) -> jstring {
+    let own = server.is_null();
     let j = guard(None, || jstr(&mut env, &server, "server config"));
     let r = guard(
         crate::library_api::error_json("protocol", "panic in library list"),
         || match j.as_deref() {
+            _ if own => crate::library_api::catalogue(),
             Some(j) => crate::library_api::list(j),
-            None => crate::library_api::error_json("bad_config", "server config: null"),
+            None => crate::library_api::error_json("bad_config", "server config: unreadable"),
         },
     );
     guard(std::ptr::null_mut(), || out(&mut env, &r))
@@ -1551,7 +1552,11 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeDownload
 ) -> jstring {
     let args = guard(None, || {
         Some((
-            jstr(&mut env, &server, "server config")?,
+            if server.is_null() {
+                None
+            } else {
+                Some(jstr(&mut env, &server, "server config")?)
+            },
             jstr(&mut env, &model_id, "model id")?,
             jstr(&mut env, &file, "file")?,
             jstr(&mut env, &dest, "dest")?,
@@ -1572,7 +1577,7 @@ pub extern "system" fn Java_dev_murmur_server_ServerLibraryNative_nativeDownload
         || {
             let l = Listener(&cell, &listener);
             crate::library_api::download(
-                &server,
+                server.as_deref(),
                 &model_id,
                 &file,
                 &dest,

@@ -34,7 +34,7 @@ use crate::core_api::CleanupLevel;
 use crate::credentials::{self, CredentialStore};
 use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
-use crate::model_download::{engine_built, Progress, Stop};
+use crate::model_download::{engine_built, InstalledModel, Progress, Stop};
 use crate::model_import::{self, FolderPick, SlotView};
 use crate::prefs::Prefs;
 use crate::server_admin::client_name;

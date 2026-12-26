@@ -12,6 +12,7 @@ import dev.murmur.data.LoadedAsr
 import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.SessionConfig
+import dev.murmur.server.Slot
 import dev.murmur.session.AudioSource
 import dev.murmur.session.DictationController
 import dev.murmur.session.FeedbackEvent
@@ -35,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -197,6 +199,28 @@ class EngineHolderTest {
         waitFor("reloaded after the dictation") { built.size == 2 && h.state.value is EngineHolder.State.Ready }
         assertTrue(first.unloaded)
         assertEquals(listOf(true), first.keepLlmCalls.toList())
+    }
+
+    /** The same for a new model: a download or an import ends whenever it does. */
+    @Test fun aNewModelWaitsForTheDictationToEnd() {
+        want = LoadSet.Default
+        val h = holder()
+        h.ensureLoaded()
+        waitFor("ready") { h.state.value is EngineHolder.State.Ready }
+        val first = cores["default"]!!
+        val new = File(app.filesDir, "new.bin")
+        app.dictationBusy.value = true
+        try {
+            h.dictateWith(Slot.STT_WHISPER, new)
+            assertEquals("the next dictation's", new.absolutePath, app.settings.modelPath)
+            Thread.sleep(200)
+            assertEquals("no reload while dictating", listOf("default"), built.toList())
+            assertFalse(first.unloaded)
+        } finally {
+            app.dictationBusy.value = false
+        }
+        waitFor("reloaded after the dictation") { built.size == 2 && h.state.value is EngineHolder.State.Ready }
+        assertTrue(first.unloaded)
     }
 
     @Test fun withBothLoadedAKeyboardSwitchNeverReloadsAndTogglingReloadsOnce() {

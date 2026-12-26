@@ -4,7 +4,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import dev.murmur.MurmurApp
-import dev.murmur.core.AsrEngine
 import dev.murmur.core.BlockingCalls
 import dev.murmur.data.CloudPage
 import dev.murmur.data.CustomCleanupSettings
@@ -310,6 +309,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
 
     /** True: a download goes on and ends in [ended]. */
     private fun model(): Boolean {
+        ServerDownloads.awaitOwn(app)
         offer?.let { return download(it) }
         val r = ask("model", "server" to server(), "state" to state)
         if (!r.has("models")) { finish(); return false }
@@ -357,10 +357,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         try {
             when (r) {
                 is ServerInstaller.Outcome.Done -> {
-                    onMain {
-                        if (o.plan.slot == Slot.STT_WHISPER) app.settings.load().let { if (it.asrEngine != AsrEngine.WHISPER) app.settings.save(it.copy(asrEngine = AsrEngine.WHISPER)) }
-                        app.engine.use(o.plan.slot, r.plan.target)
-                    }
+                    onMain { app.engine.dictateWith(o.plan.slot, r.plan.target) }
                     installed()
                 }
                 is ServerInstaller.Outcome.Failed -> {

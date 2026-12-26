@@ -396,9 +396,9 @@ your server* (Windows) and under *From your server* on the model pages
 
 * Test builds: the Windows installer is not code-signed, the Android APK
   is a debug build. Expect rough edges and report them.
-* The apps never download models from the internet by themselves (except
-  Windows when you press Download in Settings); import them or use the
-  server.
+* The apps never download models from the internet by themselves, only when
+  you press Download (Windows: in Settings; Android: while no server is
+  set); import them or use the server.
 * The server has no web page; manage it with the commands above or from
   the Windows app (Settings → Users & keys, admin keys only).
 * Plain `ws://` is unencrypted: use it on a VPN or a trusted LAN only.

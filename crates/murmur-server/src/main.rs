@@ -3,9 +3,10 @@
 //! `murmur-server check-config [--config PATH]`
 //! `murmur-server keys add <name> [--admin] | list | revoke <name|id> [--force]` (D38)
 //! `murmur-server keys revoke --sign-in-keys [--yes]` (D220)
+//! `murmur-server keys import <file|-> [--ai] [--prune [--yes]]` (D236)
 //! `murmur-server library list` (D40)
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -18,7 +19,7 @@ const SYSTEM_STATE_DIR: &str = "/var/lib/murmur-server";
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke --sign-in-keys [--yes] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
+        "usage:\n  murmur-server [--config PATH] [--token-file PATH]\n  murmur-server gen-token --out PATH\n  murmur-server check-config [--config PATH] [--token-file PATH]\n  murmur-server keys add <name> [--admin] [--config PATH] [--state-dir DIR]\n  murmur-server keys list [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke <name|id> [--force] [--config PATH] [--state-dir DIR]\n  murmur-server keys revoke --sign-in-keys [--yes] [--config PATH] [--state-dir DIR]\n  murmur-server keys import <file|-> [--ai] [--prune [--yes]] [--config PATH] [--state-dir DIR]\n  murmur-server library list [--config PATH] [--state-dir DIR]"
     );
     ExitCode::from(2)
 }
@@ -36,6 +37,10 @@ struct Args {
     sign_in_keys: bool,
     /// `--yes`: don't ask first.
     yes: bool,
+    /// `keys import --ai`: they are keys for the AI server, too.
+    ai: bool,
+    /// `keys import --prune`: revoke the imported keys that aren't listed.
+    prune: bool,
     /// `keys` / `library` arguments (`add NAME`, `list`, `revoke NAME|ID`).
     rest: Vec<String>,
 }
@@ -51,6 +56,8 @@ fn parse() -> Option<Args> {
         force: false,
         sign_in_keys: false,
         yes: false,
+        ai: false,
+        prune: false,
         rest: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -67,6 +74,8 @@ fn parse() -> Option<Args> {
             "--force" => a.force = true,
             "--sign-in-keys" => a.sign_in_keys = true,
             "--yes" => a.yes = true,
+            "--ai" => a.ai = true,
+            "--prune" => a.prune = true,
             "gen-token" | "check-config" | "serve" | "keys" | "library" if a.cmd == "serve" => {
                 a.cmd = x
             }
@@ -245,9 +254,10 @@ fn keys(a: &Args) -> ExitCode {
                     k.name, k.id
                 );
             }
+            ["import", list] if !a.admin => import(&store, list, a)?,
             _ => {
                 return Err(
-                    "expected `keys add <name> [--admin]`, `keys list`, `keys revoke <name|id>` or `keys revoke --sign-in-keys`"
+                    "expected `keys add <name> [--admin]`, `keys list`, `keys revoke <name|id>`, `keys revoke --sign-in-keys` or `keys import <file or ->`"
                         .into(),
                 )
             }
@@ -279,20 +289,66 @@ fn revoke_signed_in(store: &murmur_server::keys::KeyStore, yes: bool) -> Result<
     }
     eprintln!("active sign-in keys: {n} (in {file}). Admin keys and keys added by name stay");
     if !yes {
-        let stdin = std::io::stdin();
-        if !stdin.is_terminal() {
-            return Err("nothing revoked: no terminal to ask on, pass --yes to revoke them".into());
-        }
-        eprint!("Revoke them all? [y/N] ");
-        let mut answer = String::new();
-        stdin.read_line(&mut answer).map_err(|e| e.to_string())?;
-        if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
-            return Err("nothing revoked".into());
-        }
+        ask_to_revoke("nothing revoked")?;
     }
     // Counted again: people may have signed in since.
     let n = store.revoke_signed_in()?;
     eprintln!("revoked sign-in keys: {n} (in {file}). New connections with them get 401; open ones close within a few seconds, or once a running dictation is done. Someone whose AI key still works can sign in again: remove that key before you revoke");
+    Ok(())
+}
+
+/// Ask on the terminal. Without a yes the error starts with `no`.
+fn ask_to_revoke(no: &str) -> Result<(), String> {
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        return Err(format!(
+            "{no}: no terminal to ask on, pass --yes to revoke them"
+        ));
+    }
+    eprint!("Revoke them all? [y/N] ");
+    let mut answer = String::new();
+    stdin.read_line(&mut answer).map_err(|e| e.to_string())?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(no.into()),
+    }
+}
+
+/// `keys import` (D236).
+fn import(store: &murmur_server::keys::KeyStore, list: &str, a: &Args) -> Result<(), String> {
+    let no = "nothing changed";
+    let read = match list {
+        "-" => {
+            let mut b = Vec::new();
+            std::io::stdin().read_to_end(&mut b).map(|_| b)
+        }
+        file => std::fs::read(file),
+    };
+    // Doesn't repeat the file's name: it may be a key, typed in its place.
+    let read = read.map_err(|e| format!("{no}: can't read the list: {e}"))?;
+    let list = murmur_server::keys::read_list(&String::from_utf8_lossy(&read))
+        .map_err(|e| format!("{no}: {e}"))?;
+    let file = store.keys_path().unwrap_or_default();
+    let file = file.display();
+    if a.prune {
+        if list.is_empty() {
+            return Err(format!(
+                "{no}: the list is empty, and --prune would revoke every imported key"
+            ));
+        }
+        let n = store.unlisted(&list);
+        if n > 0 {
+            eprintln!("imported keys that are no longer in the list: {n} (in {file})");
+            if !a.yes {
+                ask_to_revoke(no)?;
+            }
+        }
+    }
+    let n = store.import(&list, a.ai, a.prune)?;
+    eprintln!(
+        "{} added, {} already there, {} revoked, {} still revoked (in {file})",
+        n.added, n.already_there, n.revoked, n.still_revoked
+    );
     Ok(())
 }
 

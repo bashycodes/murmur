@@ -1,0 +1,245 @@
+{
+  "models": [
+    {
+      "about": "English · fastest",
+      "catalogue_id": "parakeet-tdt-0.6b-v2-int8",
+      "engine": "parakeet",
+      "files": [
+        {
+          "name": "encoder.int8.onnx",
+          "sha256": "a32b12d17bbbc309d0686fbbcc2987b5e9b8333a7da83fa6b089f0a2acd651ab",
+          "size": 652184296
+        },
+        {
+          "name": "decoder.int8.onnx",
+          "sha256": "b6bb64963457237b900e496ee9994b59294526439fbcc1fecf705b31a15c6b4e",
+          "size": 7257753
+        },
+        {
+          "name": "joiner.int8.onnx",
+          "sha256": "7946164367946e7f9f29a122407c3252b680dbae9a51343eb2488d057c3c43d2",
+          "size": 1739080
+        },
+        {
+          "name": "tokens.txt",
+          "sha256": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+          "size": 9384
+        }
+      ],
+      "fit": "parakeet",
+      "id": "parakeet-tdt-0.6b-v2-int8",
+      "kind": "stt",
+      "language": null,
+      "title": "Parakeet TDT 0.6B"
+    },
+    {
+      "about": "Many languages",
+      "catalogue_id": "whisper-base",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-base.bin",
+          "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+          "size": 147951465
+        }
+      ],
+      "fit": "whisper-base",
+      "id": "whisper-base",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper base"
+    },
+    {
+      "about": "Many languages · more accurate, slower",
+      "catalogue_id": "whisper-small-q5_1",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-small-q5_1.bin",
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+          "size": 190085487
+        }
+      ],
+      "fit": "whisper-small",
+      "id": "whisper-small-q5_1",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper small"
+    },
+    {
+      "about": "English · as accurate as TDT, keeps long dictations whole",
+      "catalogue_id": "parakeet-unified-en-0.6b-int8",
+      "engine": "parakeet",
+      "files": [
+        {
+          "name": "encoder.int8.onnx",
+          "sha256": "6716910b7a0833997fec7a410494c995d70124001a0e9b66d6370d6aced577e0",
+          "size": 654040552
+        },
+        {
+          "name": "decoder.int8.onnx",
+          "sha256": "a5e223392c90e75f8144cdb5eb95af7625db389e39edef2bd1a9c872b3298fe6",
+          "size": 7257753
+        },
+        {
+          "name": "joiner.int8.onnx",
+          "sha256": "869f43f7d24595c55581ad3bf249a935fb8a71389fbdaa7504b9f46f93140f8a",
+          "size": 1735860
+        },
+        {
+          "name": "tokens.txt",
+          "sha256": "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff",
+          "size": 8952
+        }
+      ],
+      "fit": "parakeet",
+      "id": "parakeet-unified-en-0.6b-int8",
+      "kind": "stt",
+      "language": null,
+      "title": "Parakeet unified 0.6B"
+    },
+    {
+      "about": "English only · small and fast",
+      "catalogue_id": "whisper-base-en-q5_1",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-base.en-q5_1.bin",
+          "sha256": "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
+          "size": 59721011
+        }
+      ],
+      "fit": "whisper-base",
+      "id": "whisper-base-en-q5_1",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper base English"
+    },
+    {
+      "about": "Many languages · small and fast",
+      "catalogue_id": "whisper-base-q5_1",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-base-q5_1.bin",
+          "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+          "size": 59707625
+        }
+      ],
+      "fit": "whisper-base",
+      "id": "whisper-base-q5_1",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper base q5_1"
+    },
+    {
+      "about": "English only · fastest, basic quality",
+      "catalogue_id": "whisper-tiny-en-q5_1",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-tiny.en-q5_1.bin",
+          "sha256": "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b",
+          "size": 32166155
+        }
+      ],
+      "fit": "whisper-tiny",
+      "id": "whisper-tiny-en-q5_1",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper tiny English"
+    },
+    {
+      "about": "English only · more accurate, slower",
+      "catalogue_id": "whisper-small-en-q5_1",
+      "engine": "whisper",
+      "files": [
+        {
+          "name": "ggml-small.en-q5_1.bin",
+          "sha256": "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
+          "size": 190098681
+        }
+      ],
+      "fit": "whisper-small",
+      "id": "whisper-small-en-q5_1",
+      "kind": "stt",
+      "language": null,
+      "title": "Whisper small English"
+    },
+    {
+      "about": "Hebrew · small and fast",
+      "catalogue_id": "zipformer-he-int8",
+      "engine": "sherpa_online",
+      "files": [
+        {
+          "name": "encoder.int8.onnx",
+          "sha256": "6c6febcb74a09435315a1d872a6539f6e7fc2c333533f14c74edc0e85c49ffcd",
+          "size": 70478964
+        },
+        {
+          "name": "decoder.int8.onnx",
+          "sha256": "feb03e7c8aa761593a9284a6fa1e91259be3702de75f630062256c1a59c5a906",
+          "size": 1049105
+        },
+        {
+          "name": "joiner.int8.onnx",
+          "sha256": "1d2c6d8e6dabc5eb52de52e95718e9bdfbffbfe7ead3808fb5ffd74e83bd9cae",
+          "size": 771805
+        },
+        {
+          "name": "tokens.txt",
+          "sha256": "e4ebb5e72a6aeef47437a55fa2308ebbedb7c51c557de7a89bf965c23ea9af4a",
+          "size": 17086
+        },
+        {
+          "name": "ggml-tiny-q5_1.bin",
+          "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+          "size": 32152673
+        }
+      ],
+      "fit": "zipformer-he",
+      "id": "zipformer-he-int8",
+      "kind": "hebrew",
+      "language": "he",
+      "title": "Zipformer Hebrew"
+    },
+    {
+      "about": "Hebrew · larger alternative",
+      "catalogue_id": "parakeet-tdt-0.6b-v3-he-int8",
+      "engine": "parakeet",
+      "files": [
+        {
+          "name": "encoder.int8.onnx",
+          "sha256": "7eaf80bc88fccd579a7d3950c25e50e4c7935e5b037ec2aa1eee29bca5ca3981",
+          "size": 653215173
+        },
+        {
+          "name": "decoder.int8.onnx",
+          "sha256": "3a1d0bbf3e393909095f826b7719fdaef42cd2e0b8b95c54518034ecc4b7d246",
+          "size": 12494234
+        },
+        {
+          "name": "joiner.int8.onnx",
+          "sha256": "056c5464464b38a9cbacdccb6a9ff2114919780badb5c48e0f0260af7f91ccf2",
+          "size": 7008293
+        },
+        {
+          "name": "tokens.txt",
+          "sha256": "55a91c862d0a63e8b9587a3264ced4fc76943e66098468b4638e6a6c5642e364",
+          "size": 107590
+        },
+        {
+          "name": "ggml-tiny-q5_1.bin",
+          "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+          "size": 32152673
+        }
+      ],
+      "fit": "parakeet-he",
+      "id": "parakeet-tdt-0.6b-v3-he-int8",
+      "kind": "hebrew",
+      "language": "he",
+      "title": "Parakeet Hebrew"
+    }
+  ],
+  "ok": true
+}

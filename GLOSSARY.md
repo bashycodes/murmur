@@ -185,6 +185,10 @@ _Avoid_: token (except for the app's field name), password, account, user
 A key with the admin flag, for managing the server remotely (the admin tools come later). Plain keys only dictate.
 _Avoid_: root key, master token
 
+**Imported key**:
+A **key** that people already had for another system and that an admin added to the **Murmur server** from that system's list, as the key or only its hash (`keys import`, D236). Never an admin key. The list can be imported again: with `--prune`, imported keys that are gone from it are revoked.
+_Avoid_: synced key, external key, AI key (one can be both)
+
 **Team dictionary**:
 The one shared word list on a server: admin keys edit it, every app using the server downloads it and uses it under its own dictionary (a personal entry wins on the same word). Words and "heard as" replacements only, never snippets.
 _Avoid_: shared dictionary, global dictionary, server dictionary

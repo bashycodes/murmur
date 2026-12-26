@@ -2,6 +2,7 @@
 //! library and model status.
 
 use super::*;
+use crate::model_download::InstalledModel;
 
 /// Whether the language-ID model (D34) is on disk: Settings warns when
 /// "Detect automatically" has a Hebrew model but no language ID.

@@ -1,10 +1,12 @@
 package dev.murmur.server
 
+import dev.murmur.data.ModelFit
 import org.json.JSONObject
 import java.io.File
 
 /*
- * D41 on Android: models from the set server's library (server side D40).
+ * D41 on Android: models from the set server's library (server side D40); D238: without a
+ * server, from the app's own list ([PhoneModels]).
  *
  * The HTTP client is crates/murmur-remote `library` (shared with Windows), reached through
  * murmur-ffi's `library` feature ([ServerLibraryNative], JNI_CONTRACT.md "Model library").
@@ -35,6 +37,10 @@ data class LibraryModel(
     val catalogueId: String? = null,
     val engine: String? = null,
     val files: List<LibraryFile>,
+    /** Own list only: its languages and what sets it apart ("English · fastest"). */
+    val about: String? = null,
+    /** Own list only: its row in the machine-class table (D117). */
+    val fit: ModelFit.Model? = null,
 ) {
     val size: Long get() = files.sumOf { it.size }
 }
@@ -78,6 +84,8 @@ object LibraryJson {
                 files = (0 until files.length()).mapNotNull { j ->
                     files.optJSONObject(j)?.let { f -> LibraryFile(f.optString("name"), f.optLong("size"), f.optString("sha256")) }
                 },
+                about = str(m, "about"),
+                fit = str(m, "fit")?.let(ModelFit.Model::of),
             ).takeIf { it.id.isNotEmpty() && it.files.isNotEmpty() }
         }
         return ListResult.Ok(models)
@@ -102,8 +110,11 @@ interface LibraryTransport {
     fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure?
 }
 
-/** murmur-ffi's `library` natives with the server config JSON ([dev.murmur.data.DevSettings.toServerConfigJson]). */
-class NativeLibraryTransport(private val serverConfigJson: String) : LibraryTransport {
+/**
+ * murmur-ffi's `library` natives with the server config JSON ([dev.murmur.data.DevSettings.toServerConfigJson]).
+ * Null = the app's own list, whose files come from Hugging Face (D238); listing it needs no network.
+ */
+class NativeLibraryTransport(private val serverConfigJson: String?) : LibraryTransport {
     private fun linked(): LibraryFailure? = when (val s = dev.murmur.core.NativeMurmurCore.loadLibrary()) {
         is dev.murmur.core.NativeMurmurCore.LibraryState.Loaded -> null
         is dev.murmur.core.NativeMurmurCore.LibraryState.Unavailable -> LibraryFailure("protocol", s.message)
@@ -144,6 +155,6 @@ object ServerLibraryNative {
         fun isCancelled(): Boolean
     }
 
-    @JvmStatic external fun nativeList(server: String): String
-    @JvmStatic external fun nativeDownload(server: String, modelId: String, file: String, dest: String, part: String, listener: Any?): String
+    @JvmStatic external fun nativeList(server: String?): String
+    @JvmStatic external fun nativeDownload(server: String?, modelId: String, file: String, dest: String, part: String, listener: Any?): String
 }

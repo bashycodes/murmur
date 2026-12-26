@@ -114,6 +114,10 @@ pub struct WhoAmI {
     pub id: String,
     pub name: String,
     pub admin: bool,
+    /// The same key also works on the organization's AI server (D236). Left out
+    /// when it isn't known to; older servers never send it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ai_key: bool,
 }
 
 /// One key as the admin API shows it. Never the secret or its hash.

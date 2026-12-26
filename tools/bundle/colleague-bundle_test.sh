@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 H="$ROOT/tools/bundle"
 LIST="$ROOT/docs/air-gapped-models.txt"
-RS="$ROOT/apps/murmur-windows/src/model_download.rs"
+RS="$ROOT/crates/murmur-core/src/catalogue.rs"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
