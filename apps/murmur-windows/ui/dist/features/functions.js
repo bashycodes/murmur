@@ -50,14 +50,14 @@ function render(picked) {
             opt.disabled = !!o.missing && o.engine !== t.engine;
             return opt;
         });
-        if (!t.engine) {
+        if (!t.engine || t.needs_ok) {
             // Off (D177): nothing ran it at the migration; it fails named until picked.
-            const none = new Option(t.automatic ? "Choose an engine" : "Off", "");
+            const none = new Option(t.needs_ok ? "OpenRouter: pick again to OK" : t.automatic ? "Choose an engine" : "Off", "");
             none.disabled = true;
             opts.unshift(none);
         }
         sel.replaceChildren(...opts);
-        sel.value = t.engine ?? "";
+        sel.value = t.needs_ok ? "" : (t.engine ?? "");
         $(`fn_setup_${t.function}`).hidden = !t.options.some((o) => o.missing);
     }
     showVoiceRows();

@@ -396,6 +396,8 @@ export interface FunctionTile {
   engine: Engine | null;
   /** No choice saved yet: `engine` is what the old settings pick now. */
   automatic: boolean;
+  /** On OpenRouter without the yes to it (after a restore, D240): pick it again. */
+  needs_ok?: boolean;
   /** `missing` = why it isn't set up (the option is disabled). */
   options: { engine: Engine; missing: string | null }[];
 }
