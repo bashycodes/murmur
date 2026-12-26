@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # "Set up with my organization" (D225) end to end without a device: the app under Robolectric with
-# a host libmurmur_ffi.so, against a real murmur-server on 127.0.0.1 (AI key sign-in with a stand-in
-# AI server, an organization setup, a synthetic model in the library, mock speech). From a fresh
-# install, two typed fields and two taps to a finished dictation: core/OrgSetupHostTest.kt.
+# a host libmurmur_ffi.so, against a real murmur-server on 127.0.0.1 (two imported keys, one of them
+# for a stand-in AI server too, an organization setup, a synthetic model in the library, mock speech).
+# From a fresh install, two typed fields and two taps to a finished dictation, and not one request to
+# the AI server: core/OrgSetupHostTest.kt. Then the Windows app's tests against the same binary.
 # Usage: tools/org_setup_e2e/run.sh [gradle arguments]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,18 +14,19 @@ work="$app/app/build/org-setup-e2e"
 rm -rf "$work"; mkdir -p "$work/library/synthetic"
 export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:--I/usr/lib/gcc/x86_64-linux-gnu/13/include}"
 (cd "$repo" && cargo build -q --offline -j 2 -p murmur-ffi --features jni,admin,library,cloud --lib && cargo build -q --offline -j 2 -p murmur-server --no-default-features --bin murmur-server)
-key="sk-synthetic-e2e-key"
+both="sk-synthetic-e2e-both"; plain="sk-synthetic-e2e-plain"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
-python3 -I - "$key" "$work/ai-port" > "$work/ai.log" 2>&1 <<'PY' &
+python3 -I - "$work/ai-port" > "$work/ai.log" 2>&1 <<'PY' &
 import http.server, pathlib, sys
 class AiServer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200 if self.headers.get("Authorization") == f"Bearer {sys.argv[1]}" else 401)
+        self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
+    do_POST = do_GET
 s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AiServer)
-pathlib.Path(sys.argv[2]).write_text(str(s.server_port))
+pathlib.Path(sys.argv[1]).write_text(str(s.server_port))
 s.serve_forever()
 PY
 pids+=($!)
@@ -50,21 +52,27 @@ token_file = "$work/token"
 state_dir = "$work/state"
 workers = 1
 ai_url = "http://127.0.0.1:$(cat "$work/ai-port")"
-ai_sign_in = true
 org_setup = "$work/org-setup.toml"
 [library]
 dir = "$work/library"
 [model]
 asr_backend = { mock = { text = "hello btw" } }
 EOT
+"$bin/murmur-server" --config "$work/config.toml" keys import - --ai <<< "ann,$both"
+"$bin/murmur-server" --config "$work/config.toml" keys import - <<< "ben,$plain"
 "$bin/murmur-server" --config "$work/config.toml" > "$work/server.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 50); do grep -q "ready" "$work/server.log" && break; sleep 0.2; done
 grep -q "ready" "$work/server.log" || { cat "$work/server.log"; exit 1; }
 cd "$app"
 ./gradlew --offline --no-daemon "$@" testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$bin" \
-  -Pmurmur.server="127.0.0.1:$port/$key" --tests 'dev.murmur.core.OrgSetupHostTest'
+  -Pmurmur.server="127.0.0.1:$port/$both/$plain" --tests 'dev.murmur.core.OrgSetupHostTest'
 # A skipped test is no pass.
 counts="$(grep -om1 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.OrgSetupHostTest.xml)"
 echo "OrgSetupHostTest: $counts"
-[[ "$counts" == 'tests="1" skipped="0" failures="0" errors="0"' ]]
+[[ "$counts" == 'tests="2" skipped="0" failures="0" errors="0"' ]]
+# Every request is a line in ai.log; this one shows that it would have been there.
+[[ ! -s "$work/ai.log" ]] || { echo "the AI server was asked:"; cat "$work/ai.log"; exit 1; }
+curl -s "http://127.0.0.1:$(cat "$work/ai-port")/seen"; grep -q /seen "$work/ai.log"
+cd "$repo/apps/murmur-windows"
+MURMUR_SERVER_BIN="$bin/murmur-server" cargo test -q --offline -j 2 --test org_setup

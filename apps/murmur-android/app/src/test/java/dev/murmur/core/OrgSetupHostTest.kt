@@ -28,7 +28,7 @@ import java.io.File
 
 /**
  * D225 against a real murmur-server through the real native library: tools/org_setup_e2e/run.sh
- * starts it (`-Pmurmur.server=host:port/<AI key>`). Skipped without them.
+ * starts it (`-Pmurmur.server=host:port/<key for both servers>/<Murmur key only>`). Skipped without them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -52,8 +52,14 @@ class OrgSetupHostTest {
         idle()
     }
 
-    @Test fun fromAFreshInstallToADictation() {
-        val (address, key) = server.split('/', limit = 2)
+    /** An imported key that is the AI server's too: both servers, from one field. */
+    @Test fun fromAFreshInstallToADictation() = setUpAndDictate(server.split('/')[1], forAi = true)
+
+    /** A plain Murmur key: the same, and one line about the AI server's own key. */
+    @Test fun withAKeyForTheMurmurServerOnly() = setUpAndDictate(server.split('/')[2], forAi = false)
+
+    private fun setUpAndDictate(key: String, forAi: Boolean) {
+        val address = server.substringBefore('/')
         assertTrue("fresh", !app.dev.load().serverConfigured && !app.engine.phoneSpeechReady())
         val a = Robolectric.buildActivity(OrgSetupActivity::class.java).setup().visible().get()
         fun tap(text: String) {
@@ -64,8 +70,8 @@ class OrgSetupHostTest {
         val fields = walk(a.window.decorView).filterIsInstance<EditText>()
         val t0 = System.currentTimeMillis()
 
-        // A wrong key first: the server asked the AI server, and nothing was saved.
-        fields[0].setText(address); fields[1].setText("sk-wrong")
+        // A wrong key first: nothing is saved.
+        fields[0].setText(address); fields[1].setText("sk-wrong-synthetic-key")
         tap("Connect")
         assertEquals("unauthorized", app.org.error?.code)
         assertTrue(app.dev.load().token.isEmpty())
@@ -75,18 +81,19 @@ class OrgSetupHostTest {
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.MODEL, app.org.step)
         val d = app.dev.load()
-        assertEquals("a Murmur key of this device's own", 43, d.token.length)
+        assertEquals(key, d.token)
         assertEquals(Engine.SERVER, d.functions[Fn.SPEECH])
         val s = app.settings.load()
         assertEquals(listOf("en", CleanupLevel.HIGH, 9_000L), listOf(s.language, s.cleanup, s.llmTimeoutMs))
-        // The AI server the Murmur server names, with the typed key for it and nowhere else.
+        // The AI server the Murmur server names, with the typed key only if that is for it.
         assertTrue(app.org.aiLine, app.org.aiLine.startsWith("AI server: 127.0.0.1"))
         assertTrue(d.cloud.customCleanup.toString(), d.cloud.customCleanup.consentOk && d.cloud.customCleanup.host == "127.0.0.1")
-        assertEquals(key, app.cloudKeys.get(dev.murmur.data.LiteLLM.ID))
+        assertEquals(if (forAi) key else null, app.cloudKeys.get(dev.murmur.data.LiteLLM.ID))
 
         tap("Download")
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.DONE, app.org.step)
+        assertEquals(!forAi, "If your AI server needs a key, add it in Settings › Engines." in texts(a))
         assertEquals(3_000_000L, File(app.settings.modelPath!!).length())
         println("ORG-SETUP to ready: ${System.currentTimeMillis() - t0} ms; ${texts(a)}")
 
@@ -99,7 +106,7 @@ class OrgSetupHostTest {
         println("ORG-SETUP dictation: ${r.pastePlan()} via ${r.route!!.engine}")
         assertTrue(r.pastePlan().toString(), "hello btw" in r.pastePlan().toString())
 
-        // Typed and connected again: the organization's settings are back, with the same device's key.
+        // Connected again with the saved key: the organization's settings are back.
         app.settings.save(s.copy(language = "he"))
         app.org.open(reset = false)
         app.org.run(dev.murmur.admin.OrgSetup.Form(address, "", "", ""))
