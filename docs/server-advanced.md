@@ -338,20 +338,40 @@ It ends with one line:
 you revoked by hand.
 
 **Example: LiteLLM.** It keeps the same SHA-256 of its virtual keys and lists
-them to an admin, 100 at a time (checked with 1.115.1). This script imports all
-keys that are neither blocked nor expired. It needs `curl`, `jq`, and
-`LITELLM_URL` and `LITELLM_ADMIN_KEY` in its environment:
+them to an admin, 100 at a time. This script imports all keys that are neither
+blocked nor expired. It needs `curl`, `jq`, and `LITELLM_URL` and
+`LITELLM_ADMIN_KEY` in its environment.
+
+**Use the master key or a key of a proxy admin.** LiteLLM gives anybody else a
+list, too, with only their own keys, and importing that would revoke everyone
+else's. So the script first asks for something only admins get, and stops when it
+is refused, for example because the admin was made a normal user. A key limited to
+certain routes needs `/config/list` and `/key/list`.
 
 ```sh
 #!/bin/sh
-# Stops at the first error: a list with a page missing would revoke good keys.
+# Stops at the first error: --prune would revoke a good key missing in the list.
 set -eu
-page=1 pages=1 list=
+litellm() {
+  printf 'Authorization: Bearer %s' "$LITELLM_ADMIN_KEY" |
+    curl -fsS -H @- "$LITELLM_URL$1"
+}
+stop() {
+  echo "nothing imported: $1" >&2
+  exit 1
+}
+litellm '/config/list?config_type=general_settings' >/dev/null ||
+  stop "LITELLM_ADMIN_KEY is no proxy admin's key, or LiteLLM can't be reached"
+page=1 pages=1 total='' list=''
 while [ "$page" -le "$pages" ]; do
-  answer=$(printf 'Authorization: Bearer %s' "$LITELLM_ADMIN_KEY" |
-    curl -fsS -H @- "$LITELLM_URL/key/list?return_full_object=true&status=active&size=100&page=$page")
+  answer=$(litellm "/key/list?return_full_object=true&size=100&page=$page")
   pages=$(printf '%s' "$answer" | jq -e .total_pages)
+  count=$(printf '%s' "$answer" | jq -e .total_count)
+  # A key deleted meanwhile moves another one to a page already read.
+  [ "${total:=$count}" = "$count" ] || stop "the keys changed meanwhile, run it again"
   list="$list$(printf '%s' "$answer" | jq -r '.keys[] |
+    select(.blocked != true) |
+    select(.expires == null or .expires[:19] > (now | todate[:19])) |
     "\(.key_alias // "" | gsub("[,\\s]+"; " ")),sha256:\(.token)"')
 "
   page=$((page + 1))
@@ -359,8 +379,9 @@ done
 printf '%s' "$list" | murmur-server keys import - --ai --prune --yes
 ```
 
-LiteLLM's master key isn't in that list. In Docker and Kubernetes only the last
-line changes: [`docs/container.md`](container.md) §4.
+The master key isn't in LiteLLM's list. The script fits the code of LiteLLM
+1.75.8, 1.77.0, 1.80.0 and 1.115.1. In Docker and Kubernetes only the last line
+changes: [`docs/container.md`](container.md) §4.
 
 ### AI key sign-in
 

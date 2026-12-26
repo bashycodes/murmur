@@ -373,16 +373,17 @@ fn revoke_by_id_takes_no_key_that_is_named_like_it() {
 #[test]
 fn the_litellm_example_imports_every_page_or_nothing() {
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     let d = tempfile::tempdir().unwrap();
     let dir = d.path();
     write_config(dir);
     let docs = include_str!("../../../docs/server-advanced.md");
-    let mut blocks = docs.split("```sh\n").skip(1);
+    let blocks = docs.split("```sh\n").skip(1);
+    let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
     let block = blocks.find(|b| b.contains("/key/list")).unwrap();
-    std::fs::write(dir.join("keys.sh"), block.split("```").next().unwrap()).unwrap();
+    assert!(block.starts_with("#!/bin/sh\n"), "{block}");
+    std::fs::write(dir.join("keys.sh"), block).unwrap();
     // `murmur-server` on the PATH, with this test's config.
     let bin = dir.join("murmur-server");
     let exe = env!("CARGO_BIN_EXE_murmur-server");
@@ -394,35 +395,51 @@ fn the_litellm_example_imports_every_page_or_nothing() {
     std::fs::write(&bin, wrapper).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    // The first page is full, the last three keys come on the second.
+    // The first page is full, the last five keys come on the second.
     let key = |n: usize| format!("sk-LEAKCHECK-{n:04}");
-    let mut keys: Vec<_> = (0..103)
-        .map(|n| json!({"token": sha256_hex(&key(n)), "key_alias": format!("user-{n}"), "blocked": null}))
+    let mut keys: Vec<_> = (0..105)
+        .map(|n| json!({"token": sha256_hex(&key(n)), "key_alias": format!("user-{n}"), "blocked": null, "expires": null}))
         .collect();
     keys[1]["key_alias"] = json!("Ann \"desk\" O'Neil, Haifa");
     keys[2]["key_alias"] = json!(null);
+    keys[3]["expires"] = json!("2999-01-02T03:04:05.123000Z");
+    keys[4]["expires"] = json!("2999-01-02T03:04:05Z");
+    keys[5]["expires"] = json!("2020-01-02T03:04:05.123000Z");
     keys[101]["key_alias"] = json!(format!("x\nroot,{EVE}"));
     keys[102]["key_alias"] = json!("");
-    keys.push(json!({"token": sha256_hex(BEN), "key_alias": "blocked", "blocked": true}));
-    let broken = Arc::new(AtomicBool::new(false));
-    let fails = broken.clone();
+    keys[103]["blocked"] = json!(true);
+    keys[104]["blocked"] = json!(false);
+    const ADMIN: &str = "sk-LEAKCHECK-admin";
+    let now = Arc::new(Mutex::new(""));
+    let state = now.clone();
     let litellm = MockServer::start(move |r, _| {
         let q = |k: &str| r.query_all(k).pop().unwrap_or_default();
+        let admin = match r.header("authorization") {
+            Some(a) if a == format!("Bearer {ADMIN}") => true,
+            Some("Bearer sk-LEAKCHECK-user") => false,
+            _ => return Reply::raw(401, "{}"),
+        };
+        if r.path() == "/config/list" {
+            assert_eq!(q("config_type"), "general_settings");
+            return Reply::raw(if admin { 200 } else { 400 }, "[]");
+        }
         assert_eq!(
             (r.path(), q("return_full_object").as_str()),
             ("/key/list", "true")
         );
-        if r.header("authorization") != Some("Bearer sk-LEAKCHECK-admin") {
-            return Reply::raw(401, "{}");
-        }
         let (page, size): (usize, usize) = (q("page").parse().unwrap(), q("size").parse().unwrap());
-        if page == 2 && fails.load(Ordering::SeqCst) {
-            return Reply::raw(500, "{}");
-        }
         assert!(size <= 100);
-        let listed =
-            |k: &&serde_json::Value| q("status") != "active" || k["blocked"] != json!(true);
-        let keys: Vec<_> = keys.iter().filter(listed).collect();
+        let mut keys = keys.clone();
+        match *state.lock().unwrap() {
+            "no keys" => keys.clear(),
+            "page 2 fails" if page == 2 => return Reply::raw(500, "{}"),
+            "one deleted" if page == 2 => drop(keys.remove(0)),
+            _ => {}
+        }
+        // Anybody else's own keys, with a 200.
+        if !admin {
+            keys.truncate(1);
+        }
         let on_page: Vec<_> = keys.iter().skip((page - 1) * size).take(size).collect();
         let pages = keys.len().div_ceil(size);
         Reply::json(
@@ -444,9 +461,8 @@ fn the_litellm_example_imports_every_page_or_nothing() {
         let said = [out.stdout, out.stderr].concat();
         (out.status.success(), String::from_utf8(said).unwrap())
     };
-    let (ok, said) = script("sk-LEAKCHECK-admin");
+    let (ok, said) = script(ADMIN);
     assert!(ok && said.contains("103 added, 0 already there"), "{said}");
-    assert_eq!(litellm.count(), 2);
     let store = cli(dir);
     let name = |n: usize| store.authenticate(&key(n)).unwrap().name;
     assert_eq!(name(0), "user-0");
@@ -457,16 +473,32 @@ fn the_litellm_example_imports_every_page_or_nothing() {
     );
     // One key, whatever its alias says.
     assert!(name(101).starts_with("x-root-"), "{}", name(101));
-    assert!(store.authenticate(EVE).is_none() && store.authenticate(BEN).is_none());
+    assert!(store.authenticate(EVE).is_none());
+    assert_eq!(
+        (name(3), name(4), name(104)),
+        ("user-3".into(), "user-4".into(), "user-104".into())
+    );
+    for (n, why) in [(5, "expired"), (103, "blocked")] {
+        assert!(store.authenticate(&key(n)).is_none(), "{why}");
+    }
     assert!(records(dir).iter().all(|k| k.ai_key || k.name == OWNER));
 
-    // A page that fails, or a wrong admin key: nobody loses their key.
+    // Nobody loses their key because of an answer that isn't everybody's list.
     let before = records(dir);
-    broken.store(true, Ordering::SeqCst);
-    for admin_key in ["sk-LEAKCHECK-admin", "wrong"] {
+    for (state, admin_key, why) in [
+        ("", "sk-LEAKCHECK-user", "no proxy admin's key"),
+        ("", "wrong", "no proxy admin's key"),
+        ("page 2 fails", ADMIN, "500"),
+        ("one deleted", ADMIN, "the keys changed meanwhile"),
+        ("no keys", ADMIN, "the list is empty"),
+    ] {
+        *now.lock().unwrap() = state;
         let (ok, said) = script(admin_key);
-        assert!(!ok && !said.contains("already there"), "{said}");
-        assert_eq!(records(dir), before);
+        assert!(
+            !ok && said.contains(why) && !said.contains("already there"),
+            "{said}"
+        );
+        assert_eq!(records(dir), before, "{state} {admin_key}");
     }
 }
 
