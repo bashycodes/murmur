@@ -20,7 +20,6 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.AppVersion
-import dev.murmur.data.ModelPages
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.ShellPages
@@ -226,9 +225,7 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)), REQ_INSTALLS)
         }
 
-        override fun askMobileData(bytes: Long, yes: () -> Unit) {
-            ui.confirm("Download ${ModelPages.size(bytes)}?", "This is mobile data or a limited connection.", "Download", onYes = yes)
-        }
+        override fun askMobileData(bytes: Long, yes: () -> Unit) = ui.askMobileData(bytes, yes)
 
         override fun startActivity(intent: Intent) = this@MainActivity.startActivity(intent)
     }

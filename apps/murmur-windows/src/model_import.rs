@@ -37,7 +37,8 @@
 //! searched only up to them, and the scan says so.
 
 use crate::model_download::{
-    copy_verified, intact, part_path, CatalogEntry, ModelEngine, ModelFile, Progress, State, Stop,
+    copy_verified, intact, part_path, CatalogEntry, InstalledModel, ModelEngine, ModelFile,
+    Progress, State, Stop,
 };
 use crate::prefs::{AsrEngineChoice, Prefs};
 use serde::{Deserialize, Serialize};

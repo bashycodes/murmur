@@ -363,7 +363,8 @@ applied, its name, whether the speech model is still missing).
 ## Model library (D41, 2026-10-31) — additive
 
 Model downloads from the set server's library (D40), wrapping `murmur_remote::library` like the
-Windows app. The natives live on their own class, **`dev.murmur.server.ServerLibraryNative`**
+Windows app. A null `server` means the app's own list (`murmur_core::catalogue`, D238), whose files
+come from huggingface.co. The natives live on their own class, **`dev.murmur.server.ServerLibraryNative`**
 (`object` + `@JvmStatic external`); the
 library exports them only with cargo feature `library` (`tools/build-native.sh`).
 Both calls are
@@ -375,8 +376,8 @@ keeps its `part`). The key never appears in a result.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
-| `nativeList(server: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_server_ServerLibraryNative_nativeList` | `server` = `ServerConfig` JSON (`DevSettings.toServerConfigJson`). `GET /v1/models` → `{"ok":true,"models":[{id,title,kind,language?,catalogue_id?,engine?,files:[{name,size,sha256}]}]}` (`murmur_protocol::library`; entries with unsafe ids / names / hashes dropped) |
-| `nativeDownload(server: String, modelId: String, file: String, dest: String, part: String, listener: Any?): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;` | `Java_dev_murmur_server_ServerLibraryNative_nativeDownload` | One file (`file` = `{name,size,sha256}` JSON: the built-in pin for a catalogue copy, the listing for a custom model) into `dest` through `part` → `{"ok":true}`. Resumable: a network error / stall / short body keeps `part` and the next call sends `Range` + `If-Range`; `cancelled` and `mismatch` delete it; `dest` appears only verified, and a `dest` already holding the expected bytes is kept without a request. `listener` (nullable): `onProgress(Long)` = bytes of this file on disk (≤ 4/s), `isCancelled(): Boolean` polled between chunks; a listener method that throws is cleared (a throwing `isCancelled` counts as false) |
+| `nativeList(server: String?): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_server_ServerLibraryNative_nativeList` | `server` = `ServerConfig` JSON (`DevSettings.toServerConfigJson`). `GET /v1/models` → `{"ok":true,"models":[{id,title,kind,language?,catalogue_id?,engine?,files:[{name,size,sha256}]}]}` (`murmur_protocol::library`; entries with unsafe ids / names / hashes dropped). Null: the own list's speech models that need no graphics chip, in the same shape plus `about` ("English · fastest") and `fit` (the machine-class row, D117), without any network |
+| `nativeDownload(server: String?, modelId: String, file: String, dest: String, part: String, listener: Any?): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/String;` | `Java_dev_murmur_server_ServerLibraryNative_nativeDownload` | One file (`file` = `{name,size,sha256}` JSON: the built-in pin for a catalogue copy, the listing for a custom model) into `dest` through `part` → `{"ok":true}`. Resumable: a network error / stall / short body keeps `part` and the next call sends `Range` + `If-Range`; `cancelled` and `mismatch` delete it; `dest` appears only verified, and a `dest` already holding the expected bytes is kept without a request. `listener` (nullable): `onProgress(Long)` = bytes of this file on disk (≤ 4/s), `isCancelled(): Boolean` polled between chunks; a listener method that throws is cleared (a throwing `isCancelled` counts as false). Null `server`: `modelId` and `file` must be of the own list (else `bad_config`), and `cancelled` keeps `part` too |
 
 ## App updates (D233) — additive
 

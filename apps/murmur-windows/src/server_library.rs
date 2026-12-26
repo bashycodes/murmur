@@ -590,6 +590,7 @@ pub fn progress_id(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model_download::InstalledModel;
 
     /// D112: a lockout stops the download with the shared sentence.
     #[test]

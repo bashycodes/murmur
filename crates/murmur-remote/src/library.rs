@@ -20,6 +20,10 @@
 //! deletes `part` (nothing is kept, as the apps promise); a fingerprint
 //! mismatch deletes it too. `dest` appears only once size and hash match.
 //!
+//! The same download brings the apps' own pinned models from Hugging Face to a
+//! phone without a Murmur server (D238): [`LibraryClient::hugging_face`] and
+//! [`LibraryClient::download_pinned`].
+//!
 //! Blocking: each call runs on the client's own small tokio runtime, so
 //! call it from a worker thread, never from inside another runtime.
 //! Progress and cancel are plain callbacks (JNI- and Tauri-friendly).
@@ -31,10 +35,11 @@ use std::time::Duration;
 use http_body_util::{BodyExt, Empty};
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{
-    AUTHORIZATION, CONTENT_RANGE, ETAG, HOST, IF_RANGE, RANGE, RETRY_AFTER, USER_AGENT,
+    AUTHORIZATION, CONTENT_RANGE, ETAG, HOST, IF_RANGE, LOCATION, RANGE, RETRY_AFTER, USER_AGENT,
 };
-use hyper::{Request, Response, StatusCode};
+use hyper::{Request, Response, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
+use murmur_core::catalogue::{check_download_url, redirect_host_ok, ModelFile, HUGGING_FACE};
 use murmur_protocol::library::{
     file_path, is_safe_name, LibraryFile, LibraryModel, ModelKind, ModelList, PATH_MODELS,
 };
@@ -142,6 +147,8 @@ fn safe_model(m: &LibraryModel) -> bool {
 pub struct LibraryClient {
     cfg: ServerConfig,
     user_agent: String,
+    /// `None` = a Murmur server. Else Hugging Face, and where it may redirect to.
+    hugging_face: Option<fn(&ServerConfig) -> bool>,
     pub(crate) rt: tokio::runtime::Runtime,
 }
 
@@ -156,7 +163,27 @@ impl LibraryClient {
         Ok(Self {
             cfg,
             user_agent: client.to_string(),
+            hugging_face: None,
             rt,
+        })
+    }
+
+    /// Hugging Face, for [`Self::download_pinned`] only. It is told nothing about
+    /// the app: no key, no `User-Agent`.
+    pub fn hugging_face() -> Result<Self, LibraryError> {
+        if cfg!(not(feature = "tls")) {
+            return Err(net("this build has no encrypted connections"));
+        }
+        let cfg = ServerConfig {
+            host: HUGGING_FACE.into(),
+            port: 443,
+            tls: true,
+            connect_timeout_ms: 20_000,
+            ..Default::default()
+        };
+        Ok(Self {
+            hugging_face: Some(|to| to.tls && redirect_host_ok(&to.host)),
+            ..Self::new(cfg, "")?
         })
     }
 
@@ -226,6 +253,26 @@ impl LibraryClient {
             let _ = std::fs::remove_file(part);
         }
         r
+    }
+
+    /// [`Self::download`] of a file the apps pin (`murmur_core::catalogue`), from
+    /// Hugging Face; `part` outlives a cancel.
+    pub fn download_pinned(
+        &self,
+        f: &ModelFile,
+        dest: &Path,
+        part: &Path,
+        progress: &mut dyn FnMut(u64),
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), LibraryError> {
+        check_download_url(f.url).map_err(|e| LibraryError::new(ErrorKind::Protocol, e))?;
+        let path = &f.url["https://".len() + HUGGING_FACE.len()..];
+        let file = LibraryFile {
+            name: f.name.into(),
+            size: f.size,
+            sha256: f.sha256.into(),
+        };
+        self.download_path(path, &file, dest, part, progress, cancel)
     }
 
     /// [`Self::download`] from the URL path `path`; `part` outlives a cancel.
@@ -306,7 +353,10 @@ impl LibraryClient {
             if have > 0 {
                 range = format!("bytes={have}-");
                 headers.push((RANGE, range.as_str()));
-                headers.push((IF_RANGE, etag.as_str()));
+                // Hugging Face has ETags of its own; a pinned URL is one file for good.
+                if self.hugging_face.is_none() {
+                    headers.push((IF_RANGE, etag.as_str()));
+                }
             }
             let mut resp = self.get(path, &headers).await?;
             if resp.status() == StatusCode::RANGE_NOT_SATISFIABLE && have > 0 {
@@ -315,9 +365,14 @@ impl LibraryClient {
                 hasher = Sha256::new();
                 resp = self.get(path, &[]).await?;
             }
-            check_status(&resp)?;
+            if self.hugging_face.is_none() {
+                check_status(&resp)?;
+            } else if !resp.status().is_success() {
+                // What arrived is still the start of this file, whatever this answer means.
+                return Err(net(format!("Hugging Face answered HTTP {}", resp.status().as_u16())));
+            }
             if let Some(t) = resp.headers().get(ETAG).and_then(|v| v.to_str().ok()) {
-                if t != etag {
+                if t != etag && self.hugging_face.is_none() {
                     return Err(LibraryError::new(
                         ErrorKind::Mismatch,
                         format!(
@@ -412,34 +467,76 @@ impl LibraryClient {
         }))
     }
 
-    /// One `GET` on a fresh HTTP/1.1 connection (the downloads are few and
-    /// large; no pooling).
+    /// `GET path`; at Hugging Face to where it redirects, within its own hosts.
     async fn get(
         &self,
         path: &str,
         extra: &[(hyper::header::HeaderName, &str)],
     ) -> Result<Response<Incoming>, LibraryError> {
-        let timeout = Duration::from_millis(self.cfg.connect_timeout_ms.max(1000));
-        let io = tokio::time::timeout(timeout, crate::conn::dial(&self.cfg))
+        let Some(allowed) = self.hugging_face else {
+            return self.get_from(&self.cfg, path, extra).await;
+        };
+        let (mut at, mut path) = (self.cfg.clone(), path.to_string());
+        for _ in 0..8 {
+            let resp = self.get_from(&at, &path, extra).await?;
+            if !resp.status().is_redirection() {
+                return Ok(resp);
+            }
+            let to: Uri = resp
+                .headers()
+                .get(LOCATION)
+                .and_then(|v| v.to_str().ok()?.parse().ok())
+                .ok_or_else(|| net("Hugging Face redirected to no address"))?;
+            if let Some(host) = to.host() {
+                let tls = to.scheme_str() == Some("https");
+                at.host = host.into();
+                at.port = to.port_u16().unwrap_or(if tls { 443 } else { 80 });
+                at.tls = tls;
+                if !allowed(&at) {
+                    return Err(net("redirected outside Hugging Face"));
+                }
+            }
+            path = to.path_and_query().map_or("/", |p| p.as_str()).to_string();
+        }
+        Err(net("too many redirects"))
+    }
+
+    /// One `GET` on a fresh HTTP/1.1 connection (the downloads are few and
+    /// large; no pooling).
+    async fn get_from(
+        &self,
+        at: &ServerConfig,
+        path: &str,
+        extra: &[(hyper::header::HeaderName, &str)],
+    ) -> Result<Response<Incoming>, LibraryError> {
+        let timeout = Duration::from_millis(at.connect_timeout_ms.max(1000));
+        let io = tokio::time::timeout(timeout, crate::conn::dial(at))
             .await
             .map_err(|_| {
                 net(format!(
                     "{}: no connection within {} ms",
-                    self.cfg.addr(),
+                    at.addr(),
                     timeout.as_millis()
                 ))
             })??;
         let (mut send, conn) = hyper::client::conn::http1::handshake(TokioIo::new(io))
             .await
-            .map_err(|e| net(format!("{}: {e}", self.cfg.addr())))?;
+            .map_err(|e| net(format!("{}: {e}", at.addr())))?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        let mut req = Request::get(path)
-            .header(HOST, self.cfg.addr())
-            .header(USER_AGENT, self.user_agent.as_str());
-        if !self.cfg.token.is_empty() {
-            req = req.header(AUTHORIZATION, format!("Bearer {}", self.cfg.token));
+        let mut req = Request::get(path);
+        req = if self.hugging_face.is_some() && at.port == 443 {
+            // A signed CDN address counts the host as a browser writes it.
+            req.header(HOST, at.host.as_str())
+        } else {
+            req.header(HOST, at.addr())
+        };
+        if !self.user_agent.is_empty() {
+            req = req.header(USER_AGENT, self.user_agent.as_str());
+        }
+        if !at.token.is_empty() {
+            req = req.header(AUTHORIZATION, format!("Bearer {}", at.token));
         }
         for (k, v) in extra {
             req = req.header(k, *v);
@@ -449,24 +546,24 @@ impl LibraryClient {
             .map_err(|_| LibraryError::new(ErrorKind::Auth, "the key has invalid characters"))?;
         tokio::time::timeout(HEAD_TIMEOUT, send.send_request(req))
             .await
-            .map_err(|_| net(format!("{}: no answer", self.cfg.addr())))?
-            .map_err(|e| net(format!("{}: {e}", self.cfg.addr())))
+            .map_err(|_| net(format!("{}: no answer", at.addr())))?
+            .map_err(|e| net(format!("{}: {e}", at.addr())))
     }
 }
 
 /// `work`, or [`ErrorKind::Cancelled`] soon after `cancel` returns true, also
-/// while the server says nothing.
+/// while the server says nothing. Already true: nothing is asked of it.
 pub(crate) async fn unless<T>(
     cancel: &dyn Fn() -> bool,
     work: impl std::future::Future<Output = Result<T, LibraryError>>,
 ) -> Result<T, LibraryError> {
     let mut work = std::pin::pin!(work);
     loop {
-        if let Ok(done) = tokio::time::timeout(TICK, work.as_mut()).await {
-            return done;
-        }
         if cancel() {
             return Err(LibraryError::new(ErrorKind::Cancelled, "cancelled"));
+        }
+        if let Ok(done) = tokio::time::timeout(TICK, work.as_mut()).await {
+            return done;
         }
     }
 }
@@ -665,5 +762,275 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(e.kind, ErrorKind::NotConfigured);
+    }
+
+    // ---- the pinned models from Hugging Face (D238) ----
+
+    use std::sync::{Arc, Mutex};
+
+    type Asked = Arc<Mutex<Vec<String>>>;
+
+    /// Answers each connection's request with `answer(request head)` and closes it.
+    fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Asked) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let asked = Asked::default();
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let (mut head, mut b) = (Vec::new(), [0u8; 1]);
+                while !head.ends_with(b"\r\n\r\n") && matches!(c.read(&mut b), Ok(1)) {
+                    head.push(b[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                log.lock().unwrap().push(head.clone());
+                let _ = c.write_all(&answer(&head));
+            }
+        });
+        (port, asked)
+    }
+
+    fn http(status: &str, headers: &str, body: &[u8]) -> Vec<u8> {
+        let mut r = format!("HTTP/1.1 {status}\r\n{headers}\r\n").into_bytes();
+        r.extend_from_slice(body);
+        r
+    }
+
+    /// The client with a stand-in on this machine for huggingface.co. The rest of
+    /// its configuration stays, so a key in it would be seen in the requests.
+    fn stand_in(port: u16) -> LibraryClient {
+        let mut c = LibraryClient::hugging_face().unwrap();
+        c.cfg.host = "127.0.0.1".into();
+        c.cfg.port = port;
+        c.cfg.tls = false;
+        c.hugging_face = Some(|to| to.host == "127.0.0.1");
+        c
+    }
+
+    fn pinned(body: &[u8]) -> ModelFile {
+        ModelFile {
+            name: "m.bin",
+            url: "https://huggingface.co/r/resolve/c0/m.bin",
+            size: body.len() as u64,
+            sha256: Box::leak(hex(&Sha256::digest(body)).into_boxed_str()),
+        }
+    }
+
+    fn body() -> Vec<u8> {
+        (0..50_000u32).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[test]
+    fn a_pinned_file_follows_the_redirect_and_goes_on_after_a_break() {
+        let all = body();
+        let (cdn, at_cdn) = serve({
+            let all = all.clone();
+            move |head| {
+                let len = all.len();
+                match head.split("range: bytes=").nth(1) {
+                    None => {
+                        // The connection breaks after 20 000 bytes.
+                        let h = format!("content-length: {len}\r\netag: \"theirs\"\r\n");
+                        http("200 OK", &h, &all[..20_000])
+                    }
+                    Some(r) => {
+                        let from: usize = r.split('-').next().unwrap().parse().unwrap();
+                        let h = format!(
+                            "content-length: {}\r\ncontent-range: bytes {from}-{}/{len}\r\netag: \"theirs\"\r\n",
+                            len - from,
+                            len - 1
+                        );
+                        http("206 Partial Content", &h, &all[from..])
+                    }
+                }
+            }
+        });
+        let (hub, at_hub) = serve(move |_| {
+            let to =
+                format!("location: http://127.0.0.1:{cdn}/signed?x=1&y=2\r\ncontent-length: 0\r\n");
+            http("302 Found", &to, b"")
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+        let (c, f) = (stand_in(hub), pinned(&all));
+        let e = c
+            .download_pinned(&f, &dest, &part, &mut |_| {}, &|| false)
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Network, "{e}");
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read(&part).unwrap(), &all[..20_000]);
+
+        let mut seen = vec![];
+        c.download_pinned(&f, &dest, &part, &mut |n| seen.push(n), &|| false)
+            .unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), all);
+        assert!(!part.exists());
+        assert_eq!((seen[0], *seen.last().unwrap()), (20_000, all.len() as u64));
+
+        let (hub, cdn) = (at_hub.lock().unwrap(), at_cdn.lock().unwrap());
+        assert!(
+            hub[0].starts_with("get /r/resolve/c0/m.bin http/1.1"),
+            "{}",
+            hub[0]
+        );
+        assert!(
+            cdn[1].starts_with("get /signed?x=1&y=2 http/1.1"),
+            "{}",
+            cdn[1]
+        );
+        assert!(cdn[1].contains("range: bytes=20000-"), "{}", cdn[1]);
+        // Nothing about the app or the person, and no tag Hugging Face doesn't know.
+        for r in hub.iter().chain(cdn.iter()) {
+            for h in [
+                "authorization",
+                "user-agent",
+                "if-range",
+                "cookie",
+                "murmur",
+            ] {
+                assert!(!r.contains(h), "{h}: {r}");
+            }
+        }
+        // It is there: nobody is asked again.
+        let n = hub.len();
+        drop((hub, cdn));
+        c.download_pinned(&f, &dest, &part, &mut |_| {}, &|| false)
+            .unwrap();
+        assert_eq!(at_hub.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn a_wrong_pinned_file_is_deleted() {
+        let mut other = body();
+        other[7] ^= 1;
+        let (port, _) = serve(move |_| {
+            let h = format!("content-length: {}\r\n", other.len());
+            http("200 OK", &h, &other)
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+        let e = stand_in(port)
+            .download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| false)
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Mismatch, "{e}");
+        assert!(!dest.exists() && !part.exists());
+    }
+
+    #[test]
+    fn an_answer_that_is_not_the_file_leaves_nothing() {
+        let long = |head: &str| {
+            assert!(!head.contains("range:"));
+            let all = [body(), vec![7; 10]].concat();
+            http(
+                "200 OK",
+                &format!("content-length: {}\r\n", all.len()),
+                &all,
+            )
+        };
+        // The bytes are the right ones, so only the range can say it.
+        let elsewhere = |range: &'static str| {
+            move |head: &str| {
+                assert!(head.contains("range: bytes=100-"), "{head}");
+                let rest = &body()[100..];
+                let h = format!("content-length: {}\r\n{range}", rest.len());
+                http("206 Partial Content", &h, rest)
+            }
+        };
+        let other = "content-range: bytes 0-49999/50000\r\n";
+        for ((port, _), have, kind, why) in [
+            (serve(long), 0, ErrorKind::Mismatch, "larger than expected"),
+            (
+                serve(elsewhere(other)),
+                100,
+                ErrorKind::Protocol,
+                "another range",
+            ),
+            (
+                serve(elsewhere("")),
+                100,
+                ErrorKind::Protocol,
+                "another range",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+            std::fs::write(&part, &body()[..have]).unwrap();
+            let e = stand_in(port)
+                .download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| false)
+                .unwrap_err();
+            assert_eq!(e.kind, kind, "{e}");
+            assert!(e.message.contains(why), "{e}");
+            assert!(!dest.exists() && !part.exists(), "{why}");
+        }
+    }
+
+    /// A cancel with the last byte: the file is there whole, or not at all.
+    #[test]
+    fn a_cancel_as_the_file_completes_never_halves_it() {
+        let (port, _) = serve(|_| {
+            let all = body();
+            http(
+                "200 OK",
+                &format!("content-length: {}\r\n", all.len()),
+                &all,
+            )
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+        let stop = std::cell::Cell::new(false);
+        let c = stand_in(port);
+        let mut seen = |n| stop.set(n == body().len() as u64);
+        let r = c.download_pinned(&pinned(&body()), &dest, &part, &mut seen, &|| stop.get());
+        assert!(stop.get());
+        assert_eq!(std::fs::read(&dest).ok(), r.is_ok().then(body), "{r:?}");
+        // Checked again and cancelled: it stays.
+        c.download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| false)
+            .unwrap();
+        let r = c.download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| true);
+        assert_eq!(r.unwrap_err().kind, ErrorKind::Cancelled);
+        assert_eq!(std::fs::read(&dest).unwrap(), body());
+    }
+
+    #[test]
+    fn a_refusal_or_a_stop_keeps_what_arrived() {
+        let (busy, _) = serve(|_| http("503 Busy", "content-length: 0\r\n", b""));
+        let (away, _) = serve(|_| {
+            let to = "location: https://example.com/m.bin\r\ncontent-length: 0\r\n";
+            http("302 Found", to, b"")
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (dest, part) = (dir.path().join("m.bin"), dir.path().join("m.bin.part"));
+        std::fs::write(&part, &body()[..100]).unwrap();
+        for (port, stop, kind, why) in [
+            (busy, false, ErrorKind::Network, "HTTP 503"),
+            (away, false, ErrorKind::Network, "outside Hugging Face"),
+            (busy, true, ErrorKind::Cancelled, "cancelled"),
+        ] {
+            let e = stand_in(port)
+                .download_pinned(&pinned(&body()), &dest, &part, &mut |_| {}, &|| stop)
+                .unwrap_err();
+            assert_eq!(e.kind, kind, "{e}");
+            assert!(e.message.contains(why), "{e}");
+            assert_eq!(std::fs::metadata(&part).unwrap().len(), 100, "{why}");
+        }
+    }
+
+    #[test]
+    fn hugging_face_leads_only_to_its_own_hosts_encrypted() {
+        let c = LibraryClient::hugging_face().unwrap();
+        assert_eq!(
+            (c.cfg.addr().as_str(), c.cfg.tls),
+            ("huggingface.co:443", true)
+        );
+        let may = |host: &str, tls| {
+            c.hugging_face.unwrap()(&ServerConfig {
+                host: host.into(),
+                tls,
+                ..Default::default()
+            })
+        };
+        assert!(may("huggingface.co", true) && may("us.aws.cdn.hf.co", true));
+        assert!(!may("us.aws.cdn.hf.co", false));
+        assert!(!may("hf.co.example.com", true) && !may("example.com", true));
     }
 }

@@ -693,5 +693,6 @@ is refused); other folders are trusted by the hash the server lists. `kind`
 `hebrew` + `sherpa_online` / `parakeet`, `llm` + `gguf`, `lid` + `whisper`.
 Speaker labels are the `nemotron-3-diarization-q8_0` copy only. Any other
 `vad` and other engines are listed with the reason and can't be chosen.
-Interrupted downloads resume. The Android hybrid app does the same from
-each model screen (*From your server*).
+Interrupted downloads resume. The Android app does the same from
+each model screen (*From your server*); with a server set it never contacts
+Hugging Face.

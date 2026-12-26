@@ -9,6 +9,9 @@
 //!   pin for a catalogue copy, the server's listing for a custom model).
 //!   Resumable: an interrupted download keeps `part` and the next call asks
 //!   for the rest; a cancel or a fingerprint mismatch deletes it.
+//! * [`catalogue`]: the app's own list for a phone without a server (D238), in
+//!   the shape of a server's. Its files come from Hugging Face, and
+//!   [`download`] with no server takes nothing that isn't on it.
 //!
 //! Failures: `{"ok":false,"error":"<kind>","message":"…"}` with kind one of
 //! `bad_config`, `not_configured`, `network`, `auth`, `not_found`,
@@ -20,6 +23,8 @@
 
 use std::path::Path;
 
+use murmur_core::catalogue::{entry, table_model, CATALOG};
+use murmur_core::model_fit::Gpu;
 use murmur_protocol::library::LibraryFile;
 use murmur_remote::library::{ErrorKind, LibraryClient, LibraryError};
 use murmur_router::ServerConfig;
@@ -75,11 +80,37 @@ pub fn list(server_json: &str) -> String {
     }
 }
 
+/// The speech models of the shared catalogue that need no graphics chip, which
+/// a phone doesn't have for them: a server's listing plus `about` (its
+/// languages first) and `fit`, its row in the machine-class table
+/// ([`murmur_core::model_fit::Model::key`]). No network.
+pub fn catalogue() -> String {
+    let models: Vec<_> = CATALOG
+        .iter()
+        .filter_map(|e| {
+            let fit = table_model(e.id).filter(|m| e.is_speech() && m.need().gpu == Gpu::No)?;
+            let c = murmur_protocol::library::catalogue(e.id)?;
+            let files: Vec<_> = e
+                .all_files()
+                .map(|(f, _)| json!({"name": f.name, "size": f.size, "sha256": f.sha256}))
+                .collect();
+            Some(json!({
+                "id": e.id, "title": e.title, "kind": c.kind, "language": e.language,
+                "catalogue_id": e.id, "engine": c.engine, "files": files,
+                // The phone marks the recommended one itself, for the person's language.
+                "about": e.desc.replace("recommended, ", ""), "fit": fit.key(),
+            }))
+        })
+        .collect();
+    json!({"ok": true, "models": models}).to_string()
+}
+
 /// Download `file_json` (a `LibraryFile`: name, size, sha256) of model
 /// `model_id` into `dest` through `part`. `progress` gets the bytes on disk
-/// so far; `cancel` is polled between chunks.
+/// so far; `cancel` is polled between chunks. Without a server it is a file of
+/// [`catalogue`]'s from Hugging Face, and a cancel keeps `part`.
 pub fn download(
-    server_json: &str,
+    server_json: Option<&str>,
     model_id: &str,
     file_json: &str,
     dest: &str,
@@ -94,18 +125,26 @@ pub fn download(
     if dest.is_empty() || part.is_empty() || dest == part {
         return error_json("bad_config", "dest and part must be two paths");
     }
-    let c = match client(server_json) {
-        Ok(c) => c,
-        Err(e) => return e,
+    let (dest, part) = (Path::new(dest), Path::new(part));
+    let r = match server_json {
+        Some(s) => match client(s) {
+            Ok(c) => c.download(model_id, &file, dest, part, progress, cancel),
+            Err(e) => return e,
+        },
+        None => {
+            let pin = entry(model_id).and_then(|e| {
+                e.all_files()
+                    .map(|(f, _)| f)
+                    .find(|f| (f.name, f.size, f.sha256) == (&file.name, file.size, &file.sha256))
+            });
+            let Some(pin) = pin else {
+                return error_json("bad_config", "not a file of the app's own list");
+            };
+            LibraryClient::hugging_face()
+                .and_then(|c| c.download_pinned(pin, dest, part, progress, cancel))
+        }
     };
-    match c.download(
-        model_id,
-        &file,
-        Path::new(dest),
-        Path::new(part),
-        progress,
-        cancel,
-    ) {
+    match r {
         Ok(()) => json!({"ok": true}).to_string(),
         Err(e) => lib_error(&e),
     }
@@ -147,7 +186,7 @@ mod tests {
     fn download_checks_its_arguments_first() {
         let never = || false;
         let r = parse(&download(
-            "{}",
+            Some("{}"),
             "m",
             "{",
             "/a",
@@ -157,10 +196,18 @@ mod tests {
         ));
         assert_eq!(r["error"], "bad_config");
         let f = r#"{"name":"x.bin","size":1,"sha256":"aa"}"#;
-        let r = parse(&download("{}", "m", f, "/a", "/a", &mut |_| {}, &never));
+        let r = parse(&download(
+            Some("{}"),
+            "m",
+            f,
+            "/a",
+            "/a",
+            &mut |_| {},
+            &never,
+        ));
         assert_eq!(r["error"], "bad_config");
         let r = parse(&download(
-            "{}",
+            Some("{}"),
             "m",
             f,
             "/a",
@@ -169,6 +216,54 @@ mod tests {
             &never,
         ));
         assert_eq!(r["error"], "not_configured");
+    }
+
+    /// The Android app's PhoneModelsUiTest reads the same file. After a change of the list:
+    /// `MURMUR_REGEN_FIXTURES=1 cargo test -p murmur-ffi --features library the_phones_list`.
+    #[test]
+    fn the_phones_list_is_the_fixture() {
+        let got = parse(&catalogue());
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../murmur-core/fixtures/phone-models.json"
+        );
+        if std::env::var_os("MURMUR_REGEN_FIXTURES").is_some() {
+            std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+        }
+        assert_eq!(got, parse(&std::fs::read_to_string(path).unwrap()));
+        let of = |k: &str| -> Vec<&str> {
+            let all = got["models"].as_array().unwrap();
+            all.iter().map(|m| m[k].as_str().unwrap()).collect()
+        };
+        assert_eq!(of("id").len(), 10);
+        assert!(of("kind").iter().all(|k| matches!(*k, "stt" | "hebrew")));
+        assert!(!of("fit").iter().any(|f| f.contains("turbo")));
+        // The phone marks one model itself, for the person's language.
+        assert!(!of("about").iter().any(|a| a.contains("recommended")));
+    }
+
+    #[test]
+    fn without_a_server_only_the_apps_own_files_are_fetched() {
+        let good = parse(&catalogue())["models"][0].clone();
+        let id = good["id"].as_str().unwrap();
+        let mut f = good["files"][0].clone();
+        let ask = |id: &str, f: &serde_json::Value| {
+            let f = f.to_string();
+            let r = download(
+                None,
+                id,
+                &f,
+                "/nonexistent/a",
+                "/nonexistent/b",
+                &mut |_| {},
+                &|| true,
+            );
+            parse(&r)["error"].as_str().unwrap().to_owned()
+        };
+        assert_ne!(ask(id, &f), "bad_config");
+        assert_eq!(ask("someone/else", &f), "bad_config");
+        f["sha256"] = "0".repeat(64).into();
+        assert_eq!(ask(id, &f), "bad_config");
     }
 
     #[test]

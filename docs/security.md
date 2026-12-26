@@ -110,13 +110,27 @@ On Android an update needs two permissions. `REQUEST_INSTALL_PACKAGES`
 lets the app ask Android to install an APK: the person allows it once, at the
 first update, and Android still asks before each install. The app uses it for
 its own updates only. `ACCESS_NETWORK_STATE` tells it whether the phone is on
-mobile data.
+mobile data, before an update or a speech model (below) downloads.
 
 What it doesn't cover: another program of the same Windows user, which could
 change Murmur itself just as well. The server can hold a release back, and
 nobody is told. The installer still has no Windows code signature: SmartScreen
 asks about files that came through a browser, not about this one, but a PC
 with Smart App Control may refuse it.
+
+## Speech models from Hugging Face (D31, D238)
+
+The Windows app, and the Android app while no Murmur server is set, can
+download a speech model from huggingface.co. Only a tap on Download starts it.
+The files are a fixed list in the code (`crates/murmur-core/src/catalogue.rs`),
+each with a pinned commit, a size and a SHA-256; a file that differs is deleted
+before anything loads it. The app follows redirects only to Hugging Face's own
+hosts and only encrypted. Like any web server, Hugging Face sees the device's
+IP address and which file it asks for. The Android app sends it nothing else:
+no key, no app name, no version.
+
+With a Murmur server set, the Android app gets models from that server only. A
+download from Hugging Face that is running when one is set stops.
 
 ## Leak scan
 

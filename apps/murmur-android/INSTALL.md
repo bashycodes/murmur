@@ -3,8 +3,9 @@
 Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
 model on the phone, with your own `murmur-server` (your LAN or a VPN, falling back to the phone's
 model), or, opt-in, with a cloud provider. It uses the internet only for the server address you
-enter and a cloud provider you turn on yourself. It can also see whether the phone is on mobile
-data, to ask before an app update uses it.
+enter, a cloud provider you turn on yourself and, without a server, the speech model you tap to
+download (from huggingface.co). It can also see whether the phone is on mobile data, to ask before
+an app update or a model uses it.
 
 Older releases also had `local` (no network) and `remote` (server only) APKs; they are retired.
 Installing this APK over either one is an in-place update that keeps settings, dictionary and
@@ -244,7 +245,15 @@ If the app crashes with `SIGILL` the first time it transcribes, your phone has o
 cores, such as a Cortex-A53-only budget SoC. Rebuild for it:
 `MURMUR_ARM_ARCH=armv8-a tools/build-native.sh`.
 
-## 2. Get a speech model (on the PC)
+## 2. Get a speech model
+
+**On the phone** (no Murmur server set, D238): install the app first (step 3), then *Settings →
+Engines → This phone → Choose a model*. Every row shows its languages and size, one is
+*Recommended*; tap *Download*. It asks first on mobile data. A stopped download goes on with
+*Resume*, also after the app was closed, and the model is in use when it is done. Skip the rest of
+this step and step 5.
+
+**On the PC**, to import a file by hand:
 
 Models are whisper.cpp **ggml** files (`ggml-*.bin`). They are not `.gguf`, `.pt` or
 `.onnx` files. Download one in a browser from the whisper.cpp model repository on Hugging
@@ -329,8 +338,9 @@ shows a red **!** in that state; tapping it opens the Permissions page.
 ## 5. Import the model (SAF)
 
 Menu ☰ → **Speech model** → **Import model file…**. The system file picker opens.
-Choose `Download/ggml-base.en-q5_1.bin`, or the model you copied. The *Recommended* rows list
-whisper files with size / speed / quality; tapping one copies its download link (for the PC).
+Choose `Download/ggml-base.en-q5_1.bin`, or the model you copied. With a server set, the
+*Recommended* rows list whisper files with size / speed / quality; tapping one copies its download
+link (for the PC).
 
 The app copies the file into its private storage (`files/models/`) and loads it. The
 original in `Download/` can be deleted afterwards. The import page's *Status* card shows it as
@@ -340,7 +350,8 @@ models, tap *Use* under another imported file. *Delete* (asks first) frees the s
 
 ### Parakeet (optional)
 
-English-only, more accurate engine (D12). On the PC, get the folder
+English-only, more accurate engine (D12). Without a server its page downloads it (step 2). By hand:
+on the PC, get the folder
 `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` (`tools/fetch-models.sh --parakeet`; ~661 MB:
 `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`) and copy the whole
 folder to the phone. *Settings → Speech to text* → tap the model card (*Model on this phone*) → *Parakeet
@@ -355,7 +366,8 @@ the engine.
 ### Hebrew model (optional)
 
 Hebrew dictation on whisper has 51–67 % word errors; a Hebrew model brings that to ~27 %
-(`docs/proposals/hebrew-stt.md`). The app never downloads it (D9): on the PC, download the four
+(`docs/proposals/hebrew-stt.md`). Without a server its page downloads it (step 2), with the
+language-detection file for Automatic. By hand: on the PC, download the four
 files from the pinned revision (`docs/findings/2026-10-30-hebrew-model-pins.md`):
 
 - **zipformer-he** (default, 69 MiB): `ivrit-ai/zipformer2-66m-streaming-he`, folder `sherpa-onnx/`:
@@ -719,7 +731,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 | Insights | words / wpm / day streak with "N× your typing speed"; *Last 7 days* (words-per-day bars + total), *Totals* (Words dictated, Dictations, Average speed, Current / Longest streak, Time saved vs typing at 40 words/min), *Top apps* (bars by words, app names), *Reset stats* (asks first). Counts only, in `files/insights.json`; kept when History is cleared |
 | Notes | **+** (*New note*), search (by content), notes as cards (first line, last changed · more text, *Pinned* badge) under *Pinned* and *Notes*; tap opens the note editor, ⋮ / long-press / TalkBack actions: *Pin* or *Unpin*, *Share*, *Delete* (asks). The *Quick note* (the old Scratchpad) is one of them, pinned by default |
 | Note editor (Quick note, any note) | word count, *Copy all*, *Share*, *Clear* (asks), one big field; saves as you go; the only screen of ours with the bubble |
-| Speech model / Parakeet model / AI cleanup model | *Status* (Active model, Size, Engine), *Import model file…* / *Import model folder…* with progress and errors under it, *Recommended* (tap = copy download link), *Imported* (*Use*, *Delete* asks first) |
+| Speech model / Parakeet model / AI cleanup model | *Status* (Active model, Size, Engine), *Import model file…* / *Import model folder…* with progress and errors under it, *Recommended* (tap = copy download link; without a server the speech pages have *Download* there instead), *Imported* (*Use*, *Delete* asks first) |
 | Engines (Settings → Engines) | *This phone*, *Murmur server*, *AI server*, *OpenRouter* cards, each with its status badge and Test |
 | OpenRouter (Settings → Engines → OpenRouter) | *Provider* (OpenRouter / LiteLLM) and *Set up in Engines →*, *Privacy*, *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
 | Model picker (Cloud → Model) | *In use*, list source + *Refresh*, search, filter chips, rows (name, id, price, context, badges), *Use custom model id…* |

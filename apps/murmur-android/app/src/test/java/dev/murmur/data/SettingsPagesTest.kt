@@ -80,7 +80,7 @@ class SettingsPagesTest {
     }
 
     @Test fun hebrewModelRowSubtitle() {
-        assertEquals("None imported · Hebrew uses whisper", SettingsSummary.hebrewModel(null))
+        assertEquals("None yet · Hebrew uses whisper", SettingsSummary.hebrewModel(null))
         assertEquals("Zipformer · used when the language is Hebrew", SettingsSummary.hebrewModel("Zipformer"))
     }
 
@@ -277,7 +277,7 @@ class SettingsPagesTest {
     @Test fun engineLines() {
         assertEquals("Parakeet · works offline", SettingsSummary.phoneEngine(s.copy(asrEngine = AsrEngine.PARAKEET), "w.bin", "pk"))
         assertEquals("Whisper · works offline", SettingsSummary.phoneEngine(s.copy(asrEngine = AsrEngine.PARAKEET), "w.bin", null))
-        assertEquals("No model imported", SettingsSummary.phoneEngine(s, null, null))
+        assertEquals("No model yet", SettingsSummary.phoneEngine(s, null, null))
         assertEquals("Sends audio · asks first", SettingsSummary.cloudEngine(dev, hasKey = false))
         val on = CloudPage.enableStt(dev, 1)
         assertEquals("Sends audio · " + OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), SettingsSummary.cloudEngine(on, hasKey = true))

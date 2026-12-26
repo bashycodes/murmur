@@ -5,7 +5,7 @@
 
 mod support;
 
-use murmur_ffi::library_api::{download, list};
+use murmur_ffi::library_api::{catalogue, download, list};
 use serde_json::{json, Value};
 use support::library_server::{sha, weights, LibraryServer, TOKEN};
 
@@ -49,7 +49,7 @@ fn downloads_verifies_and_resumes() {
     std::fs::write(&part, &w[..1_000_000]).unwrap();
     let mut seen = Vec::new();
     let r = parse(&download(
-        &s.server_json(TOKEN),
+        Some(&s.server_json(TOKEN)),
         "my-whisper",
         &file_json(&sha(&w)),
         dest_s,
@@ -71,7 +71,7 @@ fn a_pin_the_server_copy_does_not_match_is_refused() {
     let dest = d.path().join("x.bin");
     let part = d.path().join("x.bin.part");
     let r = parse(&download(
-        &s.server_json(TOKEN),
+        Some(&s.server_json(TOKEN)),
         "my-whisper",
         &file_json(&"0".repeat(64)),
         dest.to_str().unwrap(),
@@ -91,7 +91,7 @@ fn cancel_keeps_nothing_and_a_wrong_key_is_auth() {
     let part = d.path().join("x.bin.part");
     let p2 = part.clone();
     let r = parse(&download(
-        &s.server_json(TOKEN),
+        Some(&s.server_json(TOKEN)),
         "my-whisper",
         &file_json(&sha(&weights())),
         dest.to_str().unwrap(),
@@ -115,4 +115,47 @@ fn a_server_that_is_gone_is_a_network_error() {
         &json!({"host": "127.0.0.1", "port": port, "tls": false, "token": TOKEN, "connect_timeout_ms": 1000}).to_string(),
     ));
     assert_eq!(r["error"], "network", "{r}");
+}
+
+/// D238, from the internet (32 MB): the smallest model of the phone's list, by the
+/// calls the phone makes, stopped once on the way. Run by hand: `-- --ignored`.
+#[test]
+#[ignore = "downloads 32 MB from Hugging Face"]
+fn the_smallest_model_of_the_list_downloads_for_real() {
+    let l = parse(&catalogue());
+    let size = |m: &Value| -> u64 {
+        let files = m["files"].as_array().unwrap();
+        files.iter().map(|f| f["size"].as_u64().unwrap()).sum()
+    };
+    let m = l["models"].as_array().unwrap().iter();
+    let m = m.min_by_key(|m| size(m)).unwrap();
+    let (id, f) = (m["id"].as_str().unwrap(), &m["files"][0]);
+    let d = tempfile::tempdir().unwrap();
+    let (dest, part) = (d.path().join("m.bin"), d.path().join("m.bin.part"));
+    let seen = std::cell::Cell::new(0);
+    let get = |stop_at: u64| {
+        parse(&download(
+            None,
+            id,
+            &f.to_string(),
+            dest.to_str().unwrap(),
+            part.to_str().unwrap(),
+            &mut |n| seen.set(n),
+            &|| seen.get() >= stop_at,
+        ))
+    };
+    assert_eq!(get(8_000_000)["error"], "cancelled");
+    let kept = std::fs::metadata(&part).unwrap().len();
+    assert!(kept >= 8_000_000 && !dest.exists(), "{kept}");
+    assert_eq!(get(u64::MAX), json!({"ok": true}));
+    let b = std::fs::read(&dest).unwrap();
+    assert_eq!(
+        (b.len() as u64, sha(&b)),
+        (size(m), f["sha256"].as_str().unwrap().into())
+    );
+    println!(
+        "{id}: {} bytes, stopped at {kept}, SHA-256 {}",
+        b.len(),
+        sha(&b)
+    );
 }
