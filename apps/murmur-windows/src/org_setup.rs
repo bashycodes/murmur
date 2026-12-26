@@ -4,7 +4,8 @@
 //! the ones before it stay done:
 //!
 //! 1. [`connect`]: check the key, save the server and the AI server it names
-//!    (`hello_ok.ai_server`), with the key when that is for both (D237).
+//!    (`hello_ok.ai_server`), with the key when that is for both (D237); then
+//!    that AI server is tested, and a failure is a note.
 //! 2. [`apply`]: fetch the organization setup (D214) and make its settings
 //!    this person's. Once: later changes on the server reach nobody by
 //!    themselves, and [`apply`] runs again only when the person asks.
@@ -101,11 +102,18 @@ fn server_of(dev: &DevSettings, f: &ConnectForm) -> Result<ServerSettings, Strin
     Ok(new.server)
 }
 
+/// What step 1 says about the organization's AI server; empty = nothing.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct AiServer {
+    /// Which one the Murmur server names.
+    pub line: String,
+    /// It doesn't work with the key just saved for it.
+    pub note: String,
+}
+
 /// Step 1: check the key, then save the server and its key; when the key is for
 /// the AI server too, also that one with it, where both are kept today (D121).
-/// Answers a line about the organization's AI server; empty = the server names
-/// none.
-pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Failure> {
+pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, Failure> {
     let dev = app.prefs().developer;
     let mut server = server_of(&dev, f)?;
     let mut saved = crate::router_adapter::server_config(&dev, &dev.token())?;
@@ -124,7 +132,10 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
     let mut p = app.prefs();
     p.developer.server = server;
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
-    let said = c.ai_line();
+    let mut said = AiServer {
+        line: c.ai_line(),
+        note: String::new(),
+    };
     if let Some(Ok(url)) = c.ai_server {
         if let Some(key) = c.ai_key {
             crate::openrouter::save_custom_key(
@@ -143,6 +154,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
                     Ok(())
                 },
             )?;
+            said.note = test_ai(&url, key);
             return Ok(said);
         } else {
             let a = murmur_router::cloud::custom_server_address(&url)?;
@@ -161,6 +173,24 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<String, Fa
     }
     app.save(p)?;
     Ok(said)
+}
+
+/// The settings page's connection test, on the AI server at `url` with the `key`
+/// just saved for it: a line when it fails.
+fn test_ai(url: &str, key: String) -> String {
+    #[cfg(feature = "cloud")]
+    {
+        use murmur_cloud::custom::{describe, list_models};
+        let key = murmur_router::SecretString::new(key);
+        let r = list_models(url, Some(&key), std::time::Duration::from_secs(8));
+        let note = r.err().map(|e| org_connect::ai_note(&describe(&e)));
+        note.unwrap_or_default()
+    }
+    #[cfg(not(feature = "cloud"))]
+    {
+        let _ = (url, key);
+        String::new()
+    }
 }
 
 /// What the person still has to do after step 2.

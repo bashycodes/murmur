@@ -360,6 +360,13 @@ def walk(pg, theme):
     settled(pg, "Finish")
     shot("note")
     fresh(pg)
+    note = "AI server test failed: cannot reach the server. Tell your admin."
+    pg.evaluate("n => { window.__orgAiNote = n; }", note)
+    to_form(pg).click(NEXT)
+    settled(pg, "Finish")
+    check("an AI server that doesn't answer is said", status(pg) == note, status(pg))
+    shot("ai-server-note")
+    fresh(pg)
     pg.evaluate("window.__orgApplied = { notes: ['No speech model yet. Add one in Settings → Speech to text.'], ask: ['cleanup'], model: false }")
     pg.evaluate("window.__TAURI__.core.invoke('dev_cloud_set_key', { key: 'sk-LEAKCHECK-or' })")
     to_form(pg).click(NEXT)

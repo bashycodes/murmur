@@ -86,6 +86,8 @@ class OrgSetupUiTest {
         val failOnce = HashMap<String, Pair<String, String>>()
         /** An AI server at a public address without encryption: asked about until the yes to it, or while it isn't the app's own. */
         var publicAi: String? = null
+        /** What the AI server's test says. */
+        var aiNote = ""
 
         fun did(what: String) = asked.filter { it.getString("do") == what }
 
@@ -110,6 +112,7 @@ class OrgSetupUiTest {
                 "connect" -> JSONObject().put("token", TOKEN).put("tls_pin_sha256", JSONObject.NULL)
                     .put("ai_key", r.getJSONObject("form").getString("key").takeIf { it.startsWith("sk-") } ?: JSONObject.NULL)
                     .put("ai_line", "AI server: ai.example.com").put("ai_url", aiUrl ?: JSONObject.NULL)
+                "test_ai" -> JSONObject().put("note", aiNote)
                 "move_ai" -> r.getJSONObject("custom").put("base_url", r.getString("url"))
                 "next" -> JSONObject().put("applies", r.getBoolean("again") || applied != server!!.getString("host")).put("setup", setup)
                     .put("engines", setup.optJSONObject("engines") ?: JSONObject())
@@ -692,6 +695,24 @@ class OrgSetupUiTest {
         val later = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
         idle()
         assertFalse(texts(later).any { it.startsWith(OrgSetupActivity.TITLE) })
+    }
+
+    /** One line at the end; nothing is undone. With a key for the Murmur server only, nobody asks the AI server. */
+    @Test fun anAiServerThatDoesntAnswerIsSaid() {
+        native.setup.remove("speech_model_source")
+        native.aiNote = "AI server test failed: cannot reach the server. Tell your admin."
+        val a = open().get()
+        type(a, key = "murmur-key-0123456789"); connect(a)
+        assertTrue(native.did("test_ai").isEmpty())
+        assertFalse(native.aiNote in texts(a))
+        a.finish()
+        val b = open().get()
+        type(b); connect(b)
+        assertEquals("https://ai.example.com/v1" to aiKey, native.did("test_ai").single().run { getString("url") to getString("key") })
+        assertEquals(Step.DONE, app.org.step)
+        assertEquals(1, texts(b).count { it == native.aiNote })
+        UiTestKit.shot(b, "org-setup", "7-ai-server-note.png")
+        assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
     }
 
     private fun setUpServerOnly() = app.dev.save(app.dev.load().copy(host = address, port = 443, token = TOKEN))

@@ -22,7 +22,7 @@ use murmur_windows::credentials::{self, CredentialStore, MemoryStore};
 use murmur_windows::dev_settings::BuildCaps;
 use murmur_windows::functions;
 use murmur_windows::model_download::State;
-use murmur_windows::org_setup::{self as org, App, Applied, ConnectForm, Failure};
+use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
 use serde_json::{json, Value};
 
@@ -206,7 +206,7 @@ impl Drop for Server {
     }
 }
 
-/// An AI server, and `ai_url` for it. The setup never asks it anything.
+/// An AI server, and `ai_url` for it.
 fn ai() -> (MockServer, String) {
     let s = MockServer::fixed(Reply::json(200, json!({"data": []})));
     let conf = format!("ai_url = {:?}", s.url(""));
@@ -302,7 +302,7 @@ impl Pc {
         self.prefs().developer.functions.get(f)
     }
 
-    fn connect(&self, f: &ConnectForm) -> Result<String, Failure> {
+    fn connect(&self, f: &ConnectForm) -> Result<AiServer, Failure> {
         org::connect(self, f, NOW)
     }
 
@@ -397,8 +397,8 @@ library = "synthetic"
 
 // ------------------------------------------------------------ the tests
 
-/// One field, with either kind of key. What the AI server's key is for, the
-/// Murmur server says, and the AI server itself hears nothing.
+/// One field, with either kind of key. What it is for, the Murmur server says,
+/// and the AI server is asked only once a key is saved for it: the test.
 #[test]
 fn from_an_empty_profile_to_ready_to_dictate() {
     for (key, for_ai) in [(AI_KEY, true), (PLAIN_KEY, false)] {
@@ -415,7 +415,8 @@ fn from_an_empty_profile_to_ready_to_dictate() {
         assert_eq!(wrong.code, code::UNAUTHORIZED);
         assert_eq!((pc.prefs(), pc.creds.keys.targets().len()), (was, 0));
         let said = pc.connect(&s.form(key)).unwrap();
-        assert_eq!(said, "AI server: 127.0.0.1, unencrypted");
+        assert_eq!(said.line, "AI server: 127.0.0.1, unencrypted");
+        assert_eq!(said.note, "");
         let done = pc.apply(false).unwrap();
         assert!(done.model && done.ask.is_empty());
         // One line, and only when a key is missing.
@@ -463,7 +464,15 @@ fn from_an_empty_profile_to_ready_to_dictate() {
         assert_eq!(v.address, s.addr.to_string());
         assert_eq!(v.name, "Example Org");
         assert!(v.key_saved && v.applied);
-        assert_eq!(ai.count(), 0, "the AI server hears nothing");
+        let asked = ai.requests();
+        assert_eq!(asked.len(), usize::from(for_ai));
+        for r in asked {
+            let by = format!("Bearer {key}");
+            assert_eq!(
+                (r.path(), r.header("authorization")),
+                ("/v1/models", Some(&*by))
+            );
+        }
 
         // The key is in no file, here or on the server, nor in its log.
         for f in files(&d.0) {
@@ -664,7 +673,7 @@ fn each_failed_step_can_be_tried_again_alone() {
     let (ai, conf) = ai();
     let mut s = Server::start(&server, &conf);
     let pc = Pc::new(pc);
-    let code_of = |r: Result<String, Failure>| r.unwrap_err().code;
+    let code_of = |r: Result<AiServer, Failure>| r.unwrap_err().code;
 
     // 1. The server is down: nothing is saved.
     s.down();
@@ -674,9 +683,12 @@ fn each_failed_step_can_be_tried_again_alone() {
     s.up();
     let wrong = pc.connect(&s.form("sk-LEAKCHECK-wrong"));
     assert_eq!(code_of(wrong), code::UNAUTHORIZED);
-    // The AI server may be down: nobody asks it.
+    // The AI server is down: said, and the rest goes on.
     drop(ai);
-    pc.connect(&s.form(AI_KEY)).unwrap();
+    assert_eq!(
+        pc.connect(&s.form(AI_KEY)).unwrap().note,
+        "AI server test failed: cannot reach the server. Tell your admin."
+    );
     assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
 
     // 2. A broken setup file, then no server: not applied. The key isn't
@@ -1089,7 +1101,7 @@ fn a_public_ai_address_without_tls_is_asked_about() {
     assert_eq!(pc.creds.keys.targets().len(), 0, "no key is saved");
 
     let said = pc.connect(&yes(ai)).unwrap();
-    assert_eq!(said, "AI server: 203.0.113.5, unencrypted");
+    assert_eq!(said.line, "AI server: 203.0.113.5, unencrypted");
     let saved_ai = |pc: &Pc| pc.prefs().developer.cloud.custom_cleanup;
     assert_eq!(saved_ai(&pc).base_url, ai);
     // The app's own AI server now: no question, until the address changes.
@@ -1110,7 +1122,7 @@ fn a_key_typed_for_https_does_not_follow_to_http() {
     pc.edit(|p| murmur_windows::openrouter::bind_custom_key(&mut p.developer, mine, NOW).unwrap());
     credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", mine).unwrap();
     let said = pc.connect(&s.form(ADMIN)).unwrap();
-    assert_eq!(said, "AI server: 10.0.0.5, unencrypted");
+    assert_eq!(said.line, "AI server: 10.0.0.5, unencrypted");
     let cc = pc.prefs().developer.cloud.custom_cleanup;
     assert_eq!(cc.base_url, "http://10.0.0.5:4000/v1");
     assert!(!cc.saved_key_allowed_for(&cc.base_url));

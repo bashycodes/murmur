@@ -94,6 +94,7 @@ class OrgSetupHostTest {
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.DONE, app.org.step)
         assertEquals(!forAi, "If your AI server needs a key, add it in Settings › Engines." in texts(a))
+        assertTrue("${texts(a)}", texts(a).none { it.startsWith("AI server test failed") })
         assertEquals(3_000_000L, File(app.settings.modelPath!!).length())
         println("ORG-SETUP to ready: ${System.currentTimeMillis() - t0} ms; ${texts(a)}")
 

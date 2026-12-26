@@ -2,8 +2,8 @@
 # "Set up with my organization" (D225) end to end without a device: the app under Robolectric with
 # a host libmurmur_ffi.so, against a real murmur-server on 127.0.0.1 (two imported keys, one of them
 # for a stand-in AI server too, an organization setup, a synthetic model in the library, mock speech).
-# From a fresh install, two typed fields and two taps to a finished dictation, and not one request to
-# the AI server: core/OrgSetupHostTest.kt. Then the Windows app's tests against the same binary.
+# From a fresh install, two typed fields and two taps to a finished dictation, and one request to the
+# AI server, the test of the key that is for it: core/OrgSetupHostTest.kt. Then the Windows app's tests against the same binary.
 # Usage: tools/org_setup_e2e/run.sh [gradle arguments]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,13 +17,14 @@ export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:--I/usr/lib/gcc/x86_
 both="sk-synthetic-e2e-both"; plain="sk-synthetic-e2e-plain"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
-python3 -I - "$work/ai-port" > "$work/ai.log" 2>&1 <<'PY' &
+python3 -I - "$work/ai-port" "$both" > "$work/ai.log" 2>&1 <<'PY' &
 import http.server, pathlib, sys
 class AiServer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-Length", "0")
+        self.send_response(200 if self.headers["Authorization"] == f"Bearer {sys.argv[2]}" else 401)
+        self.send_header("Content-Length", "11")
         self.end_headers()
+        self.wfile.write(b'{"data":[]}')
     do_POST = do_GET
 s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), AiServer)
 pathlib.Path(sys.argv[1]).write_text(str(s.server_port))
@@ -73,8 +74,7 @@ cd "$app"
 counts="$(grep -om1 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.OrgSetupHostTest.xml)"
 echo "OrgSetupHostTest: $counts"
 [[ "$counts" == 'tests="2" skipped="0" failures="0" errors="0"' ]]
-# Every request is a line in ai.log; this one shows that it would have been there.
-[[ ! -s "$work/ai.log" ]] || { echo "the AI server was asked:"; cat "$work/ai.log"; exit 1; }
-curl -s "http://127.0.0.1:$(cat "$work/ai-port")/seen"; grep -q /seen "$work/ai.log"
+# Every request is a line in ai.log.
+[[ "$(cut -d'"' -f2- "$work/ai.log")" == 'GET /v1/models HTTP/1.1" 200 -' ]] || { echo "the AI server was asked:"; cat "$work/ai.log"; exit 1; }
 cd "$repo/apps/murmur-windows"
 MURMUR_SERVER_BIN="$bin/murmur-server" cargo test -q --offline -j 2 --test org_setup

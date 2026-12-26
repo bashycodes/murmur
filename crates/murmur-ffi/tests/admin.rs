@@ -247,6 +247,33 @@ fn org_connect_says_what_the_key_is_for() {
     }
 }
 
+/// D237: after step 1 saved the key for the AI server too. The note is one line
+/// that holds neither the key nor the address.
+#[cfg(feature = "cloud")]
+#[test]
+fn org_tests_the_ai_server() {
+    use murmur_cloud::testing::{MockServer, Reply};
+    let ai = MockServer::start(|r, _| match r.header("authorization") {
+        Some("Bearer sk-LEAKCHECK-good") => Reply::json(200, serde_json::json!({"data": []})),
+        _ => Reply::raw(401, "LEAKCHECK said by the server"),
+    });
+    let url = ai.url("/v1");
+    let note = |key: &str| {
+        let r = serde_json::json!({"do": "test_ai", "url": url, "key": key});
+        json(&org_api::call(&r.to_string()))["value"]["note"].clone()
+    };
+    assert_eq!(note("sk-LEAKCHECK-good"), "");
+    assert_eq!(
+        note("sk-LEAKCHECK-bad"),
+        "AI server test failed: the server rejected the key, or needs one. Tell your admin."
+    );
+    drop(ai);
+    assert_eq!(
+        note("sk-LEAKCHECK-good"),
+        "AI server test failed: cannot reach the server. Tell your admin."
+    );
+}
+
 /// D225 through the JSON layer: the calls of "Set up with my organization" in
 /// the app's order, and nothing of the typed key in any answer or error.
 #[test]

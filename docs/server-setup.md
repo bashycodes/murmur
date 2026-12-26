@@ -203,9 +203,10 @@ editor replaces it.
 **What a person does:** *Set up with my organization* (Windows: in setup;
 Android: on Home), the server's address and their Murmur key, *Connect*. That is a
 key you made, or one they already have and you imported. Imported with `--ai`, it
-sets up your AI server too. Otherwise the app never sends it there, and says when
-a function needs that server's own key. Someone who is already set up finds the
-same under Settings → Engines → Murmur server → *Organization*.
+sets up your AI server too, and the app says so when that one doesn't take it.
+Otherwise the app never sends it there, and says when a function needs that
+server's own key. Someone who is already set up finds the same under Settings →
+Engines → Murmur server → *Organization*.
 
 * Give out the address with `https://` (a plain name or IP means an
   unencrypted connection: on a LAN or VPN the app only notes it, at a public

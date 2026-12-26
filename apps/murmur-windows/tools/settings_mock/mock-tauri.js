@@ -1245,8 +1245,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   };
   // D222 "Set up with my organization" (src/org_setup.rs), synthetic. A check
   // sets window.__orgFail[command] = { code, text } to make that step fail,
-  // __orgMs to slow the steps down, __orgAi, __orgApplied and __orgNote to
-  // change what the steps answer.
+  // __orgMs to slow the steps down, __orgAi, __orgAiNote, __orgApplied and
+  // __orgNote to change what the steps answer.
   const org = { address: "", key_saved: false, applied: false, name: "" };
   let orgStop = false;
   window.__orgFail = {};
@@ -1266,7 +1266,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (ai && form.ai_plain_ok !== ai) throw { code: "ai_plaintext", text: ai };
       Object.assign(org, { address: form.address.trim(), key_saved: true });
       dev = { ...dev, host: org.address, token: "x" };
-      return window.__orgAi ?? "AI server: ai.example.com";
+      return { line: window.__orgAi ?? "AI server: ai.example.com", note: window.__orgAiNote ?? "" };
     },
     org_apply: async () => {
       await orgStep("org_apply");

@@ -20,6 +20,11 @@ interface Saved {
   applied: boolean;
   name: string;
 }
+/** `org_connect`: which AI server the organization has, and why it doesn't work with the key just saved for it. */
+interface AiServer {
+  line: string;
+  note: string;
+}
 /** `org_apply` */
 interface Applied {
   notes: string[];
@@ -48,8 +53,7 @@ let agreed = false;
 let plainOk = "";
 /** The same for the AI server's address, which the server names after signing in. */
 let aiPlainOk = "";
-/** What signing in said about the organization's AI server. */
-let aiLine = "";
+let ai: AiServer = { line: "", note: "" };
 let started = 0;
 
 const input = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
@@ -64,7 +68,7 @@ function render(): void {
   for (const id of ["ob_org_address", "ob_org_key", "ob_org_pin"]) input(id).disabled = s.running;
   if (v.fingerprint) $<HTMLElement>("ob_org_pin_row").hidden = false;
   $<HTMLElement>("ob_org_anyway").hidden = !v.anyway;
-  $<HTMLElement>("ob_org_ai").textContent = s.step > 0 ? aiLine : "";
+  $<HTMLElement>("ob_org_ai").textContent = s.step > 0 ? ai.line : "";
   const same = input("ob_org_address").value.trim() === saved.address;
   input("ob_org_key").placeholder = saved.key_saved && same ? "Saved" : "";
 
@@ -143,12 +147,13 @@ async function run(): Promise<void> {
         plain_ok: plainOk,
         ai_plain_ok: aiPlainOk,
       };
-      aiLine = await invoke<string>("org_connect", { form });
+      ai = await invoke<AiServer>("org_connect", { form });
       input("ob_org_key").value = "";
       await done();
     }
     if (s.step === 1) {
       applied = await invoke<Applied>("org_apply", { again: agreed });
+      if (ai.note) applied.notes.unshift(ai.note);
       s.model = applied.model;
       await done();
     }
@@ -220,7 +225,8 @@ export const orgStep = {
     s = { step: 0, running: false, failed: null, model: false, onboarded: !!prefsStore.get()?.onboarded };
     applied = null;
     agreed = false;
-    plainOk = aiPlainOk = aiLine = "";
+    plainOk = aiPlainOk = "";
+    ai = { line: "", note: "" };
     input("ob_org_address").value = saved.address;
     input("ob_org_key").value = "";
     input("ob_org_pin").value = "";

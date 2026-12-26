@@ -6,9 +6,9 @@
 //! [`call`] takes one [`Call`] and answers like [`crate::admin_api`]:
 //! `{"ok":true,"value":…}` or `{"ok":false,"code":"…","message":"…"}`, where
 //! `message` is the line to show as it is (`org_connect::Failure`). `connect`,
-//! `next` and `model` block (HTTP); the others touch at most one small file.
-//! Nothing is logged, and no error holds the typed key; an answer does only as
-//! `connect`'s `token` and `ai_key`.
+//! `test_ai`, `next` and `model` block (HTTP); the others touch at most one
+//! small file. Nothing is logged, and no error holds the typed key; an answer
+//! does only as `connect`'s `token` and `ai_key`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use murmur_core::engines::{Engine, Function, Functions};
 use murmur_protocol::admin::AdminError;
 use murmur_protocol::org_setup::OrgSetup;
-use murmur_remote::org_connect::{connect_form, join_address, split_address, ConnectForm, Failure};
+use murmur_remote::org_connect::{
+    self, connect_form, join_address, split_address, ConnectForm, Failure,
+};
 use murmur_remote::org_setup::{self, OrgState};
 use murmur_router::cloud::{custom_server_address, CustomCleanupConfig};
 use murmur_router::ServerConfig;
@@ -46,6 +48,9 @@ enum Call {
         /// The address of the app's AI server; empty = none.
         saved_ai: String,
     },
+    /// Step 1 saved `key` for the AI server at `url` too: does that one work?
+    #[cfg(feature = "cloud")]
+    TestAi { url: String, key: String },
     /// The AI server's settings at the address the Murmur server names,
     /// without a key typed for it (`CustomCleanupConfig::move_to`).
     MoveAi {
@@ -132,6 +137,14 @@ fn run(c: Call) -> Result<Value, Failure> {
                 "ai_line": c.ai_line(),
                 "ai_url": c.ai_server.and_then(Result::ok),
             }))
+        }
+        #[cfg(feature = "cloud")]
+        Call::TestAi { url, key } => {
+            use murmur_cloud::custom::{describe, list_models};
+            let key = murmur_router::SecretString::new(key);
+            let r = list_models(&url, Some(&key), std::time::Duration::from_secs(8));
+            let note = r.err().map(|e| org_connect::ai_note(&describe(&e)));
+            Ok(json!({"note": note.unwrap_or_default()}))
         }
         Call::MoveAi { mut custom, url } => {
             custom.move_to(custom_server_address(&url)?);

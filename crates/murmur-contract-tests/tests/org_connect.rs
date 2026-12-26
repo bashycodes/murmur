@@ -64,10 +64,7 @@ fn the_server_says_whether_the_key_is_for_its_ai_server_too() {
     ] {
         assert_eq!(code_of(go(&cfg, bad)), why);
     }
-    assert_eq!(ai.count(), 0, "the AI server hears nothing");
-    // So it doesn't matter when that one is down.
-    drop(ai);
-    assert!(go(&cfg, BOTH).is_ok());
+    assert_eq!(ai.count(), 0, "the app tests it, after saving the key");
     s.kill();
     assert_eq!(code_of(go(&cfg, BOTH)), code::CONNECT_FAILED);
 }

@@ -13,7 +13,8 @@
 //! only then may the app use it for the AI server the Murmur server names.
 //! That address gets the same question ([`AI_PLAINTEXT`], D234), a second one:
 //! it is known only once the key has gone to the Murmur server. This code never
-//! talks to that AI server itself.
+//! talks to that AI server itself: the app tests it once the key is saved for it
+//! ([`ai_note`]).
 
 use std::net::{IpAddr, ToSocketAddrs};
 
@@ -157,6 +158,12 @@ impl Connected {
             format!("AI server: {}{plain}", a.host)
         })
     }
+}
+
+/// The key was just saved for the AI server too, and that one's connection test
+/// failed: `why` in the test's words. Nothing is undone.
+pub fn ai_note(why: &str) -> String {
+    format!("AI server test failed: {why}. Tell your admin.")
 }
 
 /// Check the `typed` key on `cfg`'s server, or without one the key saved in

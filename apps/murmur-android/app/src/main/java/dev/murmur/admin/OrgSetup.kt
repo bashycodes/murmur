@@ -49,7 +49,7 @@ object OrgNative {
         return AdminJson.decode(answer) { it }
     }
 
-    private val BLOCKING = setOf("connect", "next", "model")
+    private val BLOCKING = setOf("connect", "test_ai", "next", "model")
 }
 
 /**
@@ -58,6 +58,7 @@ object OrgNative {
  * one that fails is tried again alone:
  *
  *  1. check the key and save the server and the AI server it names, with the key when that is for both (D237);
+ *     then test that AI server: a failure is a note;
  *  2. the organization setup's settings ([OrgSettings]), once each time the person connects: later
  *     changes on the server reach nobody by themselves;
  *  3. its speech model, from the server's library ([offer]: asked first with its size, D41).
@@ -92,6 +93,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     /** The server this run goes on with after step 1. */
     @Volatile var at = ""; private set
     @Volatile var aiLine = ""; private set
+    /** The AI server doesn't work with the key just saved for it. */
+    @Volatile private var aiNote = ""
     @Volatile var offer: Offer? = null; private set
     /** Step 2's own [notes]; null until this process has looked at the setup. */
     @Volatile private var setupNotes: List<String>? = null
@@ -151,7 +154,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
             app.functionsSetup().run { ownAiKey || openRouterKey || phoneSpeech || hebrewModel || phoneAi }
         at = address()
         step = Step.CONNECT
-        error = null; again = false; aiLine = ""; offer = null; setupNotes = null; org = JSONObject(); asking = emptyList(); notes = emptyList()
+        error = null; again = false; aiLine = ""; aiNote = ""; offer = null; setupNotes = null; org = JSONObject(); asking = emptyList(); notes = emptyList()
         changed()
     }
 
@@ -245,6 +248,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         // Another server has another team dictionary.
         app.team.refresh()
         aiLine = c.optString("ai_line")
+        aiNote = if (url == null || aiKey == null) "" else
+            (OrgNative.ask("test_ai", "url" to url, "key" to aiKey) as? AdminResult.Ok)?.value?.optString("note").orEmpty()
     }
 
     /**
@@ -283,7 +288,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /** What is left for the person: step 2's lines and the models this phone lacks, said as soon as they are known. */
-    private fun sayWhatIsLeft(done: Boolean) { notes = setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, done) }
+    private fun sayWhatIsLeft(done: Boolean) { notes = listOf(aiNote).filter { it.isNotEmpty() } + setupNotes.orEmpty() + OrgSettings.phoneNotes(app.dev.load(), app.functionsSetup(), org, done) }
 
     private fun save(d: DevSettings, s: Settings) {
         app.dev.save(d)
