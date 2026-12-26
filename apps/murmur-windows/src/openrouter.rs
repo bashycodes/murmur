@@ -315,7 +315,7 @@ pub fn bind_custom_key(dev: &mut DevSettings, base_url: &str, now_ms: u64) -> Re
 /// address it isn't for, and one save that fails or a crash loses none: first
 /// the address with no key allowed there, then the key in place of the old
 /// one, then the yes for both.
-/// A key that can't be stored leaves the old one with its own server (D228).
+/// Nothing is put back after a failure: [`crate::undo::or_undo`] does.
 pub fn save_custom_key(
     mut dev: DevSettings,
     base_url: &str,
@@ -323,17 +323,13 @@ pub fn save_custom_key(
     save: impl Fn(DevSettings) -> Result<(), String>,
     store: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let was = dev.clone();
     bind_custom_key(&mut dev, base_url, now_ms)?;
     let mut unbound = dev.clone();
     let cc = &mut unbound.cloud.custom_cleanup;
     (cc.consent_host, cc.consent_at_ms) = Default::default();
     (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
     save(unbound)?;
-    if let Err(e) = store(&dev.cloud.custom_cleanup.base_url) {
-        let _ = save(was); // `e` is what the person can act on
-        return Err(e);
-    }
+    store(&dev.cloud.custom_cleanup.base_url)?;
     save(dev)
 }
 
@@ -1214,13 +1210,9 @@ mod tests {
             };
             let r = save_custom_key(d, new_at, 8, save, store);
             assert_eq!(r.is_err(), full);
-            // The key that is there works where it belongs.
-            let at = if full { old_at } else { new_at };
             let cc = &on_disk.borrow().0.cloud.custom_cleanup;
-            assert!(
-                cc.saved_key_allowed_for(at) && cc.stt_consent_ok(),
-                "{cc:?}"
-            );
+            let works = cc.saved_key_allowed_for(new_at) && cc.stt_consent_ok();
+            assert_eq!(works, !full, "{cc:?}");
         }
     }
 

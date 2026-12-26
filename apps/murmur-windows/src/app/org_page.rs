@@ -4,46 +4,6 @@
 use super::*;
 use crate::org_setup::{self as org, AiServer, Applied, ConnectForm, Failure, View};
 
-/// The running app, as the steps use it.
-struct Running<'a> {
-    app: &'a AppHandle,
-    state: &'a AppState,
-}
-
-impl org::App for Running<'_> {
-    fn prefs(&self) -> Prefs {
-        self.state.prefs.read().unwrap().clone()
-    }
-
-    fn save(&self, prefs: Prefs) -> Result<(), String> {
-        save_functions(self.app, self.state, self.prefs(), prefs)?;
-        refresh_debug_secrets(self.state, &self.prefs().developer);
-        Ok(())
-    }
-
-    fn use_unsaved(&self, dev: &DevSettings) {
-        if let Some(r) = self.state.router.get() {
-            let _ = r.apply(dev); // the save's error is the one to show
-        }
-        refresh_debug_secrets(self.state, dev);
-    }
-
-    fn creds(&self) -> &dyn CredentialStore {
-        &*self.state.creds
-    }
-
-    fn keys_changed(&self) {
-        if let Some(r) = self.state.router.get() {
-            r.load_cloud_keys(&*self.state.creds);
-        }
-        refresh_debug_secrets(self.state, &self.prefs().developer);
-    }
-
-    fn appdata(&self) -> Option<String> {
-        self.state.appdata.clone()
-    }
-}
-
 /// Run a step off the UI thread: each talks to the server or reads big files.
 async fn step<T: Send + 'static>(
     app: AppHandle,
@@ -54,6 +14,10 @@ async fn step<T: Send + 'static>(
         f(&Running {
             app: &app,
             state: &state,
+            save: |app, state, p| {
+                let old = state.prefs.read().unwrap().clone();
+                save_functions(app, state, old, p).map(drop)
+            },
         })
     };
     let done = tauri::async_runtime::spawn_blocking(run).await;

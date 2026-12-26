@@ -37,7 +37,7 @@ use murmur_remote::org_setup::{self, OrgState};
 use serde::Serialize;
 
 use crate::core_api::CleanupLevel;
-use crate::credentials::{self, CredentialStore};
+use crate::credentials;
 use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
 use crate::model_download::{engine_built, InstalledModel, Progress, State, Stop};
@@ -45,25 +45,8 @@ use crate::model_import::{self, FolderPick, SlotView};
 use crate::prefs::Prefs;
 use crate::server_admin::client_name;
 use crate::server_library as library;
-
-/// What the steps need of the running app.
-pub trait App {
-    fn prefs(&self) -> Prefs;
-    /// Save `prefs`, the developer section included, and use them now. When the
-    /// file can't be written, [`Self::prefs`] has the new developer section, but
-    /// the router still works with the one before.
-    fn save(&self, prefs: Prefs) -> Result<(), String>;
-    /// The router works with `dev` too, after a [`Self::save`] that failed.
-    fn use_unsaved(&self, dev: &DevSettings);
-    fn creds(&self) -> &dyn CredentialStore;
-    /// The saved keys changed: use them now.
-    fn keys_changed(&self);
-    fn appdata(&self) -> Option<String>;
-    /// Free bytes on the drive of `dir`; `None` = not known.
-    fn free_disk(&self, dir: &Path) -> Option<u64> {
-        crate::machine_fit::free_disk(dir)
-    }
-}
+use crate::undo;
+pub use crate::undo::App;
 
 /// [`Failure::code`]: the bytes to download (the text), for the person's yes.
 pub const SIZE: &str = "size";
@@ -151,7 +134,6 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.
-    let before = Before::of(app);
     let mut p = app.prefs();
     p.developer.server = server;
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
@@ -159,8 +141,10 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
         line: c.ai_line(),
         note: String::new(),
     };
-    save_connected(app, p, &c, now_ms, &before.key_replaced)
-        .map_err(|e| before.put_back(app, e))?;
+    undo::or_undo(app, |key_replaced| {
+        save_connected(app, p, &c, now_ms, key_replaced)
+    })
+    .map_err(|e| Failure::new(if e.half { HALF_SAVED } else { "" }, e.line))?;
     if let (Some(Ok(url)), Some(key)) = (c.ai_server, c.ai_key) {
         said.note = test_ai(&url, key);
     }
@@ -180,23 +164,7 @@ fn save_connected(
         return app.save(p);
     };
     if let Some(key) = &c.ai_key {
-        return crate::openrouter::save_custom_key(
-            p.developer.clone(),
-            url,
-            now_ms,
-            |developer| {
-                app.save(Prefs {
-                    developer,
-                    ..p.clone()
-                })
-            },
-            |at| {
-                credentials::store_custom_key(app.creds(), key, at)?;
-                key_replaced.set(true);
-                app.keys_changed();
-                Ok(())
-            },
-        );
+        return undo::store_ai_key(app, &p, url, key, now_ms, key_replaced);
     }
     let a = murmur_router::cloud::custom_server_address(url)?;
     // The person's own key for it, if any, stays bound to the host it
@@ -211,61 +179,6 @@ fn save_connected(
     }
     crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
     app.save(p)
-}
-
-/// What step 1 replaces, for when one of its saves fails (D249). No `Debug`: it
-/// holds keys.
-struct Before {
-    developer: DevSettings,
-    /// The AI server key as it is stored; an error = it can't be read.
-    ai_key: Result<Option<String>, String>,
-    prefs_file: Option<Vec<u8>>,
-    /// The new AI server key is stored in place of `ai_key`.
-    key_replaced: Cell<bool>,
-}
-
-impl Before {
-    fn of(app: &dyn App) -> Self {
-        Self {
-            developer: app.prefs().developer,
-            ai_key: app.creds().get(credentials::CUSTOM),
-            prefs_file: prefs_file(app),
-            key_replaced: Cell::new(false),
-        }
-    }
-
-    /// Everything as it was, after the save that failed with `e`.
-    fn put_back(self, app: &dyn App, e: String) -> Failure {
-        // The settings first: the old key may have no address of its own, and
-        // these allow it at the new one. The new key has one (D228).
-        let old = Prefs {
-            developer: self.developer.clone(),
-            ..app.prefs()
-        };
-        let settings = app.save(old).is_ok() || {
-            app.use_unsaved(&self.developer);
-            // On a full disk the old file may never have been replaced.
-            prefs_file(app) == self.prefs_file
-        };
-        let key = !self.key_replaced.get() || {
-            let done = match self.ai_key {
-                Ok(Some(key)) => app.creds().set(credentials::CUSTOM, &key),
-                Ok(None) => app.creds().delete(credentials::CUSTOM),
-                Err(e) => Err(e),
-            };
-            app.keys_changed();
-            done.is_ok()
-        };
-        if settings && key {
-            return e.into();
-        }
-        let line = format!("{e}. Not everything could be put back. Try again.");
-        Failure::new(HALF_SAVED, line)
-    }
-}
-
-fn prefs_file(app: &dyn App) -> Option<Vec<u8>> {
-    std::fs::read(Prefs::default_path(app.appdata().as_deref())).ok()
 }
 
 /// The settings page's connection test, on the AI server at `url` with the `key`

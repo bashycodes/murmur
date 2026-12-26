@@ -1383,6 +1383,33 @@ fn an_old_key_that_cannot_be_read_is_not_taken_for_unchanged() {
     }
 }
 
+/// Settings › Engines: a key typed there, whichever write fails.
+#[test]
+fn an_engines_key_that_cannot_be_saved_leaves_the_old_one() {
+    let (_d, _, dir) = dirs();
+    let new_at = "http://10.0.0.5:4000";
+    let save = |pc: &Pc| murmur_windows::undo::save_ai_key(pc, new_at, AI_KEY, NOW);
+    for (n, stays_full) in [(2, false), (1, false), (0, false), (2, true)] {
+        let pc = set_up_before(dir.join(format!("{n}-{stays_full}")));
+        let (dev, ai_key) = (pc.prefs().developer, pc.creds.get(credentials::CUSTOM));
+        pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
+        pc.creds.left.store(n, Ordering::SeqCst);
+        let e = save(&pc).unwrap_err();
+        let same = pc.creds.get(credentials::CUSTOM) == ai_key;
+        assert_eq!(same, !stays_full, "write {n}: the key");
+        assert_eq!(e.half, stays_full, "write {n}");
+        let said = e.line.contains("Not everything could be put back");
+        assert_eq!(said, stays_full, "write {n}: {}", e.line);
+        assert!(pc.prefs().developer == dev, "write {n}: the settings");
+        assert!(*pc.router.lock().unwrap() == dev, "write {n}: the router");
+        pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+        save(&pc).unwrap();
+        let cc = pc.prefs().developer.cloud.custom_cleanup;
+        assert!(cc.saved_key_allowed_for(new_at));
+        assert!(credentials::custom_key(&pc.creds).as_deref() == Some(AI_KEY));
+    }
+}
+
 /// The server's admin sets up their own PC with their imported key.
 #[test]
 fn a_saved_admin_key_stays() {
