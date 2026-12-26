@@ -3267,6 +3267,8 @@ fn a_paste_dropped_by_the_timeout_keeps_the_words() {
         Prefs::default(),
     );
     speak_and_release(&mut r);
+    // The words are there, as whenever a paste runs.
+    let _ = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
     let session = r.c.current_session().unwrap();
     r.c.shared
         .sessions
@@ -3352,6 +3354,35 @@ fn a_dictation_turned_command_that_fails_leaves_no_row() {
     assert!(rows(&r).is_empty());
 }
 
+/// D246: the command keys do nothing in a hands-free dictation, so it stays a
+/// dictation: its row is there with its recording, whether it fails or works.
+#[test]
+fn the_command_keys_in_a_hands_free_dictation_leave_it_a_dictation() {
+    for fails in [true, false] {
+        let result = if fails {
+            CommitResult::failed("boom")
+        } else {
+            CommitResult::text(CommitStatus::RawTranscript, "said hands free", false)
+        };
+        let mut r = scripted(result, Prefs::default());
+        *r.fake.password.lock().unwrap() = Some(false);
+        r.at(0, Input::Hotkey(HotkeyAction::HandsFreeToggle));
+        r.fake.feed_audio(&[1000; 16_000]);
+        r.at(500, Input::Hotkey(HotkeyAction::CommandDown));
+        r.at(600, Input::Hotkey(HotkeyAction::CommandUp));
+        r.at(1000, Input::Hotkey(HotkeyAction::HandsFreeToggle));
+        r.pump(); // Committed
+        if !fails {
+            r.pump(); // PasteFinished
+        }
+        let all = rows(&r);
+        assert_eq!(all.len(), 1, "fails {fails}");
+        assert!(!all[0].command, "fails {fails}");
+        assert_eq!(all[0].details.error.is_some(), fails);
+        assert!(kept_audio(&r, all[0].id).is_some(), "fails {fails}");
+    }
+}
+
 /// D246: no row for silence, for Esc, or while History is off.
 #[test]
 fn silence_esc_and_history_off_leave_no_failed_row() {
@@ -3359,7 +3390,7 @@ fn silence_esc_and_history_off_leave_no_failed_row() {
     quiet.empty_reason = Some("no_speech".into());
     let mut r = scripted(quiet, Prefs::default());
     speak_and_release(&mut r);
-    r.drain();
+    r.pump(); // Committed
     assert!(rows(&r).is_empty(), "no speech");
 
     let mut r = scripted(CommitResult::failed("boom"), Prefs::default());
@@ -3374,7 +3405,7 @@ fn silence_esc_and_history_off_leave_no_failed_row() {
     };
     let mut r = scripted(CommitResult::failed("boom"), off);
     speak_and_release(&mut r);
-    r.drain();
+    r.pump(); // Committed
     let h = r.c.history.as_ref().unwrap().lock().unwrap();
     assert_eq!(h.count().unwrap(), 0, "History off");
     assert_eq!(h.audio(1).unwrap(), None);

@@ -12,7 +12,7 @@ use crate::context::{build_field_context, RawSnapshot};
 use crate::core_api::{to_outcome, CommitResult, CommitStatus, CoreApi, FieldContext, PasteKey};
 use crate::debug_log::{outcome, DebugLog, Entry, Insert, SilenceTracker};
 use crate::dictation::{
-    Dictation, Effect, Input, OverlayState, Phase, SessionId, Sound, CLEANUP_TIMED_OUT_HINT,
+    Dictation, Effect, Input, Mode, OverlayState, Phase, SessionId, Sound, CLEANUP_TIMED_OUT_HINT,
 };
 use crate::history::{self, History};
 use crate::hotkeys::HotkeyAction;
@@ -726,10 +726,14 @@ impl Controller {
         self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
         // Ctrl+Win, then Alt: a command from here on, also when it fails.
-        if let (true, Phase::Listening(l)) = (command_down, self.machine.phase()) {
-            if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&l.session) {
-                i.command.get_or_insert_default();
+        // The other modes ignore the command keys and stay what they are.
+        match self.machine.phase() {
+            Phase::Listening(l) if command_down && l.mode == Mode::Command => {
+                if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&l.session) {
+                    i.command.get_or_insert_default();
+                }
             }
+            _ => {}
         }
         // A Tick that ends processing with an error = the processing timeout.
         let timed_out =
