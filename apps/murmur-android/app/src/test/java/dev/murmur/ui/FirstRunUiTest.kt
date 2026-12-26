@@ -766,6 +766,8 @@ class FirstRunUiTest {
         f("13-try-it-downloading", at(Step.WELCOME, Step.TRY).get())
         hold.countDown(); ended()
         f("14-try-it", at(Step.WELCOME, Step.TRY).get())
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
+        f("15-try-it-key-missing", at(Step.WELCOME, Step.TRY).get())
     }
 
     // ---- pictures ----
