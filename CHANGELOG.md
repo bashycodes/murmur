@@ -49,7 +49,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
-- Windows, Meetings: without headphones, what your PC plays no longer shows up as something you said, also when the microphone heard its words wrong. What you say over it stays.
+- Windows, Meetings: without headphones, a bit of what your PC plays that the microphone heard wrong shows up less often as something you said. When Murmur can't be sure that you were silent, such as over music, the line stays.
 - Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
 - Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.

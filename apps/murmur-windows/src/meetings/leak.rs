@@ -3,8 +3,9 @@
 //! Such a piece is a delayed, filtered copy of the system track, so the
 //! system track predicts it: per second and frequency, a short filter is
 //! fitted from one to the other. What the filter can't explain is somebody
-//! in the room, also a quiet voice in the gaps of a loud one. Every doubt
-//! keeps the piece: losing the user's words is worse than a stray line.
+//! in the room, also a quiet voice in the gaps of a loud one. Where the PC
+//! leaves no gaps (music), nobody could be told from it, so the piece stays.
+//! Every doubt keeps it: losing the user's words is worse than a stray line.
 
 // Matrices and spectra are walked by index, as in the formulas.
 #![allow(clippy::needless_range_loop)]
@@ -34,8 +35,12 @@ const FLOOR: f32 = 1e-3;
 /// Unexplained: twice the power the filter gives, in this many bands at once.
 const UNEXPLAINED: f32 = 2.0;
 const UNEXPLAINED_BANDS: usize = 3;
-/// That many such frames (112 ms) are speech.
-const SPEECH_FRAMES: usize = 7;
+/// That many such frames (96 ms) are speech.
+const SPEECH_FRAMES: usize = 6;
+/// A gap: a frame in which this many bands of the PC's sound are under the
+/// floor. A quiet user is only heard in those, so three fifths of the frames
+/// must be gaps, and one in every second ([`FIT`]).
+const GAP_BANDS: usize = 18;
 /// The filter must explain three quarters of the sound (leaks: 88 % up).
 const EXPLAINED: f32 = 4.0;
 /// Shorter pieces (0.5 s) fit any filter.
@@ -248,7 +253,7 @@ pub fn only_leak(mic: &[i16], system: &[i16]) -> bool {
 }
 
 /// Frames of `mic` with a sound that the system track doesn't explain;
-/// `None` = it explains too little to say.
+/// `None` = it explains too little, or leaves too few gaps, to say.
 fn unexplained(mic: &[i16], system: &[i16]) -> Option<usize> {
     if mic.len() < FRAME + (MIN_FRAMES - 1) * HOP || system.len() != mic.len() + 2 * REACH {
         return None;
@@ -265,18 +270,30 @@ fn unexplained(mic: &[i16], system: &[i16]) -> Option<usize> {
     // Weighted by itself, so silence around the speech doesn't lower it.
     let loud = |power: i32| fits[0].iter().map(|f| loudest(f).powi(power)).sum::<f32>();
     let floor = loud(2) / loud(1) * FLOOR;
-    let strange = |frames: &[[Bands; 3]], t: usize| {
+    // What a sound must exceed to be somebody else's.
+    let limit = |frames: &[[Bands; 3]], t: usize, b: usize| {
         // The frame's own window blurs a sound into its neighbours.
-        let near = |t: usize, b: usize| frames.get(t).map_or(0.0, |f| f[1][b] * 0.7);
-        let bands = (0..BANDS.len() - 1).filter(|&b| {
-            let heard = near(t + 1, b).max(near(t.wrapping_sub(1), b));
-            let rest = frames[t][2][b];
-            rest > floor && rest > UNEXPLAINED * heard.max(frames[t][1][b])
-        });
-        bands.count() >= UNEXPLAINED_BANDS
+        let near = |t: usize| frames.get(t).map_or(0.0, |f| f[1][b] * 0.7);
+        let heard = near(t + 1).max(near(t.wrapping_sub(1)));
+        UNEXPLAINED * heard.max(frames[t][1][b])
     };
-    let both = |t: &usize| fits.iter().all(|frames| strange(frames, *t));
-    Some((0..fits[0].len()).filter(both).count())
+    // The bands that pass `test`, in both fits.
+    let bands = |test: &dyn Fn(&[[Bands; 3]], usize) -> bool| {
+        let count = |f: &Vec<_>| (0..BANDS.len() - 1).filter(|&b| test(f, b)).count();
+        fits.iter().map(count).min().unwrap_or(0)
+    };
+    let count = fits[0].len();
+    let gap = |t: &usize| bands(&|f, b| limit(f, *t, b) < floor) >= GAP_BANDS;
+    let gaps: Vec<usize> = (0..count).filter(gap).collect();
+    let ends = [&[0], &gaps[..], &[count]].concat();
+    if gaps.len() * 5 < count * 3 || ends.windows(2).any(|w| w[1] - w[0] > FIT) {
+        return None;
+    }
+    let strange = |t: &usize| {
+        let more = |f: &[[Bands; 3]], b: usize| f[*t][2][b] > limit(f, *t, b).max(floor);
+        bands(&more) >= UNEXPLAINED_BANDS
+    };
+    Some((0..count).filter(strange).count())
 }
 
 #[cfg(test)]
@@ -317,6 +334,48 @@ pub(super) mod tests {
         }
         out.truncate(len);
         out
+    }
+
+    /// A voice that says a phrase of a second every two and a half.
+    pub fn phrases(seed: u32, len: usize) -> Vec<f32> {
+        let mut out = voice(seed, len);
+        for (i, x) in out.iter_mut().enumerate() {
+            let at = i % (SECOND * 5 / 2);
+            // 50 ms from nothing to full and back.
+            let edge = at.min(SECOND.saturating_sub(at));
+            *x *= (edge as f32 / 800.0).min(1.0);
+        }
+        out
+    }
+
+    /// Chords without a pause, and a voice over them.
+    fn music(seed: u32, len: usize) -> Vec<f32> {
+        let mut hiss = noise(seed + 9);
+        let chord = |i: usize| {
+            let root = [110.0, 147.0, 98.0, 131.0][(i / SECOND + seed as usize) % 4];
+            let t = (i % (4 * SECOND)) as f32 / RATE as f32;
+            let tone = |f: f32| {
+                let at = |h: usize| (2.0 * PI * f * h as f32 * t).sin() / h as f32;
+                (1..=12).map(at).sum::<f32>()
+            };
+            [1.0, 1.26, 1.5, 2.52, 5.04]
+                .map(|x| tone(root * x))
+                .iter()
+                .sum::<f32>()
+        };
+        let music: Vec<f32> = (0..len).map(|i| 0.03 * chord(i) + 0.02 * hiss()).collect();
+        mix(&music, &voice(seed, len))
+    }
+
+    /// `x` on the microphone, `db` against the PC's sound `heard` there.
+    fn over(heard: &[f32], x: &[f32], db: f32) -> Vec<f32> {
+        // Of the time there is a sound.
+        let level = |x: &[f32]| {
+            let loud = x.iter().filter(|x| x.abs() > 1e-4);
+            (loud.clone().map(|x| x * x).sum::<f32>() / loud.count() as f32).sqrt()
+        };
+        let gain = level(heard) / level(x) * 10f32.powf(db / 20.0);
+        mix(heard, &moved(x, gain, 0))
     }
 
     /// -1 to 1.
@@ -380,11 +439,11 @@ pub(super) mod tests {
     #[test]
     fn the_pcs_own_sound_is_a_leak_early_or_late() {
         for (seed, late) in [(1, 930), (2, -1_740), (3, 0), (4, 4_800)] {
-            let system = voice(seed, LEN);
+            let system = phrases(seed, LEN);
             assert!(judge(&leaked(&system, late), &system), "{seed} {late}");
         }
         // A suppressor turns it down and up again, second by second.
-        let system = voice(5, LEN);
+        let system = phrases(5, LEN);
         let mut mic = leaked(&system, 930);
         for (i, x) in mic.iter_mut().enumerate() {
             *x *= [1.0, 0.3, 0.6, 0.0][i / SECOND % 4];
@@ -392,18 +451,28 @@ pub(super) mod tests {
         assert!(judge(&mic, &system));
     }
 
+    /// The user from `from` on, for one second, for three, and all through;
+    /// the PC says a phrase now and then, talks, or plays music under a voice.
     #[test]
     fn a_user_who_talks_over_it_stays_down_to_15_db_below() {
-        for seed in 10..16 {
-            let system = voice(seed, LEN);
-            for db in [0.0, -6.0, -10.0, -15.0] {
-                // Three seconds of the eight.
+        type Sound = fn(u32, usize) -> Vec<f32>;
+        let sounds: [(&str, Sound, u32); 3] = [
+            ("phrases", phrases, 10),
+            ("voice", voice, 11),
+            ("music", music, 10),
+        ];
+        for (what, sound, seed) in sounds {
+            let system = sound(seed, LEN);
+            let heard = leaked(&system, 930);
+            // The second one is a reply at the piece's very end.
+            for (from, to) in [(5, 6), (7, 8), (2, 5), (0, 8)] {
                 let mut user = room(&voice(seed + 50, LEN), 9);
-                user[..2 * SECOND].fill(0.0);
-                user[5 * SECOND..].fill(0.0);
-                let user = moved(&user, 0.06 * 10f32.powf(db / 20.0), 0);
-                let mic = mix(&leaked(&system, 930), &user);
-                assert!(!judge(&mic, &system), "voice {seed} at {db} dB");
+                user[..from * SECOND].fill(0.0);
+                user[to * SECOND..].fill(0.0);
+                for db in [-10.0, -15.0] {
+                    let mic = over(&heard, &user, db);
+                    assert!(!judge(&mic, &system), "{what}, {from}-{to} s, {db} dB");
+                }
             }
         }
     }
@@ -425,7 +494,7 @@ pub(super) mod tests {
     #[test]
     fn a_user_stays_with_clocks_that_drift_or_a_delay_that_jumps() {
         for seed in 30..34 {
-            let system = voice(seed, LEN);
+            let system = phrases(seed, LEN);
             let room = leaked(&system, 930);
             let between = |x: &[f32], at: f32| {
                 let (i, part) = (at as usize, at.fract());

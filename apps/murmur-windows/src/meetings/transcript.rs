@@ -497,7 +497,12 @@ fn redo_other_languages(
 /// D244: the microphone's pieces without those that hold only the PC's own
 /// sound. One stays when the call's words there are missing (not transcribed,
 /// so these are the only ones) or a recording can't be read.
-fn drop_leaks(mic: Vec<Segment>, system: &[Segment], paths: [&Path; 2]) -> Vec<Segment> {
+fn drop_leaks(
+    mic: &[Segment],
+    system: &[Segment],
+    paths: [&Path; 2],
+    cancel: &CancelSlot,
+) -> Result<Vec<Segment>, String> {
     let reach_ms = REACH as u64 * 1000 / RATE;
     let leak = |s: &Segment, next: Option<&Segment>| -> Result<bool, String> {
         // All that was transcribed: quiet words can lie outside the times.
@@ -514,13 +519,23 @@ fn drop_leaks(mic: Vec<Segment>, system: &[Segment], paths: [&Path; 2]) -> Vec<S
         let mut there = system.iter().filter(|o| !o.text.trim().is_empty());
         there.any(|o| o.start_ms < s.end_ms && s.start_ms < o.end_ms)
     };
-    let keep = |i: usize| {
-        let s = &mic[i];
-        s.error.is_some() || !said(s) || !leak(s, mic.get(i + 1)).unwrap_or(false)
-    };
-    let kept: Vec<bool> = (0..mic.len()).map(keep).collect();
-    let kept = mic.into_iter().zip(kept).filter(|(_, keep)| *keep);
-    kept.map(|(s, _)| s).collect()
+    let mut kept = Vec::new();
+    for (i, s) in mic.iter().enumerate() {
+        let handle = cancel.lock().unwrap().clone();
+        if handle.is_some_and(|c| c.is_cancelled()) {
+            return Err(CANCELLED.into());
+        }
+        let gone = s.error.is_none()
+            && said(s)
+            && leak(s, mic.get(i + 1)).unwrap_or_else(|e| {
+                super::log_line(&format!("a piece not checked for the PC's sound: {e}"));
+                false
+            });
+        if !gone {
+            kept.push(s.clone());
+        }
+    }
+    Ok(kept)
 }
 
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
@@ -586,7 +601,7 @@ pub fn transcribe_meeting(
             .or_default() += 1;
     }
     let [mic, system] = out;
-    let mic = drop_leaks(mic, &system, paths);
+    let mic = drop_leaks(&mic, &system, paths, cancel)?;
     Ok((merge(&mic, &system, speakers.as_ref()), routes))
 }
 

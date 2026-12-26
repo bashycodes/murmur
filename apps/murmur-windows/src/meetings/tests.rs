@@ -2011,15 +2011,15 @@ fn deleting_the_meeting_or_quitting_stops_the_speaker_model() {
 /// words came out differently there. What the user says is, over the call too.
 #[test]
 fn the_calls_sound_on_the_microphone_is_no_turn() {
-    use leak::tests::{leaked, pcm, voice};
+    use leak::tests::{leaked, pcm, phrases, voice};
     let dir = tmp("leak");
     std::fs::create_dir_all(&dir).unwrap();
     let [mic, system] = ["mic.wav", "system.wav"].map(|f| dir.join(f));
-    // 0-10 s the call alone, 13-23 s the user over it.
+    // 0-9 s the call alone, 12-22 s the user over it.
     let silence = vec![0.0; 3 * S];
-    let call = [voice(1, 10 * S), silence, voice(2, 10 * S)].concat();
+    let call = [phrases(1, 9 * S), silence, voice(2, 10 * S)].concat();
     let mut heard = leaked(&call, 930);
-    for (x, user) in heard[13 * S..].iter_mut().zip(voice(3, 10 * S)) {
+    for (x, user) in heard[12 * S..].iter_mut().zip(voice(3, 10 * S)) {
         *x += 0.06 * user;
     }
     let write = |path: &PathBuf, x: &[f32]| {
@@ -2048,16 +2048,16 @@ fn the_calls_sound_on_the_microphone_is_no_turn() {
         (mine, routes.values().sum::<u32>())
     };
     let (mine, pieces) = run([
-        "fine tree poor",
+        "blue kettle harbour",
         "my own words",
-        "find three pores",
+        "glue settled for her",
         "and so on",
     ]);
     assert_eq!(mine, ["my own words"]);
     assert_eq!(pieces, 4, "it was transcribed");
     // Where the call's own words are missing, these are all there is.
-    let (mine, _) = run(["fine tree poor", "my own words", "", "and so on"]);
-    assert_eq!(mine, ["fine tree poor", "my own words"]);
+    let (mine, _) = run(["blue kettle harbour", "my own words", "", "and so on"]);
+    assert_eq!(mine, ["blue kettle harbour", "my own words"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
