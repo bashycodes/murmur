@@ -3136,6 +3136,205 @@ fn a_failed_start_keeps_an_error_row_with_the_recording() {
     );
 }
 
+/// Every History row, newest first.
+fn rows(r: &Rig) -> Vec<history::Entry> {
+    let h = r.c.history.as_ref().unwrap().lock().unwrap();
+    h.list("", 10, crate::prefs::Retention::Keep, history::now_ms())
+        .unwrap()
+}
+
+fn insights_words(r: &Rig) -> u64 {
+    let s = r.c.insights.as_ref().unwrap().lock().unwrap();
+    s.data.days.values().map(|d| d.words).sum()
+}
+
+/// A rig with History and Insights whose commits answer `result`.
+fn scripted(result: CommitResult, prefs: Prefs) -> Rig {
+    let mut r = with_history(rig_with(Fake::default(), prefs, |inner| {
+        Arc::new(Scripted { inner, result })
+    }));
+    r.c =
+        r.c.with_insights(Arc::new(Mutex::new(InsightsStore::in_memory())));
+    r
+}
+
+/// 1 s of speech, released; the commit's answer is still to come.
+fn speak_and_release(r: &mut Rig) {
+    r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
+}
+
+const TIMED_OUT_AT: u64 = 40_000;
+
+/// D246: a commit that fails leaves a row that says why, with the recording
+/// and without the engine's own words; it is no text and counts nothing.
+#[test]
+fn a_dictation_that_fails_after_the_recording_is_a_row_to_retry() {
+    let mut r = scripted(
+        CommitResult::failed("asr: http://box.example:7313 said sk-synthetic"),
+        Prefs::default(),
+    );
+    speak_and_release(&mut r);
+    r.pump(); // Committed
+    r.drain();
+    let all = rows(&r);
+    assert_eq!(all.len(), 1);
+    let e = &all[0];
+    assert_eq!(
+        e.details.error.as_deref(),
+        Some("The speech engine stopped with an error.")
+    );
+    assert_eq!((e.best_text(), e.words, e.duration_ms), ("", 0, 1000));
+    assert_eq!(e.app, "slack.exe");
+    assert_eq!(kept_audio(&r, e.id).unwrap().pcm, vec![1000; 16_000]);
+    assert_eq!(insights_words(&r), 0);
+    assert!(r
+        .c
+        .insights
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .data
+        .days
+        .is_empty());
+    assert_eq!(r.c.last_text(), None);
+}
+
+/// D246: the time ran out, and the answer came after all: one row.
+#[test]
+fn a_dictation_that_times_out_is_one_row_even_when_its_result_comes_late() {
+    let mut r = scripted(
+        CommitResult::text(CommitStatus::RawTranscript, "late words", false),
+        Prefs::default(),
+    );
+    speak_and_release(&mut r);
+    // The commit's answer waits outside until the time is up.
+    let late = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    {
+        // As if the engine had not answered yet.
+        let mut g = r.c.shared.sessions.lock().unwrap();
+        g.values_mut().for_each(|i| i.result = None);
+    }
+    r.at(TIMED_OUT_AT, Input::Tick);
+    assert_eq!(rows(&r).len(), 1);
+    r.c.handle(late);
+    r.drain();
+    let all = rows(&r);
+    assert_eq!(all.len(), 1, "no second row");
+    assert_eq!(all[0].details.error.as_deref(), Some("It took too long."));
+    assert_eq!(all[0].best_text(), "");
+    assert_eq!(insights_words(&r), 0);
+    assert!(kept_audio(&r, all[0].id).is_some());
+    // Retry works on it, clears the reason and counts the words then.
+    let id = all[0].id;
+    assert_eq!(retry_and_wait(&mut r, id), format!("retry {id} Ok(())"));
+    let e = history_latest(&r).unwrap();
+    assert_eq!((e.best_text(), &e.details.error), ("late words", &None));
+    assert_eq!(insights_words(&r), 2);
+    let s = r.c.insights.as_ref().unwrap().lock().unwrap();
+    assert_eq!(s.data.days.values().next().unwrap().ms, 1000);
+}
+
+/// D246: the words were there when the time ran out (a slow translation):
+/// they are the row, not pasted.
+#[test]
+fn a_timeout_after_the_transcript_keeps_the_words() {
+    let mut r = scripted(
+        CommitResult::text(CommitStatus::RawTranscript, "said in time", false),
+        Prefs::default(),
+    );
+    speak_and_release(&mut r);
+    let _ = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    r.at(TIMED_OUT_AT, Input::Tick);
+    let all = rows(&r);
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].best_text(), &all[0].pasted),
+        ("said in time", &None)
+    );
+    assert_eq!(all[0].details.error, None);
+}
+
+/// D246: the time ran out before the paste began: the words stay.
+#[test]
+fn a_paste_dropped_by_the_timeout_keeps_the_words() {
+    let mut r = scripted(
+        CommitResult::text(CommitStatus::RawTranscript, "said in time", false),
+        Prefs::default(),
+    );
+    speak_and_release(&mut r);
+    let session = r.c.current_session().unwrap();
+    r.c.shared
+        .sessions
+        .lock()
+        .unwrap()
+        .get_mut(&session)
+        .unwrap()
+        .pasting = true;
+    r.at(TIMED_OUT_AT, Input::Tick);
+    assert!(rows(&r).is_empty(), "the paste says how it went");
+    r.c.handle(Input::PasteFinished {
+        session,
+        result: Err(PASTE_CANCELLED.into()),
+    });
+    let all = rows(&r);
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (all[0].best_text(), &all[0].pasted),
+        ("said in time", &None)
+    );
+}
+
+/// D246: no row for silence, for Esc, or while History is off.
+#[test]
+fn silence_esc_and_history_off_leave_no_failed_row() {
+    let mut quiet = CommitResult::with_status(CommitStatus::Empty);
+    quiet.empty_reason = Some("no_speech".into());
+    let mut r = scripted(quiet, Prefs::default());
+    speak_and_release(&mut r);
+    r.drain();
+    assert!(rows(&r).is_empty(), "no speech");
+
+    let mut r = scripted(CommitResult::failed("boom"), Prefs::default());
+    speak_and_release(&mut r);
+    r.at(1100, Input::Hotkey(HotkeyAction::Cancel));
+    r.drain();
+    assert!(rows(&r).is_empty(), "Esc");
+
+    let off = Prefs {
+        retention: crate::prefs::Retention::Never,
+        ..Prefs::default()
+    };
+    let mut r = scripted(CommitResult::failed("boom"), off);
+    speak_and_release(&mut r);
+    r.drain();
+    let h = r.c.history.as_ref().unwrap().lock().unwrap();
+    assert_eq!(h.count().unwrap(), 0, "History off");
+    assert_eq!(h.audio(1).unwrap(), None);
+}
+
+/// D246: "Paste last" gives the last words, not a failure's nothing.
+#[test]
+fn paste_last_skips_a_failed_dictation() {
+    let mut r = with_history(rig(Fake::default(), Prefs::default()));
+    dictate_then(&mut r, |_| {});
+    r.drain();
+    r.at(5_000, Input::Hotkey(HotkeyAction::PttDown));
+    r.fake.feed_audio(&[1000; 8_000]);
+    let session = r.c.current_session().unwrap();
+    r.c.handle(Input::StartFailed {
+        session,
+        message: "Microphone stopped working (unplugged)".into(),
+    });
+    assert_eq!(
+        rows(&r)[0].details.error.as_deref(),
+        Some("The microphone stopped working.")
+    );
+    assert_eq!(r.c.last_text().as_deref(), Some("[stub: 1.0 s of audio]"));
+}
+
 #[test]
 fn a_password_field_keeps_no_recording() {
     let fake = Fake {

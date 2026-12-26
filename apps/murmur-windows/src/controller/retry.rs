@@ -97,7 +97,7 @@ impl Controller {
                             let mut s = s.lock().unwrap();
                             let c = change;
                             let routes = (c.routes.0.as_deref(), c.routes.1.as_deref());
-                            s.retried(c.day, c.old, c.new, &c.app, routes);
+                            s.retried(c.day, c.old, c.new, c.ms, &c.app, routes);
                             if let Err(e) = s.save() {
                                 eprintln!("[insights] {e}");
                             }
@@ -126,6 +126,8 @@ pub(super) struct RetryWords {
     day: murmur_core::insights::LocalDate,
     old: i64,
     new: i64,
+    /// The recording's length.
+    ms: i64,
     app: String,
     routes: (Option<String>, Option<String>),
 }
@@ -197,6 +199,7 @@ pub(super) fn run_retry(
         day: crate::insights::local_date(old.ts),
         old: old.words,
         new: history::word_count(&plain),
+        ms: old.duration_ms,
         app: old.app,
         routes: (old.route, retried.route),
     })

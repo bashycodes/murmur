@@ -289,6 +289,8 @@ struct SessionInfo {
     gate: Arc<StartGate>,
     /// Esc / processing timeout: a paste not yet started is dropped.
     cancelled: Arc<AtomicBool>,
+    /// The processing timeout cancelled it, not the user (D246).
+    timed_out: bool,
     /// A paste worker is running: keep the session until `PasteFinished`
     /// (so a paste that did happen still reaches history).
     pasting: bool,
@@ -544,7 +546,6 @@ impl Controller {
 
     pub fn handle(&mut self, mut input: Input) {
         let mut now = (self.clock)();
-        let mut start_failed = None;
         if let Input::HotkeyAt { action, at_ms } = input {
             // D92: time the key event when the hook saw it, not when this
             // thread got to it (it may have been busy opening the mic).
@@ -571,6 +572,18 @@ impl Controller {
         {
             self.hint_cleanup_timeout(*session);
         }
+        // D171, D246: a dictation that fails gets a History row, written
+        // once the machine is done with it (the recording is whole then).
+        let failed = match &input {
+            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) => {
+                Some((*session, message.clone()))
+            }
+            Input::Committed {
+                session,
+                outcome: crate::dictation::CommitOutcome::Failed(message),
+            } if self.current_session() == Some(*session) => Some((*session, message.clone())),
+            _ => None,
+        };
         match &input {
             Input::Hotkey(HotkeyAction::PasteLast) => {
                 self.stop_speaking();
@@ -665,12 +678,8 @@ impl Controller {
                     CommitOutcome::Failed(_) => self.debug_emit(*session, outcome::ERROR, None),
                 }
             }
-            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
-            {
-                if self.debug_on() {
-                    self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
-                }
-                start_failed = Some((*session, message.clone()));
+            Input::StartFailed { session, message } if failed.is_some() && self.debug_on() => {
+                self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
             }
             Input::Started { session, route } => {
                 if self.current_session() == Some(*session) {
@@ -708,17 +717,21 @@ impl Controller {
         }
         let tick = input == Input::Tick;
         let ptt_down = input == Input::Hotkey(HotkeyAction::PttDown);
-        let was_processing = matches!(self.machine.phase(), Phase::Processing { .. });
+        let processing = match self.machine.phase() {
+            Phase::Processing { session, .. } => Some(*session),
+            _ => None,
+        };
         let processing_ms = self.prefs.read().unwrap().policy().processing_timeout_ms;
         self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
         // A Tick that ends processing with an error = the processing timeout.
-        self.cancel_outcome =
-            if tick && was_processing && matches!(self.machine.phase(), Phase::Error { .. }) {
-                outcome::TIMEOUT
-            } else {
-                outcome::CANCELLED
-            };
+        let timed_out =
+            processing.filter(|_| tick && matches!(self.machine.phase(), Phase::Error { .. }));
+        self.cancel_outcome = if timed_out.is_some() {
+            outcome::TIMEOUT
+        } else {
+            outcome::CANCELLED
+        };
         self.dictating
             .store(self.machine.is_active(), Ordering::Relaxed);
         for e in effects {
@@ -732,8 +745,11 @@ impl Controller {
                 }
             }
         }
-        if let Some((session, message)) = start_failed {
-            self.record_start_failed(session, &message);
+        if let Some((session, message)) = failed {
+            self.record_failed(session, &message);
+        }
+        if let Some(session) = timed_out {
+            self.record_timed_out(session);
         }
         let looked = self.note_action();
         if self.debug_on() {
@@ -906,8 +922,11 @@ impl Controller {
         let Some(info) = self.take_session(session) else {
             return;
         };
-        // Cancelled before anything was inserted: the user dropped it.
-        if paste.as_ref().err().map(String::as_str) == Some(PASTE_CANCELLED) {
+        // Cancelled before anything was inserted: the user dropped it (a
+        // dictation the timeout dropped keeps its words, D246).
+        if paste.as_ref().err().map(String::as_str) == Some(PASTE_CANCELLED)
+            && (!info.timed_out || info.command.is_some())
+        {
             return;
         }
         if let Some(cmd) = info.command {
@@ -984,10 +1003,32 @@ impl Controller {
         }
     }
 
-    /// D171: a dictation whose start failed is never lost: an error row
-    /// with its recording (when kept) for Retry. Runs after the capture
-    /// ended, so the recording is whole.
-    fn record_start_failed(&self, session: SessionId, message: &str) {
+    /// D246: the processing timeout ended a dictation: its words when they
+    /// were there already (a slow translation or plugin), else a failed row.
+    fn record_timed_out(&self, session: SessionId) {
+        let words = {
+            let mut g = self.shared.sessions.lock().unwrap();
+            let Some(i) = g.get_mut(&session) else { return };
+            // The paste or plugin still running says how it went.
+            i.timed_out = true;
+            if i.pasting || i.api {
+                return;
+            }
+            i.result
+                .as_ref()
+                .is_some_and(|r| matches!(to_outcome(r), crate::dictation::CommitOutcome::Text(_)))
+        };
+        if words {
+            self.record(session, &Err(PASTE_CANCELLED.to_string()));
+        } else {
+            self.record_failed(session, crate::fail_reason::TIMEOUT);
+        }
+    }
+
+    /// D171, D246: a dictation that failed is never lost: an error row that
+    /// says why, with its recording (when kept) for Retry. Runs after the
+    /// capture ended, so the recording is whole.
+    fn record_failed(&self, session: SessionId, message: &str) {
         let Some(info) = self.take_session(session) else {
             return;
         };
@@ -1009,7 +1050,7 @@ impl Controller {
                     .level
                     .and_then(|l| serde_json::to_value(l).ok())
                     .and_then(|v| v.as_str().map(String::from)),
-                error: Some(message.to_string()),
+                error: Some(crate::fail_reason::of(message)),
                 ..Default::default()
             },
             ..Default::default()

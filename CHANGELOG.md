@@ -49,6 +49,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Windows: a dictation that fails or takes too long after you spoke is now in History as "Not transcribed" with the reason, and Retry transcribes its recording again. Before, it was gone. "Paste last" skips such a row.
 - Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
 - Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.

@@ -340,6 +340,42 @@ fn recordings_stay_with_the_dictations_and_other_files_in_their_folders() {
     );
 }
 
+/// D246: a failed dictation is back with its reason, on this PC with its
+/// recording too, and the reason holds nothing of an older row's message.
+#[test]
+fn a_failed_dictation_comes_back_with_its_reason() {
+    let p = Profile::empty();
+    let failed = Entry {
+        ts: NOW as i64 - 900,
+        duration_ms: 1_500,
+        details: Details {
+            error: Some("Speech model not found: C:\\models\\sam\\x.bin.".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let id = {
+        let h = p.history();
+        let id = h.record(&failed, Retention::Keep, NOW as i64).unwrap();
+        h.record_audio(id.unwrap(), &[4, 5], None, 20).unwrap();
+        id.unwrap()
+    };
+    let b = p.collect();
+    assert!(!serde_json::to_string(&b).unwrap().contains("sam"));
+    let elsewhere = Profile::empty().restore(&b).0;
+    let here = p.restore(&b).0;
+    for (p, audio) in [(here, true), (elsewhere, false)] {
+        let h = p.history();
+        let e = h.get(id).unwrap().unwrap();
+        assert_eq!(
+            e.details.error.as_deref(),
+            Some("The speech model is missing on this PC.")
+        );
+        assert_eq!((e.best_text(), e.duration_ms), ("", 1_500));
+        assert_eq!(h.has_audio(id).unwrap(), audio);
+    }
+}
+
 #[test]
 fn a_missing_section_leaves_its_store_alone() {
     let from = Profile::full("one").collect();
