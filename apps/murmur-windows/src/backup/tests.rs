@@ -6,7 +6,6 @@ use crate::meetings::store::{MeetingSummary, Question, Status, SummaryStatus};
 use crate::secrets::{protect, unprotect};
 use murmur_core::insights::LocalDate;
 use serde_json::json;
-use std::cell::Cell;
 
 const NOW: u64 = 1_800_000_000_000;
 
@@ -283,7 +282,9 @@ fn everything_is_back_on_the_same_profile() {
     p.edit(|s| {
         s.dictionary.clear();
         s.theme = crate::prefs::Theme::Dark;
-        s.voice_actions.items.clear();
+        let mut more = s.voice_actions.items[0].clone();
+        more.id = "va_later".into();
+        s.voice_actions.items.push(more);
     });
     p.note("scratchpad", "newer");
     p.note("note-2", "a new note");
@@ -296,8 +297,7 @@ fn everything_is_back_on_the_same_profile() {
     assert_eq!(p.all(), before);
     assert_eq!(said, "Restored.");
     assert!(p.meetings().has_audio("m1"), "the recording stays");
-    let left: Vec<_> = files(&p.dir);
-    assert!(!left.iter().any(|f| f.contains("restore")), "{left:?}");
+    nothing_left(&p);
 }
 
 #[test]
@@ -309,8 +309,11 @@ fn everything_is_there_on_an_empty_profile() {
     before.prefs.microphone = None;
     before.prefs.model_path = None;
     before.prefs.developer.token_dpapi.clear();
+    before.prefs.voice_actions.items[0].enabled = false;
     assert_eq!(to.all(), before);
-    assert_eq!(said, "Restored. Enter again: Murmur server token.");
+    let off = "Plugins switched off: Lamp. Turn on the ones you trust.";
+    let want = format!("Restored. Enter again: Murmur server token. {off}");
+    assert_eq!(said, want);
 }
 
 #[test]
@@ -423,6 +426,109 @@ fn a_backup_is_whole_while_the_app_writes() {
     });
 }
 
+/// A folder in its place: reading it fails, as for a file another program
+/// holds.
+fn hold(file: &Path) {
+    std::fs::remove_file(file).unwrap();
+    std::fs::create_dir(file).unwrap();
+}
+
+#[test]
+fn a_backup_leaves_out_only_what_is_damaged_and_says_how_many() {
+    let p = Profile::full("one");
+    std::fs::write(p.dir.join("meetings/m2.json"), "{").unwrap();
+    let (b, unread) = Backup::collect(&p.live(), NOW).unwrap();
+    assert_eq!((b.data.meetings.unwrap().len(), unread), (1, 1));
+    assert_eq!(saved_text(0), "Saved. Keep it private.");
+    let one = "Saved. Keep it private. 1 meeting isn't in it: its file is damaged.";
+    assert_eq!(saved_text(1), one);
+    assert!(saved_text(2).ends_with(" 2 meetings aren't in it: their files are damaged."));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_now_fails_the_backup() {
+    let why = |file: &str| {
+        let p = Profile::full("one");
+        hold(&p.dir.join(file));
+        Backup::collect(&p.live(), NOW).err().unwrap()
+    };
+    std::thread::scope(|s| {
+        let meeting = s.spawn(|| why("meetings/m1.json"));
+        // The pins and dates of all notes.
+        let index = s.spawn(|| why("notes/index.json"));
+        let meeting = meeting.join().unwrap();
+        assert!(
+            meeting.starts_with("a meeting can't be read: "),
+            "{meeting}"
+        );
+        let index = index.join().unwrap();
+        assert!(index.starts_with("a note can't be read: "), "{index}");
+    });
+}
+
+/// `file` can't be used for a moment, as when a virus scanner holds it.
+#[cfg(unix)]
+fn held_for_a_moment(file: &Path) -> std::thread::JoinHandle<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let to = |path: &Path, m| std::fs::set_permissions(path, PermissionsExt::from_mode(m));
+    to(file, 0).unwrap();
+    let file = file.to_path_buf();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        to(&file, 0o700).unwrap();
+    })
+}
+
+#[cfg(unix)]
+fn is_root() -> bool {
+    // Nothing is forbidden to it.
+    unsafe { libc::geteuid() == 0 }
+}
+
+/// Taken for empty, a store would be backed up empty and saved over.
+#[test]
+#[cfg(unix)]
+fn a_store_held_for_a_moment_at_a_start_isnt_empty() {
+    let p = Profile::full("one");
+    let before = p.all();
+    let (dir, creds) = p.quit();
+    let held = ["prefs.json", "insights.json", "suggestions.json"];
+    let held = held.map(|f| held_for_a_moment(&dir.join(f)));
+    assert_eq!(Profile::open(dir, creds).all(), before);
+    for h in held {
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn the_question_says_how_many_dictations_are_past_the_time_limit() {
+    let from = Profile::full("one");
+    let now = NOW as i64;
+    for days in [40, 31, 29] {
+        let old = Entry {
+            ts: now - days * 24 * 3_600_000,
+            raw: "a while ago".into(),
+            ..Default::default()
+        };
+        from.history().record(&old, Retention::Keep, now).unwrap();
+    }
+    let mut b = from.collect();
+    assert_eq!(b.data.history.as_ref().unwrap().len(), 4, "30 days, as set");
+    assert_eq!(b.too_old(Retention::Keep, NOW), None);
+    // Two days later one more is too old.
+    let later = NOW + 2 * 24 * 3_600_000;
+    let line = "1 of the dictations won't come back: past History's time limit.";
+    assert_eq!(b.too_old(Retention::Keep, later).as_deref(), Some(line));
+    // Without settings in the file, the limit here.
+    b.data.settings = None;
+    assert_eq!(b.too_old(Retention::Keep, later), None);
+    let day = b.too_old(Retention::Day, NOW).unwrap();
+    assert!(day.starts_with("1 of"), "{day}");
+    let to = Profile::empty();
+    to.edit(|p| p.retention = Retention::Day);
+    assert_eq!(to.restore(&b).0.all().history.len(), 3, "as said");
+}
+
 // --------------------------------------------------------------- refusals
 
 #[test]
@@ -440,6 +546,10 @@ fn a_file_that_cannot_be_restored_says_why() {
         with(path, json!([list[0], list[0]]))
     };
     let now = "2.6.3";
+    let long: Vec<Value> = (0..101)
+        .map(|n| json!({"id": format!("s{n}"), "kind": "popup"}))
+        .collect();
+    let long: Value = long.into();
     let good_at = |v: &str| with("/app_version", v.into());
     assert!(Backup::decode(good_at("2.6.3").as_bytes(), now).is_ok());
     assert!(Backup::decode(good_at("2.6.2").as_bytes(), now).is_ok());
@@ -474,6 +584,23 @@ fn a_file_that_cannot_be_restored_says_why() {
         (with("/data/history/0/ts", "x".into()), DAMAGED),
         (same("/data/history"), DAMAGED),
         (same("/data/history/0/versions"), DAMAGED),
+        // No id would be left for the next dictation.
+        (with("/data/history/0/id", i64::MAX.into()), DAMAGED),
+        (with("/data/history/0/id", 0.into()), DAMAGED),
+        (with("/data/history/0/id", (-1).into()), DAMAGED),
+        (with("/data/history/0/ts", i64::MIN.into()), DAMAGED),
+        (
+            with("/data/history/0/versions/0/n", i64::MAX.into()),
+            DAMAGED,
+        ),
+        (
+            with("/data/history/0/versions/0/ts", i64::MAX.into()),
+            DAMAGED,
+        ),
+        (
+            with("/data/settings/voice_actions/items/0/steps", long),
+            DAMAGED,
+        ),
         (with("/data/meetings/0/id", r"..\x".into()), DAMAGED),
         (with("/data/meetings/0/turns", 5.into()), DAMAGED),
         (same("/data/meetings"), DAMAGED),
@@ -509,83 +636,214 @@ fn a_backup_that_cannot_be_written_leaves_the_one_there() {
 
 // ------------------------------------------------- a restore that breaks off
 
-/// How many moves the restore waiting in a copy of `dir` is.
-fn moves(dir: &Path) -> usize {
+/// A full profile with a restore of another waiting, the app closed: its
+/// folder, its keys and what was in it.
+fn waiting(to: Profile, b: &Backup) -> (PathBuf, std::sync::Arc<MemoryStore>, Content) {
+    let before = to.all();
+    b.prepare(&to);
+    let (dir, creds) = to.quit();
+    (dir, creds, before)
+}
+
+/// A move or a deletion that a crash comes in.
+const CRASH: &str = "crash";
+
+/// What [`apply_with`] answers; `None` = it crashed.
+type Ended = Option<Result<Option<Outcome>, String>>;
+
+/// [`apply_with`] in a copy of `dir`; `f` answers for each step, by its number
+/// (`Err(CRASH)` = the process dies at it). The copy, how it ended and the
+/// steps it took.
+fn run(dir: &Path, f: impl Fn(usize) -> Result<(), &'static str>) -> (PathBuf, Ended, Vec<String>) {
     let dir = copy(dir, new_dir());
-    let n = Cell::new(0);
-    apply_with(&dir, &|a, b| {
-        n.set(n.get() + 1);
-        std::fs::rename(a, b)
-    })
-    .unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
-    n.get()
+    let steps = std::cell::RefCell::new(Vec::new());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_with(&dir, &|from, to| {
+            let name = |p: &Path| p.strip_prefix(&dir).unwrap().display().to_string();
+            let what = to.map_or("-".into(), name);
+            steps.borrow_mut().push(format!("{} > {what}", name(from)));
+            let now = f(steps.borrow().len() - 1);
+            if now == Err(CRASH) {
+                // A deletion has begun.
+                if let (None, Ok(mut files)) = (to, std::fs::read_dir(from)) {
+                    let _ = files.next().map(|f| remove_all(&f.unwrap().path()));
+                }
+                panic!("crash");
+            }
+            now.map_err(io::Error::other)?;
+            step(from, to)
+        })
+    }));
+    (dir, r.ok(), steps.into_inner())
+}
+
+/// The number of the step after which all the new stores are in their place.
+fn swapped(steps: &[String]) -> usize {
+    let done = |s: &String| s == "restore > restore.done";
+    steps.iter().position(done).unwrap()
+}
+
+/// Nothing of a restore is left once the page has said what became of it.
+fn nothing_left(p: &Profile) {
+    shown(&p.dir);
+    let left = files(&p.dir);
+    assert!(!left.iter().any(|f| f.contains("restore")), "{left:?}");
 }
 
 #[test]
 fn a_crash_at_any_step_is_finished_at_the_next_start() {
     let b = Profile::full("one").collect();
     for (to, at_least) in [(Profile::full("two"), 14), (Profile::empty(), 7)] {
-        b.prepare(&to);
-        let (waiting, creds) = to.quit();
-        let steps = moves(&waiting);
-        assert!(steps >= at_least, "{steps}");
-        let whole = copy(&waiting, new_dir());
-        assert!(apply(&whole).unwrap().unwrap().ok);
+        let (dir, creds, _) = waiting(to, &b);
+        let (whole, done, steps) = run(&dir, |_| Ok(()));
+        let done = done.unwrap().unwrap().unwrap();
+        assert!(done.text.contains("Plugins switched off: Lamp."));
+        assert!(swapped(&steps) >= at_least, "{steps:?}");
+        assert!(
+            steps.len() > swapped(&steps) + 2,
+            "and cleaned up: {steps:?}"
+        );
         let whole = Profile::open(whole, creds.clone()).all();
-        for at in 0..=steps {
-            let dir = copy(&waiting, new_dir());
-            // Before each move, and after the last.
-            let n = Cell::new(0);
-            let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                apply_with(&dir, &|a, b| {
-                    let now = n.replace(n.get() + 1);
-                    assert!(now != at, "crash");
-                    std::fs::rename(a, b).unwrap();
-                    assert!(now + 1 != steps, "crash");
-                    Ok(())
-                })
-            }));
-            assert!(crash.is_err());
-            // After the last only cleaning up is left.
-            let o = apply(&dir).unwrap();
-            assert_eq!(o.is_none(), at == steps, "{at}");
+        for (at, what) in steps.iter().enumerate() {
+            let crash = |n| if n == at { Err(CRASH) } else { Ok(()) };
+            let (dir, crashed, _) = run(&dir, crash);
+            assert!(crashed.is_none());
+            // Which keys to enter and which plugins are off is still said.
+            assert_eq!(apply(&dir).unwrap(), Some(done.clone()), "{what}");
             let p = Profile::open(dir, creds.clone());
-            assert_eq!(p.all(), whole, "{at}");
-            assert!(!files(&p.dir).iter().any(|f| f.contains("restore")));
+            assert_eq!(p.all(), whole, "{what}");
+            nothing_left(&p);
         }
-        std::fs::remove_dir_all(waiting).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
 #[test]
-fn a_step_that_fails_puts_everything_back() {
+fn it_is_said_until_the_page_has_shown_it() {
+    let (dir, creds, _) = waiting(Profile::full("two"), &Profile::full("one").collect());
+    let done = apply(&dir).unwrap().unwrap();
+    // Murmur was closed before its window came up.
+    let p = Profile::open(dir, creds);
+    p.note("note-1", "written since");
+    let (dir, creds) = p.quit();
+    assert_eq!(apply(&dir).unwrap(), Some(done));
+    shown(&dir);
+    assert_eq!(apply(&dir).unwrap(), None);
+    let p = Profile::open(dir, creds);
+    assert_eq!(
+        p.notes.lock().unwrap().load("note-1").unwrap(),
+        "written since"
+    );
+    nothing_left(&p);
+}
+
+#[test]
+fn a_step_that_fails_puts_everything_back_or_only_leaves_old_files() {
     let b = Profile::full("one").collect();
-    let p = Profile::full("two");
-    let before = p.all();
-    b.prepare(&p);
-    let (waiting, creds) = p.quit();
-    for at in 0..moves(&waiting) {
-        let dir = copy(&waiting, new_dir());
-        let n = Cell::new(0);
-        let o = apply_with(&dir, &|a, b| {
-            if n.replace(n.get() + 1) == at {
-                return Err(std::io::Error::other("in use"));
-            }
-            std::fs::rename(a, b)
+    let (dir, creds, before) = waiting(Profile::full("two"), &b);
+    let (whole, _, steps) = run(&dir, |_| Ok(()));
+    let whole = Profile::open(whole, creds.clone()).all();
+    for (at, what) in steps.iter().enumerate() {
+        let (dir, r, _) = run(&dir, |n| if n == at { Err("in use") } else { Ok(()) });
+        let r = r.unwrap();
+        if at <= swapped(&steps) {
+            let o = r.unwrap().unwrap();
+            assert!(!o.ok);
+            assert!(o.text.starts_with("Nothing was restored: "), "{}", o.text);
+            assert!(o.text.ends_with("in use"), "{}", o.text);
+            assert!(apply(&dir).unwrap().is_none(), "not tried again");
+        } else if at == swapped(&steps) + 1 {
+            // It can't be told that the new stores were opened.
+            assert!(r.unwrap_err().contains("in use"));
+            assert!(apply(&dir).unwrap().unwrap().ok);
+        } else {
+            assert!(r.unwrap().unwrap().ok, "{what}");
+            assert!(apply(&dir).unwrap().unwrap().ok);
+        }
+        let p = Profile::open(dir, creds.clone());
+        let want = if at <= swapped(&steps) {
+            &before
+        } else {
+            &whole
+        };
+        assert_eq!(&p.all(), want, "{what}");
+        assert!(p.meetings().has_audio("m1"), "{what}");
+        assert!(p.history().has_audio(1).unwrap(), "{what}");
+        nothing_left(&p);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The last move fails, so all of it goes back, and the app dies on the way.
+#[test]
+fn a_crash_while_the_old_data_is_put_back_leaves_one_or_the_other() {
+    let b = Profile::full("one").collect();
+    let (dir, creds, before) = waiting(Profile::full("two"), &b);
+    let (whole, _, steps) = run(&dir, |_| Ok(()));
+    let whole = Profile::open(whole, creds.clone()).all();
+    let last = swapped(&steps);
+    let (undone, o, all) = run(&dir, |n| if n == last { Err("in use") } else { Ok(()) });
+    assert!(!o.unwrap().unwrap().unwrap().ok);
+    std::fs::remove_dir_all(undone).unwrap();
+    let mut ends = [0, 0];
+    for (at, what) in all.iter().enumerate().skip(last + 1) {
+        let (dir, crashed, _) = run(&dir, |n| match n {
+            _ if n == last => Err("in use"),
+            _ if n == at => Err(CRASH),
+            _ => Ok(()),
         });
-        let o = o.unwrap().unwrap();
-        assert!(!o.ok);
-        assert!(o.text.starts_with("Nothing was restored: "), "{}", o.text);
-        assert!(o.text.ends_with("in use"), "{}", o.text);
+        assert!(crashed.is_none());
+        let forward = apply(&dir).unwrap().is_some();
+        let p = Profile::open(dir, creds.clone());
+        let want = if forward { &whole } else { &before };
+        assert_eq!(&p.all(), want, "{what}");
+        nothing_left(&p);
+        ends[usize::from(forward)] += 1;
+    }
+    assert!(ends[0] > 0 && ends[1] > 10, "{ends:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The old data goes only once the restored stores were opened.
+#[test]
+fn restored_stores_that_do_not_open_go_and_the_old_data_comes_back() {
+    let b = Profile::full("one").collect();
+    let (dir, creds, before) = waiting(Profile::full("two"), &b);
+    for file in [
+        "prefs.json",
+        "insights.json",
+        "suggestions.json",
+        "history.sqlite",
+        "meetings/m1.json",
+    ] {
+        let dir = copy(&dir, new_dir());
+        let new = dir.join(READY).join(NEW).join(file);
+        std::fs::write(&new, "no store, and too long to be cut off".repeat(9)).unwrap();
+        let o = apply(&dir).unwrap().unwrap();
+        let name = file.split('/').next().unwrap();
+        let why = format!("Nothing was restored: {name}: ");
+        assert!(!o.ok && o.text.starts_with(&why), "{o:?}");
         assert!(apply(&dir).unwrap().is_none(), "not tried again");
         let p = Profile::open(dir, creds.clone());
-        assert_eq!(p.all(), before, "{at}");
+        assert_eq!(p.all(), before, "{file}");
         assert!(p.meetings().has_audio("m1"));
         assert!(p.history().has_audio(1).unwrap());
-        assert!(!files(&p.dir).iter().any(|f| f.contains("restore")));
+        nothing_left(&p);
     }
-    std::fs::remove_dir_all(waiting).unwrap();
+    // And with a crash at any step of it.
+    let new = dir.join(READY).join(NEW).join("meetings/m1.json");
+    std::fs::write(new, "x").unwrap();
+    let (undone, _, steps) = run(&dir, |_| Ok(()));
+    std::fs::remove_dir_all(undone).unwrap();
+    for (at, what) in steps.iter().enumerate() {
+        let (dir, crashed, _) = run(&dir, |n| if n == at { Err(CRASH) } else { Ok(()) });
+        assert!(crashed.is_none());
+        apply(&dir).unwrap();
+        let p = Profile::open(dir, creds.clone());
+        assert_eq!(p.all(), before, "{what}");
+        nothing_left(&p);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Neither forward nor back: the app must not start, and the next start,
@@ -593,20 +851,136 @@ fn a_step_that_fails_puts_everything_back() {
 #[test]
 fn what_cannot_be_put_back_stops_the_start() {
     let b = Profile::full("one").collect();
-    let p = Profile::full("two");
-    b.prepare(&p);
-    let (dir, creds) = p.quit();
-    let n = Cell::new(0);
-    let stuck = apply_with(&dir, &|a, b| {
-        if n.replace(n.get() + 1) >= 3 {
-            return Err(std::io::Error::other("in use"));
+    let (dir, creds, _) = waiting(Profile::full("two"), &b);
+    let (free, _, steps) = run(&dir, |_| Ok(()));
+    std::fs::remove_dir_all(free).unwrap();
+    // The second store of the swap, and everything after it.
+    let at = swapped(&steps) - 3;
+    let (stuck, r, _) = run(&dir, |n| if n >= at { Err("in use") } else { Ok(()) });
+    assert!(r.unwrap().unwrap_err().contains("in use"));
+    assert!(apply(&stuck).unwrap().unwrap().ok);
+    let p = Profile::open(stuck, creds);
+    assert_eq!(p.all().notes, b.data.notes.unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Without its plan a restore still knows what is in it: it is finished, also
+/// when some of it is in place already.
+#[test]
+fn a_damaged_plan_does_not_keep_murmur_from_starting() {
+    let b = Profile::full("one").collect();
+    let (dir, creds, before) = waiting(Profile::full("two"), &b);
+    let (whole, _, steps) = run(&dir, |_| Ok(()));
+    let whole = Profile::open(whole, creds.clone()).all();
+    for at in 0..=swapped(&steps) + 1 {
+        for gone in [false, true] {
+            let (dir, _, _) = run(&dir, |n| if n == at { Err(CRASH) } else { Ok(()) });
+            let plan = [READY, DONE].map(|d| dir.join(d).join(PLAN));
+            let plan = plan.iter().find(|p| p.exists()).unwrap();
+            match gone {
+                true => std::fs::remove_file(plan).unwrap(),
+                false => std::fs::write(plan, "{").unwrap(),
+            }
+            let o = apply(&dir).unwrap();
+            let p = Profile::open(dir, creds.clone());
+            // Nothing had moved, and nothing says that a restore waits.
+            let old = gone && !steps[..at].iter().any(|s| s.contains("old/"));
+            let want = if old { &before } else { &whole };
+            assert_eq!(&p.all(), want, "{at} {gone}");
+            if !gone {
+                let text = o.unwrap().text;
+                assert!(text.contains("which keys to enter again"), "{text}");
+            }
+            nothing_left(&p);
         }
-        std::fs::rename(a, b)
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The two steps next to the swap wait for a virus scanner too.
+#[test]
+#[cfg(unix)]
+fn a_file_held_for_a_moment_is_no_failure() {
+    if is_root() {
+        return;
+    }
+    let b = Profile::full("one").collect();
+    let p = Profile::full("two");
+    b.stage(&p.live(), NOW).unwrap();
+    // A folder that can't be written lets nothing be renamed in it.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&p.dir, PermissionsExt::from_mode(0o500)).unwrap();
+    let dir = p.dir.clone();
+    let free = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o700)).unwrap();
     });
-    assert!(stuck.unwrap_err().contains("in use"));
+    commit(&p.dir).unwrap();
+    free.join().unwrap();
+    let (dir, creds) = p.quit();
+    let free = held_for_a_moment(&dir.join(READY).join(PLAN));
+    let o = apply(&dir).unwrap().unwrap();
+    free.join().unwrap();
+    // The plan's own words, not those for a damaged one.
+    assert!(o.text.contains("Plugins switched off: Lamp."), "{o:?}");
+    drop(Profile::open(dir, creds));
+}
+
+/// What a backup doesn't hold is moved out of the old data before that goes;
+/// when it can't be, the old data stays for the next start.
+#[test]
+#[cfg(unix)]
+fn recordings_that_cannot_be_moved_now_are_not_deleted() {
+    if is_root() {
+        return;
+    }
+    let b = Profile::full("one").collect();
+    let (dir, creds, _) = waiting(Profile::full("two"), &b);
+    let old = dir.join(DONE).join(OLD).join("meetings");
+    let free = std::cell::RefCell::new(None);
+    let r = apply_with(&dir, &|from, to| {
+        step(from, to)?;
+        if to.is_some_and(|t| t.ends_with(DONE)) {
+            *free.borrow_mut() = Some(held_for_a_moment(&old));
+        }
+        Ok(())
+    });
+    assert!(r.unwrap().unwrap().ok);
+    free.into_inner().unwrap().join().unwrap();
+    assert!(old.exists());
     assert!(apply(&dir).unwrap().unwrap().ok);
     let p = Profile::open(dir, creds);
-    assert_eq!(p.all().notes, b.data.notes.unwrap());
+    assert!(p.meetings().has_audio("m1"));
+    nothing_left(&p);
+}
+
+/// Another program has the History database open. On Windows it can't be
+/// moved then; elsewhere the program goes on with the old one.
+#[test]
+fn a_history_that_is_open_elsewhere_is_replaced_whole_or_not_at_all() {
+    let b = Profile::full("one").collect();
+    let (dir, creds, before) = waiting(Profile::full("two"), &b);
+    let other = rusqlite::Connection::open(dir.join("history.sqlite")).unwrap();
+    let count = |c: &rusqlite::Connection| -> i64 {
+        c.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(&other), 3);
+    let o = apply(&dir).unwrap().unwrap();
+    assert_eq!(o.ok, cfg!(not(windows)), "{o:?}");
+    // Written late, by whoever has it open.
+    let _ = other.execute("INSERT INTO history (ts, raw) VALUES (1, 'late')", []);
+    drop(other);
+    let p = Profile::open(dir, creds);
+    let rows = p.all().history;
+    let want = if o.ok {
+        &from_file(&b).history
+    } else {
+        &before.history
+    };
+    assert_eq!(&rows[..3], &want[..]);
+    assert_eq!(rows.len(), if o.ok { 3 } else { 4 });
+    nothing_left(&p);
 }
 
 /// A file another program holds, for real: an open file on Windows, a folder
@@ -631,8 +1005,8 @@ fn a_locked_store_restores_nothing() {
     #[cfg(unix)]
     let held = {
         use std::os::unix::fs::PermissionsExt;
-        if unsafe { libc::geteuid() } == 0 {
-            return; // Nothing is forbidden to root.
+        if is_root() {
+            return;
         }
         // Moving a folder writes its "..", which this forbids.
         let to = |m| std::fs::set_permissions(dir.join("notes"), PermissionsExt::from_mode(m));
@@ -669,7 +1043,7 @@ fn a_restore_that_cannot_be_prepared_changes_nothing() {
     assert!(apply(&dir).unwrap().is_none());
     let p = Profile::open(dir, creds);
     assert_eq!(p.all(), before);
-    assert!(!files(&p.dir).iter().any(|f| f.contains("restore")));
+    nothing_left(&p);
 }
 
 /// Every amount of space that is too little, on a real full disk: run the
@@ -767,7 +1141,7 @@ fn a_restored_ai_server_never_gets_another_ones_key() {
         bind_old_key(&here, &*creds);
         // The file brings a yes for its own server.
         let host = ai(url, "").developer.cloud.custom_cleanup.host();
-        let (p, said) = settings_here(ai(url, &host), &here, &*creds, false, NOW);
+        let (p, said) = settings_here(ai(url, &host), &here, &*creds, false, NOW, None);
         let cc = p.developer.cloud.custom_cleanup;
         assert_eq!(cc.base_url, url);
         assert_eq!(cc.consent_ok(), goes, "{saved_for:?} {url}");
@@ -786,7 +1160,7 @@ fn a_restored_ai_server_never_gets_another_ones_key() {
         assert_eq!(bound.as_deref(), Some(saved_for.unwrap_or(a)));
     }
     // No key: its address is the yes (D121).
-    let (p, said) = settings_here(ai(b, ""), &here, &*MemoryStore::new(), false, NOW);
+    let (p, said) = settings_here(ai(b, ""), &here, &*MemoryStore::new(), false, NOW, None);
     assert!(p.developer.cloud.custom_cleanup.consent_ok());
     assert_eq!(said, " Enter again: AI server key, if it needs one.");
 }
@@ -822,7 +1196,7 @@ fn a_restored_murmur_server_never_gets_another_ones_token() {
         };
         // A token in a file someone wrote by hand is never used.
         file.developer.token_dpapi = protect("from-the-file-0123").unwrap();
-        let (p, said) = settings_here(file, &here, &*MemoryStore::new(), false, NOW);
+        let (p, said) = settings_here(file, &here, &*MemoryStore::new(), false, NOW, None);
         let token = unprotect(&p.developer.token_dpapi).unwrap_or_default();
         let goes = row[4].as_bool().unwrap();
         assert_eq!(token, if goes { "0123456789abcdef" } else { "" }, "{row}");
@@ -844,43 +1218,130 @@ fn openrouter_is_asked_for_again_and_its_key_named() {
         .insert(murmur_core::engines::Function::Cleanup, Engine::OpenRouter);
     let creds = MemoryStore::new();
     let here = Prefs::default();
-    let (p, said) = settings_here(file.clone(), &here, &*creds, false, NOW);
+    let (p, said) = settings_here(file.clone(), &here, &*creds, false, NOW, None);
     let or = &p.developer.cloud.openrouter;
     assert!(!or.stt.consent_ok() && !or.cleanup.consent_ok());
     assert_eq!(p.developer.functions, file.developer.functions);
     let ok = " Pick OpenRouter again in Settings › Functions: it needs your OK.";
     assert_eq!(said, format!(" Enter again: OpenRouter key.{ok}"));
     credentials::store_openrouter_key(&*creds, "sk-or-1").unwrap();
-    assert_eq!(settings_here(file, &here, &*creds, false, NOW).1, ok);
+    assert_eq!(settings_here(file, &here, &*creds, false, NOW, None).1, ok);
+}
+
+/// The rules of an import (D155, D217, D224), against the plugins here.
+#[test]
+fn a_plugin_of_a_file_arrives_off_unless_an_import_would_keep_it_on() {
+    let here = std::env::current_exe().unwrap().display().to_string();
+    let plugin = |id: &str, trigger: &str, step: Value| {
+        let mut step = step;
+        step["id"] = "s1".into();
+        json!({"id": id, "name": id, "enabled": true, "trigger": {"kind": trigger},
+               "entry": ["s1"], "steps": [step]})
+    };
+    let runs = |path: &str| json!({"kind": "script", "path": path});
+    let posts = |url: &str| json!({"kind": "webhook", "url": url, "body": ""});
+    let prefs = |items: Value| Prefs {
+        voice_actions: serde_json::from_value(json!({"v": 1, "items": items})).unwrap(),
+        ..Default::default()
+    };
+    let hook = "https://hooks.example.com/a";
+    let mut mine = prefs(json!([
+        plugin("Same", "hold", runs(&here)),
+        plugin("Changed", "hold", runs(&here)),
+        plugin("Off here", "hold", runs(&here)),
+        plugin("Same hook", "hold", posts(hook)),
+        plugin("Moved hook", "hold", posts(hook)),
+        plugin("After", "meeting_end", posts(hook)),
+    ]));
+    mine.voice_actions.items[2].enabled = false;
+    let mut file = prefs(json!([
+        plugin("Same", "hold", runs(&here)),
+        plugin("Changed", "hold", runs("/bin/other")),
+        plugin("Off here", "hold", runs(&here)),
+        plugin("New", "hold", runs(&here)),
+        plugin("Share", "hold", runs(r"\/server.example.com\share\x.bat")),
+        plugin("Same hook", "hold", posts(hook)),
+        plugin(
+            "Moved hook",
+            "hold",
+            posts("https://elsewhere.example.com/a")
+        ),
+        plugin("New hook", "hold", posts(hook)),
+        plugin("Broken hook", "hold", posts("ftp://hooks.example.com")),
+        plugin("After", "meeting_end", posts(hook)),
+        plugin("Script after", "meeting_end", runs(&here)),
+        plugin("Todo", "hold", runs(&here)),
+        plugin("Off", "hold", runs(&here)),
+    ]));
+    file.voice_actions.items[11].template = "ticktick".into();
+    file.voice_actions.items[12].enabled = false;
+    // The shortcut and the icon are no other plugin.
+    file.voice_actions.items[0].icon = "home".into();
+    file.voice_actions.items[0].trigger = Trigger::Hold {
+        chord: "Ctrl+Alt+K".into(),
+    };
+    file.local_api.on = true;
+    let (p, said) = settings_here(file, &mine, &*MemoryStore::new(), false, NOW, None);
+    let on = p.voice_actions.items.iter().filter(|a| a.enabled);
+    let on: Vec<&str> = on.map(|a| a.name.as_str()).collect();
+    let hooks: &[&str] = match cfg!(feature = "webhook") {
+        true => &["Same", "Same hook", "New hook"],
+        // This build can't send.
+        false => &["Same"],
+    };
+    assert_eq!(on, hooks);
+    let off = p.voice_actions.items[..12].iter().filter(|a| !a.enabled);
+    let off: Vec<&str> = off.map(|a| a.name.as_str()).collect();
+    let want = format!(
+        " Enter again: Todo token. Make new Local API keys. \
+         Plugins switched off: {}. Turn on the ones you trust.",
+        off.join(", ")
+    );
+    assert_eq!(said, want);
 }
 
 #[test]
-fn a_plugin_whose_program_is_not_here_arrives_off() {
-    let plugin = |name: &str, path: &str, template: &str| {
-        json!({"id": format!("va_{name}"), "name": name, "enabled": true, "template": template,
-               "trigger": {"kind": "hold", "chord": ""}, "entry": ["s1"],
-               "steps": [{"id": "s1", "kind": "script", "path": path}]})
-    };
-    let here = std::env::current_exe().unwrap().display().to_string();
+fn a_new_pc_hears_that_its_speech_model_is_missing() {
+    use murmur_core::engines::Function;
     let mut file = Prefs {
-        voice_actions: serde_json::from_value(json!({"v": 1, "items": [
-            plugin("Here", &here, ""),
-            plugin("Gone", "/no/such/program", ""),
-            plugin("Share", r"\\server.example.com\x\run.exe", ""),
-            plugin("Todo", &here, "ticktick"),
-        ]}))
-        .unwrap(),
+        onboarded: true,
         ..Default::default()
     };
-    file.local_api.on = true;
-    let (p, said) = settings_here(file, &Prefs::default(), &*MemoryStore::new(), false, NOW);
-    let on: Vec<bool> = p.voice_actions.items.iter().map(|a| a.enabled).collect();
-    assert_eq!(on, [true, false, false, true]);
-    assert_eq!(
-        said,
-        " Enter again: Todo token. Make new Local API keys. \
-         Switched off, their program isn't on this PC: Gone, Share."
-    );
+    let speech = |p: &mut Prefs, e| p.developer.functions.0.insert(Function::Speech, e);
+    speech(&mut file, Engine::Device);
+    let said = |file: &Prefs, here: &Prefs, appdata: &Path| {
+        let appdata = appdata.to_str();
+        let keys = MemoryStore::new();
+        settings_here(file.clone(), here, &*keys, false, NOW, appdata).1
+    };
+    let (appdata, here) = (new_dir(), Prefs::default());
+    let missing = " No speech model yet. Add one in Settings → Speech to text.";
+    assert_eq!(said(&file, &here, &appdata), missing);
+    // It is there, in its place or where this PC's own setting says.
+    let model = crate::core_adapter::default_model_path(appdata.to_str());
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(&model, "").unwrap();
+    assert_eq!(said(&file, &here, &appdata), "");
+    let own = Prefs {
+        model_path: Some(model.display().to_string()),
+        ..Default::default()
+    };
+    assert_eq!(said(&file, &own, Path::new("none")), "");
+    // Speech to text elsewhere needs none.
+    speech(&mut file, Engine::Server);
+    assert_eq!(said(&file, &here, Path::new("none")), "");
+    std::fs::remove_dir_all(appdata).unwrap();
+}
+
+#[test]
+fn an_update_waits_while_a_backup_or_a_restore_runs() {
+    let w = Working::default();
+    assert!(!w.on());
+    let (a, b) = (w.start(), w.start());
+    drop(a);
+    assert!(w.on());
+    drop(b);
+    assert!(!w.on());
 }
 
 #[test]
@@ -915,7 +1376,7 @@ fn what_belongs_to_a_pc_stays_there() {
     p.edit(|s| *s = Prefs::deserialize(filled("file's")).unwrap());
     let file = p.collect().data.settings.unwrap();
     let by_hand = Prefs::deserialize(filled("file's")).unwrap();
-    let (taken, _) = settings_here(by_hand, &here, &*MemoryStore::new(), false, NOW);
+    let (taken, _) = settings_here(by_hand, &here, &*MemoryStore::new(), false, NOW, None);
     let taken = serde_json::to_value(taken).unwrap();
     for path in PC_ONLY {
         assert_eq!(file.pointer(path), None, "{path}");
@@ -935,26 +1396,157 @@ fn listed(name: &str) -> bool {
     })
 }
 
-/// Every file of a full profile is listed, and every section is restored.
+/// Writes its module's stores under this `%APPDATA%`; the answer stays open.
+type Writes = fn(&str) -> Option<History>;
+
+/// Every module that builds a path in the app's folder, how often, and what
+/// it writes there.
+const WRITERS: &[(&str, usize, Writes)] = &[
+    ("action_templates.rs", 1, |a| {
+        let dir = crate::action_templates::dir(Some(a));
+        crate::action_templates::install(&dir, "example.py").unwrap();
+        None
+    }),
+    // Opens what the others write.
+    ("app.rs", 2, |_| None),
+    ("app/backup_page.rs", 3, |_| None),
+    ("app/updates_page.rs", 2, |a| {
+        touch(&notes::app_dir(Some(a)).join("updates/setup.exe"))
+    }),
+    ("cloud.rs", 2, |a| {
+        let usage = crate::cloud::usage_path(Some(a));
+        crate::cloud::save_usage(&usage, &Default::default()).unwrap();
+        touch(&crate::cloud::catalog_cache_path(Some(a)))
+    }),
+    ("core_adapter.rs", 1, |a| {
+        touch(&crate::core_adapter::default_model_path(Some(a)))
+    }),
+    ("debug_log.rs", 1, |a| {
+        use crate::debug_log::{default_path, FileSink, Sink};
+        FileSink::new(default_path(Some(a))).append("{}").unwrap();
+        None
+    }),
+    ("history.rs", 1, |a| {
+        let h = History::open(&history::default_path(Some(a))).unwrap();
+        let e = Entry::default();
+        h.record(&e, Retention::Keep, NOW as i64).unwrap();
+        Some(h)
+    }),
+    ("insights.rs", 1, |a| {
+        let i = InsightsStore::open(&insights::default_path(Some(a)));
+        i.save().unwrap();
+        None
+    }),
+    ("local_api/mod.rs", 2, |a| {
+        use crate::local_api::{discovery_path, keys_path, write_discovery, KeyStore};
+        let mut keys = KeyStore::open(keys_path(Some(a)));
+        keys.create("made up", 1).unwrap();
+        write_discovery(&discovery_path(Some(a)), 7).unwrap();
+        None
+    }),
+    ("meetings/store.rs", 1, |a| {
+        let m = MeetingStore::new(meetings::default_dir(Some(a)));
+        m.save(&meeting("m1", "one")).unwrap();
+        None
+    }),
+    // Next to the model it downloads.
+    ("model_download.rs", 1, |_| None),
+    ("notes.rs", 3, |a| {
+        let n = NoteStore::new(notes::default_dir(Some(a)));
+        n.save(notes::SCRATCHPAD, "quick").unwrap();
+        None
+    }),
+    #[cfg(feature = "remote")]
+    ("org_setup.rs", 1, |a| {
+        let state = murmur_remote::org_setup::OrgState::default();
+        state.save(&crate::org_setup::state_path(Some(a))).unwrap();
+        None
+    }),
+    #[cfg(not(feature = "remote"))]
+    ("org_setup.rs", 1, |a| {
+        touch(&notes::app_dir(Some(a)).join("organization.json"))
+    }),
+    ("prefs.rs", 1, |a| {
+        let path = Prefs::default_path(Some(a));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        // The unreadable one is put aside.
+        Prefs::load(&path).0.save(&path).unwrap();
+        None
+    }),
+    ("recent_apps.rs", 1, |a| {
+        use crate::recent_apps::{default_path, RecentAppStore};
+        RecentAppStore::open(&default_path(Some(a))).record("editor.exe", true);
+        None
+    }),
+    // Next to the model it downloads.
+    ("server_library.rs", 1, |_| None),
+    ("server_plugins.rs", 1, |a| {
+        let prefs = Prefs::default_path(Some(a));
+        touch(&crate::server_plugins::cache_path(&prefs))
+    }),
+    ("sounds.rs", 1, |a| {
+        touch(&crate::sounds::sounds_dir(Some(a)).join("start.wav"))
+    }),
+    // Next to the program.
+    ("speaker_model.rs", 1, |_| None),
+    ("suggestions.rs", 1, |a| {
+        let s = SuggestionStore::open(&suggestions::default_path(Some(a)));
+        s.save().unwrap();
+        None
+    }),
+    ("team_dictionary.rs", 1, |a| {
+        let prefs = Prefs::default_path(Some(a));
+        touch(&crate::team_dictionary::cache_path(&prefs))
+    }),
+];
+
+/// A file its module writes only with a server or a download.
+fn touch(path: &Path) -> Option<History> {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "").unwrap();
+    None
+}
+
+/// What the app writes in its folder, all of it, is what [`STORES`] lists,
+/// and what is in a backup there has a section.
 #[test]
-fn every_store_of_a_profile_is_listed() {
-    let p = Profile::full("one");
-    std::fs::remove_file(p.dir.join("lamp.sh")).unwrap();
-    for f in files(&p.dir) {
-        assert!(listed(&f), "{f}: {SAY_IT}");
+fn every_store_the_app_writes_is_listed() {
+    let appdata = new_dir();
+    let at = appdata.to_str().unwrap();
+    let _open: Vec<_> = WRITERS.iter().map(|(.., write)| write(at)).collect();
+    let dir = notes::app_dir(Some(at));
+    // A restore on its way.
+    let full = Profile::full("one");
+    full.collect().stage(&full.live(), NOW).unwrap();
+    std::fs::rename(full.dir.join(PART), dir.join(PART)).unwrap();
+
+    let written = files(&dir);
+    for f in &written {
+        assert!(listed(f), "{f}: {SAY_IT}");
     }
+    let is = |s: &Store, f: &String| match s.name.split_once('*') {
+        Some((a, b)) => f.starts_with(a) && f.ends_with(b),
+        None => f == s.name,
+    };
+    let idle = STORES.iter().filter(|s| !written.iter().any(|f| is(s, f)));
+    let idle: Vec<_> = idle.map(|s| s.name).collect();
+    // From an older Murmur, and there only while a file is written.
+    assert_eq!(idle, ["scratchpad.txt", "*.tmp"], "listed, but not written");
+
     let sections: Vec<_> = STORES.iter().filter_map(|s| s.choice.ok()).collect();
-    let v = serde_json::to_value(p.collect()).unwrap();
+    let v = serde_json::to_value(full.collect()).unwrap();
     let in_file: Vec<_> = v["data"].as_object().unwrap().keys().collect();
     assert_eq!(in_file.len(), sections.len());
     assert!(in_file.iter().all(|s| sections.contains(&s.as_str())));
     assert!(STORES.iter().all(|s| s.choice.err() != Some("")));
+    std::fs::remove_dir_all(appdata).unwrap();
 }
 
-/// Where the app builds a path in its data folder: a new place is a new store,
-/// or a second one for a store that is listed.
+/// A module that starts to build paths in the app's folder joins [`WRITERS`],
+/// so that the test above sees what it writes.
 #[test]
-fn a_new_store_needs_a_choice() {
+fn a_new_store_has_its_writer_in_the_test() {
     let mut places = Vec::new();
     let mut folders = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
     let root = folders[0].clone();
@@ -968,15 +1560,13 @@ fn a_new_store_needs_a_choice() {
             } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
                 let text = std::fs::read_to_string(&f).unwrap();
                 let code = text.split("\nmod tests {").next().unwrap();
-                let n = [
+                let builds = [
                     "join(APP_DIR)",
                     "prefs::APP_DIR)",
                     "app_dir(",
                     "with_file_name(",
-                ]
-                .map(|p| code.matches(p).count())
-                .iter()
-                .sum::<usize>();
+                ];
+                let n: usize = builds.iter().map(|p| code.matches(p).count()).sum();
                 if n > 0 {
                     places.push((name, n));
                 }
@@ -984,32 +1574,12 @@ fn a_new_store_needs_a_choice() {
         }
     }
     places.sort();
-    let known = [
-        ("action_templates.rs", 1),
-        ("app.rs", 2),
-        ("app/backup_page.rs", 2),
-        ("app/updates_page.rs", 2),
-        ("cloud.rs", 2),
-        ("core_adapter.rs", 1),
-        ("debug_log.rs", 1),
-        ("history.rs", 1),
-        ("insights.rs", 1),
-        ("local_api/mod.rs", 2),
-        ("meetings/store.rs", 1),
-        ("model_download.rs", 1),
-        ("notes.rs", 3),
-        ("org_setup.rs", 1),
-        ("prefs.rs", 1),
-        ("recent_apps.rs", 1),
-        ("server_library.rs", 1),
-        ("server_plugins.rs", 1),
-        ("sounds.rs", 1),
-        ("speaker_model.rs", 1),
-        ("suggestions.rs", 1),
-        ("team_dictionary.rs", 1),
-    ];
-    let places: Vec<_> = places.iter().map(|(f, n)| (f.as_str(), *n)).collect();
-    assert_eq!(places, known, "{SAY_IT}");
+    let known = WRITERS.iter().map(|(f, n, _)| (f.to_string(), *n));
+    let known: Vec<_> = known.collect();
+    assert_eq!(
+        places, known,
+        "add what it writes to WRITERS, then {SAY_IT}"
+    );
 }
 
 /// The tables of the History database: a backup has both but the recordings.

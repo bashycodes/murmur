@@ -196,7 +196,9 @@ impl InsightsStore {
 
     /// Load (a missing or unreadable file = empty, not yet backfilled).
     pub fn open(path: &Path) -> Self {
-        let f: FileShape<Aggregates, Extras> = std::fs::read_to_string(path)
+        // Taken for empty while another program holds it, it would be saved over.
+        let text = crate::backup::patiently(|| std::fs::read_to_string(path));
+        let f: FileShape<Aggregates, Extras> = text
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or(FileShape {

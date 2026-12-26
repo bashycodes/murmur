@@ -159,7 +159,9 @@ impl SuggestionStore {
 
     /// Load (a missing or unreadable file = empty).
     pub fn open(path: &Path) -> Self {
-        let data = std::fs::read_to_string(path)
+        // Taken for empty while another program holds it, it would be saved over.
+        let text = crate::backup::patiently(|| std::fs::read_to_string(path));
+        let data = text
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();

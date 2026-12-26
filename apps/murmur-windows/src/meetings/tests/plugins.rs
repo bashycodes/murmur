@@ -627,6 +627,62 @@ fn a_restart_runs_only_what_had_not_started() {
     assert_eq!(live.len(), 3, "{live:?}");
 }
 
+/// D240: a backup made while the meeting was recorded, transcribed or
+/// summarised, restored where it has ended and was sent since.
+#[test]
+fn a_restored_meeting_is_not_sent_again() {
+    let h = hooked("plugrestored", vec![hook("va_a", "a")]);
+    let id = h.r.record_two_party();
+    let ended = h.r.settle(&id);
+    assert!(h.r.m.store().has_audio(&id));
+    let (calls, asked) = (
+        h.r.asr.calls.load(Ordering::SeqCst),
+        h.llm.seen.lock().unwrap().len(),
+    );
+    let pending = store::MeetingSummary::default();
+    let recorded = |status| Meeting {
+        status,
+        turns: Vec::new(),
+        summary: None,
+        plugins: Vec::new(),
+        ..ended.clone()
+    };
+    for m in [
+        recorded(Status::Recording),
+        recorded(Status::Transcribing),
+        Meeting {
+            summary: Some(pending),
+            plugins: vec![waiting("va_a")],
+            ..ended.clone()
+        },
+    ] {
+        let v = crate::backup::settled(serde_json::to_value(&m).unwrap());
+        h.r.m
+            .store()
+            .save(&serde_json::from_value(v).unwrap())
+            .unwrap();
+        let after = h.restarted();
+        h.r.m.recover();
+        a_while();
+        let got = after.get(&id).unwrap();
+        assert!(matches!(got.status, Status::Done | Status::Failed));
+        assert_eq!(got.turns, m.turns);
+        assert_eq!(h.posts(), ["a"], "{m:?}");
+        assert_eq!(h.r.asr.calls.load(Ordering::SeqCst), calls);
+        assert_eq!(h.llm.seen.lock().unwrap().len(), asked);
+    }
+    // One that wasn't finished can still be, and sends nothing then either.
+    let v = crate::backup::settled(serde_json::to_value(recorded(Status::Recording)).unwrap());
+    h.r.m
+        .store()
+        .save(&serde_json::from_value(v).unwrap())
+        .unwrap();
+    h.r.m.retry(&id).unwrap();
+    assert!(!h.r.settle(&id).turns.is_empty());
+    a_while();
+    assert_eq!(h.posts(), ["a"]);
+}
+
 /// The app killed at this moment and started again: it has only the files.
 fn killed(h: &Hooked, name: &str) -> Hooked {
     let next = hooked(name, h.prefs.read().unwrap().voice_actions.items.clone());

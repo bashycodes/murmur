@@ -12,6 +12,7 @@
 //! Time is injected (`now_ms` for the debounce, [`WallClock`] for the
 //! created/updated stamps), so both are tested without sleeping.
 
+use crate::backup::patiently;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -278,16 +279,20 @@ impl NoteStore {
     /// all), pinned first, then the most recently updated. The Quick note is
     /// always there (empty until first saved).
     pub fn list(&self, query: &str) -> Result<Vec<NoteMeta>, String> {
-        let index = self.read_index();
+        self.list_with(query, self.read_index())
+    }
+
+    fn list_with(&self, query: &str, index: Index) -> Result<Vec<NoteMeta>, String> {
         let mut ids: Vec<String> = vec![SCRATCHPAD.to_string()];
         match std::fs::read_dir(&self.dir) {
             Ok(rd) => {
-                for ent in rd.flatten() {
+                for ent in rd {
+                    let ent = ent.map_err(|e| format!("{}: {e}", self.dir.display()))?;
                     let name = ent.file_name();
                     let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".txt")) else {
                         continue;
                     };
-                    if valid_id(id) && id != SCRATCHPAD && ent.path().is_file() {
+                    if valid_id(id) && id != SCRATCHPAD && !ent.path().is_dir() {
                         ids.push(id.to_string());
                     }
                 }
@@ -363,14 +368,22 @@ impl NoteStore {
         &self.dir
     }
 
-    /// Every note there is a file of, for a backup.
+    /// Every note there is a file of, for a backup. `Err` = one, or the index
+    /// with its pins and dates, can't be read now (another program holds it).
     pub fn saved(&self) -> Result<Vec<Note>, String> {
+        let held = |e: std::io::Error| format!("a note can't be read: {e}");
+        let read = |path: PathBuf| match patiently(|| std::fs::read(&path)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            r => r.map(Some).map_err(held),
+        };
+        let index = read(self.dir.join(INDEX_FILE))?;
+        let index = index.and_then(|b| serde_json::from_slice(&b).ok());
         let mut out = Vec::new();
-        for m in self.list("")? {
+        for m in self.list_with("", index.unwrap_or_default())? {
             // The Quick note is listed before it exists.
-            if self.path(&m.id)?.is_file() {
+            if let Some(text) = read(self.path(&m.id)?)? {
                 out.push(Note {
-                    text: self.load(&m.id)?,
+                    text: String::from_utf8_lossy(&text).into_owned(),
                     id: m.id,
                     pinned: m.pinned,
                     created: m.created_ms,

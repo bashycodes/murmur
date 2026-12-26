@@ -442,7 +442,8 @@ impl Prefs {
     }
 
     pub fn load(path: &Path) -> (Prefs, LoadOutcome) {
-        let text = match std::fs::read_to_string(path) {
+        // Taken for empty while another program holds it, it would be saved over.
+        let text = match crate::backup::patiently(|| std::fs::read_to_string(path)) {
             Ok(t) => t,
             Err(_) => return (Prefs::default(), LoadOutcome::Missing),
         };
@@ -1109,6 +1110,18 @@ impl Prefs {
             Some(p) if !p.is_empty() => PathBuf::from(p),
             _ => crate::core_adapter::default_model_path(appdata),
         }
+    }
+
+    /// The line for speech to text on this PC without its model.
+    pub fn no_speech_model(&self, appdata: Option<&str>) -> Option<&'static str> {
+        use murmur_core::engines::{Engine, Function};
+        let model = match self.asr_engine {
+            AsrEngineChoice::Whisper => self.resolved_model_path(appdata),
+            AsrEngineChoice::Parakeet => self.resolved_parakeet_dir(appdata),
+        };
+        let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
+        (on_pc && !model.exists())
+            .then_some("No speech model yet. Add one in Settings → Speech to text.")
     }
 }
 

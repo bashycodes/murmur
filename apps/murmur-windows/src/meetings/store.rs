@@ -362,29 +362,42 @@ impl MeetingStore {
         Some(m)
     }
 
-    /// Every meeting's file for a backup, by id, and how many can't be read.
+    /// Every meeting's file for a backup, by id, and how many are damaged.
+    /// `Err` = one can't be read now (another program holds it).
     pub fn saved(&self) -> Result<(Vec<serde_json::Value>, usize), String> {
         let rd = match std::fs::read_dir(&self.dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
             rd => rd.map_err(|e| format!("{}: {e}", self.dir.display()))?,
         };
-        let names = rd.filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()));
-        let mut ids: Vec<String> = names
-            .filter_map(|n| Some(n.strip_suffix(".json")?.to_string()))
-            .filter(|id| valid_id(id))
-            .collect();
+        let mut ids = Vec::new();
+        for e in rd {
+            let name = e.map_err(|e| e.to_string())?.file_name();
+            let name = name.to_string_lossy();
+            ids.extend(name.strip_suffix(".json").map(str::to_string));
+        }
+        ids.retain(|id| valid_id(id));
         ids.sort();
-        let all = ids.len();
-        let read = |id: String| {
-            let mut v: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(self.json(&id)).ok()?).ok()?;
-            Meeting::deserialize(&v).ok()?;
-            v["id"] = id.into();
-            Some(v)
+        let valid = |body: &[u8]| {
+            let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+            Meeting::deserialize(&v).ok().map(|_| v)
         };
-        let v: Vec<_> = ids.into_iter().filter_map(read).collect();
-        let unread = all - v.len();
-        Ok((v, unread))
+        let (mut out, mut damaged) = (Vec::new(), 0);
+        for id in ids {
+            let path = self.json(&id);
+            match crate::backup::patiently(|| std::fs::read(&path)) {
+                // Deleted just now.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("a meeting can't be read: {e}")),
+                Ok(body) => match valid(&body) {
+                    Some(mut v) => {
+                        v["id"] = id.into();
+                        out.push(v);
+                    }
+                    None => damaged += 1,
+                },
+            }
+        }
+        Ok((out, damaged))
     }
 
     /// Every meeting, newest first.

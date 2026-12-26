@@ -11,8 +11,9 @@
 //! * [`Backup::stage`] writes the new stores next to the old ones. After
 //!   [`commit`] the app restarts and [`apply`] swaps them in before anything
 //!   opens a store, so nothing that runs can write old data over the restored.
-//!   [`apply`] only renames: one that breaks off is finished at the next
-//!   start, one that can't be finished is undone.
+//!   One that breaks off is finished at the next start; one that can't be
+//!   finished, or whose stores don't open, is undone. The old data is deleted
+//!   once the restored stores have been opened.
 
 use crate::credentials::{self, CredentialStore};
 use crate::history::{self, History};
@@ -21,12 +22,17 @@ use crate::meetings::store::{self as meetings, Meeting, MeetingStore};
 use crate::notes::{self, AutoSave, Note, NoteStore};
 use crate::prefs::{write_json, Prefs, Retention};
 use crate::suggestions::{self, SuggestionStore, Suggestions};
+use crate::voice_actions::{self, runs_program};
+use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
 use murmur_core::engines::Engine;
+use murmur_core::plugins_file::{same_reach, MAX_STEPS};
 use murmur_protocol::updates::parse_version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -36,6 +42,9 @@ pub const VERSION: u64 = 1;
 const PLATFORM: &str = "windows";
 /// Largest file read or written.
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Largest History id, count and time of a file: a larger one leaves no id
+/// for the next dictation, and the page can't hold it.
+const MAX_NUMBER: i64 = 1 << 50;
 
 /// One thing the app keeps in its data folder.
 pub struct Store {
@@ -221,7 +230,7 @@ impl Backup {
 
     /// Read a file the person picked; `Err` says why it can't be restored.
     pub fn read(path: &Path) -> Result<Backup, String> {
-        let open = |e: std::io::Error| format!("This file can't be read: {e}");
+        let open = |e: io::Error| format!("This file can't be read: {e}");
         if std::fs::metadata(path).map_err(open)?.len() > MAX_BYTES {
             return Err(TOO_BIG.into());
         }
@@ -266,6 +275,12 @@ impl Backup {
     /// Every section can be written as this app's stores.
     fn whole(&self) -> bool {
         let d = &self.data;
+        let sane = |n: i64| (0..=MAX_NUMBER).contains(&n);
+        // Checking a plugin recurses along its steps.
+        let short = |p: Prefs| {
+            let mut plugins = p.voice_actions.items.iter();
+            plugins.all(|a| a.steps.len() <= MAX_STEPS)
+        };
         // Ids become file names, and database rows.
         let unique = |ids: Vec<String>| {
             let n = ids.len();
@@ -283,12 +298,14 @@ impl Backup {
                 || d.notes.is_some()
                 || d.history.is_some()
                 || d.meetings.is_some())
-            && (d.settings.iter()).all(|s| s.is_object() && Prefs::deserialize(s).is_ok())
+            && (d.settings.iter()).all(|s| s.is_object() && Prefs::deserialize(s).is_ok_and(short))
             && (d.notes.iter().flatten()).all(|n| notes::valid_id(&n.id))
             && unique(notes)
             && (d.history.iter().flatten()).all(|r| {
                 let v = r.versions.iter().map(|v| v.n.to_string());
-                unique(v.collect())
+                (r.entry.id > 0 && sane(r.entry.id) && sane(r.entry.ts))
+                    && r.versions.iter().all(|v| sane(v.n) && sane(v.ts))
+                    && unique(v.collect())
             })
             && unique(rows.collect())
             && meetings.is_some_and(|m| m.iter().all(|id| meetings::valid_id(id)) && unique(m))
@@ -333,6 +350,18 @@ impl Backup {
         .collect()
     }
 
+    /// What the question says about dictations History won't take, as they are
+    /// past the limit it will have: the file's, or `here` without settings.
+    pub fn too_old(&self, here: Retention, now_ms: u64) -> Option<String> {
+        let d = &self.data;
+        let file = d.settings.as_ref().and_then(|s| Prefs::deserialize(s).ok());
+        let oldest = history::cutoff(file.map_or(here, |p| p.retention), now_ms as i64)?;
+        let rows = d.history.iter().flatten();
+        let n = rows.filter(|r| r.entry.ts < oldest).count();
+        let line = "of the dictations won't come back: past History's time limit.";
+        (n > 0).then(|| format!("{n} {line}"))
+    }
+
     /// Write the new stores next to the old ones, for [`commit`]. Nothing in
     /// use changes, also when it fails (a full disk).
     pub fn stage(&self, live: &Live, now_ms: u64) -> Result<(), String> {
@@ -341,7 +370,7 @@ impl Backup {
         let new = part.join(NEW);
         remove_all(&part).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
-        let io = |e: std::io::Error| e.to_string();
+        let io = |e: io::Error| e.to_string();
 
         let here = live.prefs.read().unwrap().clone();
         let mut plan = Plan {
@@ -356,7 +385,8 @@ impl Backup {
             let api_keys = !crate::local_api::KeyStore::open(live.dir.join("api_keys.json"))
                 .views()
                 .is_empty();
-            let (p, said) = settings_here(file, &here, live.creds, api_keys, now_ms);
+            let appdata = live.dir.parent().and_then(Path::to_str);
+            let (p, said) = settings_here(file, &here, live.creds, api_keys, now_ms, appdata);
             write_json(&new.join(crate::prefs::FILE_NAME), &p).map_err(io)?;
             plan.said.push_str(&said);
             plan.put.push(crate::prefs::FILE_NAME.into());
@@ -373,30 +403,59 @@ impl Backup {
         if let Some(rows) = &d.history {
             let now_here = live.history.map(|h| h.lock().unwrap());
             stage_history(&new, rows, now_here.as_deref(), keep, now_ms as i64)?;
-            // The old database's log belongs to the old database.
-            for log in ["-wal", "-shm"] {
-                plan.away.push(format!("{}{log}", history::FILE_NAME));
-            }
             plan.put.push(history::FILE_NAME.into());
         }
         if let Some(n) = &d.notes {
             NoteStore::new(new.join(notes::NOTES_DIR)).restore(n)?;
-            // It would move into the restored notes at the next start.
-            plan.away.push(format!("{}.txt", notes::SCRATCHPAD));
             plan.put.push(notes::NOTES_DIR.into());
         }
         if let Some(m) = &d.meetings {
             let dir = new.join(meetings::MEETINGS_DIR);
             std::fs::create_dir_all(&dir).map_err(io)?;
             for v in m {
-                let v = sent_already(v.clone());
+                let v = settled(v.clone());
                 let id = v["id"].as_str().unwrap_or_default();
                 write_json(&dir.join(format!("{id}.json")), &v).map_err(io)?;
             }
             plan.put.push(meetings::MEETINGS_DIR.into());
         }
+        plan.away = moved_out(&plan.put);
         sync_all(&new).map_err(io)?;
         write_synced(&part.join(PLAN), &plan).map_err(io)
+    }
+}
+
+/// What the page says after a backup.
+pub fn saved_text(unread: usize) -> String {
+    let left_out = match unread {
+        0 => String::new(),
+        1 => " 1 meeting isn't in it: its file is damaged.".into(),
+        n => format!(" {n} meetings aren't in it: their files are damaged."),
+    };
+    format!("Saved. Keep it private.{left_out}")
+}
+
+/// Whether a backup or a restore runs: an update waits for it.
+#[derive(Default)]
+pub struct Working(AtomicUsize);
+
+pub struct AtWork<'a>(&'a Working);
+
+impl Working {
+    /// Until the answer is dropped.
+    pub fn start(&self) -> AtWork<'_> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        AtWork(self)
+    }
+
+    pub fn on(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+impl Drop for AtWork<'_> {
+    fn drop(&mut self) {
+        self.0 .0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -409,9 +468,12 @@ pub fn discard(dir: &Path) {
 
 /// What [`Backup::stage`] wrote is swapped in at the next start.
 pub fn commit(dir: &Path) -> Result<(), String> {
-    // One before it that never got its restart.
-    remove_all(&dir.join(READY))
-        .and_then(|()| std::fs::rename(dir.join(PART), dir.join(READY)))
+    let ready = dir.join(READY);
+    // One before it that never got its restart: its plan first, or a crash
+    // here leaves a part of it waiting.
+    step(&ready.join(PLAN), None)
+        .and_then(|()| step(&ready, None))
+        .and_then(|()| step(&dir.join(PART), Some(&ready)))
         .map_err(|e| e.to_string())
 }
 
@@ -426,12 +488,27 @@ fn stage_history(
     History::restore_to(&path, rows, now_here, keep, now).map_err(|e| e.to_string())
 }
 
-/// A plugin that waited for this meeting's summary when the backup was made
-/// must not send it again after a restore (D217: once per meeting).
-fn sent_already(mut meeting: Value) -> Value {
+/// `meeting` with nothing left to do at the next start: what was still going
+/// on when the backup was made (the recording, its transcript, its summary, a
+/// plugin that waited for that) was done after it on the PC it comes from, and
+/// a second time would send it again (D217: once per meeting).
+pub(crate) fn settled(mut meeting: Value) -> Value {
+    const WHY: &str = "it wasn't finished when the backup was made";
+    let ended = |v: &Value| matches!(v["status"].as_str(), Some("done" | "failed"));
     let runs = meeting.get_mut("plugins").and_then(Value::as_array_mut);
     for run in runs.into_iter().flatten() {
         run["ran"] = true.into();
+    }
+    if let Some(s) = meeting.get_mut("summary").filter(|s| s.is_object()) {
+        if !ended(s) {
+            (s["status"], s["error"]) = ("failed".into(), WHY.into());
+        }
+    }
+    if !ended(&meeting) {
+        // As `Meeting::fail`.
+        let turns = meeting["turns"].as_array().is_some_and(|t| !t.is_empty());
+        meeting["status"] = if turns { "done" } else { "failed" }.into();
+        meeting["error"] = WHY.into();
     }
     meeting
 }
@@ -455,6 +532,7 @@ fn settings_here(
     creds: &dyn CredentialStore,
     api_keys: bool,
     now_ms: u64,
+    appdata: Option<&str>,
 ) -> (Prefs, String) {
     // This PC's own ([`PC_ONLY`]).
     let own = here.clone();
@@ -492,10 +570,9 @@ fn settings_here(
 
     let mut off = Vec::new();
     for a in file.voice_actions.items.iter_mut().filter(|a| a.enabled) {
-        if crate::voice_actions::runs_program(a) && !program_is_here(a) {
+        if !stays_on(a, &own.voice_actions) {
             a.enabled = false;
             off.push(a.name.trim().to_string());
-            continue;
         }
         for var in credentials::template_secrets(&a.template) {
             if credentials::plugin_secret(creds, var).is_none() && std::env::var_os(var).is_none() {
@@ -533,26 +610,35 @@ fn settings_here(
     if on_openrouter {
         said.push_str(" Pick OpenRouter again in Settings › Functions: it needs your OK.");
     }
+    if let Some(line) = file.no_speech_model(appdata) {
+        said.push_str(&format!(" {line}"));
+    }
     if !off.is_empty() {
+        let off = off.join(", ");
         said.push_str(&format!(
-            " Switched off, their program isn't on this PC: {}.",
-            off.join(", ")
+            " Plugins switched off: {off}. Turn on the ones you trust."
         ));
     }
     (file, said)
 }
 
-/// The program plugin `a` runs is a file on this PC. One on the network
-/// counts as missing: a file from elsewhere must not start a program there.
-fn program_is_here(a: &murmur_core::actions::Action) -> bool {
-    use murmur_core::actions::StepKind;
-    a.steps.iter().all(|s| match &s.kind {
-        StepKind::Script { path } => {
-            let p = path.trim();
-            !p.starts_with(r"\\") && !p.starts_with("//") && Path::new(p).is_file()
-        }
-        _ => true,
-    })
+/// A file's plugin that is on stays on by the rules of an import (D155, D217,
+/// D224): nothing starts a program, runs by itself after a meeting or differs
+/// from the plugin here until the person switches it on.
+fn stays_on(a: &Action, here: &VoiceActions) -> bool {
+    let program = |a: &Action| {
+        let mut steps = a.steps.iter();
+        runs_program(a) || steps.any(|s| matches!(s.kind, StepKind::Script { .. }))
+    };
+    let one = VoiceActions {
+        items: vec![a.clone()],
+        ..Default::default()
+    };
+    let as_here = match here.items.iter().find(|h| h.id == a.id) {
+        Some(h) => h.enabled && same_reach(h, a),
+        None => !program(a),
+    };
+    as_here && a.trigger != Trigger::MeetingEnd && voice_actions::validate(&one).is_ok()
 }
 
 // ------------------------------------------------------ the swap at a start
@@ -561,12 +647,15 @@ fn program_is_here(a: &murmur_core::actions::Action) -> bool {
 const PART: &str = "restore.part";
 /// Whole, as long as its [`PLAN`] is there: the next start swaps it in.
 const READY: &str = "restore";
-/// Swapped in: the old stores in it are deleted.
+/// Swapped in. With [`PLAN`]: the new stores haven't been opened yet, and the
+/// old ones in it can go back. With [`SAID`]: they were, and the old ones go.
 const DONE: &str = "restore.done";
 /// In [`READY`]: the new stores, the old ones moved out, and the [`Plan`].
 const NEW: &str = "new";
 const OLD: &str = "old";
 const PLAN: &str = "plan.json";
+/// The [`Plan`] in [`DONE`], until the page has said what it says.
+const SAID: &str = "said.json";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Plan {
@@ -585,21 +674,28 @@ pub struct Outcome {
     pub text: String,
 }
 
-type Move<'a> = &'a dyn Fn(&Path, &Path) -> std::io::Result<()>;
+/// One change to the data folder: `from` moved to a place, or deleted.
+type Step<'a> = &'a dyn Fn(&Path, Option<&Path>) -> io::Result<()>;
 
-/// At a start, before anything opens a store: finish the restore that is
-/// waiting in `dir`, if any. `Err` = the stores are half of each and can be
-/// neither finished nor put back now: the app must not start on them.
-pub fn apply(dir: &Path) -> Result<Option<Outcome>, String> {
-    apply_with(dir, &move_patiently)
+fn step(from: &Path, to: Option<&Path>) -> io::Result<()> {
+    patiently(|| match to {
+        Some(to) => std::fs::rename(from, to),
+        None => remove_all(from),
+    })
 }
 
-/// A virus scanner or a backup program may hold a file for a moment.
-fn move_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
+/// `f`, tried for a few seconds: a virus scanner or a backup program may hold
+/// a file for a moment.
+pub fn patiently<T>(f: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    // What is damaged stays so (a cut-off JSON is an end too soon).
+    use io::ErrorKind::{InvalidData, NotFound, UnexpectedEof};
     let start = Instant::now();
     loop {
-        match std::fs::rename(from, to) {
-            Err(_) if start.elapsed() < Duration::from_secs(3) => {
+        match f() {
+            Err(e)
+                if !matches!(e.kind(), NotFound | InvalidData | UnexpectedEof)
+                    && start.elapsed() < Duration::from_secs(3) =>
+            {
                 std::thread::sleep(Duration::from_millis(100));
             }
             r => return r,
@@ -607,48 +703,139 @@ fn move_patiently(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-fn apply_with(dir: &Path, mv: Move) -> Result<Option<Outcome>, String> {
-    let ready = dir.join(READY);
-    let mut outcome = None;
-    // An earlier one's leftovers first: its name is needed again.
-    let cleaned = clean_up(dir);
-    if let Some(plan) = read_plan(&ready)? {
-        let done = cleaned
-            .and_then(|()| swap(dir, &plan, mv))
-            .and_then(|()| mv(&ready, &dir.join(DONE)));
-        outcome = Some(match done {
-            Ok(()) => Outcome {
-                ok: true,
-                text: plan.said,
-            },
-            Err(why) => {
-                put_back(dir, &plan, mv).map_err(|e| format!("{why}; {e}"))?;
-                // Or the next start would try again, over newer data.
-                mv(&ready.join(PLAN), &ready.join("undone")).map_err(|e| e.to_string())?;
-                Outcome {
-                    ok: false,
-                    text: format!("Nothing was restored: {why}"),
-                }
-            }
-        });
-    }
-    if let Err(e) = clean_up(dir) {
-        eprintln!("[backup] {e}");
-    }
-    Ok(outcome)
+/// At a start, before anything opens a store: finish the restore that is
+/// waiting in `dir`, if any. `Err` = the stores are half of each and can be
+/// neither finished nor put back now: the app must not start on them.
+pub fn apply(dir: &Path) -> Result<Option<Outcome>, String> {
+    apply_with(dir, &step)
 }
 
-fn read_plan(ready: &Path) -> Result<Option<Plan>, String> {
-    let path = ready.join(PLAN);
-    match std::fs::read(&path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        r => r.and_then(|b| Ok(serde_json::from_slice(&b)?)).map(Some),
+/// The page has said what became of the restore.
+pub fn shown(dir: &Path) {
+    let done = dir.join(DONE);
+    // The old data is still there when it couldn't be deleted at the start.
+    let _ = remove_all(&done.join(SAID)).and_then(|()| std::fs::remove_dir(&done));
+}
+
+fn apply_with(dir: &Path, step: Step) -> Result<Option<Outcome>, String> {
+    let (ready, done) = (dir.join(READY), dir.join(DONE));
+    if waits(&ready).map_err(|e| e.to_string())? {
+        let plan = read_plan(&ready.join(PLAN));
+        // An earlier one's leftovers first: its name is needed again.
+        let swapped = clean_up(dir, step)
+            .and_then(|()| step(&done, None))
+            .and_then(|()| swap(dir, &plan, step))
+            .and_then(|()| step(&ready, Some(&done)));
+        if let Err(why) = swapped {
+            return put_back(dir, &plan, step, &why).map(Some);
+        }
     }
-    .map_err(|e| format!("{}: {e}", path.display()))
+    if patiently(|| done.join(PLAN).try_exists()).map_err(|e| e.to_string())? {
+        let plan = read_plan(&done.join(PLAN));
+        if let Err(why) = patiently(|| opens(dir, &plan)) {
+            // The new database's log, if opening it left one.
+            let logs = plan.away.iter().try_for_each(|n| step(&dir.join(n), None));
+            return logs
+                .and_then(|()| step(&done, Some(&ready)))
+                .map_err(|e| format!("{why}; {e}"))
+                .and_then(|()| put_back(dir, &plan, step, &why))
+                .map(Some);
+        }
+        // From here on the old data never comes back.
+        step(&done.join(PLAN), Some(&done.join(SAID))).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = clean_up(dir, step) {
+        eprintln!("[backup] {e}");
+    }
+    let said = done.join(SAID);
+    Ok(said.exists().then(|| Outcome {
+        ok: true,
+        text: read_plan(&said).said,
+    }))
+}
+
+/// A restore is in `ready`, or a part of the old data.
+fn waits(ready: &Path) -> io::Result<bool> {
+    patiently(|| match std::fs::read_dir(ready.join(OLD)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => ready.join(PLAN).try_exists(),
+        r => Ok(r?.next().is_some() || ready.join(PLAN).try_exists()?),
+    })
+}
+
+/// The plan at `path`. [`commit`] gave the folder its name, so everything of
+/// the restore is in it: one whose plan can't be read is finished all the same,
+/// with what is there.
+fn read_plan(path: &Path) -> Plan {
+    let plan = patiently(|| Ok(serde_json::from_slice(&std::fs::read(path)?)?));
+    plan.unwrap_or_else(|e| {
+        eprintln!("[backup] {}: {e}", path.display());
+        let folder = path.parent().unwrap_or(path);
+        let in_it = |name: &str| {
+            [NEW, OLD]
+                .iter()
+                .any(|d| folder.join(d).join(name).exists())
+        };
+        let kept = STORES.iter().filter(|s| s.choice.is_ok() && in_it(s.name));
+        let put: Vec<String> = kept.map(|s| s.name.to_string()).collect();
+        Plan {
+            away: moved_out(&put),
+            put,
+            said: "Restored. Look in Settings › Engines which keys to enter again.".into(),
+        }
+    })
+}
+
+/// What goes when `put` comes.
+fn moved_out(put: &[String]) -> Vec<String> {
+    let mut away = Vec::new();
+    if put.iter().any(|n| n == history::FILE_NAME) {
+        // The old database's log belongs to the old database.
+        away.extend(["-wal", "-shm"].map(|log| format!("{}{log}", history::FILE_NAME)));
+    }
+    if put.iter().any(|n| n == notes::NOTES_DIR) {
+        // It would move into the restored notes at the next start.
+        away.push(format!("{}.txt", notes::SCRATCHPAD));
+    }
+    away
+}
+
+/// The new stores open and can be read, as the app is about to.
+fn opens(dir: &Path, plan: &Plan) -> io::Result<()> {
+    fn json<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<()> {
+        serde_json::from_slice::<T>(&std::fs::read(path)?)?;
+        Ok(())
+    }
+    for name in &plan.put {
+        let at = dir.join(name);
+        std::fs::metadata(&at)
+            .and_then(|_| match name.as_str() {
+                crate::prefs::FILE_NAME => json::<Prefs>(&at),
+                insights::FILE_NAME => json::<insights::Saved>(&at),
+                suggestions::FILE_NAME => json::<Suggestions>(&at),
+                history::FILE_NAME => History::open(&at)
+                    .and_then(|h| h.saved(Retention::Keep, 0))
+                    .map(drop)
+                    .map_err(io::Error::other),
+                notes::NOTES_DIR => NoteStore::new(&at)
+                    .saved()
+                    .map(drop)
+                    .map_err(io::Error::other),
+                _ => match MeetingStore::new(at).saved() {
+                    Ok((_, 0)) => Ok(()),
+                    Ok(_) => {
+                        let kind = io::ErrorKind::InvalidData;
+                        Err(io::Error::new(kind, "a file is damaged"))
+                    }
+                    Err(e) => Err(io::Error::other(e)),
+                },
+            })
+            .map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))?;
+    }
+    Ok(())
 }
 
 /// Old stores out, new ones in; one that broke off goes on where it stopped.
-fn swap(dir: &Path, plan: &Plan, mv: Move) -> std::io::Result<()> {
+fn swap(dir: &Path, plan: &Plan, step: Step) -> io::Result<()> {
     let (old, new) = (dir.join(READY).join(OLD), dir.join(READY).join(NEW));
     std::fs::create_dir_all(&old)?;
     for name in plan.away.iter().chain(&plan.put) {
@@ -656,64 +843,81 @@ fn swap(dir: &Path, plan: &Plan, mv: Move) -> std::io::Result<()> {
         let waits = next.try_exists()?;
         if here.try_exists()? && (waits || plan.away.contains(name)) {
             match was.try_exists()? {
-                false => named(name, mv(&here, &was))?,
+                false => named(name, step(&here, Some(&was)))?,
                 // Not the person's: an older Murmur, started in between,
                 // that doesn't know of the restore.
-                true => named(name, remove_all(&here))?,
+                true => named(name, step(&here, None))?,
             }
         }
         if waits {
-            named(name, mv(&next, &here))?;
+            named(name, step(&next, Some(&here)))?;
         }
     }
     Ok(())
 }
 
-/// Undo [`swap`], wherever it stopped.
-fn put_back(dir: &Path, plan: &Plan, mv: Move) -> std::io::Result<()> {
-    let (old, new) = (dir.join(READY).join(OLD), dir.join(READY).join(NEW));
-    for name in plan.away.iter().chain(&plan.put).rev() {
-        let (here, was, next) = (dir.join(name), old.join(name), new.join(name));
-        if plan.put.contains(name) && !next.try_exists()? && here.try_exists()? {
-            named(name, mv(&here, &next))?;
+/// Undo [`swap`], wherever it stopped because of `why`. A crash in it leaves a
+/// restore that waits, so the next start goes forward again.
+fn put_back(dir: &Path, plan: &Plan, step: Step, why: &io::Error) -> Result<Outcome, String> {
+    let ready = dir.join(READY);
+    let (old, new) = (ready.join(OLD), ready.join(NEW));
+    let back = || {
+        for name in plan.away.iter().chain(&plan.put).rev() {
+            let (here, was, next) = (dir.join(name), old.join(name), new.join(name));
+            if plan.put.contains(name) && !next.try_exists()? && here.try_exists()? {
+                named(name, step(&here, Some(&next)))?;
+            }
+            if was.try_exists()? {
+                named(name, step(&was, Some(&here)))?;
+            }
         }
-        if was.try_exists()? {
-            named(name, mv(&was, &here))?;
-        }
+        // Or the next start would try again, over newer data.
+        step(&ready.join(PLAN), None)
+    };
+    back().map_err(|e| format!("{why}; {e}"))?;
+    if let Err(e) = step(&ready, None) {
+        eprintln!("[backup] {e}");
     }
-    Ok(())
+    Ok(Outcome {
+        ok: false,
+        text: format!("Nothing was restored: {why}"),
+    })
 }
 
-fn named<T>(name: &str, r: std::io::Result<T>) -> std::io::Result<T> {
-    r.map_err(|e| std::io::Error::new(e.kind(), format!("{name}: {e}")))
+fn named<T>(name: &str, r: io::Result<T>) -> io::Result<T> {
+    r.map_err(|e| io::Error::new(e.kind(), format!("{name}: {e}")))
 }
 
-/// Delete the old stores of a restore that is done, except what a backup
-/// doesn't hold (recordings, files that aren't the app's), and one that was
-/// never ready.
-fn clean_up(dir: &Path) -> std::io::Result<()> {
-    remove_all(&dir.join(PART))?;
-    if !dir.join(READY).join(PLAN).try_exists()? {
-        remove_all(&dir.join(READY))?;
+/// Delete one that was never ready, and the old stores of one that is done,
+/// except what a backup doesn't hold (recordings, files that aren't the app's).
+fn clean_up(dir: &Path, step: Step) -> io::Result<()> {
+    step(&dir.join(PART), None)?;
+    if !waits(&dir.join(READY))? {
+        step(&dir.join(READY), None)?;
     }
-    let old = dir.join(DONE).join(OLD);
+    let done = dir.join(DONE);
     for (folder, replaced) in [
         (notes::NOTES_DIR, note_file as fn(&str) -> bool),
         (meetings::MEETINGS_DIR, meeting_file),
     ] {
-        let Ok(files) = std::fs::read_dir(old.join(folder)) else {
-            continue;
+        let files = match std::fs::read_dir(done.join(OLD).join(folder)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            r => r?,
         };
         for f in files {
             let f = f?;
             let name = f.file_name();
             let to = dir.join(folder).join(&name);
             if !replaced(&name.to_string_lossy()) && !to.try_exists()? {
-                std::fs::rename(f.path(), to)?;
+                step(&f.path(), Some(&to))?;
             }
         }
     }
-    remove_all(&dir.join(DONE))
+    step(&done.join(OLD), None)?;
+    step(&done.join(NEW), None)?;
+    // Unless its words are still in it.
+    let _ = std::fs::remove_dir(&done);
+    Ok(())
 }
 
 fn note_file(name: &str) -> bool {
@@ -729,26 +933,26 @@ fn meeting_file(name: &str) -> bool {
 // ------------------------------------------------------------------- files
 
 /// Remove a file or folder; none there is fine.
-fn remove_all(path: &Path) -> std::io::Result<()> {
+fn remove_all(path: &Path) -> io::Result<()> {
     let r = match path.is_dir() {
         true => std::fs::remove_dir_all(path),
         false => std::fs::remove_file(path),
     };
     match r {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         r => r,
     }
 }
 
 /// JSON to `path`, on the disk when this returns.
-fn write_synced<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
-    let mut w = std::io::BufWriter::new(std::fs::File::create(path)?);
+fn write_synced<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    let mut w = io::BufWriter::new(std::fs::File::create(path)?);
     serde_json::to_writer(&mut w, value)?;
     w.into_inner()?.sync_all()
 }
 
 /// Every file under `dir` is on the disk.
-fn sync_all(dir: &Path) -> std::io::Result<()> {
+fn sync_all(dir: &Path) -> io::Result<()> {
     for f in std::fs::read_dir(dir)? {
         let f = f?;
         match f.file_type()?.is_dir() {
