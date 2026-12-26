@@ -74,13 +74,13 @@ enum Call {
         state: PathBuf,
         setup: Value,
     },
-    /// Step 3: the model to install, looked up in the server's library.
+    /// Step 3: the models to install, looked up in the server's library.
     #[cfg(feature = "library")]
     Model {
         server: ServerConfig,
         state: PathBuf,
     },
-    /// Step 3's model is in use.
+    /// Step 3's models are in use.
     Installed { state: PathBuf },
     /// The app's settings are back to its defaults.
     Forget { state: PathBuf },
@@ -185,10 +185,11 @@ fn run(c: Call) -> Result<Value, Failure> {
         }
         #[cfg(feature = "library")]
         Call::Model { server, state } => {
+            use murmur_protocol::library::hebrew_models;
             use murmur_protocol::org_setup::SpeechModelSource;
             use murmur_remote::org_connect::MODEL_GONE;
             let client = admin_api::saved_client(server.clone())?;
-            let Some(source) = org_setup::pending_model(&client, &state)? else {
+            let Some((source, setup)) = org_setup::pending_model(&client, &state)? else {
                 return Ok(json!({}));
             };
             let library =
@@ -200,7 +201,12 @@ fn run(c: Call) -> Result<Value, Failure> {
                 SpeechModelSource::Library(id) if models.iter().any(|m| m.id == id) => Some(id),
                 SpeechModelSource::Library(_) => return Err(Failure::new("", MODEL_GONE)),
             };
-            Ok(json!({"id": id, "models": models}))
+            // This phone takes the first it can run, unless `id` is for Hebrew (D242).
+            let hebrew: Vec<&str> = match setup.hebrew_on_device(Function::HebrewSpeech) {
+                true => hebrew_models(&models).iter().map(|m| &*m.id).collect(),
+                false => vec![],
+            };
+            Ok(json!({"id": id, "hebrew": hebrew, "models": models}))
         }
         Call::Installed { state } => {
             org_setup::model_installed(&state)?;

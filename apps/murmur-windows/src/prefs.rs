@@ -1086,6 +1086,21 @@ impl Prefs {
         })
     }
 
+    /// The Hebrew model the settings point at is on this PC, whole: a download
+    /// that broke off leaves its folder, but only a catalogue model's is
+    /// pointed at before it is.
+    pub fn hebrew_model_present(&self, appdata: Option<&str>) -> bool {
+        let Some(path) = self.resolved_hebrew_dir(appdata) else {
+            return false;
+        };
+        let dir = crate::core_adapter::models_dir(appdata);
+        let mut known = crate::model_download::CATALOG.iter();
+        match known.find(|e| e.dest_path(&dir) == path) {
+            Some(e) => e.installed(&dir),
+            None => path.exists(),
+        }
+    }
+
     /// The language-ID model file: [`Prefs::lid_model_path`] when set and
     /// the file is there, else `<models>\ggml-tiny-q5_1.bin`. A stale
     /// override (its file gone) falls back to the models folder, so a
@@ -1122,6 +1137,31 @@ impl Prefs {
         let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
         (on_pc && !model.exists())
             .then_some("No speech model yet. Add one in Settings → Functions → Speech to text.")
+    }
+
+    /// The line for Hebrew on this PC without a model of its own.
+    pub fn no_hebrew_model(&self, appdata: Option<&str>) -> Option<&'static str> {
+        use murmur_core::engines::{Engine, Function};
+        let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
+        (on_pc && self.languages.iter().any(|l| l == "he") && !self.hebrew_model_present(appdata))
+            .then_some(
+                "No Hebrew speech model yet. Add one in Settings → Functions → Speech to text.",
+            )
+    }
+
+    /// The line for several languages on this PC, Hebrew with a model of its own,
+    /// and nothing that tells them apart: all of it goes to the default model.
+    pub fn no_language_id(&self, appdata: Option<&str>) -> Option<&'static str> {
+        use murmur_core::engines::{Engine, Function};
+        let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
+        (on_pc
+            && !self.keyboard_language
+            && self.languages.len() != 1
+            && self.hebrew_model_present(appdata)
+            && !self.lid_model_present(appdata))
+        .then_some(
+            "Automatic can't tell Hebrew apart yet: pick the language in Settings → General.",
+        )
     }
 }
 
