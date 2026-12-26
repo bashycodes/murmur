@@ -29,6 +29,7 @@ impl Host for Running {
 
     fn run(&self, installer: &std::path::Path) -> Result<(), String> {
         crate::updates::start_installer(installer)?;
+        self.0.state::<AppState>().keep_dictation();
         self.0.exit(0);
         Ok(())
     }

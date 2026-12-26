@@ -146,6 +146,7 @@ pub(super) async fn backup_restore(app: AppHandle) -> Result<(), String> {
             .and_then(|()| busy(&st))
             .and_then(|()| backup::commit(&dir))
             .inspect_err(|_| backup::discard(&dir))?;
+        st.keep_dictation();
         // Until this process is gone.
         std::mem::forget(at_work);
         Ok(())

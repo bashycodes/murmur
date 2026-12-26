@@ -345,6 +345,9 @@ pub enum Input {
     /// D205: an app's dictate request (local API). The controller answers
     /// `busy` unless resting; the machine starts a [`Mode::Api`] session.
     ApiDictate(crate::local_api::dictate::Call),
+    /// D248: Murmur is closing: [`crate::controller::Controller::run`] keeps
+    /// what it can and ends.
+    Exit,
 }
 
 /// D205: how an API dictation ended.
