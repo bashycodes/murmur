@@ -13,7 +13,7 @@ const TOKEN: &str = "admin-test-token-0123456789abcdef";
 
 struct InProcessServer {
     addr: std::net::SocketAddr,
-    _handle: murmur_server::ServerHandle,
+    handle: murmur_server::ServerHandle,
     _rt: tokio::runtime::Runtime,
 }
 
@@ -51,7 +51,7 @@ impl InProcessServer {
         });
         Self {
             addr: handle.addr(),
-            _handle: handle,
+            handle,
             _rt: rt,
         }
     }
@@ -204,62 +204,74 @@ fn server_plugins() {
     assert_eq!(r["code"], "bad_request");
 }
 
-/// D220 through the JSON layer: an AI key becomes a Murmur key, the AI
-/// server's address is ready to save, and no answer shows the AI key.
+/// D237 through the JSON layer: the server says that the typed Murmur key is for
+/// its AI server too, whose address is ready to save. Another key's isn't.
 #[test]
-fn org_connect_swaps_the_ai_key() {
-    use std::io::{Read, Write};
-    const KEY: &str = "sk-LEAKCHECK-good";
-    let ai = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", ai.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for c in ai.incoming() {
-            let (mut c, mut b) = (c.unwrap(), [0u8; 4096]);
-            let n = c.read(&mut b).unwrap();
-            let good = String::from_utf8_lossy(&b[..n]).contains(&format!("Bearer {KEY}\r\n"));
-            let status = if good { "200 OK" } else { "401 Unauthorized" };
-            let _ = write!(
-                c,
-                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-        }
-    });
-    let named = format!("{url}/");
-    let s = InProcessServer::start_with(|c| {
-        c.ai_url = Some(named);
-        c.ai_sign_in = Some(true);
-    });
-    let d = tempfile::tempdir().unwrap();
-    let ask = |key: &str, id: &str| {
-        let r = org_api::call(
+fn org_connect_says_what_the_key_is_for() {
+    const BOTH: &str = "sk-LEAKCHECK-both-7a31";
+    const PLAIN: &str = "sk-LEAKCHECK-plain-7a31";
+    let s = InProcessServer::start_with(|c| c.ai_url = Some("http://127.0.0.1:9/".into()));
+    let keys = s.handle.keys().unwrap();
+    for (key, ai) in [(BOTH, true), (PLAIN, false)] {
+        let list = murmur_server::keys::read_list(&format!("ann,{key}")).unwrap();
+        keys.import(&list, ai, false).unwrap();
+    }
+    let ask = |key: &str| {
+        json(&org_api::call(
             &serde_json::json!({
-                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": "",
-                "state": d.path().join(format!("{id}.json")), "new_id": id,
-                "name": "Test Phone", "form": {"address": "x", "key": key},
+                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": "", "ai_key_saved": false,
+                "form": {"address": "x", "key": key},
             })
             .to_string(),
-        );
-        assert!(!r.contains("LEAKCHECK"), "{r}");
-        json(&r)
+        ))
     };
-    let id = "synthetic-device-id-0001";
-    let r = ask(KEY, id);
-    assert_eq!(r["value"]["ai_key"], true, "{r}");
-    assert_eq!(r["value"]["ai_line"], "AI server: 127.0.0.1, unencrypted");
-    let saved = murmur_router::cloud::custom_server_address(&url)
-        .unwrap()
-        .url;
-    assert_eq!(r["value"]["ai_url"], saved);
-    let phone = s.cfg(r["value"]["token"].as_str().unwrap());
-    let who = json(&admin_api::whoami(&phone));
-    assert_eq!(who["value"]["admin"], false, "{who}");
-    for (key, id, code) in [
-        ("sk-LEAKCHECK-bad", id, "unauthorized"),
-        ("sk LEAKCHECK", id, "bad_request"),
-        (KEY, "android", "bad_request"),
+    for (key, ai_key) in [
+        (BOTH, serde_json::json!(BOTH)),
+        (PLAIN, serde_json::Value::Null),
     ] {
-        assert_eq!(ask(key, id)["code"], code);
+        let r = ask(key);
+        let v = &r["value"];
+        assert!(v["token"] == key && v["ai_key"] == ai_key, "{key}");
+        assert_eq!(v["ai_line"], "AI server: 127.0.0.1, unencrypted");
+        assert_eq!(v["ai_url"], "http://127.0.0.1:9/v1");
     }
+    for (key, code) in [
+        ("sk-LEAKCHECK-somebody-elses", "unauthorized"),
+        ("sk-LEAKCHECK with a space", "bad_request"),
+    ] {
+        let r = ask(key);
+        assert!(
+            r["code"] == code && !r.to_string().contains("LEAKCHECK"),
+            "{r}"
+        );
+    }
+}
+
+/// D237: after step 1 saved the key for the AI server too. The note is one line
+/// that holds neither the key nor the address.
+#[cfg(feature = "cloud")]
+#[test]
+fn org_tests_the_ai_server() {
+    use murmur_cloud::testing::{MockServer, Reply};
+    let ai = MockServer::start(|r, _| match r.header("authorization") {
+        Some("Bearer sk-LEAKCHECK-good") => Reply::json(200, serde_json::json!({"data": []})),
+        _ => Reply::raw(401, "LEAKCHECK said by the server"),
+    });
+    let url = ai.url("/v1");
+    let note = |key: &str| {
+        let r = serde_json::json!({"do": "test_ai", "url": url, "key": key});
+        json(&org_api::call(&r.to_string()))["value"]["note"].clone()
+    };
+    assert_eq!(note("sk-LEAKCHECK-good"), "");
+    assert_eq!(
+        note("sk-LEAKCHECK-bad"),
+        "AI server test failed: the server rejected the key, or needs one. Tell your admin."
+    );
+    drop(ai);
+    assert_eq!(
+        note("sk-LEAKCHECK-good"),
+        "AI server test failed: cannot reach the server. Tell your admin."
+    );
 }
 
 /// D225 through the JSON layer: the calls of "Set up with my organization" in
@@ -277,11 +289,10 @@ fn org_calls_set_a_phone_up() {
         json(&r)
     };
     let cfg = |token: &str| json(&s.cfg(token));
-    let id = |n: u8| format!("synthetic-device-id-000{n}");
-    let connect = |key: &str, saved: &str, n: u8| {
+    let connect = |key: &str, saved: &str| {
         call(j!({
-            "do": "connect", "to": cfg(""), "saved": cfg(saved), "saved_ai": "", "state": state, "new_id": id(n),
-            "name": "Test Phone", "form": {"address": "x", "key": key},
+            "do": "connect", "to": cfg(""), "saved": cfg(saved), "saved_ai": "", "ai_key_saved": false,
+            "form": {"address": "x", "key": key},
         }))
     };
     let next = |again: bool| {
@@ -302,21 +313,15 @@ fn org_calls_set_a_phone_up() {
         r["value"],
         j!({"host": "https://murmur.example.lan", "port": 8080})
     );
-    assert_eq!(connect("", "", 1)["message"], "Type your key.");
-    assert!(!state.exists(), "no key, no device id");
-    assert_eq!(
-        connect("sk-LEAKCHECK-bad-key", "", 1)["code"],
-        "unauthorized"
-    );
-    let r = connect(TOKEN, "", 2);
+    assert_eq!(connect("", "")["message"], "Type your Murmur key.");
+    assert_eq!(connect("sk-LEAKCHECK-bad-key", "")["code"], "unauthorized");
+    let r = connect(TOKEN, "");
     assert_eq!(r["value"]["token"], TOKEN, "{r}");
     assert_eq!(
         (&r["value"]["ai_key"], &r["value"]["ai_line"]),
-        (&j!(false), &j!(""))
+        (&Value::Null, &j!(""))
     );
-    let saved = || json(&std::fs::read_to_string(&state).unwrap());
-    assert_eq!(saved()["device_id"], id(1), "made once");
-    assert_eq!(connect("", TOKEN, 3)["ok"], true, "the saved key is enough");
+    assert_eq!(connect("", TOKEN)["ok"], true, "the saved key is enough");
 
     // No setup is no setup, never "applied".
     assert_eq!(next(false)["code"], "no_setup");
@@ -355,11 +360,10 @@ fn org_calls_set_a_phone_up() {
     assert_eq!(next(true)["value"]["applies"], true, "again when asked");
     assert_eq!(call(j!({"do": "installed", "state": state}))["ok"], true);
     assert_eq!(view()["model_pending"], false);
-    // The app's settings are back to its defaults: not applied, the same device.
+    // The app's settings are back to its defaults: not applied.
     assert_eq!(call(j!({"do": "forget", "state": state}))["ok"], true);
     assert_eq!((&view()["applied"], &view()["name"]), (&j!(false), &j!("")));
     assert_eq!(next(false)["value"]["applies"], true);
-    assert_eq!(saved()["device_id"], id(1));
 
     // A key for one address: not for the same host without its https://.
     let ai =
@@ -382,14 +386,12 @@ fn org_calls_set_a_phone_up() {
 #[test]
 fn org_connect_asks_about_an_unencrypted_ai_server() {
     use serde_json::json as j;
-    let d = tempfile::tempdir().unwrap();
     let ai = "http://203.0.113.5:4000/v1";
     let s = InProcessServer::start_with(|c| c.ai_url = Some(ai.into()));
     let connect = |yes: &str, saved_ai: &str| {
         let r = j!({
-            "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": saved_ai,
-            "state": d.path().join("organization.json"), "new_id": "synthetic-device-id-0001",
-            "name": "Test Phone", "form": {"address": "x", "key": TOKEN, "ai_plain_ok": yes},
+            "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": saved_ai, "ai_key_saved": false,
+            "form": {"address": "x", "key": TOKEN, "ai_plain_ok": yes},
         });
         json(&org_api::call(&r.to_string()))
     };

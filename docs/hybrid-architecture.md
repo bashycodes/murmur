@@ -364,7 +364,7 @@ concurrency).
 * Never written to disk: audio, transcripts, contexts, dictionaries. No audio dump option exists in v1. History lives only on the client.
 * Default log per session (tracing → journald): `sid`, peer address, `audio_ms`, `asr_ms`, `llm_ms`, `total_ms`, `queue_ms`, `status`, `empty_reason`, `fallback_reason`. No text unless `log_text=true`.
 * Proof `tests/no_persist.rs`: runs a session with `HOME`/`TMPDIR`/cwd pointed at an empty temp dir and asserts it is still empty afterwards, and that captured log output does not contain the mock transcript.
-* The server makes no outbound connections (only listens), except with AI key sign-in on (D220, off by default): then it asks the AI server at `ai_url` whether a key is good. Since D111 the unit no longer enforces this in the kernel; the commented IP allowlist in the unit restores that.
+* The server makes no outbound connections (only listens). Since D111 the unit no longer enforces this in the kernel; the commented IP allowlist in the unit restores that.
 
 ---
 

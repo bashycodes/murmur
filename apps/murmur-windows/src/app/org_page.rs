@@ -2,7 +2,7 @@
 //! [`crate::org_setup`], each a command the setup page can call again.
 
 use super::*;
-use crate::org_setup::{self as org, Applied, ConnectForm, Failure, View};
+use crate::org_setup::{self as org, AiServer, Applied, ConnectForm, Failure, View};
 
 /// The running app, as the steps use it.
 struct Running<'a> {
@@ -61,7 +61,7 @@ pub(super) async fn org_view(app: AppHandle) -> Result<View, Failure> {
 
 /// Step 1. The key is never logged or echoed.
 #[tauri::command]
-pub(super) async fn org_connect(app: AppHandle, form: ConnectForm) -> Result<String, Failure> {
+pub(super) async fn org_connect(app: AppHandle, form: ConnectForm) -> Result<AiServer, Failure> {
     step(app, move |a| {
         let ai = org::connect(a, &form, now_unix_ms())?;
         // The server may be another one now.

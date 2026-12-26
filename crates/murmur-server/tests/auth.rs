@@ -132,6 +132,21 @@ async fn a_success_clears_the_failure_count() {
     }
 }
 
+/// Organization setup asks without a key first (D237).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_without_a_key_is_no_failed_attempt() {
+    let s = start(throttled_cfg(1)).await;
+    let a = s.addr();
+    for _ in 0..3 {
+        assert_eq!(http_get(a, "/v1/whoami", None).await.0, 401);
+        assert_eq!(status(connect(a, None).await.unwrap_err()), 401);
+    }
+    assert_eq!(http_get(a, "/v1/whoami", Some(TOKEN)).await.0, 200);
+    // While a wrong key locks the address, it is refused like any other.
+    assert_eq!(http_get(a, "/v1/whoami", Some("wrong")).await.0, 401);
+    assert_eq!(http_get(a, "/v1/whoami", None).await.0, 429);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn loopback_is_never_locked_out_by_default() {
     let s = start(mock_cfg("x")).await;

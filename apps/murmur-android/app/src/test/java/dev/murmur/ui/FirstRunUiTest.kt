@@ -351,7 +351,7 @@ class FirstRunUiTest {
         assertEquals(Step.MIC, step)
     }
 
-    /** Set by the organization's sign-in, which goes on after Back: a download would stop at once. */
+    /** Set by the organization's setup, which goes on after Back: a download would stop at once. */
     @Test fun aServerSetMeanwhileTakesTheDownloadAway() {
         val a = at(Step.WELCOME, Step.MODEL).get()
         assertNotNull(button(a, "Download 661 MB"))
@@ -644,12 +644,12 @@ class FirstRunUiTest {
         assertEquals(Step.WELCOME, step)
         restore(a, json)
         assertEquals("he", app.settings.load().language)
-        assertEquals("as Settings says it", "Restored. Enter again: Murmur server token.", ShadowToast.getTextOfLatestToast())
+        assertEquals("as Settings says it", "Restored. Enter again: Murmur key.", ShadowToast.getTextOfLatestToast())
         assertEquals("a backup can't bring those", "Microphone", heading(a).text)
         assertEquals(listOf(Step.WELCOME, Step.MIC), app.settings.firstRun)
         // The toast is gone by then.
         app.settings.firstRun = listOf(Step.WELCOME, Step.TRY); aSecond()
-        shows(a, "Keys are missing. Enter in Settings › Engines: Murmur server token.")
+        shows(a, "Keys are missing. Enter in Settings › Engines: Murmur key.")
         walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Keys are missing") }.performClick()
         assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
         app.dev.save(app.dev.load().copy(token = "a-token-0123456789")); aSecond()

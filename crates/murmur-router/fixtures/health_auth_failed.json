@@ -6,7 +6,7 @@
   "engine": "remote",
   "error": "auth_failed",
   "llm": null,
-  "message": "server rejected the token (HTTP 401)",
+  "message": "server rejected the Murmur key (HTTP 401)",
   "ok": false,
   "postprocess_match": null,
   "postprocess_rev": null,

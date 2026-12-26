@@ -37,8 +37,8 @@ the apps.
    installer is not code-signed): *More info* → *Run anyway*.
 
    **Were you given a server address?** In setup, click **Set up with my
-   organization**, type the address and your AI key (or the Murmur key you
-   were given), and press **Connect**. It sets everything up and gets the
+   organization**, type the address and the Murmur key you
+   were given, and press **Connect**. It sets everything up and gets the
    speech model; the next step is not needed. If the model comes from a
    folder, Murmur shows its name before opening it. Already set up? The same
    is under Settings → Engines → Murmur server → *Organization*, and later
@@ -84,12 +84,12 @@ need the other participants' consent where you are; ask them.
 1. Copy `{{APK}}` to the phone and open it in Files. Allow *Install
    unknown apps* for Files when Android asks.
 2. Open Murmur. **Were you given a server address?** On the first page of
-   the setup, tap **Set up with my organization**, type the address and your
-   AI key (or the Murmur key you were given), and press **Connect**, then
-   **Download** for the speech model. Step 4 is not needed. Later it is
-   under Settings → Engines → Murmur server → *Organization*. No address?
-   **Use this phone only** downloads a model; to import one of the files
-   below instead, tap *Skip* there.
+   the setup, tap **Set up with my organization**, type the address and the
+   Murmur key you were given, and press **Connect**, then **Download** for
+   the speech model. Step 4 is not needed. Later it is under Settings →
+   Engines → Murmur server → *Organization*. No address? **Use this phone
+   only** downloads a model; to import one of the files below instead, tap
+   *Skip* there.
 3. The setup then asks for one permission at a time: microphone, display
    over other apps (the bubble), accessibility service, battery
    optimisation, notifications. If a switch is greyed out ("restricted
@@ -139,8 +139,7 @@ unzipped folder checks them.
 
 One Linux machine (x86_64; 4 cores and 8 GB RAM are plenty) does the
 dictation for everyone and hands the models to the apps. It only listens
-on your network; it connects nowhere, unless you turn on sign-in with an
-AI key, which asks your AI server.
+on your network; it connects nowhere.
 
 ### With Docker (recommended)
 
@@ -385,7 +384,7 @@ Allow TCP port 7313 from your LAN/VPN in the server's firewall.
 In each app: Settings → **Engines** → *Murmur server*. Enter the server's address
 (`hostname -I` on the server shows it; no `http://`, no port) in
 **Address** (Windows) or **Host or IP** (Android), port `7313`, and the
-key in **Access token** (Windows) or **Token** (Android). Press **Test
+key in **Murmur key**. Press **Test
 connection**: Windows says `Connected.` Dictation then runs on the server, and falls back to
 the device's own model when the server is unreachable (if one is
 imported). The server's library is in Settings → Murmur server → *Models on

@@ -380,7 +380,7 @@ def rerun(pg, scheme):
     to_try()
     line = summary(pg) or ""
     check(tag + "address change named", "Server address: 100.64.0.10 → 100.64.0.20" in line, line)
-    check(tag + "token change named, never shown", "Server token replaced" in line and "abcdefghijklmnop9999" not in line and "dev-token" not in line, line)
+    check(tag + "token change named, never shown", "Murmur key replaced" in line and "abcdefghijklmnop9999" not in line and "dev-token" not in line, line)
     check(tag + "Keep is labelled clearly", pg.inner_text("#ob_summary_keep").strip() == "Keep my old setup")
     shot("server")
     pg.click("#ob_summary_keep")

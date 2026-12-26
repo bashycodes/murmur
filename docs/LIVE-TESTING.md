@@ -47,7 +47,7 @@ Full guide: [`apps/murmur-windows/README.md` "Live test on Windows"](../apps/mur
 3. Optional local model, for the fallback: copy `ggml-base.bin` (or the
    Parakeet folder) to `%APPDATA%\Murmur\models\`.
 4. Settings → Developer: Host = the `100.x.y.z` from (a) (no scheme, no
-   port), Port `7313`, Token = Paste, TLS off, Allow server + Allow client on,
+   port), Port `7313`, Murmur key = Paste, TLS off, Allow server + Allow client on,
    Save. **Test connection** must say `OK · median N ms · murmur-server … ·
    parakeet`; **Test session** must say `EMPTY (no_speech) via server`.
 5. Run the README's "10-minute smoke checklist".
@@ -70,7 +70,7 @@ Full guide: [`apps/murmur-android/INSTALL.md` "Live test on phone"](../apps/murm
    *Accessibility service* (greyed out: App info → ⋮ → *Allow restricted
    settings*) → *Notifications* → *Battery: allow background*. The main
    screen must show `Native engine: murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
-4. *Developer settings*: host = `100.x.y.z`, port `7313`, paste the token,
+4. *Developer settings*: host = `100.x.y.z`, port `7313`, paste the Murmur key,
    *Use TLS* off, *Allow server* + *Allow client* on, *Save*, *Test
    connection* → `OK · median N ms … · parakeet`. For the phone fallback,
    import a model (INSTALL.md §5) or tick *Settings → Mock engine*.
@@ -101,4 +101,4 @@ the checklist line, what you saw, and:
 | Windows | the **Active engine** row on the Developer tab (route, fallback reason, rtt); `%APPDATA%\Murmur\prefs.json` (no secrets in it); console output of `"C:\Program Files\Murmur\Murmur.exe"` started from a terminal (`[audio]`, `[hotkeys]`, `[cloud]` lines) |
 | Phone | the **Active engine (last dictation)** row on the Developer page; the Test connection line; logcat for tags `MurmurService`, `MurmurEngine`, `MurmurA11y`, `MurmurMic` (over USB with the platform tools) |
 
-Never paste the server token or a cloud key into a report.
+Never paste the Murmur key or a cloud key into a report.

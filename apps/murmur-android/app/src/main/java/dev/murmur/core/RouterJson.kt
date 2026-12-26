@@ -338,7 +338,7 @@ object DevText {
         // D112: the server answered; "is it running?" would mislead.
         if (h.error == Lockout.CODE) return Lockout.text(h)
         val hint = when (h.error) {
-            "auth_failed" -> "token rejected"
+            "auth_failed" -> "Murmur key rejected"
             "connect_failed" -> "is murmur-server running / LAN or VPN up?"
             "cert_untrusted" -> "this phone doesn't trust the server's certificate: install its CA, or set a pin"
             "proto_mismatch" -> "client and server protocol versions differ (server proto ${h.proto ?: "?"})"

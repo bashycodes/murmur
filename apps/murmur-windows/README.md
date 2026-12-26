@@ -181,7 +181,7 @@ Settings → **Murmur server** (builds with `remote`). The Developer page is gon
   or port) and **port** (default 7313). The address's scheme sets
   encryption (D138): `https://` or `wss://` = TLS (then an optional
   certificate pin), `http://`, `ws://` or none = plain `ws://` (allowed for
-  any address, D111). **Token** (from `murmur-server gen-token`; stored
+  any address, D111). **Murmur key** (from `murmur-server gen-token` or `keys add`; stored
   DPAPI-encrypted for your Windows account, never logged), connect / commit
   timeouts, keep the local model warm. The server is checked every 30 s (no
   setting).
@@ -309,7 +309,7 @@ same names as Android.
 It can never affect a dictation: `DebugLog::log` only pushes onto a
 bounded queue (oldest dropped when full) and a writer thread does the
 serialising and I/O; every failure there is swallowed and counted (shown
-next to the count). Never logged: the server token and cloud API keys
+next to the count). Never logged: the Murmur key and cloud API keys
 (scrubbed from every line), clipboard contents; a password field gives
 `target`, `raw` and `text` = `"<redacted>"` and no steps. Nothing is uploaded anywhere.
 Code: `src/debug_log.rs`, lines built in `src/controller.rs`.
@@ -459,7 +459,7 @@ before the paste.
 | `src/overlay.rs` | Pill hit-testing so the hands-free ✕/✓ are clickable while the canvas stays click-through |
 | `src/hotkeys/watchdog.rs` | Hook-liveness watchdog (probe + re-install after a `LowLevelHooksTimeout` removal) |
 | `src/router_adapter.rs` | D17: `CoreApi` on `murmur_router::Router` (every build), `LocalBackend` over the `MurmurCoreAdapter` slot, remote = `murmur_remote::factory` (feature `remote`), router errors → pill text, last-route record (Developer page, S/L badge) |
-| `src/dev_settings.rs` | Developer settings: `prefs.json` `"developer"` section, form validation (host/port/pin/token/timeouts, public host ⇒ TLS), mapping to the router's `RouterConfig` JSON (pinned by `crates/murmur-router/fixtures`) |
+| `src/dev_settings.rs` | Developer settings: `prefs.json` `"developer"` section, form validation (host/port/pin/Murmur key/timeouts, public host ⇒ TLS), mapping to the router's `RouterConfig` JSON (pinned by `crates/murmur-router/fixtures`) |
 | `src/credentials.rs` | `CredentialStore`: Credential Manager (`murmur/cloud/openrouter`, `CredWriteW`/`CredReadW`/`CredDeleteW`) on Windows, `MemoryStore` stand-in elsewhere; masking, key validation, host binding, D28 key migration |
 | `src/debug_log.rs` | Opt-in debug log: bounded queue + writer thread, JSONL file sink (last 500), schema, secret scrubbing |
 | `src/cloud.rs` | Pure OpenRouter helpers: failure texts, engine / LLM rows, `cloud_usage.json` load/save, usage split view, catalogue cache path, the startup D28 migration (settings + keys + usage) |
@@ -469,7 +469,7 @@ before the paste.
 | `tests/cloud_integration.rs` | Controller → router → murmur-cloud → murmur-cloud's mock OpenRouter (via `murmur_cloud::testing::override_base_url`, never a config URL): cloud paste with exact cost, ZDR body, usage restore, 500/401/503-routing → local fallback with all audio, no key/consent → no request, cloud-only error pills, Test; key never shown |
 | `src/shell.rs` | `pick_path` (Win32 `IFileOpenDialog` on its own STA thread, owned by the settings window; validated title / `*.ext` filters) and `open_external` (`ShellExecuteW`, only https/http links to `github.com/bashycodes/murmur…`, `huggingface.co`, `openrouter.ai`) |
 | `src/model_download.rs` | D31 speech-model downloader: the fixed catalogue in `crates/murmur-core/src/catalogue.rs` (D238, shared with Android), pinned to Hugging Face commits with size + SHA-256 per file; `.part` → verify → rename; one at a time, cancellable; `model:download` progress events. HTTP only with feature `download` |
-| `src/secrets.rs` | DPAPI (`CryptProtectData`) blobs for secrets in prefs (server token; reusable for later API keys) |
+| `src/secrets.rs` | DPAPI (`CryptProtectData`) blobs for secrets in prefs (Murmur key; reusable for later API keys) |
 | `tests/router_integration.rs` | Controller → router → murmur-remote → in-process murmur-server (MockAsr) vs local MockAsr: all four toggle combos, server down / killed mid-dictation (no lost audio), error pills, Test connection / Test session |
 | `tests/core_integration.rs` | Controller + real murmur-core (MockAsr, and whisper tiny.en on `jfk.wav` when present): audio → commit → paste plan → history |
 | `src/app.rs` | Tauri: tray, overlay window (512x614, click-through, `WS_EX_NOACTIVATE`), settings window, Scratchpad/Notes window (created on demand), commands, autostart |
@@ -545,7 +545,7 @@ More info → Run anyway.
    <file>` and start it bound to its VPN/LAN address (see
    `crates/murmur-server/dist/config.example.toml`). On Windows: Settings →
    Engines → Murmur server → Address = the server's VPN/LAN IP or name (no path, no
-   port), Port = 7313, Token = the file's contents (Paste); start the address with `https://` only if the
+   port), Port = 7313, Murmur key = the file's contents (Paste); start the address with `https://` only if the
    server has `[tls]` (then paste the certificate pin), Save. **Test
    connection** must say `OK · median N ms · murmur-server … · parakeet`;
    **Test a dictation** must say `EMPTY (no_speech) via server`.
@@ -662,8 +662,8 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Hybrid build: Murmur server page is visible; Settings has no Developer page (D138); header line no longer says "nothing is sent over the network".
 - [ ] Host field: `ftp://1.2.3.4`, `https://box/path`, `1.2.3.4:7313`, `256.1.1.1`, `my box` each show an inline error and disable Save / Test connection; `100.64.0.10`, `[fd7a:115c:a1e0::1]`, `mybox.local` are accepted (brackets dropped on save). Port 0 / 70000 rejected.
 - [ ] Any host (`example.com`, `203.0.113.5`, 100.x, 192.168.x) is accepted with or without a scheme: `https://` or `wss://` encrypts; without one the page notes "Unencrypted: …" (D138).
-- [ ] Token: Show / Paste / Clear work; a 10-char token is rejected; after Save, `prefs.json` contains `token_dpapi` and **not** the token text; copying `prefs.json` to another Windows account leaves the token empty there.
-- [ ] Test connection with the server up: "OK · median N ms (a-b) · murmur-server 0.2.0+1a2b3c4 · parakeet" (version + commit, D26); with a wrong token: "auth_failed … token rejected"; with the server stopped: "connect_failed … is murmur-server running / LAN or VPN up?".
+- [ ] Murmur key: Show / Paste / Clear work; a 10-char key is rejected; after Save, `prefs.json` contains `token_dpapi` and **not** the key's text; copying `prefs.json` to another Windows account leaves the key empty there.
+- [ ] Test connection with the server up: "OK · median N ms (a-b) · murmur-server 0.2.0+1a2b3c4 · parakeet" (version + commit, D26); with a wrong key: "auth_failed … Murmur key rejected"; with the server stopped: "connect_failed … is murmur-server running / LAN or VPN up?".
 - [ ] Test a dictation: "EMPTY (no_speech) via server"; with the server stopped: "via client (fallback: connect_failed)".
 - [ ] Both toggles on, server up: dictate in Notepad → History details say your server; the pill shows no S/L badge (D138).
 - [ ] `systemctl stop murmur-server` (or disconnect the VPN), dictate again → text still pastes (local), History details say this PC; the next dictation within 5 s shows `circuit_open` and does not wait for the connect timeout; "Reset circuit" clears it.

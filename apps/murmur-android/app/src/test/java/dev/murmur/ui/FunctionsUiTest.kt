@@ -151,7 +151,7 @@ class FunctionsUiTest {
         assertEquals(setOf(Fn.TRANSLATE), app.dev.load().openRouterConsent)
     }
 
-    /** The saved AI key is another server's, so the router gives it nothing: the page says what the pick still needs. */
+    /** The saved AI server key is another server's, so the router gives it nothing: the page says what the pick still needs. */
     @Test fun theAiServerWithAnotherServersKeySaysSo() {
         val check = LiteLLM.check
         FakeCustomAddress.install()

@@ -1,6 +1,6 @@
-// "Set up with my organization" (D222): the server's address and one key,
-// then three commands (src/app/org_page.rs) one after the other: sign in,
-// apply the organization setup, get its speech model. One that fails is
+// "Set up with my organization" (D222): the server's address and the
+// Murmur key, then three commands (src/app/org_page.rs) one after the other:
+// connect, apply the organization setup, get its speech model. One that fails is
 // tried again from there; what worked stays done. What shows when is
 // lib/setup-org.ts. Also the "Organization" row on Settings › Murmur server.
 import { progressLine } from "../features/models.js";
@@ -19,10 +19,9 @@ let applied = null;
 let agreed = false;
 /** The public address the person said yes to without encryption. */
 let plainOk = "";
-/** The same for the AI server's address, which the server names after signing in. */
+/** The same for the AI server's address, which the server names once it knows the key. */
 let aiPlainOk = "";
-/** What signing in said about the organization's AI server. */
-let aiLine = "";
+let ai = { line: "", note: "" };
 let started = 0;
 const input = (id) => $(id);
 function render() {
@@ -37,7 +36,7 @@ function render() {
     if (v.fingerprint)
         $("ob_org_pin_row").hidden = false;
     $("ob_org_anyway").hidden = !v.anyway;
-    $("ob_org_ai").textContent = s.step > 0 ? aiLine : "";
+    $("ob_org_ai").textContent = s.step > 0 ? ai.line : "";
     const same = input("ob_org_address").value.trim() === saved.address;
     input("ob_org_key").placeholder = saved.key_saved && same ? "Saved" : "";
     $("ob_org_steps").hidden = v.marks.every((m) => m === null);
@@ -113,12 +112,14 @@ async function run() {
                 plain_ok: plainOk,
                 ai_plain_ok: aiPlainOk,
             };
-            aiLine = await invoke("org_connect", { form });
+            ai = await invoke("org_connect", { form });
             input("ob_org_key").value = "";
             await done();
         }
         if (s.step === 1) {
             applied = await invoke("org_apply", { again: agreed });
+            if (ai.note)
+                applied.notes.unshift(ai.note);
             s.model = applied.model;
             await done();
         }
@@ -192,7 +193,8 @@ export const orgStep = {
         s = { step: 0, running: false, failed: null, model: false, onboarded: !!prefsStore.get()?.onboarded };
         applied = null;
         agreed = false;
-        plainOk = aiPlainOk = aiLine = "";
+        plainOk = aiPlainOk = "";
+        ai = { line: "", note: "" };
         input("ob_org_address").value = saved.address;
         input("ob_org_key").value = "";
         input("ob_org_pin").value = "";

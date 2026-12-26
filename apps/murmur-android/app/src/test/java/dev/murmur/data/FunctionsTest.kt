@@ -330,7 +330,7 @@ class FunctionsTest {
         assertTrue(Functions.set(off, Settings(), all, Fn.HEBREW_SPEECH, OPENROUTER, false, now) is Functions.Outcome.Confirm)
     }
 
-    /** A saved AI key belongs to the host it was typed for: a pick never allows it at another one (D225). */
+    /** A saved AI server key belongs to the host it was typed for: a pick never allows it at another one (D225). */
     @Test fun aPickNeverAllowsASavedKeyAtAnotherAddress() {
         val d = DevSettings.defaults().copy(cloud = CloudSettings(customCleanup = own.copy(consentHost = "old.example.com", consentAtMs = 1)))
         fun pick(f: Fn, keySaved: Boolean) =

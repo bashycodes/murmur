@@ -135,8 +135,9 @@ pub async fn connect(cfg: &ServerConfig, client: &str) -> Result<Arc<Conn>, Back
         HeaderValue::from_static(SUBPROTOCOL),
     );
     if !cfg.token.is_empty() {
-        let v = HeaderValue::from_str(&format!("Bearer {}", cfg.token))
-            .map_err(|_| BackendError::new(Failure::AuthFailed, "token has invalid characters"))?;
+        let v = HeaderValue::from_str(&format!("Bearer {}", cfg.token)).map_err(|_| {
+            BackendError::new(Failure::AuthFailed, "the Murmur key has invalid characters")
+        })?;
         h.insert(AUTHORIZATION, v);
     }
     handshake(tokio_tungstenite::client_async(req, io).await, client).await
@@ -158,7 +159,10 @@ where
         WsError::Http(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
             BackendError::new(
                 Failure::AuthFailed,
-                format!("server rejected the token (HTTP {})", r.status().as_u16()),
+                format!(
+                    "server rejected the Murmur key (HTTP {})",
+                    r.status().as_u16()
+                ),
             )
         }
         // The server locked this address out after failed sign-ins (D112).

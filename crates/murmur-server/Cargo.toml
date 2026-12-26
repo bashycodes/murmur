@@ -22,11 +22,6 @@ tls = ["dep:tokio-rustls", "dep:rustls", "dep:rustls-pemfile"]
 murmur-build-info = { path = "../murmur-build-info" }
 murmur-core = { path = "../murmur-core" }
 murmur-protocol = { path = "../murmur-protocol" }
-# AI key sign-in (D220), the one outbound call: the apps' reading of the AI
-# address, and the repo's one HTTP client builder.
-murmur-router = { path = "../murmur-router" }
-murmur-tls = { path = "../murmur-tls", features = ["reqwest"] }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-webpki-roots"] }
 serde.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["ws", "http1", "tokio"] }
@@ -48,7 +43,7 @@ rustls-pemfile = { version = "2", optional = true }
 [dev-dependencies]
 # `wav`: tests/languages.rs reads a Hebrew clip for the real-model test.
 murmur-core = { path = "../murmur-core", features = ["wav"] }
-# tests/sign_in.rs: the mock AI server.
+# tests/keys_import.rs: the mock LiteLLM.
 murmur-cloud = { path = "../murmur-cloud", features = ["mock-server"] }
 tempfile = "3"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }

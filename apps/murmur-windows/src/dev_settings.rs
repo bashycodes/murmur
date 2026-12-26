@@ -720,7 +720,7 @@ impl DevSettings {
             });
         }
         if srv && self.token_dpapi.is_empty() {
-            w.push("No token set: a server with auth enabled will reject this PC.".into());
+            w.push("No Murmur key set: a server with keys will refuse this PC.".into());
         }
         w
     }
@@ -936,11 +936,11 @@ impl DevForm {
         if !token.is_empty() && token.chars().count() < 16 {
             errs.push(err(
                 "token",
-                "Token must be at least 16 characters (or empty)",
+                "The Murmur key must be at least 16 characters (or empty)",
             ));
         }
         if token.chars().any(char::is_whitespace) {
-            errs.push(err("token", "Token must not contain spaces"));
+            errs.push(err("token", "The Murmur key must not contain spaces"));
         }
         let mut range = |field: &'static str, v: i64, lo: i64, hi: i64, what: &str| -> u64 {
             if (lo..=hi).contains(&v) {

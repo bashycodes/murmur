@@ -72,10 +72,6 @@ _Avoid_: input language, IME language, start language (as the result's language)
 The self-hosted murmur-server: speech to text, AI cleanup and voices on the user's own machine, reached with a key. In sentences "the Murmur server".
 _Avoid_: your server, home server, server (alone, in UI copy)
 
-**AI key sign-in**:
-Getting a device's key for the **Murmur server** by typing the person's own **AI server** key: the app sends it once, the Murmur server asks the AI server whether it is good and hands out the device's own key (D220). Off unless the admin turns it on.
-_Avoid_: login, single sign-on, account
-
 **Organization setup**:
 The one file on a **Murmur server** that offers default settings to the apps signed in to it: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is for setting up an app without typing them in: an app applies it once, or again on "Reset to organization defaults" (D222, D225). Nothing in it is enforced, and it never carries keys, addresses or consent.
 _Avoid_: policy, managed settings, profile
@@ -177,16 +173,16 @@ _Avoid_: chunk (the audio behind it), paste segment, utterance
 
 ## Server access
 
-**Key**:
-A named secret that lets one person or device use the self-hosted server; pasted into the app's Token field. The server keeps only its hash, a stable id and usage counts. Revoking it locks out that device alone.
-_Avoid_: token (except for the app's field name), password, account, user
+**Key** (to people: **Murmur key**):
+A named secret that lets one person or device use the **Murmur server**. The apps call it "Murmur key", so that nobody takes it for the **AI server** key (D237); settings files and the protocol keep `token`. The server keeps only its hash, a stable id and usage counts. Revoking it locks out that device alone.
+_Avoid_: token, access token, password, account, user
 
 **Admin key**:
 A key with the admin flag, for managing the server remotely (the admin tools come later). Plain keys only dictate.
 _Avoid_: root key, master token
 
 **Imported key**:
-A **key** that people already had for another system and that an admin added to the **Murmur server** from that system's list, as the key or only its hash (`keys import`, D236). Never an admin key. The list can be imported again: with `--prune`, imported keys that are gone from it are revoked.
+A **key** that people already had for another system and that an admin added to the **Murmur server** from that system's list, as the key or only its hash (`keys import`, D236). Never an admin key. The list can be imported again: with `--prune`, imported keys that are gone from it are revoked. With `--ai` they are keys of the **AI server** too, and *Set up with my organization* sets up both servers with the one key (D237).
 _Avoid_: synced key, external key, AI key (one can be both)
 
 **Team dictionary**:

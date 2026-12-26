@@ -41,7 +41,7 @@ test("the server's address, edited while the engine stays Murmur server", () => 
 test("a new token: named, its value never shown", () => {
   const ch = setupChanges(cfg, { ...cfg, tokenSaves: 1 }, L);
   assert.deepEqual(ch.map((c) => c.key), ["token"]);
-  assert.equal(changesLine(ch), "Finish changes Server token replaced.");
+  assert.equal(changesLine(ch), "Finish changes Murmur key replaced.");
 });
 
 test("the cleanup model file, changed while cleanup stays On this PC", () => {

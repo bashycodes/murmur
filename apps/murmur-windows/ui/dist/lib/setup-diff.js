@@ -10,7 +10,7 @@ import { ENGINE_LABEL } from "./setup-engine.js";
 const WHAT = {
     engine: "Speech",
     host: "Server address",
-    token: "Server token",
+    token: "Murmur key",
     model: "Speech model",
     hebrew: "Hebrew model",
     lid: "Language detection model",
@@ -73,11 +73,11 @@ export function setupChanges(before, after, l) {
         to: choiceLabel(k, after, l),
     }));
 }
-/** The line before Finish. A new token reads "Server token replaced" (its value is never shown). */
+/** The line before Finish. A new key reads "Murmur key replaced" (its value is never shown). */
 export function changesLine(changes) {
     if (!changes.length)
         return "Nothing changes. Finish keeps your setup as it was.";
-    const part = (c) => (c.key === "token" ? "Server token replaced" : `${c.what}: ${c.from} → ${c.to}`);
+    const part = (c) => (c.key === "token" ? "Murmur key replaced" : `${c.what}: ${c.from} → ${c.to}`);
     return `Finish changes ${changes.map(part).join("; ")}.`;
 }
 /** The step where a choice is made (Change goes there). "Download from" is on step 4. */

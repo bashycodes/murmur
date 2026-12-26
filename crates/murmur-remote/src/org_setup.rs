@@ -70,16 +70,10 @@ pub fn model_installed(path: &Path) -> Result<(), String> {
 }
 
 /// "Set up with my organization" on this device (D222), one small file next
-/// to the app's settings. Its own file, so nothing that resets or replaces the
-/// settings makes this look like a new device to the server.
+/// to the app's settings.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OrgState {
-    /// Random, made once by the app: this device's ids for
-    /// `murmur_protocol::sign_in` come from it, one for each address
-    /// (`org_connect::sign_in`). Private: whoever knows it can end the
-    /// device's access.
-    pub device_id: String,
     /// The server (`host:port`) whose setup was applied; empty = none was.
     /// The setup is applied once: only the person applies it again.
     pub applied: String,
@@ -104,27 +98,10 @@ impl OrgState {
             .map_err(|e| format!("Murmur can't save its settings: {e}"))
     }
 
-    /// This device's id: the one in `path`, or else the random `new`, saved
-    /// before anything made from it is first sent. So every later sign-in, also
-    /// after one that failed, is the same device to the server (D220).
-    pub fn device_id(path: &Path, new: String) -> Result<String, String> {
-        let mut state = Self::load(path);
-        if state.device_id.is_empty() {
-            state.device_id = new;
-            state.save(path)?;
-        }
-        Ok(state.device_id)
-    }
-
     /// The app's settings are back to its defaults: no setup is applied in
-    /// them. To the server it stays the same device.
+    /// them.
     pub fn forget(path: &Path) -> Result<(), String> {
-        let device_id = Self::load(path).device_id;
-        Self {
-            device_id,
-            ..Self::default()
-        }
-        .save(path)
+        Self::default().save(path)
     }
 
     /// Whether `server`'s settings go into the app now: once, and after that

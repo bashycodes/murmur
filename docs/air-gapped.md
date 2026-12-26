@@ -284,8 +284,8 @@ sudo murmur-server keys add owner --admin
 (Docker made this key on its first start:
 `docker exec murmur-server cat /data/admin.token` shows it.)
 
-It prints the secret once. Paste it into your own app (Settings → Your
-server: **Access token** on Windows, **Token** on Android). From then on you can manage keys from the app instead:
+It prints the secret once. Paste it into your own app (Settings → Engines →
+Murmur server → **Murmur key**). From then on you can manage keys from the app instead:
 **Users & keys** appears in Settings on Windows and under Settings → Your
 server on Android, but only for an admin key. There you create a key per
 device (the secret is shown once: copy it into that device's app), see each
@@ -305,8 +305,8 @@ Install the apps from the files you carried over: the Windows installer,
 and on Android the APK (allow installing from files once).
 
 In each app open Settings → Engines → Murmur server: the server's address (Windows **Address**,
-Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the key
-(**Access token** / **Token**), and the TLS pin if you use TLS. **Test connection**
+Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the
+**Murmur key**, and the TLS pin if you use TLS. **Test connection**
 says `Connected.` on Windows.
 
 **Windows.** Settings → Murmur server → **Models on your server** lists the

@@ -195,7 +195,7 @@ class BackupIoTest {
         assertFalse("nothing runs there", d.ownAi().consentOk)
         assertFalse("the Murmur key", "LEAKCHECK" in d.routerJson())
         assertEquals("and it is said", CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(d, app.cloudKeys.has(LiteLLM.ID)))
-        assertEquals("Restored. Enter again: Murmur server token and AI server key.", Backup.restored(BackupIo(app).missingKeys()))
+        assertEquals("Restored. Enter again: Murmur key and AI server key.", Backup.restored(BackupIo(app).missingKeys()))
 
         // Any page that saves its settings now changes nothing about that.
         app.dev.save(d.copy(commitTimeoutBaseMs = 7_000))
@@ -234,11 +234,11 @@ class BackupIoTest {
         prefs(DevStore.FILE).edit().clear().commit()
         BackupIo(app).restore(b)
         assertEquals(
-            "Restored. Enter again: Murmur server token, OpenRouter key and AI server key, if it needs one.",
+            "Restored. Enter again: Murmur key, OpenRouter key and AI server key, if it needs one.",
             Backup.restored(BackupIo(app).missingKeys()),
         )
         app.dev.save(app.dev.load().run { copy(cloud = cloud.copy(customCleanup = cloud.customCleanup.copy(baseUrl = ""))) })
-        assertEquals("no AI server", listOf("Murmur server token", "OpenRouter key"), BackupIo(app).missingKeys())
+        assertEquals("no AI server", listOf("Murmur key", "OpenRouter key"), BackupIo(app).missingKeys())
     }
 
     /** An update binds the keys at its first start, so a restore after it finds whose they are. */

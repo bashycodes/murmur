@@ -9,7 +9,7 @@ export interface OrgFailure {
 }
 
 export interface OrgState {
-  /** The step that runs next, runs or failed: sign in, settings, speech model; 3 = all done. */
+  /** The step that runs next, runs or failed: connection, settings, speech model; 3 = all done. */
   step: 0 | 1 | 2 | 3;
   running: boolean;
   failed: OrgFailure | null;

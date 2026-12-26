@@ -60,9 +60,9 @@ ${card(
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`,
   ) +
     row(
-      `<label for="dev_token">Access token</label>`,
-      `From <code>murmur-server gen-token</code>. ${err("token")}`,
-      `<input id="dev_token" class="fl-input lw-w180" data-dev-field type="password" autocomplete="off" spellcheck="false" placeholder="from murmur-server gen-token" />
+      `<label for="dev_token">Murmur key</label>`,
+      `Shown when you set up the server; or ask its admin. ${err("token")}`,
+      `<input id="dev_token" class="fl-input lw-w180" data-dev-field type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key" />
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_token_paste">Paste</button>
        <span class="lw-row-extra">
          <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="dev_token_show">Show</button>

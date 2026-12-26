@@ -126,7 +126,7 @@ object DevSummary {
         val e = s.effective()
         return listOfNotNull(
             hostPort(s), if (e.tls) "TLS" else "unencrypted", if (e.tls && s.tlsPinSha256.isNotEmpty()) "pinned" else null,
-            if (s.token.isEmpty()) "no token" else "token set",
+            if (s.token.isEmpty()) "no key" else "key set",
         ).joinToString(" · ")
     }
 

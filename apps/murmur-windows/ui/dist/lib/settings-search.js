@@ -27,7 +27,7 @@ export const SYNONYMS = {
     "Back up to a file": "backup export save move new pc",
     "Restore from a file": "backup import",
     "Debug log": "logging logs",
-    "Access token": "password key",
+    "Murmur key": "access token password",
 };
 /** Case-insensitive and accent-blind, safe for Hebrew: niqqud is dropped
  *  and final letters match their usual form, so a prefix typed mid-word

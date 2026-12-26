@@ -102,7 +102,7 @@ ${group("New key", row(`<label for="keys_name">Name</label>`, `Like <code>phone<
 
 <dialog id="keys_secret_dlg" class="fl-dialog" aria-labelledby="keys_secret_title">
   <h3 id="keys_secret_title">Key created</h3>
-  <p>Copy it now, it is shown once. Use it as the access token on <b id="keys_secret_name"></b>.</p>
+  <p>Copy it now, it is shown once. Use it as the Murmur key on <b id="keys_secret_name"></b>.</p>
   <div class="lw-secret">
     <input id="keys_secret" class="fl-input lw-mono-input" readonly spellcheck="false" autocomplete="off" aria-label="The new key" />
     <button type="button" class="fl-btn fl-btn-secondary" id="keys_secret_copy">Copy</button>

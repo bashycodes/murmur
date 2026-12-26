@@ -57,7 +57,7 @@ export const st = {
   moreOpen: false,
   /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
   rerunSnapshot: null as Before | null,
-  /** Server tokens saved on this run (D95 says "Server token replaced"; the token is never read back). */
+  /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
   tokenSaves: 0,
   /** D121: the AI server the Murmur server named in this run's Test / Connect. */
   serverAiUrl: "",

@@ -47,9 +47,6 @@ CONNECT = {
     "unsupported": ("UNSUPPORTED", "Try again"),
     "bad_request": ("BAD_REQUEST", "Try again"),
     "unauthorized": ("UNAUTHORIZED", "Try again"),
-    "ai_server_error": ("AI_SERVER_ERROR", "Try again"),
-    "sign_in_unavailable": ("SIGN_IN_UNAVAILABLE", "Try again"),
-    "too_many": ("CODE_TOO_MANY", "Try again"),
     "internal": ("_", "Try again"),
 }
 
@@ -145,7 +142,7 @@ def walk(pg, theme):
     check("no note on an encrypted address", pg.inner_text("#ob_org_plain") == "")
     rows = pg.locator("[data-ob-org-step]")
     said = [(r.get_attribute("role"), r.inner_text().split("\n")[0]) for r in rows.all()]
-    check("each step is announced", said == [("status", t) for t in ("Sign in", "Settings", "Speech model")], str(said))
+    check("each step is announced", said == [("status", t) for t in ("Connection", "Settings", "Speech model")], str(said))
     shot("05-ready")
     who.click(NEXT)
     pg.wait_for_selector("#onboarding", state="hidden")
@@ -363,6 +360,13 @@ def walk(pg, theme):
     settled(pg, "Finish")
     shot("note")
     fresh(pg)
+    note = "AI server test failed: cannot reach the server. Tell your admin."
+    pg.evaluate("n => { window.__orgAiNote = n; }", note)
+    to_form(pg).click(NEXT)
+    settled(pg, "Finish")
+    check("an AI server that doesn't answer is said", status(pg) == note, status(pg))
+    shot("ai-server-note")
+    fresh(pg)
     pg.evaluate("window.__orgApplied = { notes: ['No speech model yet. Add one in Settings → Functions → Speech to text.'], ask: ['cleanup'], model: false }")
     pg.evaluate("window.__TAURI__.core.invoke('dev_cloud_set_key', { key: 'sk-LEAKCHECK-or' })")
     to_form(pg).click(NEXT)
@@ -392,7 +396,7 @@ def walk(pg, theme):
     pg.click(NEXT)
     pg.wait_for_selector("#ob_org_dlg[open]")
     says = pg.inner_text("#ob_org_dlg")
-    check("the question names what goes", all(w in says for w in ("summary prompt", "speech model", "AI key", "admin key")), says)
+    check("the question names what goes", all(w in says for w in ("summary prompt", "speech model", "Murmur key", "AI server key", "admin key")), says)
     shot("settings-ask")
     pg.click("#ob_org_dlg_cancel")
     check("Cancel changes nothing", calls(pg, "org_connect") == [])

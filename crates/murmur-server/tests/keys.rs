@@ -4,8 +4,6 @@
 
 mod common;
 
-use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 use common::*;
@@ -399,93 +397,6 @@ fn keys_cli_add_list_revoke() {
     assert!(ok, "{err}");
 }
 
-fn sign_in(dir: &Path, n: usize) -> String {
-    let device = format!("synthetic-device-id-{n:08}");
-    cli(dir).sign_in(&device, "phone").unwrap().1
-}
-
-const REVOKE_SIGNED_IN: [&str; 3] = ["keys", "revoke", "--sign-in-keys"];
-
-#[tokio::test(flavor = "multi_thread")]
-async fn revoking_the_sign_in_keys_leaves_every_other_key() {
-    let d = tempfile::tempdir().unwrap();
-    write_config(d.path());
-    let s = start(file_cfg(d.path())).await;
-    let yes = [&REVOKE_SIGNED_IN[..], &["--yes"]].concat();
-    let (ok, _, err) = run(d.path(), &yes);
-    assert!(ok && err.contains("nothing to revoke"), "{err}");
-    let file = d.path().join("state").join(KEYS_FILE);
-    assert!(err.contains(file.to_str().unwrap()), "which file: {err}");
-
-    let (_, named) = cli(d.path()).add("signin-x", false).unwrap();
-    let (_, admin) = cli(d.path()).add("signin-admin", true).unwrap();
-    let signed_in = [1, 2, 3].map(|n| sign_in(d.path(), n));
-    cli(d.path()).revoke("signin-phone-3", false).unwrap();
-    let mut open = Vec::new();
-    for k in [&signed_in[0], &signed_in[1], &named, &admin] {
-        let mut ws = connect(s.addr(), Some(k)).await.unwrap();
-        hello(&mut ws).await;
-        open.push(ws);
-    }
-
-    // Not both a name and all of them.
-    let (ok, _, err) = run(d.path(), &[&yes[..], &["signin-x"]].concat());
-    assert!(!ok && err.contains("expected"), "{err}");
-    // No terminal and no --yes: no stdin at all, and one that says yes.
-    let y = d.path().join("y");
-    std::fs::write(&y, "y\n").unwrap();
-    for stdin in [Stdio::null(), std::fs::File::open(&y).unwrap().into()] {
-        let (ok, _, err) = run_with(d.path(), &REVOKE_SIGNED_IN, stdin);
-        assert!(!ok && err.contains("--yes"), "{err}");
-    }
-    assert_eq!(cli(d.path()).active(), 5);
-
-    let (ok, _, err) = run(d.path(), &yes);
-    assert!(ok && err.contains("active sign-in keys: 2 "), "{err}");
-    assert!(err.contains("revoked sign-in keys: 2 "), "{err}");
-    assert!(
-        err.contains("open ones close within a few seconds"),
-        "{err}"
-    );
-    for k in &signed_in {
-        assert!(connect(s.addr(), Some(k)).await.is_err());
-        assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 401);
-    }
-    for k in [&named, &admin, TOKEN] {
-        assert_eq!(http_get(s.addr(), "/v1/health", Some(k)).await.0, 200);
-    }
-    // As with one key: open connections close, the other keys' stay.
-    for ws in &mut open[..2] {
-        closed_as_revoked(ws).await;
-    }
-    for ws in &mut open[2..] {
-        dictate(ws, 1, 300).await;
-    }
-    s.kill();
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn on_a_terminal_it_asks_first_and_counts_at_the_write() {
-    let d = tempfile::tempdir().unwrap();
-    write_config(d.path());
-    let first = sign_in(d.path(), 1);
-    for no in ["\n", "n\n", "yep\n"] {
-        let (ok, out) = on_a_terminal(d.path(), &REVOKE_SIGNED_IN, no, || {});
-        assert!(!ok && out.contains("nothing revoked"), "{out}");
-    }
-    assert!(cli(d.path()).authenticate(&first).is_some());
-    let mut late = String::new();
-    let (ok, out) = on_a_terminal(d.path(), &REVOKE_SIGNED_IN, "y\n", || {
-        late = sign_in(d.path(), 2)
-    });
-    assert!(ok && out.contains("active sign-in keys: 1 "), "{out}");
-    assert!(out.contains("revoked sign-in keys: 2 "), "{out}");
-    let keys = cli(d.path());
-    assert!(keys.authenticate(&first).is_none() && keys.authenticate(&late).is_none());
-    assert!(keys.authenticate(TOKEN).is_some());
-}
-
 /// A full or read-only disk: the change fails, and the server goes on with
 /// what `keys.json` still says.
 #[cfg(unix)]
@@ -494,8 +405,7 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
     use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
     let store = KeyStore::open(d.path(), Some("owner-token-0123456789")).unwrap();
-    let device = "synthetic-device-id-0001";
-    let (key, secret) = store.sign_in(device, "phone").unwrap();
+    let (key, secret) = store.add("phone", false).unwrap();
     let writable = |yes: bool| {
         let mode = if yes { 0o700 } else { 0o500 };
         std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(mode)).unwrap();
@@ -506,10 +416,6 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
         return;
     }
     let before = store.list();
-    assert!(matches!(
-        store.sign_in(device, "phone"),
-        Err(KeyError::Io(_))
-    ));
     assert!(matches!(store.add("laptop", false), Err(KeyError::Io(_))));
     assert!(matches!(
         store.revoke(&key.name, false),
@@ -518,8 +424,6 @@ fn a_change_that_cannot_be_saved_changes_nothing() {
     assert_eq!(store.list(), before);
     assert!(store.authenticate(&secret).is_some(), "still in keys.json");
     writable(true);
-    let (again, new) = store.sign_in(device, "phone").unwrap();
-    assert_eq!(again.id, key.id);
+    store.revoke(&key.name, false).unwrap();
     assert!(store.authenticate(&secret).is_none());
-    assert!(store.authenticate(&new).is_some());
 }

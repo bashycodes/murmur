@@ -179,9 +179,9 @@ function initialChoices() {
     st.modelPicked = false;
     st.moreOpen = false;
     $("ob_host").value = dev?.host ?? "";
-    $("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the token";
+    $("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the key";
     $("ob_token_desc").textContent = dev?.token_saved
-        ? "A token is saved. Paste a new one only to replace it."
+        ? "A Murmur key is saved. Paste a new one only to replace it."
         : "Shown when you set up the Murmur server.";
     $("ob_stt_consent").checked = !!or?.stt.consent;
     $("ob_clean_consent").checked = cloudConsent();

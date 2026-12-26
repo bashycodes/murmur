@@ -1789,7 +1789,7 @@ mod tests {
     #[test]
     fn a_long_error_stays_longer() {
         let mut d = d();
-        let msg = "The server refused the request; check the token in Settings";
+        let msg = "The server refused the request; check the Murmur key";
         let hold = 4000 + (msg.chars().count() as u64 - 40) * 50;
         let t = start_fails(&mut d, msg, 0);
         assert!(d.handle(Input::Tick, t + hold - 1).is_empty());

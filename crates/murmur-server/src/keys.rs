@@ -9,9 +9,8 @@
 //! atomically (temp file + rename):
 //!
 //! * `keys.json`: the key records. Written by the `murmur-server keys` CLI
-//!   and by the server (admin API, D39; `token_file` import; AI key
-//!   sign-in, D220). `keys import` (D236) gets keys, or their SHA-256, from
-//!   another system's list. Every
+//!   and by the server (admin API, D39; `token_file` import). `keys import`
+//!   (D236) gets keys, or their SHA-256, from another system's list. Every
 //!   read-modify-write holds an exclusive lock on `keys.json.lock` and
 //!   re-reads the file under it, so two writers never lose each other's
 //!   change. A running server re-reads it when it changes (one `stat` per
@@ -23,8 +22,8 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::is_ending`], [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`],
-//! [`KeyStore::revoke_signed_in`], [`KeyStore::import`], [`KeyStore::record_client`] /
+//! [`KeyStore::is_ending`], [`KeyStore::settled`], [`KeyStore::is_active`], [`KeyStore::add`], [`KeyStore::revoke`],
+//! [`KeyStore::import`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -47,10 +46,6 @@ const ORIGIN_TOKEN_FILE: &str = "token_file";
 /// `Key::origin` of a key added by [`KeyStore::import`].
 const ORIGIN_IMPORT: &str = "import";
 const FORMAT_VERSION: u32 = 1;
-/// Keys issued by AI key sign-in that are kept, revoked ones included (D220):
-/// someone with one good AI key can make up device ids, and the admins' key
-/// list must still load (clients refuse one over 1 MiB).
-pub const MAX_SIGNED_IN: usize = 1000;
 /// How often an open connection asks whether its key still works (D227).
 pub const RECHECK: Duration = Duration::from_secs(2);
 /// How soon to ask again when the store was busy ([`KeyStore::is_active`],
@@ -87,21 +82,11 @@ pub struct Key {
     /// lists the key brings it back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pruned: bool,
-    /// Only on a key issued by an AI key sign-in (D220): SHA-256 of the
-    /// app's random device id, so the same device gets the same key record.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<String>,
 }
 
 impl Key {
     pub fn active(&self) -> bool {
         self.revoked.is_none()
-    }
-
-    /// An active key made by AI key sign-in (D220). The record says so, not
-    /// the name: an admin may call a key `signin-x` too.
-    pub fn active_sign_in(&self) -> bool {
-        self.active() && !self.admin && self.device.is_some()
     }
 
     /// One `import` revoked can still come back, so an admin may revoke it.
@@ -203,8 +188,6 @@ pub enum KeyError {
     /// Revoking it would leave no active admin key (409); the CLI can
     /// override with `--force`.
     LastAdmin(String),
-    /// [`MAX_SIGNED_IN`] devices are signed in, none of them revoked (409).
-    TooMany(String),
     /// Reading or writing the key files failed (500).
     Io(String),
 }
@@ -216,7 +199,6 @@ impl std::fmt::Display for KeyError {
             | KeyError::NameTaken(m)
             | KeyError::NotFound(m)
             | KeyError::LastAdmin(m)
-            | KeyError::TooMany(m)
             | KeyError::Io(m) => f.write_str(m),
         }
     }
@@ -470,17 +452,6 @@ impl KeyStore {
         hit
     }
 
-    /// Is this one of this server's own keys, and if so is it active? Unlike
-    /// [`Self::authenticate`] it isn't a use of the key.
-    pub fn is_ours(&self, secret: &str) -> Option<bool> {
-        let h = sha256_hex(secret);
-        let mut g = self.lock();
-        self.refresh(&mut g);
-        let ours = g.keys.keys.iter();
-        let ours = ours.filter(|k| ct_eq(h.as_bytes(), k.hash.as_bytes()));
-        ours.map(Key::active).max()
-    }
-
     /// Does this key still work? For a connection that is already open
     /// (D227): not a use of the key. Costs a `stat` and a look through the
     /// ids; the file is read only when it changed. Never waits: `None` while
@@ -555,71 +526,11 @@ impl KeyStore {
                 origin: None,
                 ai_key: false,
                 pruned: false,
-                device: None,
             };
             let r = KeyRef::from(&key);
             keys.keys.push(key);
             Ok((r, secret))
         })
-    }
-
-    /// A key for a device whose AI key was just accepted (D220), never an
-    /// admin key. A device that already has an active one keeps its record
-    /// (id, name, usage) and gets a new secret; the old one stops working.
-    /// At [`MAX_SIGNED_IN`] the one revoked longest ago makes room.
-    /// `device_name` is untrusted: only [`signed_in_name`] shows it.
-    pub fn sign_in(
-        &self,
-        device_id: &str,
-        device_name: &str,
-    ) -> Result<(KeyRef, String), KeyError> {
-        let device = Some(sha256_hex(device_id));
-        let secret = crate::config::gen_token();
-        let hash = sha256_hex(&secret);
-        let mut dropped = None;
-        // shortcut: a new device ends no secret, but only `keys.json` under its
-        // lock says which it is. Tell them apart when sign-ins on a very slow
-        // disk keep new connections waiting.
-        let _ending = self.end_a_secret();
-        let key = self.write_locked(|keys| {
-            let mut active = keys.keys.iter_mut().filter(|k| k.active() && !k.admin);
-            if let Some(k) = active.find(|k| k.device == device) {
-                k.hash = hash;
-                return Ok(KeyRef::from(&*k));
-            }
-            let signed_in = |k: &Key| k.device.is_some();
-            if keys.keys.iter().filter(|k| signed_in(k)).count() >= MAX_SIGNED_IN {
-                let revoked = keys.keys.iter().enumerate();
-                let revoked = revoked.filter(|(_, k)| signed_in(k) && !k.active());
-                let Some((i, _)) = revoked.min_by_key(|(_, k)| k.revoked) else {
-                    return Err(KeyError::TooMany(format!(
-                        "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
-                    )));
-                };
-                dropped = Some(keys.keys.remove(i).id);
-            }
-            let key = Key {
-                id: new_id(keys),
-                name: signed_in_name(keys, device_name),
-                admin: false,
-                hash,
-                created: now_s(),
-                revoked: None,
-                origin: None,
-                ai_key: false,
-                pruned: false,
-                device,
-            };
-            let r = KeyRef::from(&key);
-            keys.keys.push(key);
-            Ok(r)
-        })?;
-        if let Some(id) = dropped {
-            tracing::info!(key = %id, "AI key sign-in: record of a revoked key dropped to make room");
-            let mut g = self.lock();
-            g.dirty |= g.usage.remove(&id).is_some();
-        }
-        Ok((key, secret))
     }
 
     /// Revoke the active key with this id or name. New connections with it
@@ -649,20 +560,6 @@ impl KeyStore {
     pub fn revoke_id(&self, id: &str, force: bool) -> Result<KeyRef, KeyError> {
         let find = |keys: &[Key]| keys.iter().position(|k| k.revocable() && k.id == id);
         self.revoke_where(force, find, || format!("no active key with id {id:?}"))
-    }
-
-    /// Revoke every key [`Key::active_sign_in`] at the time of the write, and say
-    /// how many that were. Open connections close as in [`KeyStore::revoke`].
-    pub fn revoke_signed_in(&self) -> Result<usize, KeyError> {
-        let _ending = self.end_a_secret();
-        self.write_locked(|keys| {
-            let mut n = 0;
-            for k in keys.keys.iter_mut().filter(|k| k.active_sign_in()) {
-                k.revoked = Some(now_s());
-                n += 1;
-            }
-            Ok(n)
-        })
     }
 
     /// Add the keys of another system's list (D236), never as admin keys.
@@ -721,7 +618,6 @@ impl KeyStore {
                         origin: Some(ORIGIN_IMPORT.into()),
                         ai_key,
                         pruned: false,
-                        device: None,
                     };
                     file.keys.push(key);
                     n.added += 1;
@@ -933,32 +829,10 @@ fn import_token(keys: &mut KeysFile, token: &str) -> bool {
         origin: Some(ORIGIN_TOKEN_FILE.into()),
         ai_key: false,
         pruned: false,
-        device: None,
     };
     tracing::info!(key = %key.id, "token_file imported as the admin key {OWNER:?}");
     keys.keys.push(key);
     true
-}
-
-/// `signin-<device>`, with `-2`, `-3`… when an active key has that name. The
-/// prefix keeps a device from passing as a key an admin made; the rest is the
-/// name's own letters, digits and dots, at most 40 characters.
-fn signed_in_name(keys: &KeysFile, device_name: &str) -> String {
-    let words: Vec<&str> = device_name
-        .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
-        .filter(|w| !w.is_empty())
-        .collect();
-    let mut name = format!("signin-{}", words.join("-"));
-    name.truncate(47);
-    let name = match name.trim_end_matches('-') {
-        "signin" => "signin-device",
-        n => n,
-    };
-    let taken = |n: &str| keys.keys.iter().any(|k| k.active() && k.name == n);
-    std::iter::once(name.to_string())
-        .chain((2..).map(|n| format!("{name}-{n}")))
-        .find(|n| !taken(n))
-        .expect("an endless list")
 }
 
 /// The list `keys import` reads: `name,key` or `name,sha256:<64 hex>` on each
@@ -1208,28 +1082,6 @@ mod tests {
             let _ = p;
             0o600
         }
-    }
-
-    #[test]
-    fn the_key_revoked_longest_ago_makes_room() {
-        let s = KeyStore::in_memory(TOKEN);
-        let add = |n: usize| s.sign_in(&format!("synthetic-device-{n:08}"), &format!("d{n}"));
-        let ids: Vec<String> = (0..MAX_SIGNED_IN).map(|n| add(n).unwrap().0.id).collect();
-        assert!(matches!(add(MAX_SIGNED_IN), Err(KeyError::TooMany(_))));
-        // The one created first was revoked last.
-        for (n, when) in [(0, 300), (5, 100), (9, 200)] {
-            s.revoke_id(&ids[n], false).unwrap();
-            let mut g = s.lock();
-            let k = g.keys.keys.iter_mut().find(|k| k.id == ids[n]).unwrap();
-            k.revoked = Some(when);
-        }
-        for (new, gone) in [(1, 5), (2, 9), (3, 0)] {
-            add(MAX_SIGNED_IN + new).unwrap();
-            let list = s.list();
-            assert_eq!(list.len(), MAX_SIGNED_IN + 1);
-            assert!(!list.iter().any(|k| k.key.id == ids[gone]), "{gone}");
-        }
-        assert!(matches!(add(MAX_SIGNED_IN + 4), Err(KeyError::TooMany(_))));
     }
 
     #[test]

@@ -45,7 +45,7 @@ export const SYNONYMS: Record<string, string> = {
   "Back up to a file": "backup export save move new pc",
   "Restore from a file": "backup import",
   "Debug log": "logging logs",
-  "Access token": "password key",
+  "Murmur key": "access token password",
 };
 
 /** Case-insensitive and accent-blind, safe for Hebrew: niqqud is dropped

@@ -398,7 +398,7 @@ class SettingsActivity : Activity() {
             }
             app.backupRunning = false
             runOnUiThread {
-                val msg = r.fold({ "Backup saved. API keys and the server token are not in it." }, { "Export failed: ${it.message}" })
+                val msg = r.fold({ "Backup saved. Your keys are not in it." }, { "Export failed: ${it.message}" })
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
         }

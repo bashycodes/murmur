@@ -299,7 +299,7 @@ impl ServerConfig {
         }
         if !self.token.is_empty() && self.token.len() < murmur_protocol::MIN_TOKEN_LEN {
             return Err(format!(
-                "The access token must be at least {} characters.",
+                "The Murmur key must be at least {} characters.",
                 murmur_protocol::MIN_TOKEN_LEN
             ));
         }

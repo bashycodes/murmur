@@ -109,7 +109,7 @@ const org = stepPanel(
           <div class="fl-row-control"><input id="ob_org_address" class="fl-input is-wide" spellcheck="false" autocomplete="off" placeholder="https://murmur.example.com" /></div>
         </div>
         <div class="fl-row">
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_org_key">Your key</label><div class="fl-row-desc">Your AI key, or a Murmur key.</div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_org_key">Murmur key</label></div>
           <div class="fl-row-control"><input id="ob_org_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" /></div>
         </div>
         <div class="fl-row" id="ob_org_pin_row" hidden>
@@ -118,7 +118,7 @@ const org = stepPanel(
         </div>
       </div>
       <div class="fl-group" id="ob_org_steps" hidden>
-        ${orgStep("Sign in", `<div class="fl-row-desc" id="ob_org_ai"></div>`)}
+        ${orgStep("Connection", `<div class="fl-row-desc" id="ob_org_ai"></div>`)}
         ${orgStep("Settings")}
         ${orgStep(
           "Speech model",
@@ -142,7 +142,7 @@ const orgConfirm = `
 <dialog id="ob_org_dlg" class="fl-dialog" aria-labelledby="ob_org_dlg_title">
   <h3 id="ob_org_dlg_title">Use your organization's settings?</h3>
   <p>This replaces the server, engines, languages, AI settings, summary prompt and speech model.</p>
-  <p id="ob_org_dlg_keys">Your saved AI key and Murmur key too; an admin key for this server stays.</p>
+  <p id="ob_org_dlg_keys">Also your Murmur key, and the AI server key if the new key is for it. Admin keys stay.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="ob_org_dlg_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="ob_org_dlg_ok">Replace</button>
@@ -198,8 +198,8 @@ const engine = stepPanel(
           <div class="fl-row-control"><input id="ob_host" class="fl-input is-wide" spellcheck="false" placeholder="mybox.local" /></div>
         </div>
         <div class="fl-row">
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Access token</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up the Murmur server.</span> <small class="field-err" id="ob_token_err"></small></div></div>
-          <div class="fl-row-control"><input id="ob_token" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the token" /><button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="ob_test_conn">Test</button></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Murmur key</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up the Murmur server.</span> <small class="field-err" id="ob_token_err"></small></div></div>
+          <div class="fl-row-control"><input id="ob_token" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key" /><button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="ob_test_conn">Test</button></div>
         </div>
         <div class="lw-ob-status" id="ob_server_status"></div>
       </div>

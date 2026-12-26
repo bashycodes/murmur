@@ -52,8 +52,8 @@ test("common server Test failures read as one sentence with the fix", () => {
   const win = "box.example:7313: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060)";
   assert.equal(serverFix({ error: "connect_failed", message: win }, "box.example", 7313), noAnswer(7313));
   assert.equal(
-    serverFix({ error: "auth_failed", message: "server rejected the token (HTTP 401)" }, "box.example", 7313),
-    "Wrong access token. Copy it again from the server's token file.",
+    serverFix({ error: "auth_failed", message: "server rejected the Murmur key (HTTP 401)" }, "box.example", 7313),
+    "Wrong Murmur key. Copy it again, or ask the server's admin.",
   );
   assert.equal(serverFix({ error: "proto_mismatch", message: "x" }, "box.example", 7313), null);
   assert.equal(serverFix({ error: "connect_failed", message: "unexpected reply to hello" }, "box.example", 7313), null);

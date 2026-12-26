@@ -217,11 +217,11 @@ again. CI has no server, no key and no person in it, so try the next release,
 Y, on one Windows PC before you offer it to everybody. Don't sign a test build
 with the real key for this: its signature would never expire.
 
-1. Install X, change a setting, dictate once, save an AI key.
+1. Install X, change a setting, dictate once, save an AI server key.
 2. Put Y's installer and then its `update.json` in the server's folder, start
    X, and click Update during a dictation. The card says "Installs after your
    dictation", then the installer's progress shows, and Murmur starts as Y.
-3. The setting, the history, the models and the AI key are still there, and
+3. The setting, the history, the models and the AI server key are still there, and
    Windows lists one Murmur under Installed apps.
 
 And on one Android phone, as CI installs no APK over another:

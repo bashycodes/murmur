@@ -131,12 +131,12 @@ class DevPagesTest {
 
     @Test fun serverSummaryNeverShowsTheToken() {
         val s = DevSummary.server(saved)
-        assertEquals("100.64.0.10:7313 · unencrypted · token set", s)
+        assertEquals("100.64.0.10:7313 · unencrypted · key set", s)
         assertFalse(s.contains(saved.token))
         assertEquals("Not set", DevSummary.server(DevSettings.defaults()))
-        assertEquals("box.ts.net:443 · TLS · pinned · no token", DevSummary.server(saved.copy(host = "https://box.ts.net", port = 443, tlsPinSha256 = "a".repeat(64), token = "")))
+        assertEquals("box.ts.net:443 · TLS · pinned · no key", DevSummary.server(saved.copy(host = "https://box.ts.net", port = 443, tlsPinSha256 = "a".repeat(64), token = "")))
         assertEquals("Off · 100.64.0.10:7313", DevSummary.server(saved.copy(allowServer = false)))
-        assertEquals("[2001:db8::1]:7313 · TLS · token set", DevSummary.server(saved.copy(host = "wss://[2001:db8::1]")))
+        assertEquals("[2001:db8::1]:7313 · TLS · key set", DevSummary.server(saved.copy(host = "wss://[2001:db8::1]")))
     }
 
     @Test fun timeoutsSummary() = assertEquals("connect 2500 ms · commit 3000 ms", DevSummary.timeouts(saved.copy(connectTimeoutMs = 2500, commitTimeoutBaseMs = 3000)))

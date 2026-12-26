@@ -134,11 +134,9 @@ fn an_import_leaves_keys_added_another_way_and_an_admins_revoke_alone() {
     run(dir, &["keys", "list"]); // imports the owner's token
     let (_, phone) = cli(dir).add("phone", false).unwrap();
     let (_, old) = cli(dir).add("old", false).unwrap();
-    let device = "synthetic-device-id-0001";
-    cli(dir).sign_in(device, "tablet").unwrap();
     cli(dir).revoke("old", false).unwrap();
     let others = records(dir);
-    assert_eq!(others.len(), 4);
+    assert_eq!(others.len(), 3);
 
     let three = format!("ann,{ANN}\nben,{BEN}\neve,{EVE}\n");
     imported(
@@ -157,7 +155,7 @@ fn an_import_leaves_keys_added_another_way_and_an_admins_revoke_alone() {
         &flags,
         "0 added, 4 already there, 0 revoked, 2 still revoked",
     );
-    assert_eq!(records(dir)[..4], others);
+    assert_eq!(records(dir)[..3], others);
     assert!(!named(dir, "ben").active());
 
     // An admin's revoke outlives a list without the key; --prune's doesn't.
@@ -168,7 +166,7 @@ fn an_import_leaves_keys_added_another_way_and_an_admins_revoke_alone() {
         &flags,
         "0 added, 1 already there, 1 revoked, 0 still revoked",
     );
-    assert_eq!(records(dir)[..4], others);
+    assert_eq!(records(dir)[..3], others);
     imported(
         dir,
         &three,
@@ -276,10 +274,10 @@ fn prune_asks_first_and_refuses_an_empty_list() {
         let list = dir.join("list");
         std::fs::write(&list, &ann_eve).unwrap();
         let args = ["keys", "import", list.to_str().unwrap(), "--prune"];
-        let (ok, out) = on_a_terminal(dir, &args, "n\n", || {});
+        let (ok, out) = on_a_terminal(dir, &args, "n\n");
         assert!(!ok && out.contains("nothing changed"), "{out}");
         assert_eq!(records(dir), before);
-        let (ok, out) = on_a_terminal(dir, &args, "y\n", || {});
+        let (ok, out) = on_a_terminal(dir, &args, "y\n");
         assert!(ok && out.contains("no longer in the list: 1 "), "{out}");
         let counts = "1 added, 1 already there, 1 revoked, 0 still revoked";
         assert!(out.contains(counts), "{out}");

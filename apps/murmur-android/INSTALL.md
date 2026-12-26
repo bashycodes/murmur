@@ -51,7 +51,7 @@ murmur-server gen-token --out ~/.config/murmur-server/token        # writes a ne
 murmur-server --config config.toml                                # crates/murmur-server/dist/config.example.toml
 ```
 
-Your VPN client (or `ip -4 addr`) shows the 100.x address; the token is the content of that file. Copy it to the phone over a channel you trust
+Your VPN client (or `ip -4 addr`) shows the 100.x address; the Murmur key is the content of that file. Copy it to the phone over a channel you trust
 (e.g. your VPN's file transfer or typing it); never paste it into a chat.
 
 **2. Install + permissions (phone).** Copy the APK to the phone and open it in Files ("Install
@@ -106,7 +106,7 @@ dictate on the phone instead, import a model (§2, §5) or tick *Settings → Se
 - [ ] Same with no model imported: the error says "Server unreachable (…) — phone fallback
       unavailable: No speech model imported…".
 - [ ] logcat (`MurmurService`, `MurmurEngine`, `MurmurA11y`): no `blocking native call on the main
-      thread`, no crash; the token never appears.
+      thread`, no crash; the Murmur key never appears.
 
 Record the results (and the stop → text latency for server vs phone) in `PROJECT_CONTEXT.md`.
 
@@ -189,7 +189,7 @@ platform tools' shell can trigger it (it requires `android.permission.DUMP`, whi
 hold); release builds have no receiver (checked by `verify<Variant>NoDebugWavReceiver` and the
 release unit tests).
 
-The server token and cloud keys are scrubbed from every line, and the clipboard is never read.
+The Murmur key and the cloud keys are scrubbed from every line, and the clipboard is never read.
 With the toggle off nothing is written; `MurmurService commit …` (timings only, never text) is
 always logged and since D22 also carries `wait=…ms segments=… pre_asr=…ms client=…ms`
 (`client=-` when the result did not come through the router).
@@ -396,7 +396,7 @@ internet without encryption (D234): *Cancel* leaves the app as it was. By hand:
 
 1. On the server box: run `murmur-server` (see `docs/protocol.md` / `crates/murmur-server`), bound
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
-   paste into the app as the token.
+   paste into the app as the Murmur key.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
 3. Menu ☰ → **Settings** → **Engines** → *Murmur server* (Developer settings' old *Server* page opens it too):
    host = the server's `100.x.y.z` or its VPN DNS name, port `7313`, *Paste* the key,
@@ -493,7 +493,7 @@ current value and open a page:
 | Models · *Speech to text* | *Engine* (chosen on *Functions*). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
 | Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Murmur server, then rules" | at once (reloads) |
 | Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Murmur server, AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first (every time a function moves onto it); a pick that moves another function (one cloud provider) names it in the same dialog, and Cancel changes nothing. This phone for a text function loads the AI model; none on it unloads it. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Murmur server · AI cleanup: This phone" | at once |
-| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Murmur server* (host, port, certificate pin, token, timeouts; *Test connection*; *Organization*: *Set up with my organization* or *Reset to organization defaults*; *Users & keys* with an admin key), *AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Murmur server: connected · 41 ms") | on leaving the page (server), at once (keys) |
+| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Murmur server* (host, port, certificate pin, Murmur key, timeouts; *Test connection*; *Organization*: *Set up with my organization* or *Reset to organization defaults*; *Users & keys* with an admin key), *AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Murmur server: connected · 41 ms") | on leaving the page (server), at once (keys) |
 | Engines · *OpenRouter* | The OpenRouter page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
@@ -513,7 +513,7 @@ A hub with grouped cards; each row shows its current value and opens a focused p
 | *Status* card | route in use, last dictation engine + `client_ms`, circuit; *Status & server info* → active engine, circuits, server info (last probe), native library; *Reset circuit* | – |
 | *Speech to text* | Opens *Settings → Speech to text* (engines on/off and their order moved there) | at once |
 | *Engine options* | Engine badge, Parakeet decoding (both apply at once); *Test session* | – |
-| *Engines* | Opens *Settings → Engines* (your server's address and token moved there; an old link to the *Server* page lands there too) | – |
+| *Engines* | Opens *Settings → Engines* (your server's address and key moved there; an old link to the *Server* page lands there too) | – |
 | *OpenRouter* | The OpenRouter page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
 | *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
 | *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
@@ -752,7 +752,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 - [ ] Airplane mode (or `systemctl stop murmur-server`): dictation still inserts, last
       engine `Client (on-device) · fallback: connect_failed`, no words lost; a second dictation
       within 5 s shows `circuit_open`; Circuit row "open until hh:mm:ss"; *Reset circuit* closes it.
-- [ ] Wrong token: Test connection "auth_failed: token rejected"; dictation falls back
+- [ ] Wrong Murmur key: Test connection "auth_failed: Murmur key rejected"; dictation falls back
       to the client and the circuit stays open until the server settings change.
 - [ ] Kill the server mid-dictation (long hands-free session): the text is complete
       (fallback `disconnected`, buffered audio replayed).
@@ -764,8 +764,8 @@ Every screen uses the app design (top bar, cards, light and dark):
       each switch row as one switch and each choice as a radio button; dark mode follows the phone.
 - [ ] Settings changes apply to the next dictation without reloading the model (Server & diagnostics
       keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.
-- [ ] Token survives an app restart (Keystore); *Clear*, then Back, removes it. With TalkBack (or a
-      UI dump) the token field reads "set (hidden)", also after *Show*.
+- [ ] The Murmur key survives an app restart (Keystore); *Clear*, then Back, removes it. With TalkBack (or a
+      UI dump) its field reads "set (hidden)", also after *Show*.
 - [ ] Parakeet (6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
       dictation accuracy and latency; hotwords work (`TMPDIR` = cache dir); low-RAM phone falls back to whisper.
 - [ ] core-p1: "comma"/"period" spoken → punctuation (always, no switch);
@@ -912,7 +912,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       *Restore from a backup* → pick the file → the dialog lists notes, dictations, dictionary words,
       snippets, Insights days and settings; *Replace* → toast, Settings reopens with the old values.
       Notes (with pins), History, Dictionary, Insights and the Cloud / server choices are back;
-      the OpenRouter key and server token are empty (enter them again) and models need re-importing.
+      the OpenRouter key and Murmur key are empty (enter them again) and models need re-importing.
       Picking a dictionary export or a photo → "not a Murmur backup", nothing changed.
 - [ ] Command Mode (needs AI cleanup: local model, or OpenRouter cleanup with *Send text around the
       cursor* on). In Notes type "Hi team. The meeting that we planned for tomorrow has been moved to

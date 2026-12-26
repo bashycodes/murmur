@@ -76,7 +76,7 @@ pub fn client_name() -> String {
 pub fn client(dev: &DevSettings) -> Result<murmur_remote::admin::AdminClient, String> {
     let token = dev.token();
     if dev.server.host.is_empty() || token.is_empty() {
-        return Err("save a server address and token first".into());
+        return Err("save a server address and Murmur key first".into());
     }
     let cfg = crate::router_adapter::server_config(dev, &token)?;
     Ok(murmur_remote::admin::AdminClient::new(cfg, &client_name()))
