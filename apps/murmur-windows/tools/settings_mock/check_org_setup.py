@@ -434,7 +434,7 @@ def walk(pg, theme):
     pg.click(NEXT)
     pg.wait_for_selector("#ob_org_dlg[open]")
     says = pg.inner_text("#ob_org_dlg")
-    check("the question names what goes", all(w in says for w in ("summary prompt", "speech model", "Murmur key", "AI server key", "admin key")), says)
+    check("the question names what goes", all(w in says for w in ("summary prompt", "speech model", "Murmur key", "AI server key", "Admin keys stay")), says)
     shot("settings-ask")
     pg.click("#ob_org_dlg_cancel")
     check("Cancel changes nothing", calls(pg, "org_connect") == [])
