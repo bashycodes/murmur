@@ -45,6 +45,7 @@ pub const NOTETAKER_OFF_MSG: &str = "The Notetaker is not available in this vers
 pub const SUMMARIES_OFF_MSG: &str = "Meeting summaries are off";
 
 pub mod detect;
+pub mod leak;
 pub mod plugins;
 pub mod record;
 pub mod speakers;

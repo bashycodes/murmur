@@ -2007,6 +2007,60 @@ fn deleting_the_meeting_or_quitting_stops_the_speaker_model() {
     }
 }
 
+/// D244: the call, heard by the microphone, is no "Me" turn, also when its
+/// words came out differently there. What the user says is, over the call too.
+#[test]
+fn the_calls_sound_on_the_microphone_is_no_turn() {
+    use leak::tests::{leaked, pcm, voice};
+    let dir = tmp("leak");
+    std::fs::create_dir_all(&dir).unwrap();
+    let [mic, system] = ["mic.wav", "system.wav"].map(|f| dir.join(f));
+    // 0-10 s the call alone, 13-23 s the user over it.
+    let silence = vec![0.0; 3 * S];
+    let call = [voice(1, 10 * S), silence, voice(2, 10 * S)].concat();
+    let mut heard = leaked(&call, 930);
+    for (x, user) in heard[13 * S..].iter_mut().zip(voice(3, 10 * S)) {
+        *x += 0.06 * user;
+    }
+    let write = |path: &PathBuf, x: &[f32]| {
+        std::fs::write(path, murmur_core::audio::wav_pcm16(&pcm(x), 16_000)).unwrap()
+    };
+    write(&mic, &heard);
+    write(&system, &call);
+    let run = |lines: [&str; 4]| {
+        let asr = Arc::new(ToneAsr::default());
+        asr.script.lock().unwrap().extend(lines.map(result));
+        let (turns, routes) = transcript::transcribe_meeting(
+            asr,
+            &SessionConfig::default(),
+            [&mic, &system],
+            Default::default(),
+            &Default::default(),
+            false,
+            None,
+            |_| {},
+        )
+        .unwrap();
+        let mine = turns
+            .iter()
+            .filter(|t| t.speaker == transcript::Speaker::Me);
+        let mine: Vec<String> = mine.map(|t| t.text.clone()).collect();
+        (mine, routes.values().sum::<u32>())
+    };
+    let (mine, pieces) = run([
+        "fine tree poor",
+        "my own words",
+        "find three pores",
+        "and so on",
+    ]);
+    assert_eq!(mine, ["my own words"]);
+    assert_eq!(pieces, 4, "it was transcribed");
+    // Where the call's own words are missing, these are all there is.
+    let (mine, _) = run(["fine tree poor", "my own words", "", "and so on"]);
+    assert_eq!(mine, ["fine tree poor", "my own words"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Probe (D215) with a real engine: how many turns of a Hebrew meeting come
 /// out in Latin letters with each piece's own language (Mixed) and with the
 /// meeting's main one (Automatic). `MURMUR_MEETING_MODELS` = a `ModelConfig`

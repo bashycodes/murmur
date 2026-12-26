@@ -9,7 +9,9 @@
 //!
 //! Without headphones the mic also hears the call: a "Me" segment that
 //! overlaps an "Others" segment in time and repeats most of its words is
-//! that echo, and is dropped ([`drop_echo`]).
+//! that echo, and is dropped ([`drop_echo`]). Before that, a "Me" segment
+//! whose sound is nothing but the call's is dropped whatever its words say
+//! (D244, [`only_leak`]).
 //!
 //! D215: each piece's language is detected alone, and short speech leans to
 //! English, so on Automatic the pieces that came out in another language
@@ -35,6 +37,7 @@ use murmur_router::meeting::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::leak::{only_leak, REACH};
 use super::record::{Source, RATE};
 use super::speakers::Speakers;
 
@@ -491,6 +494,35 @@ fn redo_other_languages(
     Ok(())
 }
 
+/// D244: the microphone's pieces without those that hold only the PC's own
+/// sound. One stays when the call's words there are missing (not transcribed,
+/// so these are the only ones) or a recording can't be read.
+fn drop_leaks(mic: Vec<Segment>, system: &[Segment], paths: [&Path; 2]) -> Vec<Segment> {
+    let reach_ms = REACH as u64 * 1000 / RATE;
+    let leak = |s: &Segment, next: Option<&Segment>| -> Result<bool, String> {
+        // All that was transcribed: quiet words can lie outside the times.
+        let to = (s.end_ms + REDO_PAD_MS).min(next.map_or(u64::MAX, |n| n.from_ms));
+        let to = to.max(s.end_ms);
+        let pcm = read_piece(paths[0], s.from_ms, to)?;
+        let before = s.from_ms.min(reach_ms);
+        let mut heard = vec![0; REACH - (before * RATE / 1000) as usize];
+        heard.extend(read_piece(paths[1], s.from_ms - before, to + reach_ms)?);
+        heard.resize(pcm.len() + 2 * REACH, 0);
+        Ok(only_leak(&pcm, &heard))
+    };
+    let said = |s: &Segment| {
+        let mut there = system.iter().filter(|o| !o.text.trim().is_empty());
+        there.any(|o| o.start_ms < s.end_ms && s.start_ms < o.end_ms)
+    };
+    let keep = |i: usize| {
+        let s = &mic[i];
+        s.error.is_some() || !said(s) || !leak(s, mic.get(i + 1)).unwrap_or(false)
+    };
+    let kept: Vec<bool> = (0..mic.len()).map(keep).collect();
+    let kept = mic.into_iter().zip(kept).filter(|(_, keep)| *keep);
+    kept.map(|(s, _)| s).collect()
+}
+
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
 /// them. `redo_others` = redo the pieces that came out in another language
 /// than the meeting's main one (D215). `find_speakers` tells the Others
@@ -553,7 +585,9 @@ pub fn transcribe_meeting(
             .entry(route.unwrap_or_else(|| "none".into()))
             .or_default() += 1;
     }
-    Ok((merge(&out[0], &out[1], speakers.as_ref()), routes))
+    let [mic, system] = out;
+    let mic = drop_leaks(mic, &system, paths);
+    Ok((merge(&mic, &system, speakers.as_ref()), routes))
 }
 
 /// `new`, when it may replace the transcript `old` (D215): it has text,

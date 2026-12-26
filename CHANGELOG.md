@@ -48,6 +48,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Windows, Meetings: without headphones, what your PC plays no longer shows up as something you said, also when the microphone heard its words wrong. What you say over it stays.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.
 - Android: with a Hebrew speech model as the only one, Automatic dictates in Hebrew whatever the keyboard. Before, it said no speech model was there unless the keyboard was Hebrew.
 - Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
