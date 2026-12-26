@@ -1,16 +1,25 @@
 # Backup file format (`murmur-backup`, version 1)
 
-Settings → **Back up & restore** on Android writes every piece of user data
-into one UTF-8 JSON file, so data survives an install that wipes it
-(uninstall, a signing-key change, a factory reset). The Windows app is meant
-to read and write the same format later; sections it does not have are left
-out, and the reader leaves those stores alone.
+**Back up & restore** writes every piece of user data into one UTF-8 JSON
+file, so data survives an install that wipes it (uninstall, a signing-key
+change, a new PC or phone). Android: Settings → Back up & restore. Windows:
+Settings → Data and privacy → Back up & restore (D240).
 
-Code: `apps/murmur-android/app/src/main/java/dev/murmur/data/Backup.kt`
-(format, pure) and `BackupIo.kt` (Android stores). Tests: `BackupTest`,
-`BackupIoTest`.
+Both apps use the same wrapper. The sections differ, because the stores do:
+`platform` says whose they are, and each app restores only its own. Windows
+refuses a phone's file with a sentence of its own; the phone refuses a PC's as
+damaged, because the entries of the PC's `settings` have no `type`. Moving data
+between a phone and a PC is not offered.
 
-## File
+The file is not encrypted. It holds what was dictated and, in plugins, webhook
+addresses with whatever is in them.
+
+Code: Android `apps/murmur-android/app/src/main/java/dev/murmur/data/Backup.kt`
+(format, pure) and `BackupIo.kt` (stores), tests `BackupTest`, `BackupIoTest`.
+Windows `apps/murmur-windows/src/backup.rs` (format and stores) and
+`src/app/backup_page.rs` (the running app), tests `src/backup/tests.rs`.
+
+## Android: the file
 
 Default name `murmur-backup-YYYY-MM-DD.json`; the user picks where it
 goes (Storage Access Framework, no storage permission).
@@ -50,7 +59,7 @@ Preference keys are the stores' own keys, so the meaning of a key is defined
 by the app version that wrote it; app migrations (e.g. the endpoint default)
 run on restored values as on any stored ones.
 
-## Never in a backup
+## Android: never in a backup
 
 - Secrets: the server token (`server.token_sealed`), cloud API keys
   (`cloud.key_sealed.<id>`) and any key whose name contains token, secret,
@@ -67,7 +76,7 @@ token again and re-imports models. On the same phone the saved ones go on
 working with the servers they were saved for; a restored server that isn't one
 of them gets none, and the app asks for its key (D228).
 
-## Reading rules
+## Android: reading rules
 
 1. Refuse unless `format` is `murmur-backup` and `version` is an integer
    ≥ 1. A `version` above the reader's own is refused with "made by a newer
@@ -86,3 +95,77 @@ of them gets none, and the app asks for its key (D228).
 A new section or field is a compatible change (old readers ignore it). A
 change old readers would misread bumps `version`. Files from before D123
 (one Android build) also carry a build `flavor` field; readers ignore it.
+
+## Windows: the file
+
+```json
+{
+  "format": "murmur-backup",
+  "version": 1,
+  "app_version": "2.7.0",
+  "platform": "windows",
+  "created": "2026-12-26T12:03:00.000Z",
+  "data": {
+    "settings":          { "theme": "dark", "dictionary": [ ... ], "voice_actions": { ... }, "developer": { ... } },
+    "insights":          { "backfilled": true, "days": { ... }, "routes": { ... }, "fixes": { ... } },
+    "learn_suggestions": { "pending": [ ... ], "dismissed": [ ... ] },
+    "notes":             [ { "id": "scratchpad", "text": "...", "pinned": false, "created": 1730000000000, "updated": 1730000000000 } ],
+    "history":           [ { "id": 7, "ts": 1730000000000, "app": "editor.exe", "raw": "...", "formatted": "...", "pasted": "...", "versions": [ ... ] } ],
+    "meetings":          [ { "id": "m1730000000000", "started_ms": 1730000000000, "turns": [ ... ], "summary": { ... } } ]
+  }
+}
+```
+
+Everything the app keeps in `%APPDATA%\Murmur`, as `backup::STORES` lists it.
+A test fails when the app gets a new store, History table or key-like setting
+without a choice there.
+
+| Store | In the file | Shape, or why not |
+|---|---|---|
+| `prefs.json` | `settings` | as stored: settings, dictionary, snippets, styles, plugins. Without this PC's own: microphone, thread count, paths to model files, the What's-new mark; and without the server token |
+| `insights.json` | `insights` | as stored |
+| `suggestions.json` | `learn_suggestions` | as stored |
+| `notes\` | `notes` | as on Android; the text files with their entry of `index.json` |
+| `history.sqlite` (with its write-ahead log) | `history` | a row per dictation with its id, and `versions` for one that was retried; rows past the retention setting are left out |
+| its table `history_audio`, `meetings\*.wav` | no | audio |
+| `meetings\*.json` | `meetings` | the files as stored: transcript, summary, questions, speaker names |
+| `models\` | no | large, and downloaded again |
+| `api_keys.json`; Credential Manager | no | keys |
+| `api.json` | no | this run's port |
+| `organization.json` | no | this PC's id at the organization |
+| `cloud_usage.json` | no | what this PC spent this month: an old count would lift the budget |
+| `cache\`, `server-plugins.json`, `team-dictionary.json` | no | fetched again |
+| `recent_apps.json` | no | this PC's apps; it fills again |
+| `debug\` | no | the debug log, for bug reports only |
+| `updates\` | no | installers |
+| `actions\` | no | plugins' scripts: a data file carries no programs |
+| `sounds\` | no | audio the person put there |
+| `scratchpad.txt`, `prefs.json.corrupt`, `*.tmp`, `restore*` | no | leftovers and files on their way |
+
+## Windows: reading rules
+
+1. Nothing changes unless the whole file is good. It is refused, with the
+   reason, when it isn't a `murmur-backup`, comes from another platform, has a
+   `version` or an `app_version` above the reader's own, is over 512 MiB, or
+   holds a section that can't be read: a wrong type, a note or meeting with an
+   invalid or repeated id, no section at all.
+2. Restore replaces, per section; an absent one leaves its store alone. In
+   `settings`, this PC's own values above stay. Recordings stay with the
+   dictations and meetings that are in both, and so do files in `notes\` and
+   `meetings\` that aren't Murmur's.
+3. **All or nothing.** The new stores are written to `restore.part`, which is
+   renamed to `restore` once all of it is on the disk. Murmur restarts, and
+   before it opens anything it moves each old store to `restore\old` and the
+   new one in its place. One that breaks off there goes on at the next start.
+   When a file can't be moved (another program holds it), all of them go back
+   and the page says that nothing was restored. If even that fails, Murmur says
+   so and doesn't start until it can finish.
+4. **Keys** stay with the server they were saved for (D228): the restored
+   Murmur server gets the token here only when it is the same server, and the
+   AI server the key here only when the key is for its address. Nothing else is
+   deleted. The page says which keys to type again.
+5. **Consents**: OpenRouter asks again (D178). The own AI server doesn't, as
+   its address is the consent (D121), unless a key for another one is saved.
+6. A plugin that runs a program arrives off when that program isn't a file on
+   this PC; one on a network share counts as missing. A plugin that waited for
+   a meeting's summary doesn't run after a restore.

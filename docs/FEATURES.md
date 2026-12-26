@@ -355,11 +355,13 @@ off until you add a key and agree, for each provider.
 *How:* Windows: *Settings → OpenRouter*. Android: *Settings → Engines → OpenRouter*.
 Details: [cloud-stt.md](cloud-stt.md).
 
-**Back up and restore** (Android). Notes, History, Dictionary, Insights
-and settings in one JSON file, for a new phone or a reinstall. Keys and
-models are not included.
-*How:* *Settings → Back up & restore → Export all data / Restore from a
-backup*. Format: [backup-format.md](backup-format.md).
+**Back up and restore** (Both). Notes, History, Dictionary, Insights,
+settings and, on Windows, meetings in one JSON file, for a new phone or PC or
+a reinstall. Keys, models and audio are not included. A phone's file is for
+phones, a PC's for PCs.
+*How:* Windows: *Settings → Data and privacy → Back up & restore*. Android:
+*Settings → Back up & restore → Export all data / Restore from a backup*.
+Format: [backup-format.md](backup-format.md).
 
 **Insights stay on the device** (Both). Words dictated, speaking speed,
 streaks, time saved and your top apps are counted on the device from word
