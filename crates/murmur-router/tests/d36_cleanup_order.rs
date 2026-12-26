@@ -4,7 +4,7 @@
 //! is the server (STT sessions and text-only `clean`); a fake OpenRouter
 //! cleaner is the cloud.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -104,6 +104,10 @@ struct Server {
     /// the next connection (`warm`, `clean`, a session) renews it.
     old_hello: Mutex<Option<bool>>,
     warms: AtomicUsize,
+    /// `warm` waits while this is set.
+    hold_warm: AtomicBool,
+    /// The next hello read lets a held `warm` finish before it returns.
+    late_hello: AtomicBool,
     commit_fails: Mutex<bool>,
     answer: Mutex<Answer>,
     starts: Mutex<Vec<CleanupLevel>>,
@@ -126,6 +130,8 @@ impl Server {
             hello_known: Mutex::new(true),
             old_hello: Mutex::new(None),
             warms: AtomicUsize::new(0),
+            hold_warm: AtomicBool::new(false),
+            late_hello: AtomicBool::new(false),
             commit_fails: Mutex::new(false),
             answer: Mutex::new(Answer::Text),
             starts: Mutex::new(Vec::new()),
@@ -199,12 +205,19 @@ impl Backend for Server {
     }
     fn warm(&self) -> Result<(), BackendError> {
         self.warms.fetch_add(1, Ordering::SeqCst);
+        while self.hold_warm.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         self.connected();
         Ok(())
     }
     fn server_hello(&self) -> Option<HelloOk> {
         let old = *self.old_hello.lock().unwrap();
         let llm = old.unwrap_or(*self.llm.lock().unwrap());
+        if self.late_hello.swap(false, Ordering::SeqCst) {
+            self.hold_warm.store(false, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(50));
+        }
         self.hello_known.lock().unwrap().then(|| HelloOk {
             llm,
             // The build with the AI model is the newer one.
@@ -923,6 +936,21 @@ fn a_dictation_after_the_ttl_asks_the_server_again() {
     clock.advance(31);
     assert!(has(&dictate(&k.router), SERVER_OUT));
     assert_eq!(settled_llm(&k.router), Some(true));
+}
+
+/// The re-probe ends between a caller's read of the old hello and its look
+/// at the state: that old "no" must not count as a new one.
+#[test]
+fn an_old_hello_read_during_the_recheck_is_not_believed() {
+    let (k, clock) = clocked(cfg(&[S, C]));
+    *k.server.llm.lock().unwrap() = false;
+    assert_eq!(k.router.cleanup_status().server_llm, Some(false));
+    upgraded(&k);
+    clock.advance(31);
+    k.server.hold_warm.store(true, Ordering::SeqCst);
+    assert_eq!(k.router.cleanup_status().server_llm, None);
+    k.server.late_hello.store(true, Ordering::SeqCst);
+    assert_ne!(k.router.cleanup_status().server_llm, Some(false));
 }
 
 #[test]
