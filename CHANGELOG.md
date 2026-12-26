@@ -47,6 +47,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows and Android: setup asks once, with the size of all the speech models it is about to download.
 - Windows and Android: if one of setup's speech models fails, the finished ones stay and Try again gets the rest.
 - Windows and Android: setup says when Automatic can't tell Hebrew from your other languages, because the server lacks the language-detection model.
+- Windows: setup says when there is no Hebrew speech model for an organization that uses Hebrew.
+- Android: setup says when only a Hebrew speech model is there and your other languages have none.
 - Windows: setup checks for enough free space before it downloads speech models.
 - murmur-server: `check-config` and the log warn when the organization setup runs Hebrew on the device but the library lacks a Hebrew speech model or the language-detection model.
 - Windows: setup's first screen offers "Use this PC only" and "Set up with my organization" as two equal choices. It also fits when Windows' text size is turned up.

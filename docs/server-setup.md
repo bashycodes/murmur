@@ -205,10 +205,11 @@ editor replaces it.
   itself.
   * Hebrew is on the device unless `hebrew_speech` (Android) or `speech`
     (Windows) says another engine. `languages = []` gets none.
-  * With several languages the library needs `whisper-tiny-lid` too. It comes in
-    the same step. Without it a PC takes everything for the main model's
-    language until the person picks one, and a phone follows its keyboard; the
-    apps say so at the end.
+  * With several languages the library needs `whisper-tiny-lid` too, with the
+    file `ggml-tiny-q5_1.bin`: a phone takes no other. It comes in the same
+    step. Without it a PC takes everything for the main model's language until
+    the person picks one, and a phone follows its keyboard; the apps say so at
+    the end.
   * `check-config` and the log warn when Hebrew is to run on the device and the
     library lacks the Hebrew model or `whisper-tiny-lid`. The other settings
     still work.

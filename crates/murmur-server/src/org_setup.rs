@@ -137,7 +137,7 @@ pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
     } else if lacks(ModelKind::Hebrew) {
         Some("Hebrew runs on the device, but this server's library has no Hebrew speech model (`kind = \"hebrew\"`, see `murmur-server library list`)")
     } else if s.languages.iter().flatten().count() > 1 && lacks(ModelKind::Lid) {
-        Some("the device can't tell Hebrew from the other languages: add `whisper-tiny-lid` to this server's library (`kind = \"lid\"`)")
+        Some("the device can't tell Hebrew from the other languages: add `whisper-tiny-lid` (`ggml-tiny-q5_1.bin`, `kind = \"lid\"`) to this server's library")
     } else {
         None
     }
