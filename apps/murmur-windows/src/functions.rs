@@ -425,6 +425,9 @@ pub struct Tile {
     pub engine: Option<Engine>,
     /// No choice saved yet: `engine` is what the old settings pick now.
     pub automatic: bool,
+    /// On OpenRouter without the yes to it, which a restore drops (D240): it
+    /// fails until it is picked again.
+    pub needs_ok: bool,
     pub options: Vec<EngineOption>,
 }
 
@@ -441,10 +444,17 @@ pub fn view(p: &Prefs, caps: BuildCaps, or_key: bool, read_aloud_now: Engine) ->
                 Function::ReadAloud => Some(read_aloud_now),
                 _ => legacy(p, caps, or_key, f),
             };
+            let engine = chosen.or(now);
+            let or = &p.developer.cloud.openrouter;
+            let ok = match is_speech(f) {
+                true => or.stt.consent_ok(),
+                false => or.cleanup.consent_ok(),
+            };
             Tile {
                 function: f,
                 title: function_name(f),
-                engine: chosen.or(now),
+                engine,
+                needs_ok: engine == Some(Engine::OpenRouter) && !ok,
                 automatic: p.developer.functions.get(f).is_none(),
                 options: ENGINES
                     .iter()
@@ -1042,5 +1052,24 @@ mod tests {
         assert!(cmd.options.iter().all(|o| o.engine != Engine::Server));
         assert_eq!(tiles[0].options[1].missing, Some("Not set up"));
         assert!(tiles[0].automatic);
+    }
+
+    /// D240: a restore brings the choice but not the yes; picking it asks.
+    #[test]
+    fn openrouter_without_its_yes_says_so_until_it_is_picked() {
+        let mut p = prefs(
+            serde_json::json!({ "functions": { "cleanup": "openrouter", "speech": "device" } }),
+            serde_json::json!({}),
+        );
+        let asks = |p: &Prefs| -> Vec<Function> {
+            let v = view(p, ALL, true, Engine::Device);
+            let v = v.into_iter().filter(|t| t.needs_ok);
+            v.map(|t| t.function).collect()
+        };
+        assert_eq!(asks(&p), [Function::Cleanup]);
+        let or = &mut p.developer.cloud.openrouter;
+        or.cleanup.consent_host = "openrouter.ai".into();
+        or.cleanup.consent_at_ms = 1;
+        assert!(asks(&p).is_empty());
     }
 }

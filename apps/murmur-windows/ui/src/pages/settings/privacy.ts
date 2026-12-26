@@ -1,16 +1,18 @@
 // Settings → Data and privacy (docs/design/app-design/SettingsPrivacy.dc.html):
 // what leaves this PC (one row per function on an engine off this PC, from
 // the Functions map, D177; changed on each function's page), history
-// retention, and the opt-in debug log (README "Debug log").
+// retention, back up & restore (D240), and the opt-in debug log (README
+// "Debug log").
 
 import { $, askDialog, el, setStatus, showSaved } from "../../lib/dom.js";
 import { leaveRows } from "../../lib/privacy-rows.js";
 import { fnCtx } from "../../features/functions.js";
+import { dateTime } from "../../lib/format.js";
 import { invoke, onEvent } from "../../lib/ipc.js";
 import { ICON, iconSvg } from "../../lib/icons.js";
 import { group, heading, row, toggle } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
-import type { Page } from "../../lib/router.js";
+import { router, type Page } from "../../lib/router.js";
 import { views } from "../../lib/views.js";
 import { reloadHistory } from "../home.js";
 
@@ -19,6 +21,15 @@ interface DebugLogView {
   count: number | null;
   path: string;
   stats: { written: number; dropped: number; write_errors: number };
+}
+
+/** `backup_open`: what the picked file holds. */
+interface BackupFile {
+  created: string;
+  app_version: string;
+  holds: string[];
+  /** How many dictations stay out, if any do. */
+  too_old: string | null;
 }
 
 /** A "What leaves this PC" row: icon tile, title + desc, On/Unencrypted, Edit →. */
@@ -78,6 +89,20 @@ ${group(
     ),
 )}
 ${group(
+  "Back up & restore",
+  row(
+    "Back up to a file",
+    "Not encrypted. No keys, models, audio or plugin scripts.",
+    `<button type="button" id="bk_save" class="fl-btn fl-btn-secondary">Back up…</button>`,
+  ) +
+    row(
+      "Restore from a file",
+      "Replaces this PC's settings and data.",
+      `<button type="button" id="bk_open" class="fl-btn fl-btn-secondary">Restore…</button>`,
+    ),
+)}
+<p class="lw-status-line"><span id="bk_status" role="status"></span></p>
+${group(
   "Troubleshooting",
   row(
     "Debug log",
@@ -100,6 +125,24 @@ ${group(
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="hist_clear_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="hist_clear_ok">Delete all</button>
+  </div>
+</dialog>
+
+<dialog id="bk_ask" class="fl-dialog" aria-labelledby="bk_ask_title">
+  <h3 id="bk_ask_title">Replace this PC's data?</h3>
+  <p id="bk_ask_body"></p>
+  <p>This can't be undone. Murmur restarts.</p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="bk_ask_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-destructive" id="bk_ask_ok">Replace</button>
+  </div>
+</dialog>
+
+<dialog id="bk_no" class="fl-dialog" aria-labelledby="bk_no_title">
+  <h3 id="bk_no_title">Nothing was restored</h3>
+  <p id="bk_no_why"></p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-primary" id="bk_no_ok">OK</button>
   </div>
 </dialog>
 
@@ -166,6 +209,56 @@ async function clearHistory(): Promise<void> {
   await reloadHistory();
 }
 
+// ------------------------------------------------------ back up & restore
+
+/** `f` with both buttons off: a large backup takes seconds. */
+async function backupBusy(f: () => Promise<void>): Promise<void> {
+  const buttons = [$<HTMLButtonElement>("bk_save"), $<HTMLButtonElement>("bk_open")];
+  for (const b of buttons) b.disabled = true;
+  setStatus("bk_status", "", true);
+  try {
+    await f();
+  } finally {
+    for (const b of buttons) b.disabled = false;
+  }
+}
+
+async function backUp(): Promise<void> {
+  try {
+    setStatus("bk_status", (await invoke<string | null>("backup_save")) ?? "", true);
+  } catch (e) {
+    setStatus("bk_status", String(e), false);
+  }
+}
+
+async function restore(): Promise<void> {
+  try {
+    const f = await invoke<BackupFile | null>("backup_open");
+    if (!f) return;
+    const yes = await askDialog("bk_ask", "bk_ask_ok", "bk_ask_cancel", () => {
+      const made = Date.parse(f.created);
+      const day = Number.isNaN(made) ? "" : ` on ${dateTime(made)}`;
+      $<HTMLElement>("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.${f.too_old ? ` ${f.too_old}` : ""}`;
+    });
+    if (!yes) return void (await invoke("backup_cancel"));
+    setStatus("bk_status", "Restoring…", true);
+    await invoke("backup_restore");
+  } catch (e) {
+    setStatus("bk_status", "", true);
+    await askDialog("bk_no", "bk_no_ok", "bk_no_ok", () => ($<HTMLElement>("bk_no_why").textContent = String(e)));
+  }
+}
+
+/** Murmur restarted for a restore: say here how it went. */
+export async function showRestored(): Promise<boolean> {
+  const o = await invoke<{ ok: boolean; text: string } | null>("backup_outcome");
+  if (!o) return false;
+  router.go("settings-privacy");
+  setStatus("bk_status", o.text, o.ok);
+  $<HTMLElement>("bk_status").scrollIntoView({ block: "center" });
+  return true;
+}
+
 // ------------------------------------------------------------- debug log
 
 function showDebugLog(v: DebugLogView): void {
@@ -230,6 +323,8 @@ export const settingsPrivacyPage: Page = {
     $<HTMLSelectElement>("retention").addEventListener("change", () => void saveRetention());
     $<HTMLButtonElement>("hist_clear").addEventListener("click", () => void clearHistory());
     $<HTMLSelectElement>("retry_audio_keep").addEventListener("change", () => void saveRetryKeep());
+    $<HTMLButtonElement>("bk_save").addEventListener("click", () => void backupBusy(backUp));
+    $<HTMLButtonElement>("bk_open").addEventListener("click", () => void backupBusy(restore));
     $<HTMLInputElement>("dev_debug_log").addEventListener("change", () => void debugLogToggled());
     $<HTMLButtonElement>("dev_debug_open").addEventListener("click", () =>
       void debugCall("debug_log_open_folder", {}, "Opened the log folder"),

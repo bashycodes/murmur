@@ -433,7 +433,7 @@ fn a_download_cut_off_by_the_server_goes_on_at_the_next_click() {
 
 #[test]
 fn a_click_waits_for_the_dictation_and_the_meeting() {
-    for busy in [Busy::Dictation, Busy::Meeting] {
+    for busy in [Busy::Dictation, Busy::Meeting, Busy::Backup] {
         let w = world();
         w.release("2.1.0", &installer());
         w.updates.check();

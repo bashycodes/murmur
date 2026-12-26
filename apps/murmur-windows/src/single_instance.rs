@@ -96,9 +96,12 @@ pub fn start<O: Os>(os: &O, id: &str) -> Startup<O::Lock, O::Signal> {
 pub mod win {
     use super::{Claim, Os, Startup};
     use windows::core::HSTRING;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0,
+    };
     use windows::Win32::System::Threading::{
-        CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject, INFINITE,
+        CreateEventW, CreateMutexW, OpenProcess, SetEvent, WaitForSingleObject, INFINITE,
+        PROCESS_SYNCHRONIZE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
@@ -152,9 +155,33 @@ pub mod win {
         signal: Option<Handle>,
     }
 
+    /// The process a restart must wait for, by id.
+    const AFTER: &str = "MURMUR_AFTER";
+    /// It only has to stop its threads.
+    const AFTER_MS: u32 = 30_000;
+
+    /// The next process started here is this app again (`AppHandle::restart`):
+    /// it waits until this one is gone, so it is no second instance and nothing
+    /// writes to the data folder any more.
+    pub fn next_waits_for_us() {
+        std::env::set_var(AFTER, std::process::id().to_string());
+    }
+
+    fn wait_for_the_last() {
+        let pid = std::env::var(AFTER).ok().and_then(|p| p.parse().ok());
+        std::env::remove_var(AFTER);
+        let Some(pid) = pid else { return };
+        // Gone already: there is nothing to open.
+        if let Ok(p) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+            unsafe { WaitForSingleObject(p, AFTER_MS) };
+            let _ = unsafe { CloseHandle(p) };
+        }
+    }
+
     /// Claim the guard; a second instance signals the first and exits here,
     /// before anything (hook, tray, engines) starts.
     pub fn claim_or_exit() -> Primary {
+        wait_for_the_last();
         match super::start(&Win32, super::APP_ID) {
             // `Handle` never closes itself, so dropping the lock keeps the
             // mutex held until the process exits.
