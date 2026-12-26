@@ -32,28 +32,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_MODEL_FILE: &str = "ggml-base.bin";
-/// D12: Parakeet-TDT-0.6B-v2 int8 (sherpa-onnx), a model *directory*.
-/// English only; faster and more accurate than whisper on this CPU tier.
-pub const DEFAULT_PARAKEET_DIR: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8";
-/// The Hebrew models' folders (docs/findings/2026-10-30-hebrew-model-pins.md),
-/// the names `fetch-models.sh` and the murmur-core tests use too.
-pub const ZIPFORMER_HE_DIR: &str = "zipformer2-66m-streaming-he-int8";
-pub const PARAKEET_HE_DIR: &str = "parakeet-tdt-0.6b-v3-he-int8";
-/// ivrit-ai whisper-large-v3-turbo q5_0 (`prefs.hebrew_model = ivrit_turbo`):
-/// the Hebrew model for a PC with a GPU, a file in the models folder.
-pub const IVRIT_TURBO_FILE: &str = "ggml-ivrit-large-v3-turbo-q5_0.bin";
+pub use murmur_core::catalogue::{
+    DEFAULT_LLM_FILE, DEFAULT_MODEL_FILE, DEFAULT_PARAKEET_DIR, IVRIT_TURBO_FILE, LEGACY_LLM_FILE,
+    PARAKEET_HE_DIR, ZIPFORMER_HE_DIR,
+};
 /// Language-ID model for auto-detect (H6/D34): multilingual whisper tiny,
 /// in the models folder; it comes with the Hebrew downloads.
 pub const LID_FILE: &str = "ggml-tiny-q5_1.bin";
 /// The `languages` key of the Hebrew route (D33).
 pub const HEBREW: &str = "he";
-/// D11: the cleanup model loaded when none is set. Qwen2.5 1.5B: 74 % vs 43 %
-/// for the 0.5B on the 88-suite, p50 about 1 s on a laptop CPU.
-pub const DEFAULT_LLM_FILE: &str = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
-/// The default before that. A PC that has only this file in the models
-/// folder keeps loading it: nothing is migrated or deleted.
-pub const LEGACY_LLM_FILE: &str = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
 /// How long a dictation started during model load waits for it. Short:
 /// `start_session` runs on the controller loop, which must stay responsive.
 pub const LOAD_WAIT: Duration = Duration::from_secs(3);

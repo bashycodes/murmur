@@ -43,7 +43,7 @@ class ModelImportUiTest {
     @Test fun speechScreenShowsStatusImportRecommendationsAndEmptyImported() {
         val a = launch()
         val t = texts(a)
-        for (want in listOf("STATUS", "Active model", "None imported", "Engine", "whisper.cpp (ggml)", "Import model file…", "RECOMMENDED", "IMPORTED", "None imported yet")) assertTrue(want, want in t)
+        for (want in listOf("STATUS", "Active model", "None yet", "Engine", "whisper.cpp (ggml)", "Import model file…", "RECOMMENDED", "IMPORTED")) assertTrue(want, want in t)
         for (m in ModelPages.recommended(ModelPages.Screen.WHISPER)) {
             assertTrue(m.file in t); assertTrue("link shown as text", m.url in t)
         }
@@ -100,7 +100,7 @@ class ModelImportUiTest {
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertFalse(f.exists())
         assertNull(app.settings.modelPath)
-        assertTrue("None imported yet" in texts(a))
+        assertTrue("None yet" in texts(a))
     }
 
     @Test fun rejectionIsShownInlineUnderImport() {

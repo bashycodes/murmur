@@ -32,7 +32,7 @@ use crate::action_script;
 pub const CHILD_ARG: &str = "--speaker-labels";
 const MAGIC: &str = "murmur speaker labels 1";
 /// The only file the child opens as a model.
-pub const MODEL_FILE: &str = "Nemotron-3-Diarization.q8_0.gguf";
+pub use murmur_core::catalogue::SPEAKERS_FILE as MODEL_FILE;
 /// The runtime's folder, next to the program (`tools/ci/nemo-speech.sh`).
 const RUNTIME_DIR: &str = "nemo-speech";
 

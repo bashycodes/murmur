@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import dev.murmur.MurmurApp
@@ -114,8 +113,6 @@ internal class AppUpdates(
     private fun apk(o: Offer) = File(dir, "${o.file.sha256}.apk")
     private fun part(o: Offer) = File(dir, "${o.file.sha256}.part")
     private fun allowed() = app.packageManager.canRequestPackageInstalls()
-    /** Mobile data or a limited Wi-Fi. With no network at all Android says "metered" as well. */
-    private fun metered() = app.getSystemService(ConnectivityManager::class.java).run { activeNetwork != null && isActiveNetworkMetered }
 
     // ---- looking ----
 
@@ -223,7 +220,7 @@ internal class AppUpdates(
         if (view.running) return
         if (!allowed()) return s.askToInstall()
         val left = o.file.size - maxOf(apk(o).length(), part(o).length())
-        if (left > 0 && metered()) s.askMobileData(left) { if (offer == o && !view.running) download(o, meteredToo = true) }
+        if (left > 0 && metered(app)) s.askMobileData(left) { if (offer == o && !view.running) download(o, meteredToo = true) }
         else download(o, meteredToo = false)
     }
 
@@ -245,7 +242,7 @@ internal class AppUpdates(
         view = View.Downloading(o, 0)
         val listener = object : ServerLibraryNative.Listener {
             override fun onProgress(bytesOnDisk: Long) {
-                if (!meteredToo && bytesOnDisk < o.file.size && metered()) ask = true
+                if (!meteredToo && bytesOnDisk < o.file.size && metered(app)) ask = true
                 main.post { if (view is View.Downloading && !back.get()) view = View.Downloading(o, bytesOnDisk * 100 / o.file.size.coerceAtLeast(1)) }
             }
             override fun isCancelled() = back.get() || ask
@@ -265,7 +262,7 @@ internal class AppUpdates(
                     back.get() -> view = View.Available(o)
                     bad == null -> install(o)
                     // What is here stays; a yes goes on with it.
-                    ask || kind == "network" && !meteredToo && metered() -> { view = View.Available(o); update() }
+                    ask || kind == "network" && !meteredToo && metered(app) -> { view = View.Available(o); update() }
                     else -> { view = View.Failed(o, bad); if (other != null && other != o) found(other) }
                 }
             }

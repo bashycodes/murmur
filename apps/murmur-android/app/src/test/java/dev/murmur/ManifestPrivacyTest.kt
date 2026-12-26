@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * Unit-suite twin of the manifest gate (D17 §1.4, D123): the app declares INTERNET and
- * ACCESS_NETWORK_STATE (is this mobile data, D233) and no other network permission; the main manifest actively strips the rest in case a dependency adds them.
+ * ACCESS_NETWORK_STATE (is this mobile data, D233, D238) and no other network permission; the main manifest actively strips the rest in case a dependency adds them.
  * Gradle runs unit tests with the module dir as working directory.
  */
 class ManifestPrivacyTest {
@@ -49,6 +49,14 @@ class ManifestPrivacyTest {
         for (domain in listOf("root", "file", "database", "sharedpref")) {
             assertEquals("$domain excluded in both sections", 2, Regex("""<exclude\s+domain="$domain"\s+path="\."""").findAll(xml).count())
         }
+    }
+
+    /** D238: without a server the app also connects to huggingface.co, for the files on this list and nothing else. */
+    @Test fun theModelListNamesNoOtherHost() {
+        val list = File(System.getProperty("murmur.catalogue")!!).readText().substringBefore("#[cfg(test)]")
+        val hosts = Regex("""https?://([^/"\s`<]+)""").findAll(list).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("huggingface.co"), hosts)
+        assertTrue(list.contains("""pub const HUGGING_FACE: &str = "huggingface.co";"""))
     }
 
     @Test fun mainManifestAddsTheAllowedAndStripsTheRest() {

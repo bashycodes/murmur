@@ -85,6 +85,10 @@ fn jvm_lists_and_downloads() {
     assert_eq!(c["error"], "cancelled", "{c}");
     assert!(!d.path().join("ggml-custom.bin.2").exists());
     assert!(!d.path().join("ggml-custom.bin.part.2").exists());
+    let own: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(own["models"][0]["id"], "parakeet-tdt-0.6b-v2-int8", "{own}");
+    let r: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(r["error"], "bad_config", "{r}");
 }
 
 #[test]

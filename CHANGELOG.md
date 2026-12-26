@@ -20,6 +20,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
 - Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
+- Android: without a Murmur server, download a speech model on the phone (Settings › Engines › This phone › Choose a model): English, Hebrew and many languages, each with its size, one of them recommended. It asks first on mobile data, goes on after a break, and the model is in use once it is checked.
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
 - murmur-server: sign-in with an AI key (`ai_sign_in` / `MURMUR_AI_SIGN_IN`, off by default): the server checks a person's own AI key with your AI server once and gives their device its own Murmur key. The Windows and Android apps use it.
@@ -58,6 +59,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - AI on OpenRouter or your own AI server: an answer cut off by the time limit is no longer taken for a complete one, or reported as unreadable.
 - Windows: a meeting summary on your Murmur server that takes longer than a minute no longer fails with a lost connection.
 - murmur-server: revoking a key now also closes the connections it has open, within a few seconds and without a restart. A dictation that is running still gets its text; a model download stops.
+- Android: a speech model whose download or import ends while you dictate no longer breaks that dictation; the next one uses it.
 - Windows and Android: a dictation the Murmur server cuts off now says why, such as a refused key, instead of a lost connection.
 - murmur-server: when the key list can't be saved (a full or read-only disk), a failed add or revoke no longer takes effect until the next restart.
 - murmur-server: a slow disk no longer holds up running dictations while the server saves its keys or usage counts and new connections come in.

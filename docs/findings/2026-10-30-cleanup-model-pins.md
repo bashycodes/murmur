@@ -22,4 +22,4 @@ The 0.5B file is saved under the name the app already looks for when no
 cleanup model is set (`DEFAULT_LLM_FILE`, D11), so a download fixes a
 "model file not found" status in place. More GGUFs (a benchmark task will
 recommend them) are one `CatalogEntry` each in
-`apps/murmur-windows/src/model_download.rs` plus a row here.
+`crates/murmur-core/src/catalogue.rs` plus a row here.

@@ -5,8 +5,7 @@
 
 LIST is docs/air-gapped-models.txt (server library layout: one line per
 file, `folder kind engine file bytes sha256 url title`). CATALOG_RS is
-apps/murmur-windows/src/model_download.rs, the apps' catalogue with the pins
-(Android pins the same; murmur_protocol's test keeps them in step). Both are
+crates/murmur-core/src/catalogue.rs, the apps' catalogue with the pins. Both are
 read from the bundle's source commit.
 
 Prints one tab-separated line per file:

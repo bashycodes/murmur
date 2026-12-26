@@ -850,7 +850,10 @@ class EngineHolder(
     fun llmDir() = File(app.filesDir, "llm").apply { mkdirs() }
     fun modelDirs() = ModelDirs(modelsDir(), parakeetDir(), hebrewDir(), llmDir())
 
-    /** Points [slot] at the installed model [target], and loads it if the next dictation would. */
+    /**
+     * Points [slot] at the installed model [target], and loads it if the next dictation would: after a
+     * running one, which would lose its engine (a download ends whenever it does; D68).
+     */
     fun use(slot: Slot, target: File) {
         val path = target.absolutePath
         when (slot) {
@@ -868,7 +871,18 @@ class EngineHolder(
                 if (!HebrewModels.isHebrew(app.loadLanguage()) && lidPath() == null) return
             }
         }
-        reload()
+        if (!app.dictationBusy.value) return reload()
+        scope.launch {
+            app.dictationBusy.first { !it }
+            reload()
+        }
+    }
+
+    /** [use] for a model that was downloaded to dictate with: whisper is then the engine too, as Parakeet always is. */
+    fun dictateWith(slot: Slot, target: File) {
+        val s = app.settings.load()
+        if (slot == Slot.STT_WHISPER && s.asrEngine != AsrEngine.WHISPER) app.settings.save(s.copy(asrEngine = AsrEngine.WHISPER))
+        use(slot, target)
     }
 
     /**

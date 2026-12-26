@@ -349,6 +349,11 @@ internet works.
 *How:* [air-gapped.md](air-gapped.md). Windows: *Settings → Murmur server →
 Models on your server*.
 
+**A speech model without a server** (Both). The app downloads one from
+Hugging Face when you tap Download, and checks it before it is used.
+*How:* Android: *Settings → Engines → This phone → Choose a model* (while no
+Murmur server is set). Windows: *Settings → Speech to text*.
+
 **Cloud only if you ask** (Both). Cloud speech-to-text and cleanup
 (OpenRouter, or your own OpenAI-compatible server such as LiteLLM) are
 off until you add a key and agree, for each provider.

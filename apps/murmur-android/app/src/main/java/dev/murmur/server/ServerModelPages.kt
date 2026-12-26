@@ -3,7 +3,7 @@ package dev.murmur.server
 import dev.murmur.core.Lockout
 import dev.murmur.data.ModelPages
 
-/** D41: the words of the "From the Murmur server" block (JVM-tested; the views are [ServerModelsUi]). */
+/** D41: the words of the "From the Murmur server" block, and D238 of the app's own list (JVM-tested; the views are [ServerModelsUi]). */
 object ServerModelPages {
     fun mb(bytes: Long): String = ModelPages.size(bytes)
 
@@ -23,7 +23,7 @@ object ServerModelPages {
     fun action(plan: Plan?, inUse: Boolean): String? = when {
         plan == null -> null
         plan.installed -> if (inUse) null else "Use"
-        plan.bytesOnDisk > 0 -> "Resume"
+        plan.started -> "Resume"
         else -> "Download"
     }
 
@@ -60,6 +60,14 @@ object ServerModelPages {
         resumable -> "Download stopped: ${f.message}; tap Resume to continue."
         else -> "Download failed: ${f.message}"
     }
+
+    /** The same for the app's own list (D238). */
+    fun ownFailed(f: LibraryFailure, resumable: Boolean): String =
+        if (f.kind == "mismatch") "The downloaded file was wrong, so it was deleted. Try again." else failed(f, resumable)
+
+    /** The own list's button names what it brings: "Download 661 MB". */
+    fun ownAction(plan: Plan, inUse: Boolean): String? =
+        action(plan, inUse)?.let { if (plan.installed) it else "$it ${mb(plan.bytes - plan.bytesOnDisk)}" }
 
     fun listFailed(f: LibraryFailure): String = when (f.kind) {
         "not_configured" -> "Set up the Murmur server first (Settings → Engines → Murmur server)."

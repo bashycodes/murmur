@@ -130,7 +130,7 @@ internal class FunctionsPage(
                 navRow(R.drawable.ic_set_language, "Hebrew model", SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label)) { activity.startActivity(ModelImportActivity.hebrewIntent(activity)) }
             }
             Fn.CLEANUP -> when (e) {
-                Engine.DEVICE -> navRow(R.drawable.ic_set_sparkle, "AI model", SettingsSummary.shortModel(file(app.settings.llmModelPath)) ?: "None imported") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
+                Engine.DEVICE -> navRow(R.drawable.ic_set_sparkle, "AI model", SettingsSummary.shortModel(file(app.settings.llmModelPath)) ?: "None yet") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
                 Engine.OPENROUTER -> navRow(R.drawable.ic_set_sparkle, "Model", CloudCatalog.modelSummary(d.cloud.cleanup.model)) { ModelPickerActivity.open(activity, CloudCatalog.Use.CLEANUP) }
                 Engine.OWN_AI -> navRow(R.drawable.ic_set_sparkle, "Model", d.cloud.customCleanup.model.ifEmpty { "Not set" }) { EnginesActivity.open(activity, Engine.OWN_AI) }
                 else -> Unit
