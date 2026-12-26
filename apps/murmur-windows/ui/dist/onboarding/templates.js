@@ -119,7 +119,7 @@ const orgConfirm = `
 <dialog id="ob_org_dlg" class="fl-dialog" aria-labelledby="ob_org_dlg_title">
   <h3 id="ob_org_dlg_title">Use your organization's settings?</h3>
   <p>This replaces the server, engines, languages, AI settings, summary prompt and speech model.</p>
-  <p id="ob_org_dlg_keys">Your Murmur key too, and your AI server key if the new one is for it; this server's admin key stays.</p>
+  <p id="ob_org_dlg_keys">Also your Murmur key, and the AI server key if the new key is for it. Admin keys stay.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="ob_org_dlg_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="ob_org_dlg_ok">Replace</button>

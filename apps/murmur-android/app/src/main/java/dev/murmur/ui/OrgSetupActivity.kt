@@ -235,7 +235,7 @@ class OrgSetupActivity : Activity() {
 
     private fun connect() {
         if ((org.replaces || reset) && !agreed) {
-            val keys = if (key.text.isBlank()) "" else "\n\nYour Murmur key too, and your AI server key if the new one is for it; this server's admin key stays."
+            val keys = if (key.text.isBlank()) "" else "\n\nAlso your Murmur key, and the AI server key if the new key is for it. Admin keys stay."
             ui.confirm(
                 "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
                 onYes = { agreed = true; connect() }, onNo = { if (reset && key.text.isBlank()) finish() },
