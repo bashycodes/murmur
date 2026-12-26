@@ -125,7 +125,9 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
         ..dev
     };
     let mut to = crate::router_adapter::server_config(&to, "")?;
-    let c = org_connect::connect_form(f, &mut to, &saved, &saved_ai, &client_name())?;
+    let ai_key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
+    let me = client_name();
+    let c = org_connect::connect_form(f, &mut to, &saved, &saved_ai, ai_key_saved, &me)?;
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.

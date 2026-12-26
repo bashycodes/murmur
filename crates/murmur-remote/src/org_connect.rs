@@ -104,13 +104,14 @@ fn same_server(to: &ServerConfig, saved: &ServerConfig) -> bool {
 /// Step 1 (D222): connect to `to`, the typed address as the app read it. The
 /// key and the certificate pin of the `saved` server count only when `to` is
 /// that server; `to` leaves with the pin to save. `saved_ai` is the address of
-/// the app's AI server now: it isn't asked about again. `client` as in
-/// [`AdminClient::new`].
+/// the app's AI server now: it isn't asked about again. `ai_key_saved`: the app
+/// has a key for an AI server. `client` as in [`AdminClient::new`].
 pub fn connect_form(
     f: &ConnectForm,
     to: &mut ServerConfig,
     saved: &ServerConfig,
     saved_ai: &str,
+    ai_key_saved: bool,
     client: &str,
 ) -> Result<Connected, Failure> {
     to.token.clear();
@@ -126,16 +127,16 @@ pub fn connect_form(
     }
     let plain_ok = !f.plain_ok.is_empty() && f.plain_ok == f.address;
     let ai_ok = [f.ai_plain_ok.as_str(), saved_ai];
-    Ok(connect(to, client, typed, plain_ok, &ai_ok)?)
+    Ok(connect(to, client, typed, ai_key_saved, plain_ok, &ai_ok)?)
 }
 
 /// A connected device. No `Debug`: it holds keys.
 pub struct Connected {
     /// The Murmur key to save.
     pub token: String,
-    /// The typed key, when the server says that it is one for
-    /// [`Self::ai_server`] too (D236). With nothing typed the app's keys stay
-    /// as they are.
+    /// The key to save for [`Self::ai_server`]: the one that connected, when the
+    /// server says that it is for that one too (D236). Only a typed key takes
+    /// the place of one the app has.
     pub ai_key: Option<String>,
     /// The organization's AI server, when the server names one, as apps save
     /// the address (`custom_server_address`); the error is a line that says
@@ -169,17 +170,19 @@ pub fn ai_note(why: &str) -> String {
 /// Check the `typed` key on `cfg`'s server, or without one the key saved in
 /// `cfg.token`. A saved admin key stays the device's key, unless the typed one
 /// is an admin key too: nothing else on the device can manage the server's
-/// keys. `plain_ok`: the person said yes to this public address unencrypted.
-/// `ai_ok`: the AI servers that need no such yes any more.
+/// keys. `ai_key_saved`: the app has a key for an AI server, which only a typed
+/// one may replace. `plain_ok`: the person said yes to this public address
+/// unencrypted. `ai_ok`: the AI servers that need no such yes any more.
 pub fn connect(
     cfg: &ServerConfig,
     client: &str,
     typed: Option<&str>,
+    ai_key_saved: bool,
     plain_ok: bool,
     ai_ok: &[&str],
 ) -> Result<Connected, AdminError> {
     let public = |ip| !classify_ip(ip).plaintext_ok();
-    connect_with(cfg, client, typed, plain_ok, ai_ok, public)
+    connect_with(cfg, client, typed, ai_key_saved, plain_ok, ai_ok, public)
 }
 
 /// [`connect`]; `public` judges the AI server's addresses.
@@ -187,6 +190,7 @@ fn connect_with(
     cfg: &ServerConfig,
     client: &str,
     typed: Option<&str>,
+    ai_key_saved: bool,
     plain_ok: bool,
     ai_ok: &[&str],
     public: impl Fn(IpAddr) -> bool,
@@ -233,7 +237,7 @@ fn connect_with(
     let stays = admin_here && !me.admin;
     Ok(Connected {
         token: if stays { &cfg.token } else { key }.into(),
-        ai_key: typed.filter(|_| me.ai_key).map(String::from),
+        ai_key: (me.ai_key && (typed.is_some() || !ai_key_saved)).then(|| key.into()),
         ai_server,
     })
 }
@@ -521,7 +525,7 @@ mod tests {
                 token: saved.into(),
                 ..Default::default()
             };
-            connect_with(&cfg, "test", key, false, ai_ok, |_| true)
+            connect_with(&cfg, "test", key, false, false, ai_ok, |_| true)
         };
         let asks = |r: Result<Connected, AdminError>| {
             let e = r.err().expect("asks");
@@ -534,6 +538,7 @@ mod tests {
         asks(go("", Some(ADMIN), &["", ""]));
         asks(go("", Some(KEY), &["", ""]));
         asks(go(ADMIN, None, &["", ""]));
+        asks(go(KEY, None, &["", ""]));
 
         // The yes to another address is none for this one.
         let port = ai.rsplit_once(':').unwrap().1;

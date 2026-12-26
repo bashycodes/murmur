@@ -222,7 +222,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         val c = ask(
             "connect",
             "form" to JSONObject().put("address", form.address).put("key", form.key).put("fingerprint", form.fingerprint).put("plain_ok", form.plainOk).put("ai_plain_ok", form.aiPlainOk),
-            "to" to server(to), "saved" to server(saved), "saved_ai" to saved.cloud.customCleanup.baseUrl,
+            "to" to server(to), "saved" to server(saved), "saved_ai" to saved.cloud.customCleanup.baseUrl, "ai_key_saved" to app.cloudKeys.has(LiteLLM.ID),
         )
         val url = if (c.isNull("ai_url")) null else c.getString("ai_url")
         val aiKey = if (c.isNull("ai_key")) null else c.getString("ai_key")
@@ -253,7 +253,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     /**
-     * The AI server at [url] with the typed [key], which is for it too. Both keys are sealed before anything is stored:
+     * The AI server at [url] with the Murmur [key], which is for it too. Both keys are sealed before anything is stored:
      * when the phone can't seal one, the old servers and their keys stay as they were (D228).
      */
     private fun saveWithKey(d: DevSettings, url: String, key: String) {
@@ -262,7 +262,7 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
         storeKey()
     }
 
-    /** The typed key isn't for the AI server at [url]: a saved one stays with the host it was typed for (D121). */
+    /** No new key for the AI server at [url]: a saved one stays with the host it was typed for (D121). */
     private fun movedAi(d: DevSettings, url: String): DevSettings {
         val custom = CustomCleanupSettings.fromJson(ask("move_ai", "custom" to d.cloud.customCleanup.toJson(), "url" to url))
         return CloudPage.implyOwnServerConsent(CloudPage.withCustom(d) { custom }, app.cloudKeys.has(LiteLLM.ID), System.currentTimeMillis())

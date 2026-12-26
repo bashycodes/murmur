@@ -219,7 +219,7 @@ fn org_connect_says_what_the_key_is_for() {
     let ask = |key: &str| {
         json(&org_api::call(
             &serde_json::json!({
-                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": "",
+                "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": "", "ai_key_saved": false,
                 "form": {"address": "x", "key": key},
             })
             .to_string(),
@@ -291,7 +291,7 @@ fn org_calls_set_a_phone_up() {
     let cfg = |token: &str| json(&s.cfg(token));
     let connect = |key: &str, saved: &str| {
         call(j!({
-            "do": "connect", "to": cfg(""), "saved": cfg(saved), "saved_ai": "",
+            "do": "connect", "to": cfg(""), "saved": cfg(saved), "saved_ai": "", "ai_key_saved": false,
             "form": {"address": "x", "key": key},
         }))
     };
@@ -390,7 +390,7 @@ fn org_connect_asks_about_an_unencrypted_ai_server() {
     let s = InProcessServer::start_with(|c| c.ai_url = Some(ai.into()));
     let connect = |yes: &str, saved_ai: &str| {
         let r = j!({
-            "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": saved_ai,
+            "do": "connect", "to": json(&s.cfg("")), "saved": json(&s.cfg("")), "saved_ai": saved_ai, "ai_key_saved": false,
             "form": {"address": "x", "key": TOKEN, "ai_plain_ok": yes},
         });
         json(&org_api::call(&r.to_string()))

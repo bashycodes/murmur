@@ -16,8 +16,9 @@ const BOTH: &str = "sk-LEAKCHECK-both-7a31";
 /// Imported as a Murmur key only.
 const PLAIN: &str = "sk-LEAKCHECK-plain-7a31";
 
+/// A typed key, on a device that has a key for an AI server.
 fn go(cfg: &ServerConfig, key: &str) -> Result<Connected, AdminError> {
-    connect(cfg, "contract-tests", Some(key), false, &[])
+    connect(cfg, "contract-tests", Some(key), true, false, &[])
 }
 
 fn code_of(r: Result<Connected, AdminError>) -> String {
@@ -51,11 +52,15 @@ fn the_server_says_whether_the_key_is_for_its_ai_server_too() {
         let c = go(&cfg, key).ok().unwrap();
         assert!(c.token == key && c.ai_key.as_deref() == ai_key);
         assert_eq!(c.ai_server, Some(Ok(ai.url("/v1"))), "as apps save it");
-        // Nothing typed: no key for the AI server is replaced.
+        // Nothing typed: the saved key is used the same way, but takes no
+        // other key's place.
         let saved = server_config(s.addr(), key);
-        let c = connect(&saved, "contract-tests", None, false, &[]);
-        let c = c.ok().unwrap();
-        assert!(c.token == key && c.ai_key.is_none() && c.ai_server.is_some());
+        for (ai_key_saved, ai_key) in [(false, ai_key), (true, None)] {
+            let c = connect(&saved, "contract-tests", None, ai_key_saved, false, &[]);
+            let c = c.ok().unwrap();
+            assert!(c.token == key && c.ai_key.as_deref() == ai_key);
+            assert!(c.ai_server.is_some());
+        }
     }
     for (bad, why) in [
         ("sk-LEAKCHECK-somebody-elses", code::UNAUTHORIZED),
@@ -159,7 +164,16 @@ fn a_public_address_without_tls_asks_first() {
         ..Default::default()
     };
     assert_eq!(code_of(go(&public, BOTH)), PLAINTEXT);
-    let saved = |plain_ok| code_of(connect(&public, "contract-tests", None, plain_ok, &[]));
+    let saved = |plain_ok| {
+        code_of(connect(
+            &public,
+            "contract-tests",
+            None,
+            false,
+            plain_ok,
+            &[],
+        ))
+    };
     assert_eq!(saved(false), PLAINTEXT);
     // After a yes it is tried; TEST-NET-3 goes nowhere.
     assert_eq!(saved(true), code::CONNECT_FAILED);
@@ -190,8 +204,9 @@ fn two_public_addresses_are_two_questions() {
         host: "0.0.0.0".into(),
         ..server_config(s.addr(), "")
     };
-    let go =
-        |plain_ok, ai_ok: &[&str]| connect(&cfg, "contract-tests", Some(TOKEN), plain_ok, ai_ok);
+    let go = |plain_ok, ai_ok: &[&str]| {
+        connect(&cfg, "contract-tests", Some(TOKEN), false, plain_ok, ai_ok)
+    };
     let ai = "http://203.0.113.5:4000/v1";
     // The yes to one is none to the other.
     assert_eq!(code_of(go(false, &[ai])), PLAINTEXT);

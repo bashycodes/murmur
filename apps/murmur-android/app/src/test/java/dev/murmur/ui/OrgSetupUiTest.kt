@@ -110,7 +110,8 @@ class OrgSetupUiTest {
                 }
                 "forget" -> { applied = null; pending = false; JSONObject() }
                 "connect" -> JSONObject().put("token", TOKEN).put("tls_pin_sha256", JSONObject.NULL)
-                    .put("ai_key", r.getJSONObject("form").getString("key").takeIf { it.startsWith("sk-") } ?: JSONObject.NULL)
+                    .put("ai_key", r.getJSONObject("form").getString("key").ifEmpty { if (r.getBoolean("ai_key_saved")) "" else r.getJSONObject("saved").getString("token") }
+                        .takeIf { it.startsWith("sk-") } ?: JSONObject.NULL)
                     .put("ai_line", "AI server: ai.example.com").put("ai_url", aiUrl ?: JSONObject.NULL)
                 "test_ai" -> JSONObject().put("note", aiNote)
                 "move_ai" -> r.getJSONObject("custom").put("base_url", r.getString("url"))
@@ -728,6 +729,24 @@ class OrgSetupUiTest {
         assertFalse(c.consentOk)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
         assertTrue("If your AI server needs a key, add it in Settings › Engines." in texts(a))
+    }
+
+    /** The server's admin made that key the AI server's too since: no typing again, but a key of the person's own stays. */
+    @Test fun theSavedMurmurKeyIsUsedForTheAiServerToo() {
+        native.setup.remove("speech_model_source")
+        fun reset() {
+            app.dev.save(app.dev.load().copy(host = address, port = 443, token = aiKey))
+            val a = open(reset = true).get()
+            answer(AlertDialog.BUTTON_POSITIVE); rested()
+            a.finish()
+        }
+        reset()
+        assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
+        assertTrue(app.dev.load().cloud.customCleanup.consentOk)
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://ai.example.com/v1")
+        reset()
+        assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
+        assertEquals("only what was saved is tested", 1, native.did("test_ai").size)
     }
 
     @Test fun aSaveThatFailsLosesNoKeyAndAllowsNone() = saveFails { FakeAndroidKeystore.broken = true }

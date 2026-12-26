@@ -1154,6 +1154,29 @@ fn a_plain_murmur_key_sets_the_ai_server_without_a_key() {
     assert_eq!(pc.apply(true).unwrap().notes, done.notes);
 }
 
+/// Connected before the admin imported that key for the AI server too: it needs
+/// no typing again. A key the person has for an AI server stays.
+#[test]
+fn the_saved_murmur_key_is_used_for_the_ai_server_too() {
+    let (_d, server, pc) = dirs();
+    let (ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    s.org_setup("[engines]\ncleanup = \"own_ai\"\n[ai]\nchat_model = \"m\"\n");
+    let pc = Pc::new(pc).with_model();
+    pc.connect(&s.form(PLAIN_KEY)).unwrap();
+    assert!(pc.apply(false).unwrap().notes[0].contains("needs a key"));
+    s.import(PLAIN_KEY, true, false);
+    pc.connect(&s.form("")).unwrap();
+    let ai_key = || credentials::custom_key(&pc.creds).unwrap();
+    assert_eq!(ai_key(), PLAIN_KEY);
+    assert_eq!(pc.apply(true).unwrap().notes, [""; 0]);
+    assert_eq!(ai.count(), 1, "the test");
+
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-mine", &ai.url("")).unwrap();
+    pc.connect(&s.form("")).unwrap();
+    assert_eq!((ai_key().as_str(), ai.count()), ("sk-LEAKCHECK-mine", 1));
+}
+
 /// The setup names AI engines but the server no AI server: they stay as they
 /// were, and the line says whom to ask.
 #[test]

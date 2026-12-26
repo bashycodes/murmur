@@ -47,6 +47,8 @@ enum Call {
         saved: ServerConfig,
         /// The address of the app's AI server; empty = none.
         saved_ai: String,
+        /// The app has a key for an AI server.
+        ai_key_saved: bool,
     },
     /// Step 1 saved `key` for the AI server at `url` too: does that one work?
     #[cfg(feature = "cloud")]
@@ -125,9 +127,10 @@ fn run(c: Call) -> Result<Value, Failure> {
             mut to,
             saved,
             saved_ai,
+            ai_key_saved,
         } => {
             let me = admin_api::client_name();
-            let c = connect_form(&form, &mut to, &saved, &saved_ai, &me);
+            let c = connect_form(&form, &mut to, &saved, &saved_ai, ai_key_saved, &me);
             admin_api::wipe(&mut form.key);
             let c = c?;
             Ok(json!({

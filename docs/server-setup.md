@@ -219,6 +219,8 @@ Engines → Murmur server → *Organization*.
   `http://localhost:4000`, which only works on the server itself; the page then
   says so. A key someone saved for another AI server isn't sent to yours:
   they type the one for yours.
+* If you add `--ai` after people connected, *Reset to organization defaults* uses
+  their saved key for the AI server too, unless they saved another one for it.
 * The setup is applied once. A later edit reaches new people, and those who
   set up again or press *Reset to organization defaults*; nobody else's
   settings change. An entry you removed from the file stays as it is in their
