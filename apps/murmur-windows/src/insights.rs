@@ -49,13 +49,16 @@ pub struct Extras {
 
 /// `insights.json`: the shared aggregate plus [`Extras`] at the top level
 /// (a file from before the extras loads with them empty).
-#[derive(Serialize, Deserialize)]
-struct FileShape<A, E> {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileShape<A, E> {
     #[serde(flatten)]
     data: A,
     #[serde(flatten)]
     extra: E,
 }
+
+/// `insights.json` as a backup holds it (`crate::backup`).
+pub type Saved = FileShape<Aggregates, Extras>;
 
 /// Dictations per route over the last 7 days. `unknown` = dictations with
 /// no route recorded (before the route was counted, or a result without
@@ -222,6 +225,14 @@ impl InsightsStore {
         .map_err(std::io::Error::other)?;
         std::fs::write(&tmp, json)?;
         std::fs::rename(&tmp, path)
+    }
+
+    /// What [`Self::save`] writes.
+    pub fn saved(&self) -> Saved {
+        FileShape {
+            data: self.data.clone(),
+            extra: self.extra.clone(),
+        }
     }
 
     /// Count one committed dictation (`date` = its local day).

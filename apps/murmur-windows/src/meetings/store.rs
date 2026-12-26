@@ -362,6 +362,31 @@ impl MeetingStore {
         Some(m)
     }
 
+    /// Every meeting's file for a backup, by id, and how many can't be read.
+    pub fn saved(&self) -> Result<(Vec<serde_json::Value>, usize), String> {
+        let rd = match std::fs::read_dir(&self.dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+            rd => rd.map_err(|e| format!("{}: {e}", self.dir.display()))?,
+        };
+        let names = rd.filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()));
+        let mut ids: Vec<String> = names
+            .filter_map(|n| Some(n.strip_suffix(".json")?.to_string()))
+            .filter(|id| valid_id(id))
+            .collect();
+        ids.sort();
+        let all = ids.len();
+        let read = |id: String| {
+            let mut v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(self.json(&id)).ok()?).ok()?;
+            Meeting::deserialize(&v).ok()?;
+            v["id"] = id.into();
+            Some(v)
+        };
+        let v: Vec<_> = ids.into_iter().filter_map(read).collect();
+        let unread = all - v.len();
+        Ok((v, unread))
+    }
+
     /// Every meeting, newest first.
     pub fn all(&self) -> Vec<Meeting> {
         let Ok(rd) = std::fs::read_dir(&self.dir) else {

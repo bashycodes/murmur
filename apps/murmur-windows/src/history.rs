@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 pub const FILE_NAME: &str = "history.sqlite";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Entry {
     /// Row id (0 for an entry not yet stored).
     pub id: i64,
@@ -79,7 +80,8 @@ pub struct Entry {
 
 /// How a row was made, for the details panel (D131). Every field is
 /// `None` on rows from before the columns ("Not recorded").
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Details {
     /// The speech model that made the text (cloud: its id; the Murmur server:
     /// the name its hello gives; this PC: the model's file or folder).
@@ -143,7 +145,8 @@ pub struct Item {
 }
 
 /// One transcription of a row's recording (`history_versions`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Version {
     /// 0 = the original dictation, then one per retry.
     pub n: i64,
@@ -159,6 +162,16 @@ pub struct Version {
     pub original: Option<String>,
     /// What the version shows (its `best_text`).
     pub text: String,
+}
+
+/// A row with its versions, as a backup holds it (`crate::backup`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    #[serde(flatten)]
+    pub entry: Entry,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<Version>,
 }
 
 /// The outcome of a retry, written over the row ([`History::apply_retry`]).
@@ -289,6 +302,66 @@ impl Entry {
 
 pub struct History {
     conn: Connection,
+}
+
+/// `id` `None` = the next free one.
+fn insert_row(conn: &Connection, id: Option<i64>, e: &Entry) -> rusqlite::Result<usize> {
+    conn.prepare_cached(
+        "INSERT INTO history
+           (id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform,
+            stt_model, llm_model, level, style, total_ms, cleanup, error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
+    )?
+    .execute(params![
+        id,
+        e.ts,
+        e.app,
+        e.url,
+        e.raw,
+        e.formatted,
+        e.pasted,
+        e.edited,
+        e.duration_ms,
+        e.words,
+        e.lang,
+        match (e.command, e.spoken, e.answered) {
+            (true, true, _) => KIND_SPOKEN,
+            (true, _, true) => KIND_ANSWER,
+            (true, ..) => KIND_COMMAND,
+            _ => "",
+        },
+        e.original,
+        e.route,
+        e.transform,
+        e.details.stt_model,
+        e.details.llm_model,
+        e.details.level,
+        e.details.style,
+        e.details.total_ms,
+        e.details.cleanup,
+        e.details.error
+    ])
+}
+
+fn insert_version(conn: &Connection, row: i64, v: &Version) -> rusqlite::Result<usize> {
+    conn.prepare_cached(
+        "INSERT INTO history_versions
+           (history_id, n, ts, raw, formatted, pasted, words, lang, route, transform, original)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?
+    .execute(params![
+        row,
+        v.n,
+        v.ts,
+        v.raw,
+        v.formatted,
+        v.pasted,
+        v.words,
+        v.lang,
+        v.route,
+        v.transform,
+        v.original
+    ])
 }
 
 pub fn default_path(appdata: Option<&str>) -> PathBuf {
@@ -556,15 +629,21 @@ impl History {
         };
         let tx = self.conn.transaction()?;
         let insert = |e: &Entry, n: i64, ts: i64| {
-            tx.execute(
-                "INSERT INTO history_versions
-                   (history_id, n, ts, raw, formatted, pasted, words, lang, route, transform, original)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                params![
-                    id, n, ts, e.raw, e.formatted, e.pasted, e.words, e.lang, e.route,
-                    e.transform, e.original
-                ],
-            )
+            let e = e.clone();
+            let v = Version {
+                n,
+                ts,
+                raw: e.raw,
+                formatted: e.formatted,
+                pasted: e.pasted,
+                words: e.words,
+                lang: e.lang,
+                route: e.route,
+                transform: e.transform,
+                original: e.original,
+                text: String::new(),
+            };
+            insert_version(&tx, id, &v)
         };
         let last: Option<i64> = tx.query_row(
             "SELECT MAX(n) FROM history_versions WHERE history_id = ?1",
@@ -622,41 +701,58 @@ impl History {
         if r == Retention::Never {
             return Ok(None);
         }
-        self.conn.execute(
-            "INSERT INTO history
-               (ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform,
-                stt_model, llm_model, level, style, total_ms, cleanup, error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
-            params![
-                e.ts,
-                e.app,
-                e.url,
-                e.raw,
-                e.formatted,
-                e.pasted,
-                e.edited,
-                e.duration_ms,
-                e.words,
-                e.lang,
-                match (e.command, e.spoken, e.answered) {
-                    (true, true, _) => KIND_SPOKEN,
-                    (true, _, true) => KIND_ANSWER,
-                    (true, ..) => KIND_COMMAND,
-                    _ => "",
-                },
-                e.original,
-                e.route,
-                e.transform,
-                e.details.stt_model,
-                e.details.llm_model,
-                e.details.level,
-                e.details.style,
-                e.details.total_ms,
-                e.details.cleanup,
-                e.details.error
-            ],
-        )?;
+        insert_row(&self.conn, None, e)?;
         Ok(Some(self.conn.last_insert_rowid()))
+    }
+
+    /// Every row still kept, with its versions, oldest first: a backup's.
+    pub fn saved(&self, r: Retention, now: i64) -> rusqlite::Result<Vec<Saved>> {
+        let min_ts = cutoff(r, now).unwrap_or(i64::MIN);
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM history WHERE ts >= ?1 ORDER BY id"
+        ))?;
+        let rows = st.query_map([min_ts], row_entry)?;
+        rows.map(|e| {
+            let entry = e?;
+            let versions = self.versions(entry.id)?;
+            Ok(Saved { entry, versions })
+        })
+        .collect()
+    }
+
+    /// Write a backup's `rows` into a new database at `path`, one file with
+    /// no write-ahead log. A row that is also in `now_here` (this PC's
+    /// History) keeps its recording, which a backup doesn't hold.
+    pub fn restore_to(
+        path: &Path,
+        rows: &[Saved],
+        now_here: Option<&History>,
+        (r, keep_audio): (Retention, u32),
+        now: i64,
+    ) -> rusqlite::Result<()> {
+        let mut h = History::open(path)?;
+        let tx = h.conn.transaction()?;
+        for s in rows {
+            insert_row(&tx, Some(s.entry.id), &s.entry)?;
+            for v in &s.versions {
+                insert_version(&tx, s.entry.id, v)?;
+            }
+        }
+        tx.commit()?;
+        h.prune(r, now)?;
+        for s in rows {
+            let id = s.entry.id;
+            let Some(here) = now_here else { break };
+            if !here.has_audio(id)? || here.get(id)?.map(|e| e.ts) != Some(s.entry.ts) {
+                continue;
+            }
+            if let Some(a) = here.audio(id)? {
+                h.record_audio(id, &a.pcm, a.bucket.as_deref(), keep_audio)?;
+            }
+        }
+        h.conn
+            .query_row("PRAGMA journal_mode=DELETE", [], |_| Ok(()))?;
+        h.conn.close().map_err(|(_, e)| e)
     }
 
     pub fn latest(&self, r: Retention, now: i64) -> rusqlite::Result<Option<Entry>> {

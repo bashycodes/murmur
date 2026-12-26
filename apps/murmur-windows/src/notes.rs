@@ -99,6 +99,18 @@ struct Index {
     notes: BTreeMap<String, IndexEntry>,
 }
 
+/// A whole note, as a backup holds it (`crate::backup`; the phone's names).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    pub pinned: bool,
+    /// Ms since the Unix epoch.
+    pub created: u64,
+    pub updated: u64,
+}
+
 /// One row of the Notes list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NoteMeta {
@@ -351,6 +363,40 @@ impl NoteStore {
         &self.dir
     }
 
+    /// Every note there is a file of, for a backup.
+    pub fn saved(&self) -> Result<Vec<Note>, String> {
+        let mut out = Vec::new();
+        for m in self.list("")? {
+            // The Quick note is listed before it exists.
+            if self.path(&m.id)?.is_file() {
+                out.push(Note {
+                    text: self.load(&m.id)?,
+                    id: m.id,
+                    pinned: m.pinned,
+                    created: m.created_ms,
+                    updated: m.updated_ms,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Write a backup's `notes` into this (new) folder.
+    pub fn restore(&self, notes: &[Note]) -> Result<(), String> {
+        let mut index = Index::default();
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        for n in notes {
+            write_atomic(&self.dir, &self.path(&n.id)?, n.text.as_bytes())?;
+            let e = IndexEntry {
+                pinned: n.pinned,
+                created_ms: n.created,
+                updated_ms: n.updated,
+            };
+            index.notes.insert(n.id.clone(), e);
+        }
+        self.update_index(|ix| *ix = index)
+    }
+
     /// The path of a note that exists (the Quick note always does).
     fn existing(&self, id: &str) -> Result<PathBuf, String> {
         let path = self.path(id)?;
@@ -437,6 +483,14 @@ impl AutoSave {
     pub fn list(&mut self, query: &str) -> Result<Vec<NoteMeta>, String> {
         self.flush_all();
         self.store.list(query)
+    }
+
+    /// [`NoteStore::saved`] with the unsaved edits, or why one can't be written.
+    pub fn saved(&mut self) -> Result<Vec<Note>, String> {
+        for (_, r) in self.flush_all() {
+            r?;
+        }
+        self.store.saved()
     }
 
     pub fn create(&mut self) -> Result<String, String> {
