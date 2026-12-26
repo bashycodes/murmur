@@ -285,6 +285,24 @@ class AppUpdatesTest {
         assertTrue(android.committed.isEmpty())
     }
 
+    /** D245: installing would kill it with the recording off its name. */
+    @Test fun aTranscriptOnItsWayToSamsungComesFirst() {
+        val go = java.util.concurrent.CountDownLatch(1)
+        val real = dev.murmur.calls.SamsungRecorder(app)
+        app.samsungSend = dev.murmur.calls.SamsungSend(
+            java.io.File(app.filesDir, "samsung-test"),
+            object : dev.murmur.calls.SamsungSend.Phone by real { override val blocker: String? get() { go.await(); return "stop" } },
+        )
+        val t = kotlin.concurrent.thread { runCatching { app.samsungSend.send(java.io.File("none"), emptyList()) } }
+        while (!app.samsungSend.busy.value) Thread.sleep(5)
+        open(); press()
+        assertEquals("Installs when the current task is done.", updates.view.text)
+        assertTrue(android.sessions.isEmpty())
+        go.countDown(); t.join()
+        later()
+        assertEquals(1, android.committed.size)
+    }
+
     @Test fun aDictationThatStartsBeforeTheAnswerTakesThePromptBack() {
         open(); press(); android.prompt()
         app.dictationBusy.value = true

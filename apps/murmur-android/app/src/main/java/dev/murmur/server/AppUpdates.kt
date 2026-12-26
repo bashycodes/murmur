@@ -275,7 +275,7 @@ internal class AppUpdates(
     private fun busy(): String? = when {
         app.dictationBusy.value || app.retrying.value.isNotEmpty() -> "Installs after your dictation."
         app.calls.state.value.busy -> "Installs after the call is transcribed."
-        ServerDownloads.job != null || app.importingModel || app.backupRunning || app.org.busy -> "Installs when the current task is done."
+        ServerDownloads.job != null || app.importingModel || app.backupRunning || app.samsungSend.busy.value || app.org.busy -> "Installs when the current task is done."
         else -> null
     }
 
