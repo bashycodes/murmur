@@ -52,6 +52,10 @@ env:
   CARGO_INCREMENTAL: "0"
   NDK_VERSION: 27.2.12479018
   SHERPA_VERSION: 1.13.8
+  # Gradle asks again by itself after a 429, 408, 5xx, timeout or dropped
+  # connection, and after nothing else, but its default is 3 tries in 3 s
+  # (runs 51801242306, 51875104306). 8 tries wait 2+4+...+128 s = 4 min.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=2000
 
 jobs:
   apks:
@@ -97,15 +101,26 @@ jobs:
           echo "MURMUR_DEBUG_STORE_FILE=$ks" >> "$GITHUB_ENV"
           echo "MURMUR_FIXED_DEBUG_KEY=1" >> "$GITHUB_ENV"
 
-      # Maven Central answers bursts from shared runner IPs with HTTP 429, so
-      # nothing the tests need is fetched on every run: Gradle's dependency
-      # cache (run 45355272660: a test dependency got a 429), and below the
-      # Android runtime jars Robolectric downloads itself at test time.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
+
+      # Maven Central answers bursts from shared runner IPs with HTTP 429, so
+      # nothing the tests need is fetched on every run: Gradle's dependency
+      # cache (run 45355272660: a test dependency got a 429), and below the
+      # Android runtime jars Robolectric downloads itself at test time.
+      # Not setup-java's own `cache: gradle`: it has no fallback key, so every
+      # edit of a Gradle file, even of a comment, fetched everything again.
+      # With restore-keys such a run starts from the newest older cache.
+      - name: Gradle dependencies (cache)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('apps/murmur-android/**/*.gradle*', 'apps/murmur-android/**/gradle-wrapper.properties') }}
+          restore-keys: gradle-
 
       # Robolectric fetches android-all-instrumented (one jar per SDK the
       # tests run on) into ~/.m2 when its first test starts, outside Gradle and
