@@ -40,7 +40,7 @@ pub(crate) struct ServerCleanState {
     no_clean: Option<NoClean>,
     /// A background re-probe is running.
     probing: bool,
-    /// Bumped when a call or a re-probe that may have renewed the hello ends.
+    /// Bumped whenever `no_clean` is cleared: the hello may be a new one.
     renewed: u64,
 }
 
@@ -136,7 +136,9 @@ impl ServerClean {
             .iter()
             .any(|f| f == murmur_protocol::FEATURE_CLEAN)
         {
-            st.no_clean = None;
+            if st.no_clean.take().is_some() {
+                st.renewed += 1;
+            }
             return Some(true);
         }
         let now = (st.now)();
