@@ -127,6 +127,21 @@ person or device: `docker exec murmur-server murmur-server keys add phone`
 (`keys list`, `keys revoke <name>`); details in `docs/server-advanced.md`
 §4.
 
+Keys people already have for another system can be imported
+(`docs/server-advanced.md` §4 "Import keys people already have"). Send the list
+through a pipe, with `-i`, so it needs no place in the container:
+
+```sh
+docker exec -i murmur-server murmur-server keys import - < keys.csv
+# Helm, for a release named murmur in the namespace murmur
+kubectl -n murmur exec -i deploy/murmur-murmur-server -- murmur-server keys import - < keys.csv
+```
+
+With `--prune` add `--yes`, because a pipe leaves nobody to ask. In the LiteLLM
+script there, put the same `docker exec -i …` or `kubectl … exec -i … --` before
+`murmur-server` in the last line; the script itself runs outside the container,
+which has no `jq`.
+
 ## 5. Docker Compose
 
 `deploy/docker-compose.yml` is the quick start as a file, with a restart
