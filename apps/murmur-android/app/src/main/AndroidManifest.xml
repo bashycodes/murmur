@@ -33,6 +33,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- D211: a plugin's contact field looks a spoken name up (asked for on the first run of such a plugin; only read). -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- D245: "Send to Samsung" on a call transcript writes into the call recording (granted on the
+         system's "All files access" screen, opened by that button only). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <!-- P1 recovery: restart after boot / update; battery-optimisation onboarding step. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
