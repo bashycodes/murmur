@@ -59,7 +59,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
-- Windows, Meetings: with speaker labels, a quick reply of half a second or more no longer goes to the person who spoke before it. In a meeting that isn't in English, short parts that came back without text are transcribed once more. Transcribing such a meeting takes a little longer.
+- Windows, Meetings: with speaker labels, a quick reply of half a second or more no longer goes to the person who spoke before it.
+- Windows, Meetings: with speaker labels and the language on Automatic, parts of a call that came back without text are transcribed once more in the meeting's main language, unless that is English. It takes a little longer, and on OpenRouter these extra requests are billed.
 - Windows, Meetings: without headphones, a bit of what your PC plays that the microphone heard wrong shows up less often as something you said. When Murmur can't be sure that you were silent, such as over music, the line usually stays.
 - Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
 - Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".
