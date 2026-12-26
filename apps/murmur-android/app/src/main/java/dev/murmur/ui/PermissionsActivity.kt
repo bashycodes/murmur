@@ -152,22 +152,27 @@ class PermissionsActivity : Activity() {
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
 
+        /** The permission Android asks for itself, null for a step on one of its Settings pages. */
+        internal fun permission(item: Item): String? = when (item) {
+            Item.MIC -> Manifest.permission.RECORD_AUDIO
+            Item.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
+            else -> null
+        }
+
         /** What a step's button does, here and in the first-run setup (D239). */
         internal fun act(a: Activity, item: Item) {
+            val murmur = Uri.parse("package:${a.packageName}")
             when (item) {
-                Item.MIC -> a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-                Item.OVERLAY -> a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${a.packageName}")))
-                Item.ACCESSIBILITY -> a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                Item.BATTERY -> requestBatteryExemption(a)
-                Item.NOTIFICATIONS -> a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+                Item.MIC, Item.NOTIFICATIONS -> a.requestPermissions(arrayOf(permission(item)!!), 1)
+                Item.OVERLAY -> openFirst(a, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, murmur))
+                Item.ACCESSIBILITY -> openFirst(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                Item.BATTERY -> openFirst(a, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, murmur), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
 
-        private fun requestBatteryExemption(a: Activity) {
-            val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${a.packageName}"))
-            if (runCatching { a.startActivity(direct) }.isFailure) {
-                runCatching { a.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-            }
+        /** Opens the first of [pages] this phone has, else its page about Murmur. */
+        private fun openFirst(a: Activity, vararg pages: Intent) {
+            if (pages.none { runCatching { a.startActivity(it) }.isSuccess }) appInfo(a)
         }
 
         /** Android's own page about Murmur. */

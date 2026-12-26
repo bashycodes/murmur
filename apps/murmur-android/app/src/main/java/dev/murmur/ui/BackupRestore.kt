@@ -20,9 +20,10 @@ internal class BackupRestore(private val a: Activity, private val request: Int, 
     private fun alive() = !a.isFinishing && !a.isDestroyed
 
     @Suppress("DEPRECATION")
-    fun pick() = a.startActivityForResult(
-        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request,
-    )
+    fun pick() {
+        runCatching { a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request) }
+            .onFailure { Toast.makeText(a, "No app to pick a file with", Toast.LENGTH_SHORT).show() }
+    }
 
     /** Parse and check the whole file first; nothing is written until the user confirms. */
     fun picked(uri: Uri) {

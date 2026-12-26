@@ -90,6 +90,13 @@ class PermissionsUiTest {
         assertTrue(Manifest.permission.POST_NOTIFICATIONS in shadowOf(a).lastRequestedPermission.requestedPermissions)
     }
 
+    @Test fun aPhoneWithoutThatPageDoesNotCrash() {
+        shadowOf(app).checkActivities(true)
+        val a = launch()
+        for (row in listOf("Display over other apps", "Accessibility service", "Battery optimisation")) rowTitled(a, row).performClick()
+        assertFalse(a.isFinishing)
+    }
+
     @Test fun oemGuidanceIsCollapsibleAndReadsAsExpandable() {
         val a = launch()
         val header = walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("Keep it running: ") == true }
