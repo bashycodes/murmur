@@ -117,8 +117,12 @@ change old readers would misread bumps `version`. Files from before D123
 ```
 
 Everything the app keeps in `%APPDATA%\Murmur`, as `backup::STORES` lists it.
-A test fails when the app gets a new store, History table or key-like setting
-without a choice there.
+A test fills a profile through the app's own code and fails on a file that has
+no choice there; others fail on a new History table or key-like setting.
+
+A backup fails, and says so, when a store can't be read, also after a few
+seconds of trying again: something missing from the file would be gone after a
+restore.
 
 | Store | In the file | Shape, or why not |
 |---|---|---|
@@ -128,7 +132,7 @@ without a choice there.
 | `notes\` | `notes` | as on Android; the text files with their entry of `index.json` |
 | `history.sqlite` (with its write-ahead log) | `history` | a row per dictation with its id, and `versions` for one that was retried; rows past the retention setting are left out |
 | its table `history_audio`, `meetings\*.wav` | no | audio |
-| `meetings\*.json` | `meetings` | the files as stored: transcript, summary, questions, speaker names |
+| `meetings\*.json` | `meetings` | the files as stored: transcript, summary, questions, speaker names. One that isn't valid JSON is left out, and the page says how many |
 | `models\` | no | large, and downloaded again |
 | `api_keys.json`; Credential Manager | no | keys |
 | `api.json` | no | this run's port |
@@ -148,24 +152,39 @@ without a choice there.
    reason, when it isn't a `murmur-backup`, comes from another platform, has a
    `version` or an `app_version` above the reader's own, is over 512 MiB, or
    holds a section that can't be read: a wrong type, a note or meeting with an
-   invalid or repeated id, no section at all.
+   invalid or repeated id, a History id or time that is negative or above 2^50,
+   a plugin with more than 100 steps, no section at all.
 2. Restore replaces, per section; an absent one leaves its store alone. In
    `settings`, this PC's own values above stay. Recordings stay with the
    dictations and meetings that are in both, and so do files in `notes\` and
-   `meetings\` that aren't Murmur's.
+   `meetings\` that aren't Murmur's. Dictations past History's time limit in
+   the restored settings don't come back; the question says how many.
 3. **All or nothing.** The new stores are written to `restore.part`, which is
    renamed to `restore` once all of it is on the disk. Murmur restarts, and
    before it opens anything it moves each old store to `restore\old` and the
-   new one in its place. One that breaks off there goes on at the next start.
-   When a file can't be moved (another program holds it), all of them go back
-   and the page says that nothing was restored. If even that fails, Murmur says
-   so and doesn't start until it can finish.
+   new one in its place. The folder becomes `restore.done`, and every restored
+   store is opened and read once. Only then is the old data deleted. A crash at
+   any step goes on at the next start, and the page's message waits in
+   `restore.done` until it has been shown. When a file can't be moved after a few
+   seconds (another program holds it) or a restored store can't be opened, all of
+   them go back and the page says that nothing was restored. If even that fails,
+   Murmur says so and doesn't start until it can finish. A `plan.json` that can't
+   be read doesn't stop it: `restore` only gets its name once it is whole, so
+   what is in it is swapped in.
 4. **Keys** stay with the server they were saved for (D228): the restored
    Murmur server gets the token here only when it is the same server, and the
    AI server the key here only when the key is for its address. Nothing else is
-   deleted. The page says which keys to type again.
+   deleted. The page says which keys to type again, and that a speech model is
+   missing when speech runs on this PC and none is there.
 5. **Consents**: OpenRouter asks again (D178). The own AI server doesn't, as
    its address is the consent (D121), unless a key for another one is saved.
-6. A plugin that runs a program arrives off when that program isn't a file on
-   this PC; one on a network share counts as missing. A plugin that waited for
-   a meeting's summary doesn't run after a restore.
+6. **Plugins** that are on in the file follow the rules of an import (D155,
+   D217, D224). One that is here too stays on only when it is on here and the
+   same in everything `plugins_file::same_reach` compares. A new one stays on,
+   except one that runs a program. One that starts after meetings always arrives
+   off, and so does one that couldn't be saved switched on. The page names those
+   switched off.
+7. A meeting that wasn't finished when the backup was made (recording,
+   transcribing, summarizing, a plugin waiting for it) arrives finished: nothing
+   of it runs or is sent again. Its page says why; Transcribe again (when its
+   recording is here) and Regenerate work.

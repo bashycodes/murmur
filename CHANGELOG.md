@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- Windows: back up your settings, dictionary, snippets, plugins, notes, History, meetings and Insights to a file, and restore them from it, also on another PC (Settings › Data and privacy › Back up & restore). Keys, speech models, audio and plugins' scripts aren't in the file; after a restore Murmur says which keys to type again.
+- Windows: back up your settings, dictionary, snippets, plugins, notes, History, meetings and Insights to a file, and restore them from it, also on another PC (Settings › Data and privacy › Back up & restore). Keys, speech models, audio and plugins' scripts aren't in the file; after a restore Murmur says which keys to type again and which plugins it switched off.
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
 - Android: "Set up with my organization" on Home and in Settings › Engines › Murmur server. Type your organization's server address and your AI key (or a Murmur key), and Murmur signs in, applies the organization's settings and gets the speech model from the server. Later the same place has "Reset to organization defaults".
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
