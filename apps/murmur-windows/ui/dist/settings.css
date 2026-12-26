@@ -323,6 +323,7 @@ dialog::backdrop {
 }
 .lw-section + .lw-section,
 .lw-group-help + .lw-section,
+.lw-status-line + .lw-section,
 .lw-warnings + .lw-section {
   margin-top: 32px;
 }

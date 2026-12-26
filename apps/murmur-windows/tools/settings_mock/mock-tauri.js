@@ -26,7 +26,7 @@
   const fns = { speech: "server", meetings: "server", cleanup: "device", commands: "device", translate: "server", read_aloud: "device", summaries: "device" };
   const FN_TITLES = { speech: "Speech to text", meetings: "Meetings", cleanup: "AI cleanup", commands: "Commands & plugins", translate: "Translate", read_aloud: "Read aloud", summaries: "Summaries" };
   const fnTiles = () => Object.keys(FN_TITLES).map((f) => ({
-    function: f, title: FN_TITLES[f], engine: fns[f], automatic: false,
+    function: f, title: FN_TITLES[f], engine: fns[f], automatic: false, needs_ok: fns[f] === "openrouter" && !(f === "speech" || f === "meetings" ? or.stt : or.cleanup).consent,
     options: ["device", "server", "own_ai", "openrouter"]
       .filter((e) => !(f === "commands" && e === "server") && !(f === "read_aloud" && e === "openrouter"))
       .map((e) => ({
@@ -75,6 +75,11 @@
     budget: null,
     notice: "Cloud speech now runs only through OpenRouter. Your Groq provider was removed; your OpenRouter key was kept. Cloud speech was turned off: turn it on again in this tab.",
   };
+  // D240: a restore keeps the choice of OpenRouter, not the yes to it.
+  if (new URLSearchParams(location.search).get("restore") === "ok") {
+    fns.cleanup = "openrouter";
+    orKey = "sk-or-synthetic-0001";
+  }
   // ?cloud=custom: the user's own AI server (D52, wire "custom") set up, with
   // an address, a model and consent, AI cleanup on it (D96 naming,
   // check_cloud_naming.py).
@@ -1112,6 +1117,22 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     debug_log_set: ({ enabled }) => { debugLog.enabled = enabled; return debugView(); },
     debug_log_clear: () => { debugLog.count = 0; return debugView(); },
     debug_log_open_folder: () => null,
+    // D240: window.__pickResult null = the picker was cancelled; ?restore=ok or
+    // =failed: Murmur just restarted for a restore; __backupRefused: a refusal.
+    backup_save: () => (window.__pickResult === null ? null : "Saved to C:\\Users\\u\\Documents\\murmur-backup-2026-12-26.json"),
+    backup_open: () => {
+      if (window.__backupRefused) throw window.__backupRefused;
+      if (window.__pickResult === null) return null;
+      return {
+        created: "2026-12-26T12:03:00.000Z", app_version: "2.6.3",
+        holds: ["settings", "25 dictionary words", "3 snippets", "4 plugins", "12 notes", "340 dictations in History", "5 meetings", "Insights"],
+      };
+    },
+    backup_restore: () => { if (window.__restoreFails) throw window.__restoreFails; return null; },
+    backup_outcome: () => ({
+      ok: { ok: true, text: "Restored. Enter again: Murmur server token. Pick OpenRouter again in Settings › Functions: it needs your OK." },
+      failed: { ok: false, text: "Nothing was restored: notes: The process cannot access the file because it is being used by another process." },
+    })[new URLSearchParams(location.search).get("restore")] ?? null,
     // Native picker: window.__pickResult overrides (null = the user cancelled).
     pick_path: ({ kind, filters }) => {
       if (window.__pickResult !== undefined) return window.__pickResult;

@@ -1,14 +1,17 @@
 // Settings → Data and privacy (docs/design/app-design/SettingsPrivacy.dc.html):
 // what leaves this PC (one row per function on an engine off this PC, from
 // the Functions map, D177; changed on each function's page), history
-// retention, and the opt-in debug log (README "Debug log").
+// retention, back up & restore (D240), and the opt-in debug log (README
+// "Debug log").
 import { $, askDialog, el, setStatus, showSaved } from "../../lib/dom.js";
 import { leaveRows } from "../../lib/privacy-rows.js";
 import { fnCtx } from "../../features/functions.js";
+import { dateTime } from "../../lib/format.js";
 import { invoke, onEvent } from "../../lib/ipc.js";
 import { ICON, iconSvg } from "../../lib/icons.js";
 import { group, heading, row, toggle } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
+import { router } from "../../lib/router.js";
 import { views } from "../../lib/views.js";
 import { reloadHistory } from "../home.js";
 /** A "What leaves this PC" row: icon tile, title + desc, On/Unencrypted, Edit →. */
@@ -48,6 +51,9 @@ ${group("History", row("Keep dictation history", "Shown on Home. Stored only on 
         <option value="100">Newest 100</option>
       </select>`) +
     row("Delete all history", "Erases every saved dictation from disk. This can't be undone.", `<button type="button" id="hist_clear" class="fl-btn fl-btn-destructive">Delete</button>`))}
+${group("Back up & restore", row("Back up to a file", "Without keys, models, audio and plugins' scripts.", `<button type="button" id="bk_save" class="fl-btn fl-btn-secondary">Back up…</button>`) +
+    row("Restore from a file", "Replaces this PC's settings and data.", `<button type="button" id="bk_open" class="fl-btn fl-btn-secondary">Restore…</button>`))}
+<p class="lw-status-line"><span id="bk_status" role="status"></span></p>
 ${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what you said.</b> Never uploaded.`, toggle("dev_debug_log", "Debug log")) +
     row("Log file", `<span id="dev_debug_count">Empty</span>`, `<button type="button" class="fl-btn fl-btn-ghost" id="dev_debug_clear">Clear</button>
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_debug_open">Open folder</button>`, `id="dev_debug_file"`))}
@@ -59,6 +65,24 @@ ${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what y
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="hist_clear_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="hist_clear_ok">Delete all</button>
+  </div>
+</dialog>
+
+<dialog id="bk_ask" class="fl-dialog" aria-labelledby="bk_ask_title">
+  <h3 id="bk_ask_title">Replace this PC's data?</h3>
+  <p id="bk_ask_body"></p>
+  <p>This can't be undone. Murmur restarts.</p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="bk_ask_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-destructive" id="bk_ask_ok">Replace</button>
+  </div>
+</dialog>
+
+<dialog id="bk_no" class="fl-dialog" aria-labelledby="bk_no_title">
+  <h3 id="bk_no_title">Nothing was restored</h3>
+  <p id="bk_no_why"></p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-primary" id="bk_no_ok">OK</button>
   </div>
 </dialog>
 
@@ -124,6 +148,59 @@ async function clearHistory() {
     }
     await reloadHistory();
 }
+// ------------------------------------------------------ back up & restore
+/** `f` with both buttons off: a large backup takes seconds. */
+async function backupBusy(f) {
+    const buttons = [$("bk_save"), $("bk_open")];
+    for (const b of buttons)
+        b.disabled = true;
+    setStatus("bk_status", "", true);
+    try {
+        await f();
+    }
+    finally {
+        for (const b of buttons)
+            b.disabled = false;
+    }
+}
+async function backUp() {
+    try {
+        setStatus("bk_status", (await invoke("backup_save")) ?? "", true);
+    }
+    catch (e) {
+        setStatus("bk_status", String(e), false);
+    }
+}
+async function restore() {
+    try {
+        const f = await invoke("backup_open");
+        if (!f)
+            return;
+        const yes = await askDialog("bk_ask", "bk_ask_ok", "bk_ask_cancel", () => {
+            const made = Date.parse(f.created);
+            const day = Number.isNaN(made) ? "" : ` on ${dateTime(made)}`;
+            $("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.`;
+        });
+        if (!yes)
+            return;
+        setStatus("bk_status", "Restoring…", true);
+        await invoke("backup_restore");
+    }
+    catch (e) {
+        setStatus("bk_status", "", true);
+        await askDialog("bk_no", "bk_no_ok", "bk_no_ok", () => ($("bk_no_why").textContent = String(e)));
+    }
+}
+/** Murmur restarted for a restore: say here how it went. */
+export async function showRestored() {
+    const o = await invoke("backup_outcome");
+    if (!o)
+        return false;
+    router.go("settings-privacy");
+    setStatus("bk_status", o.text, o.ok);
+    $("bk_status").scrollIntoView({ block: "center" });
+    return true;
+}
 // ------------------------------------------------------------- debug log
 function showDebugLog(v) {
     $("dev_debug_log").checked = v.enabled;
@@ -183,6 +260,8 @@ export const settingsPrivacyPage = {
         $("retention").addEventListener("change", () => void saveRetention());
         $("hist_clear").addEventListener("click", () => void clearHistory());
         $("retry_audio_keep").addEventListener("change", () => void saveRetryKeep());
+        $("bk_save").addEventListener("click", () => void backupBusy(backUp));
+        $("bk_open").addEventListener("click", () => void backupBusy(restore));
         $("dev_debug_log").addEventListener("change", () => void debugLogToggled());
         $("dev_debug_open").addEventListener("click", () => void debugCall("debug_log_open_folder", {}, "Opened the log folder"));
         $("dev_debug_clear").addEventListener("click", () => void debugCall("debug_log_clear", {}, "Debug log deleted").then((v) => v && showDebugLog(v)));
