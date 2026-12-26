@@ -253,7 +253,7 @@ class HistoryActivity : Activity() {
                 card { selectableText(HistoryView.text(r, raw = true), 14f, p.muted) }
             }
             action("Copy", DevUi.Style.PRIMARY) { copy(HistoryPages.copyText(r)) }
-            if (!r.isCommand && HistoryView.text(r, raw = false).isNotBlank()) action(CORRECT) { correct(r) }
+            if (!r.isCommand && HistoryPages.hasText(r)) action(CORRECT) { correct(r) }
             if (HistoryPages.notInserted(r)) action(REINSERT) { offerInsert(r) }
             if (RetryLogic.canRetry(r, r.id in audio)) {
                 if (r.id in app.retrying.value) note("Retrying with your current settings…")
@@ -265,7 +265,7 @@ class HistoryActivity : Activity() {
                 card {
                     for (v in earlier.asReversed()) {
                         infoRow(if (v.n == 0) "Version 0 (original)" else "Version ${v.n}", time(v.createdAt))
-                        selectableText(v.text.trim().ifEmpty { "(no speech)" }, 14f, p.muted)
+                        selectableText(v.shown, 14f, p.muted)
                     }
                 }
             }
@@ -278,7 +278,7 @@ class HistoryActivity : Activity() {
                 expandRow(null, TECHNICAL, "") {
                     infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r))
                     infoRow("App", HistoryPages.app(r))
-                    infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason, r.llmMs)).joinToString(" · "))
+                    infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.cleanupReason, r.llmMs)).joinToString(" · "))
                     if (!HistoryPages.pluginRan(r)) infoRow("Inserted", if (r.inserted) "Yes" else "No")
                     HistoryPages.timings(r).takeIf { it.isNotEmpty() }?.let { infoRow("Timings", it) }
                     for ((k, v) in HistoryPages.details(r)) infoRow(k, v)

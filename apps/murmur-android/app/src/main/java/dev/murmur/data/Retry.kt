@@ -2,8 +2,12 @@ package dev.murmur.data
 
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
+import dev.murmur.core.CoreException
+import dev.murmur.core.Lockout
+import dev.murmur.core.RouterErrors
 import dev.murmur.debug.InsertOutcome
 import dev.murmur.debug.Wav
+import dev.murmur.session.DictationController
 import java.io.File
 
 /**
@@ -63,6 +67,48 @@ data class HistoryVersion(
 ) {
     /** What the card shows for this version (the cleaned text, else the raw transcript). */
     val text: String get() = finalText.ifBlank { asrText }
+
+    /** [text], or what a version without one shows. */
+    val shown: String get() = text.trim().ifEmpty { FailReason.noText(status) }
+}
+
+/**
+ * D241: why a dictation failed, for its History row ([HistoryRow.fallbackReason] of an ERROR row).
+ * Only sentences written here or by the router are kept: an engine's or a server's own words can
+ * hold an address, a path or dictated text, so they stay out.
+ */
+object FailReason {
+    /** What a failed row says first, and all that one without a reason says. */
+    const val FAILED = "Not transcribed"
+    const val TIMEOUT = "It took too long."
+    const val NOT_LOADED = "The speech model on this phone didn't load."
+    const val OTHER = "The speech engine stopped with an error."
+
+    /** The router's sentence naming the engine (D171, D178), without the detail in brackets. */
+    private val ROUTER = Regex("""^(?:server_unavailable: )?((?:Speech to text|Hebrew speech) (?:is set to|has no engine|needs your OK) [^(]*)""")
+
+    /** [kind]: the router's or [CoreException]'s, when known. */
+    fun of(kind: String?, message: String?): String {
+        val m = message.orEmpty().trim()
+        val k = kind ?: CoreException.kindOf(m)
+        if (k == RouterErrors.THROTTLED || m.startsWith(Lockout.LEAD)) return Lockout.LEAD
+        ROUTER.find(m)?.let { return it.groupValues[1].trim().removeSuffix(".") + "." }
+        return when (k) {
+            RouterErrors.NO_ENGINE_ENABLED, RouterErrors.SERVER_NOT_CONFIGURED, RouterErrors.LOCAL_NOT_READY -> RouterErrors.userMessage(k, "") + "."
+            RouterErrors.BAD_CONFIG -> if (RouterErrors.cloudNeedsTls(m)) RouterErrors.CLOUD_NEEDS_TLS + "." else "The engine settings aren't valid."
+            "model_not_found" -> "The speech model is missing on this phone."
+            "load" -> NOT_LOADED
+            else -> when {
+                m == DictationController.LOAD_TIMEOUT -> "The speech model took too long to load."
+                m.startsWith(DictationController.PHONE_LOAD_FAILED) -> NOT_LOADED
+                else -> OTHER
+            }
+        }
+    }
+
+    /** What a row (or a version of one) without text shows; "(no speech)" only when nothing was said. */
+    fun noText(status: String, reason: String? = null): String =
+        if (status == CommitStatus.ERROR.name) listOfNotNull(FAILED, reason?.ifBlank { null }).joinToString(". ") else "(no speech)"
 }
 
 /** Pure rules of "Retry with current settings" (D35); the stores and the service apply them. */

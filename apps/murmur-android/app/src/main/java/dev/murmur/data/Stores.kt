@@ -356,6 +356,7 @@ data class HistoryRow(
     val finalText: String,
     val inserted: Boolean,
     val audioMs: Long,
+    /** Why AI cleanup was not used ([LlmOutcome]); on an ERROR row why the dictation failed ([FailReason], D241). */
     val fallbackReason: String? = null,
     val asrMs: Long = 0,
     val llmMs: Long = 0,
@@ -398,6 +399,8 @@ data class HistoryRow(
     val pluginTrace: String? = null,
 ) {
     val isCommand: Boolean get() = status == COMMAND
+    /** [fallbackReason] where it is about AI cleanup. */
+    val cleanupReason: String? get() = fallbackReason.takeIf { status != dev.murmur.core.CommitStatus.ERROR.name }
     /** Command Mode read the selection aloud ([commandOriginal]); there is no result text. */
     val isSpoken: Boolean get() = isCommand && insertOutcome == dev.murmur.debug.InsertOutcome.SPOKEN
 

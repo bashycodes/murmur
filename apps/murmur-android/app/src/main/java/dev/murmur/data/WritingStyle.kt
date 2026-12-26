@@ -114,6 +114,7 @@ object LlmOutcome {
     fun code(r: CommitResult?): String? = when {
         r == null -> null
         r.status == CommitStatus.FORMATTED -> FORMATTED
+        r.status == CommitStatus.ERROR -> null // D241: the dictation's own failure
         else -> r.fallbackReason
     }
 
