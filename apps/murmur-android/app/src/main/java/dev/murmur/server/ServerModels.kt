@@ -54,9 +54,9 @@ internal object ServerDownloads {
     /** Replaced in JVM tests. */
     @Volatile var transport: (String?) -> LibraryTransport = ::NativeLibraryTransport
 
-    /** Why [plan]'s missing bytes don't fit on the phone, or null when they do. */
-    fun noSpace(plan: Plan): String? {
-        val left = plan.bytes - plan.bytesOnDisk
+    /** Why [plan]'s missing bytes and [more] after them don't fit on the phone, or null when they do. */
+    fun noSpace(plan: Plan, more: Long = 0): String? {
+        val left = plan.bytes - plan.bytesOnDisk + more
         val dir = plan.target.parentFile ?: plan.target
         dir.mkdirs()
         return if (dir.usableSpace < left + 100_000_000) ServerModelPages.noSpace(left, dir.usableSpace) else null

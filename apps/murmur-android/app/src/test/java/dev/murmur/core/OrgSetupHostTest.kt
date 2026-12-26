@@ -8,6 +8,7 @@ import dev.murmur.admin.OrgSetup.Step
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.Settings
 import dev.murmur.ui.OrgSetupActivity
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
@@ -84,18 +85,21 @@ class OrgSetupHostTest {
         assertEquals(key, d.token)
         assertEquals(listOf(Engine.SERVER, Engine.OWN_AI), listOf(d.functions[Fn.SPEECH], d.functions[Fn.TRANSLATE]))
         val s = app.settings.load()
-        assertEquals(listOf("en", CleanupLevel.HIGH, 9_000L), listOf(s.language, s.cleanup, s.llmTimeoutMs))
+        assertEquals(listOf(Settings.LANGUAGE_AUTO, CleanupLevel.HIGH, 9_000L), listOf(s.language, s.cleanup, s.llmTimeoutMs))
         // The AI server the Murmur server names, with the typed key only if that is for it.
         assertTrue(app.org.aiLine, app.org.aiLine.startsWith("AI server: 127.0.0.1"))
         assertTrue(d.cloud.customCleanup.toString(), d.cloud.customCleanup.consentOk && d.cloud.customCleanup.host == "127.0.0.1")
         assertEquals(if (forAi) key else null, app.cloudKeys.get(dev.murmur.data.LiteLLM.ID))
 
+        // One question for both models (D242).
+        assertEquals(5_000_000L, app.org.offer!!.left)
         tap("Download")
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.DONE, app.org.step)
         assertEquals(!forAi, "If your AI server needs a key, add it in Settings › Engines." in texts(a))
         assertTrue("${texts(a)}", texts(a).none { it.startsWith("AI server test failed") })
         assertEquals(3_000_000L, File(app.settings.modelPath!!).length())
+        assertEquals("Synthetic Hebrew", app.engine.hebrewModel()?.second?.label)
         println("ORG-SETUP to ready: ${System.currentTimeMillis() - t0} ms; ${texts(a)}")
 
         waitFor("the engine") { app.engine.state.value is EngineHolder.State.Ready }
@@ -113,6 +117,6 @@ class OrgSetupHostTest {
         app.org.run(dev.murmur.admin.OrgSetup.Form(address, "", "", ""))
         waitFor("again") { !app.org.busy }
         assertEquals(Step.DONE, app.org.step)
-        assertEquals("en", app.settings.load().language)
+        assertEquals(Settings.LANGUAGE_AUTO, app.settings.load().language)
     }
 }

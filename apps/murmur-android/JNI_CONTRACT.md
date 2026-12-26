@@ -357,8 +357,8 @@ applied, its name, whether the speech model is still missing).
 | `move_ai` | `custom` = the saved `custom_cleanup`, `url` | `custom_cleanup` at the new address; the saved key's consent stays with its host |
 | `next` | `server`, `state`, `again`, `now` (`{function: engine}`), `runs` (`{function: [engine]}` this app has) | **Blocking.** `{applies, setup, engines}`: `engines` = only the choices to change; `applies` false = applied before, only say what is still to do |
 | `applied` | `server`, `state`, `setup` | `{}`. After the app saved the settings, never without a `setup` |
-| `model` | `server`, `state` | **Blocking.** `{}` = nothing to install, else `{id, models}`; `id` null = the setup names a folder on a PC, so pick from `models`. Needs feature `library` |
-| `installed` | `state` | `{}`. The model is in use |
+| `model` | `server`, `state` | **Blocking.** `{}` = nothing to install, else `{id, hebrew, models}`; `id` null = the setup names a folder on a PC, so pick from `models`. `hebrew` = ids of `models` for Hebrew on this phone, empty = none wanted: take the first the phone can run too, unless the first model is for Hebrew (D242). Needs feature `library` |
+| `installed` | `state` | `{}`. The models are in use |
 | `forget` | `state` | `{}`. The app's settings are back to its defaults: no setup is applied |
 
 ## Model library (D41, 2026-10-31) — additive

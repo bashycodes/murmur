@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # "Set up with my organization" (D225) end to end without a device: the app under Robolectric with
 # a host libmurmur_ffi.so, against a real murmur-server on 127.0.0.1 (two imported keys, one of them
-# for a stand-in AI server too, an organization setup, a synthetic model in the library, mock speech).
+# for a stand-in AI server too, an organization setup, a synthetic model and a Hebrew one in the library, mock speech).
 # From a fresh install, two typed fields and two taps to a finished dictation, and one request to the
 # AI server, the test of the key that is for it: core/OrgSetupHostTest.kt. Then the Windows app's tests against the same binary.
 # Usage: tools/org_setup_e2e/run.sh [gradle arguments]
@@ -11,7 +11,7 @@ app="$(cd "$here/../.." && pwd)"
 repo="$(cd "$app/../.." && pwd)"
 bin="${CARGO_TARGET_DIR:-$repo/target}/debug"
 work="$app/app/build/org-setup-e2e"
-rm -rf "$work"; mkdir -p "$work/library/synthetic"
+rm -rf "$work"; mkdir -p "$work/library/synthetic" "$work/library/synthetic-he"
 export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:--I/usr/lib/gcc/x86_64-linux-gnu/13/include}"
 (cd "$repo" && cargo build -q --offline -j 2 -p murmur-ffi --features jni,admin,library,cloud --lib && cargo build -q --offline -j 2 -p murmur-server --no-default-features --bin murmur-server)
 both="sk-synthetic-e2e-both"; plain="sk-synthetic-e2e-plain"
@@ -36,9 +36,11 @@ port=$((20000 + RANDOM % 20000))
 printf 'host-e2e-token-0123456789abcdef' > "$work/token"; chmod 600 "$work/token"
 head -c 3000000 /dev/urandom > "$work/library/synthetic/ggml-synthetic.bin"
 printf 'kind = "stt"\ntitle = "Synthetic"\nengine = "whisper"\n' > "$work/library/synthetic/model.toml"
+for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do head -c 500000 /dev/urandom > "$work/library/synthetic-he/$f"; done
+printf 'kind = "hebrew"\ntitle = "Synthetic Hebrew"\nengine = "parakeet"\n' > "$work/library/synthetic-he/model.toml"
 cat > "$work/org-setup.toml" <<EOT
 name = "Example Org"
-languages = ["en"]
+languages = ["en", "he"]
 cleanup_level = "high"
 [engines]
 speech = "server"

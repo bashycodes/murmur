@@ -46,20 +46,22 @@ pub fn next(
 }
 
 /// Step 3 (D222): where the speech model that is still to be installed comes
-/// from; `None` = nothing is left to install. The server says it on every try:
-/// an admin may have corrected it. After the install: [`model_installed`].
+/// from, and the setup that says so (it may ask for a Hebrew model too, D242);
+/// `None` = nothing is left to install. The server says it on every try: an
+/// admin may have corrected it. After the install: [`model_installed`].
 pub fn pending_model(
     client: &AdminClient,
     path: &Path,
-) -> Result<Option<SpeechModelSource>, Failure> {
+) -> Result<Option<(SpeechModelSource, OrgSetup)>, Failure> {
     if !OrgState::load(path).model_pending {
         return Ok(None);
     }
-    let source = fetch(client)?.speech_model_source;
-    if source.is_none() {
+    let setup = fetch(client)?;
+    let Some(source) = setup.speech_model_source.clone() else {
         model_installed(path)?;
-    }
-    Ok(source)
+        return Ok(None);
+    };
+    Ok(Some((source, setup)))
 }
 
 /// The setup's speech model is in use, or it no longer names one.

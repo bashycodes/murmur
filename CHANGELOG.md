@@ -45,6 +45,14 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- Windows and Android: "Set up with my organization" also gets a Hebrew speech model from the server when Hebrew is among the organization's languages.
+- Windows and Android: setup asks once, with the size of all the speech models it is about to download.
+- Windows and Android: if one of setup's speech models fails, the finished ones stay and Try again gets the rest.
+- Windows and Android: setup says when Automatic can't tell Hebrew from your other languages, because the server lacks the language-detection model.
+- Windows: setup says when there is no Hebrew speech model for an organization that uses Hebrew.
+- Android: setup says when only a Hebrew speech model is there and your other languages have none.
+- Windows: setup checks for enough free space before it downloads speech models.
+- murmur-server: `check-config` and the log warn when the organization setup runs Hebrew on the device but the library lacks a Hebrew speech model or the language-detection model.
 - Windows: setup's first screen offers "Use this PC only" and "Set up with my organization" as two equal choices. It also fits when Windows' text size is turned up.
 - Windows and Android: the key for your Murmur server is called "Murmur key" everywhere. Its field was "Access token" on Windows and "Token" on Android.
 - Android: the Engines row in Settings is one short line: the names of the engines you set up, or what is wrong with one you use, such as "Murmur server: not reachable".
@@ -56,6 +64,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
 - Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".
 - Windows: retrying a failed dictation adds its length to Insights too, so the words per minute stay right.
+- Windows: downloading a Hebrew speech model in Settings no longer fails when your Murmur server lacks the language-detection model.
+- Windows: when setup takes speech models from a folder and one fails, those that worked are used.
 - Windows and Android: after your Murmur server got its first AI model, a dictation at the moment Murmur checked the server again could still go to the next AI cleanup engine in your order.
 - Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
 - Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.

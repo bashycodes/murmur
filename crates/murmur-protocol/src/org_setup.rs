@@ -209,6 +209,16 @@ impl OrgSetup {
             .collect()
     }
 
+    /// Hebrew is among the languages and `f` runs on the device, as far as the
+    /// file says: the app then takes a Hebrew model of the server's library too
+    /// (D242), the first it can run of [`crate::library::hebrew_models`]. `f` is
+    /// what decides where Hebrew runs in the app: speech on Windows, Hebrew
+    /// speech on Android.
+    pub fn hebrew_on_device(&self, f: Function) -> bool {
+        self.languages.iter().flatten().any(|l| l == "he")
+            && self.engines.get(f).is_none_or(|e| e == Engine::Device)
+    }
+
     /// Set one entry, or say what it takes.
     fn set(&mut self, table: &str, entry: &str, v: &Value) -> Result<(), String> {
         const UNKNOWN: &str = "is not an entry of the setup file";
@@ -457,6 +467,34 @@ mod tests {
             ]
         );
         assert!(OrgSetup::default().engine_changes(&now, runs).is_empty());
+    }
+
+    #[test]
+    fn hebrew_runs_on_the_device_unless_the_file_says_otherwise() {
+        for (doc, windows, android) in [
+            (json!({"languages": ["en", "he"]}), true, true),
+            (json!({"languages": ["en"]}), false, false),
+            (json!({"languages": []}), false, false),
+            (
+                json!({"engines": {"hebrew_speech": "device"}}),
+                false,
+                false,
+            ),
+            (
+                json!({"languages": ["he"], "engines": {"speech": "device", "hebrew_speech": "server"}}),
+                true,
+                false,
+            ),
+            (
+                json!({"languages": ["he"], "engines": {"speech": "own_ai"}}),
+                false,
+                true,
+            ),
+        ] {
+            let s = OrgSetup::read(&doc).0;
+            let on = [Function::Speech, Function::HebrewSpeech].map(|f| s.hebrew_on_device(f));
+            assert_eq!(on, [windows, android], "{doc}");
+        }
     }
 
     #[test]

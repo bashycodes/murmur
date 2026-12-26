@@ -60,6 +60,14 @@ test("the folder is named before it is opened, and is not an error", () => {
   assert.ok(isError({ code: "unauthorized", text: "x" }));
 });
 
+test("a download names its size before it starts, and is not an error", () => {
+  const f = { code: "size", text: "734567890" };
+  assert.equal(failureLine(f), "Download 735 MB of speech models from your Murmur server?");
+  assert.ok(!isError(f));
+  assert.equal(orgView(failed(2, "size")).next, "Download");
+  assert.deepEqual(orgView(failed(2, "size")).marks, ["Done", "Done", ""]);
+});
+
 test("a question about OpenRouter hides no note", () => {
   const note = "No speech model yet.";
   assert.equal(leftLine([], 0), "");

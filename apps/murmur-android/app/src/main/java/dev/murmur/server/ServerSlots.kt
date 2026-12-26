@@ -193,6 +193,11 @@ object ServerSlots {
         return emptyList()
     }
 
+    /** Only the language-ID file, for the Hebrew model in [here]; null = it is there, or the server has none. */
+    fun lidOnly(slot: Slot, here: File, dirs: ModelDirs, all: List<LibraryModel>): Pair<LibraryModel, Plan>? =
+        if (HebrewModels.lidPath(dirs.hebrew) != null) null
+        else all.firstNotNullOfOrNull { m -> lidExtra(m, emptyList(), dirs).takeIf { it.isNotEmpty() }?.let { m to Plan(slot, null, here, it) } }
+
     private fun Slot.hebrew() = this == Slot.HEBREW_ZIPFORMER || this == Slot.HEBREW_PARAKEET
 
     /**
