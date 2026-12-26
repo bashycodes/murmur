@@ -33,6 +33,7 @@ import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -255,7 +256,7 @@ class CallsUiTest {
 
     /** A picked file, with neither audio nor file access: the recording can't be looked for yet. */
     @Test fun withoutAnyAccessSendIsThereAndLooksOnceAllowed() {
-        seed()
+        app.callsStore.save(seed().copy(sourceName = "Call sample_one_261224_101500.m4a"))
         samsungPhone()
         index(null)
         ShadowEnvironment.addExternalDir("storage")
@@ -271,6 +272,36 @@ class CallsUiTest {
         c.resume()
         await(a, CallsActivity.NOT_FOUND)
         assertFalse("not a call recording: nothing to send", CallsActivity.SEND in texts(a))
+    }
+
+    /** Nothing to look for, so nothing to ask access for. */
+    @Test fun withoutAnyAccessAFileThatIsNoPhoneCallHasNoSend() {
+        val t = seed()
+        samsungPhone()
+        ShadowEnvironment.addExternalDir("storage")
+        fileAccess(AppOpsManager.MODE_ERRORED)
+        shadowOf(ctx).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        for (name in listOf("rec-1.m4a", "Voice 261224_101500.m4a", "Call sample_one_261224_101500.mp3")) {
+            app.callsStore.save(t.copy(sourceName = name))
+            assertFalse(name, CallsActivity.SEND in texts(await(detail("k1"), name)))
+        }
+    }
+
+    /** Voice Recorder may start late: the watch goes on until it has been quiet for a while. */
+    @Test fun aCallThatStartsPlayingLateIsStopped() {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        var ms = 0L
+        fun watch(from: Long, to: Long): Long {
+            ms = 0
+            SamsungRecorder(ctx) { ms += it; shadowOf(audio).setIsMusicActive(ms in from until to) }.stopPlayback()
+            shadowOf(audio).setIsMusicActive(false)
+            return ms
+        }
+        watch(8_000, 9_000)
+        assertNotNull("paused", shadowOf(audio).lastAudioFocusRequest)
+        assertTrue("$ms", ms in 10_000..12_000)
+        assertTrue("nothing plays", watch(99_000, 99_000) in 9_000..10_000)
+        assertEquals("it has an end", 30_000, watch(0, 99_000))
     }
 
     @Test fun sendAsksForFileAccessFirstAndThenConfirms() {

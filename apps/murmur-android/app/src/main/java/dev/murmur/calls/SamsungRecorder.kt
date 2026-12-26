@@ -1,10 +1,8 @@
 package dev.murmur.calls
 
-import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -19,7 +17,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** D245: Samsung Voice Recorder and the phone around it, for [SamsungSend]. */
-class SamsungRecorder(private val ctx: Context) : SamsungSend.Phone {
+class SamsungRecorder(private val ctx: Context, private val pause: (Long) -> Unit = { Thread.sleep(it) }) : SamsungSend.Phone {
     private val audio get() = ctx.getSystemService(AudioManager::class.java)
     private val prefs get() = ctx.getSharedPreferences(AutoCalls.PREFS, Context.MODE_PRIVATE)
 
@@ -81,13 +79,19 @@ class SamsungRecorder(private val ctx: Context) : SamsungSend.Phone {
             .setClassName(PACKAGE, "$PACKAGE.activity.SimpleActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 
-    /** Taking audio focus for good pauses the player; repeated, since the moment it starts is not known. */
+    /**
+     * Taking audio focus for good pauses the player. The moment it starts is not known, so this goes on
+     * until nothing has played for a while: shorter once the player was stopped, so the owner can press play.
+     */
     override fun stopPlayback() {
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).build()
+        var quiet = 0
+        var stopped = false
         repeat(PLAY_POLLS) {
-            if (audio.isMusicActive) audio.requestAudioFocus(focus)
-            Thread.sleep(PLAY_POLL_MS)
+            if (audio.isMusicActive) { audio.requestAudioFocus(focus); stopped = true; quiet = 0 }
+            else if (++quiet > if (stopped) QUIET_AFTER_STOP else QUIET) { audio.abandonAudioFocusRequest(focus); return }
+            pause(PLAY_POLL_MS)
         }
         audio.abandonAudioFocusRequest(focus)
     }
@@ -96,15 +100,24 @@ class SamsungRecorder(private val ctx: Context) : SamsungSend.Phone {
         const val PACKAGE = "com.sec.android.app.voicenote"
         private const val KEY_MUTED = "media_muted"
         private const val SCAN_WAIT_MS = 10_000L
-        /** 6 s: longer than Voice Recorder takes to open a recording and start playing it. */
-        private const val PLAY_POLLS = 30
         private const val PLAY_POLL_MS = 200L
+        /** 30 s at most, 10 s of quiet (longer than Voice Recorder should take to start playing), or 2 s once it was stopped. */
+        private const val PLAY_POLLS = 150
+        private const val QUIET = 50
+        private const val QUIET_AFTER_STOP = 10
 
         fun installed(ctx: Context): Boolean = ctx.packageManager.getLaunchIntentForPackage(PACKAGE) != null
 
         /** The media index shows Murmur the phone's recordings; without this [find] sees none and says nothing. */
         fun canLook(ctx: Context): Boolean =
-            ctx.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED || Environment.isExternalStorageManager()
+            AutoCalls.hasPermission(ctx) || MurmurApp.of(ctx).samsungSend.hasAccess
+
+        /**
+         * [t]'s file is named as Samsung names call recordings (`<words> <contact>_261224_101500.m4a`), for when it can't be
+         * looked up. A voice memo has a space before the date; a renamed call shows its button once [canLook].
+         */
+        fun namedLikeACall(t: CallTranscript): Boolean = CALL_NAME.containsMatchIn(t.sourceName)
+        private val CALL_NAME = Regex("""_\d{6}_\d{6}.*\.m4a$""", RegexOption.IGNORE_CASE)
 
         /**
          * The finished call recording [t] was made from, or null. Looked up by name in Samsung's

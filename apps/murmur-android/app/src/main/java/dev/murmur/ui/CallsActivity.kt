@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.provider.Settings
 import android.provider.OpenableColumns
 import android.text.format.DateFormat
@@ -104,7 +103,7 @@ class CallsActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 items = all
                 recording = samsung
-                canSend = samsung != null || (installed && !canLook)
+                canSend = samsung != null || (installed && !canLook && all.firstOrNull()?.let(SamsungRecorder::namedLikeACall) == true)
                 if (sendAsked && canLook && samsung == null && !app.samsungSend.busy.value) sendResult = NOT_FOUND to Tone.BAD
                 if (canLook) sendAsked = false
                 recordingLost = lost
@@ -321,11 +320,11 @@ class CallsActivity : Activity() {
 
     // ---- Send to Samsung (D245) ----
 
-    private fun lost() = if (Environment.isExternalStorageManager()) SamsungSend.NOT_BACK else LOST
+    private fun lost() = if (app.samsungSend.hasAccess) SamsungSend.NOT_BACK else LOST
 
     private fun askSend(t: CallTranscript) {
         sendAsked = true
-        if (!Environment.isExternalStorageManager()) {
+        if (!app.samsungSend.hasAccess) {
             toast("Allow all files access, then tap $SEND again")
             PermissionsActivity.openFirst(
                 this, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
