@@ -19,6 +19,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use murmur_protocol::library::{LibraryFile, LibraryModel, ModelKind};
 use murmur_remote::library::{ErrorKind, LibraryClient, LibraryError};
@@ -284,32 +285,90 @@ fn custom_installed(m: &LibraryModel, models_dir: &Path) -> bool {
         .all(|f| present(&join_rel(&dir, &f.name), f.size))
 }
 
-/// Bytes a download of `m` still brings: not the files that are here with their
-/// size, nor what an earlier try left. `all` = the server's whole list.
-pub fn left(m: &LibraryModel, p: &Plan, all: &[LibraryModel], models_dir: &Path) -> u64 {
-    let rest = |target: PathBuf, part: PathBuf, size: u64| {
-        let got = std::fs::metadata(part).map_or(0, |m| m.len());
-        match present(&target, size) {
-            true => 0,
-            false => size - if got < size { got } else { 0 },
-        }
-    };
+/// One file a download of `m` puts on disk.
+struct Dest<'a> {
+    to: PathBuf,
+    part: PathBuf,
+    size: u64,
+    sha256: &'a str,
+}
+
+fn dests<'a>(
+    m: &'a LibraryModel,
+    p: &Plan,
+    all: &[LibraryModel],
+    models_dir: &Path,
+) -> Vec<Dest<'a>> {
     let Some(e) = p.catalogue else {
         let dir = custom_dir(models_dir, &m.id);
         let files = m.files.iter().map(|f| {
             let to = join_rel(&dir, &f.name);
-            rest(to.clone(), custom_part(&to), f.size)
+            Dest {
+                part: custom_part(&to),
+                to,
+                size: f.size,
+                sha256: &f.sha256,
+            }
         });
-        return files.sum();
+        return files.collect();
     };
     e.all_files()
         .filter(|(f, extra)| !extra || pinned(m, all, f).is_some())
         .map(|(f, extra)| {
             let to = e.file_path(models_dir, f, extra);
-            let part = md::part_path(&to, f);
-            rest(to, part, f.size)
+            Dest {
+                part: md::part_path(&to, f),
+                to,
+                size: f.size,
+                sha256: f.sha256,
+            }
         })
-        .sum()
+        .collect()
+}
+
+/// The files of `m` that are here with their size but other bytes, and when they
+/// were written: a download replaces them. Reads every file that is here.
+pub fn wrong(
+    m: &LibraryModel,
+    p: &Plan,
+    all: &[LibraryModel],
+    models_dir: &Path,
+) -> Vec<(PathBuf, SystemTime)> {
+    dests(m, p, all, models_dir)
+        .into_iter()
+        .filter(|d| present(&d.to, d.size))
+        .filter(|d| !md::sha256_file(&d.to).is_ok_and(|h| h == d.sha256))
+        .filter_map(|d| Some((written(&d.to)?, d.to)))
+        .map(|(at, to)| (to, at))
+        .collect()
+}
+
+fn written(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).ok()?.modified().ok()
+}
+
+/// Bytes a download of `m` still brings: not the files that are here with their
+/// size, unless they are still the `wrong` ones, nor what an earlier try left.
+/// `all` = the server's whole list.
+pub fn left(
+    m: &LibraryModel,
+    p: &Plan,
+    all: &[LibraryModel],
+    models_dir: &Path,
+    wrong: &[(PathBuf, SystemTime)],
+) -> u64 {
+    let still_wrong = |to: &Path| {
+        let was = wrong.iter().find(|(p, _)| p == to);
+        was.is_some_and(|(_, at)| written(to) == Some(*at))
+    };
+    let rest = |d: Dest| {
+        if present(&d.to, d.size) && !still_wrong(&d.to) {
+            return 0;
+        }
+        let got = std::fs::metadata(&d.part).map_or(0, |m| m.len());
+        d.size - if got < d.size { got } else { 0 }
+    };
+    dests(m, p, all, models_dir).into_iter().map(rest).sum()
 }
 
 /// `m`, planned as `p`, is a catalogue model with extras (the language-ID model),

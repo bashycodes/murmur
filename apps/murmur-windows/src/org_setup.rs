@@ -248,6 +248,7 @@ fn model_note(app: &dyn App) -> Option<String> {
     let (p, appdata) = (app.prefs(), app.appdata());
     let appdata = appdata.as_deref();
     let line = p.no_speech_model(appdata);
+    let line = line.or_else(|| p.no_hebrew_model(appdata));
     line.or_else(|| p.no_language_id(appdata)).map(Into::into)
 }
 
@@ -393,8 +394,14 @@ pub fn install_model(
             let client = LibraryClient::new(cfg.clone(), &client_name())?;
             let all = client.list()?.models;
             let get = from_library(app, &setup, &id, &all, &dir)?;
+            let wrong: Vec<_> = get
+                .iter()
+                .flat_map(|(m, p)| library::wrong(m, p, &all, &dir))
+                .collect();
             let left = || -> u64 {
-                let each = get.iter().map(|(m, p)| library::left(m, p, &all, &dir));
+                let each = get
+                    .iter()
+                    .map(|(m, p)| library::left(m, p, &all, &dir, &wrong));
                 each.sum()
             };
             let to_get = left();

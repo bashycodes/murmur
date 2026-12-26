@@ -669,12 +669,36 @@ fn no_hebrew_model_where_none_is_asked_for_or_there_is_none() {
     assert_eq!(again(hebrew), HEBREW.len().to_string());
     std::fs::remove_dir_all(s.dir.join("models/example-he")).unwrap();
     let t0 = Instant::now();
-    while again(&format!("languages = [\"he\"]\n{source}")) != one {
+    let on = "[engines]\nspeech = \"device\"\n";
+    while again(&format!("languages = [\"he\"]\n{on}{source}")) != one {
         assert!(t0.elapsed() < Duration::from_secs(20), "it left the list");
         std::thread::sleep(Duration::from_millis(100));
     }
-    pc.get(MODEL.len()).0.unwrap();
+    // It goes on without it, and says so.
+    let note = pc.get(MODEL.len()).0.unwrap().expect("a line");
+    assert!(note.starts_with("No Hebrew speech model yet."), "{note}");
+    assert_eq!(pc.apply(false).unwrap().notes, [note]);
     assert!(!pc.state().model_pending);
+    again(&format!("languages = [\"en\"]\n{source}"));
+    assert_eq!(pc.get(MODEL.len()).0.unwrap(), None);
+}
+
+/// A file with the right size and other bytes is downloaded, so it is asked about.
+#[test]
+fn a_file_with_other_bytes_is_in_the_question() {
+    let (_d, _s, pc) = with_both_models();
+    let all = MODEL.len() + HEBREW.len() + LID.len();
+    pc.get(all).0.unwrap();
+    let file = pc
+        .appdata
+        .join("Murmur/models/server/synthetic/ggml-synthetic.bin");
+    std::fs::write(&file, vec![b'x'; MODEL.len()]).unwrap();
+    pc.apply(true).unwrap();
+    assert_eq!(pc.asks(0), MODEL.len().to_string());
+    let (r, seen) = pc.get(MODEL.len());
+    assert_eq!(r.unwrap(), None);
+    assert_eq!(seen.last().unwrap().received, MODEL.len() as u64);
+    assert_eq!(pc.models(), [Some(MODEL.to_vec()), Some(HEBREW.to_vec())]);
 }
 
 /// One field, with either kind of key. What it is for, the Murmur server says,
@@ -703,7 +727,7 @@ fn from_an_empty_profile_to_ready_to_dictate() {
         assert_eq!(done.notes.len(), usize::from(!for_ai), "{done:?}");
         assert!(done.notes.iter().all(|n| n.contains("needs a key")));
         let (seen, note) = pc.install("").unwrap();
-        assert_eq!(note, None);
+        assert!(note.unwrap().starts_with("No Hebrew speech model yet."));
         assert!(seen.contains(&State::Downloading) && seen.contains(&State::Verifying));
 
         // The app starts again: everything is on disk.
@@ -1000,8 +1024,10 @@ fn each_failed_step_can_be_tried_again_alone() {
     assert!(!pc.apply(false).unwrap().model);
     assert_eq!(pc.prefs().languages, ["he"]);
     assert!(pc.prefs().model_path.is_some());
-    // Nothing left to do: a no-op.
-    assert_eq!(pc.install("").unwrap(), (vec![], None));
+    // Nothing left to do: a no-op, which still says what the server didn't have.
+    let (seen, note) = pc.install("").unwrap();
+    assert!(seen.is_empty());
+    assert!(note.unwrap().starts_with("No Hebrew speech model yet."));
 }
 
 /// The admin revokes or prunes the key between two steps: a plain line, and

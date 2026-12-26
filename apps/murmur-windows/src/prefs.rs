@@ -1139,6 +1139,16 @@ impl Prefs {
             .then_some("No speech model yet. Add one in Settings → Functions → Speech to text.")
     }
 
+    /// The line for Hebrew on this PC without a model of its own.
+    pub fn no_hebrew_model(&self, appdata: Option<&str>) -> Option<&'static str> {
+        use murmur_core::engines::{Engine, Function};
+        let on_pc = self.developer.functions.get(Function::Speech) == Some(Engine::Device);
+        (on_pc && self.languages.iter().any(|l| l == "he") && !self.hebrew_model_present(appdata))
+            .then_some(
+                "No Hebrew speech model yet. Add one in Settings → Functions → Speech to text.",
+            )
+    }
+
     /// The line for several languages on this PC, Hebrew with a model of its own,
     /// and nothing that tells them apart: all of it goes to the default model.
     pub fn no_language_id(&self, appdata: Option<&str>) -> Option<&'static str> {
