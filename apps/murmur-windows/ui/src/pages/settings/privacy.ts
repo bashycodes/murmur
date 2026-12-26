@@ -28,6 +28,8 @@ interface BackupFile {
   created: string;
   app_version: string;
   holds: string[];
+  /** How many dictations stay out, if any do. */
+  too_old: string | null;
 }
 
 /** A "What leaves this PC" row: icon tile, title + desc, On/Unencrypted, Edit →. */
@@ -90,7 +92,7 @@ ${group(
   "Back up & restore",
   row(
     "Back up to a file",
-    "Without keys, models, audio and plugins' scripts.",
+    "Not encrypted. No keys, models, audio or plugin scripts.",
     `<button type="button" id="bk_save" class="fl-btn fl-btn-secondary">Back up…</button>`,
   ) +
     row(
@@ -236,9 +238,9 @@ async function restore(): Promise<void> {
     const yes = await askDialog("bk_ask", "bk_ask_ok", "bk_ask_cancel", () => {
       const made = Date.parse(f.created);
       const day = Number.isNaN(made) ? "" : ` on ${dateTime(made)}`;
-      $<HTMLElement>("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.`;
+      $<HTMLElement>("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.${f.too_old ? ` ${f.too_old}` : ""}`;
     });
-    if (!yes) return;
+    if (!yes) return void (await invoke("backup_cancel"));
     setStatus("bk_status", "Restoring…", true);
     await invoke("backup_restore");
   } catch (e) {

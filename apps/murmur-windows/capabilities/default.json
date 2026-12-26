@@ -122,6 +122,7 @@
     "allow-debug-log-open-folder",
     "allow-backup-save",
     "allow-backup-open",
+    "allow-backup-cancel",
     "allow-backup-restore",
     "allow-backup-outcome",
     "allow-meeting-state",

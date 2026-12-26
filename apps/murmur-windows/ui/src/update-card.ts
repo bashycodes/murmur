@@ -10,7 +10,7 @@ type View =
   | { state: "none" }
   | { state: "available"; version: string; notes: string[] }
   | { state: "downloading"; version: string; percent: number }
-  | { state: "waiting"; version: string; busy: "dictation" | "meeting" }
+  | { state: "waiting"; version: string; busy: "dictation" | "meeting" | "backup" }
   | { state: "installing"; version: string }
   | { state: "failed"; version: string; error: string };
 

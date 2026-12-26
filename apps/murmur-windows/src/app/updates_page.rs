@@ -17,6 +17,9 @@ impl Host for Running {
         if dictating.is_some_and(|d| d.load(std::sync::atomic::Ordering::SeqCst)) {
             return Some(Busy::Dictation);
         }
+        if self.0.state::<Restore>().working.on() {
+            return Some(Busy::Backup);
+        }
         st.meetings.get()?.busy().then_some(Busy::Meeting)
     }
 

@@ -1119,18 +1119,20 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     debug_log_open_folder: () => null,
     // D240: window.__pickResult null = the picker was cancelled; ?restore=ok or
     // =failed: Murmur just restarted for a restore; __backupRefused: a refusal.
-    backup_save: () => (window.__pickResult === null ? null : "Saved to C:\\Users\\u\\Documents\\murmur-backup-2026-12-26.json"),
+    backup_save: () => (window.__pickResult === null ? null : "Saved. Keep it private. 1 meeting isn't in it: its file is damaged."),
     backup_open: () => {
       if (window.__backupRefused) throw window.__backupRefused;
       if (window.__pickResult === null) return null;
       return {
         created: "2026-12-26T12:03:00.000Z", app_version: "2.6.3",
         holds: ["settings", "25 dictionary words", "3 snippets", "4 plugins", "12 notes", "340 dictations in History", "5 meetings", "Insights"],
+        too_old: "12 of the dictations won't come back: past History's time limit.",
       };
     },
+    backup_cancel: () => null,
     backup_restore: () => { if (window.__restoreFails) throw window.__restoreFails; return null; },
     backup_outcome: () => ({
-      ok: { ok: true, text: "Restored. Enter again: Murmur server token. Pick OpenRouter again in Settings › Functions: it needs your OK." },
+      ok: { ok: true, text: "Restored. Enter again: Murmur server token. Pick OpenRouter again in Settings › Functions: it needs your OK. No speech model yet. Add one in Settings → Speech to text. Plugins switched off: Desk lamp. Turn on the ones you trust." },
       failed: { ok: false, text: "Nothing was restored: notes: The process cannot access the file because it is being used by another process." },
     })[new URLSearchParams(location.search).get("restore")] ?? null,
     // Native picker: window.__pickResult overrides (null = the user cancelled).

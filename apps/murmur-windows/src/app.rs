@@ -845,6 +845,7 @@ pub fn run() {
             debug_log_open_folder,
             backup_save,
             backup_open,
+            backup_cancel,
             backup_restore,
             backup_outcome,
             meeting_state,

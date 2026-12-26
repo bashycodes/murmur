@@ -2,7 +2,7 @@
 //! around [`crate::backup`].
 
 use super::*;
-use crate::backup::{self, Backup, Live, Outcome};
+use crate::backup::{self, Backup, Live, Outcome, Working};
 use crate::shell::{PickFilter, PickKind, PickRequest};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -10,14 +10,19 @@ use std::sync::atomic::Ordering;
 pub(super) struct Restore {
     /// The file the page's question is about.
     asked: Mutex<Option<Backup>>,
-    /// What became of the restore this start finished.
-    outcome: Option<Outcome>,
+    /// What became of the restore this start finished, until the page asks.
+    outcome: Mutex<Option<Outcome>>,
+    /// An update waits for it.
+    pub working: Working,
 }
 
 impl Restore {
     pub fn new(outcome: Option<Outcome>) -> Self {
-        let asked = Mutex::default();
-        Restore { asked, outcome }
+        Restore {
+            asked: Mutex::default(),
+            outcome: Mutex::new(outcome),
+            working: Working::default(),
+        }
     }
 }
 
@@ -27,6 +32,8 @@ pub(super) struct Asked {
     created: String,
     app_version: String,
     holds: Vec<String>,
+    /// How many dictations stay out, if any do.
+    too_old: Option<String>,
 }
 
 fn live<'a>(st: &'a AppState, dir: &'a Path) -> Live<'a> {
@@ -82,15 +89,14 @@ pub(super) async fn backup_save(app: AppHandle) -> Result<Option<String>, String
     };
     blocking(move || {
         let st = app.state::<AppState>();
+        let restore = app.state::<Restore>();
+        let _at_work = restore.working.start();
         let dir = notes::app_dir(st.appdata.as_deref());
         let (b, unread) = Backup::collect(&live(&st, &dir), now_unix_ms())
             .and_then(|(b, n)| b.write(Path::new(&path)).map(|()| (b, n)))
             .map_err(|e| format!("Couldn't back up: {e}"))?;
         drop(b);
-        Ok(Some(match unread {
-            0 => format!("Saved to {path}"),
-            n => format!("Saved to {path}, without {n} meetings whose files are damaged"),
-        }))
+        Ok(Some(backup::saved_text(unread)))
     })
     .await
 }
@@ -104,15 +110,23 @@ pub(super) async fn backup_open(app: AppHandle) -> Result<Option<Asked>, String>
     };
     blocking(move || {
         let b = Backup::read(Path::new(&path))?;
+        let retention = app.state::<AppState>().prefs.read().unwrap().retention;
         let asked = Asked {
             created: b.created.clone(),
             app_version: b.app_version.clone(),
             holds: b.summary(),
+            too_old: b.too_old(retention, now_unix_ms()),
         };
         *app.state::<Restore>().asked.lock().unwrap() = Some(b);
         Ok(Some(asked))
     })
     .await
+}
+
+/// The question's no: the file leaves the memory.
+#[tauri::command]
+pub(super) fn backup_cancel(restore: tauri::State<'_, Restore>) {
+    *restore.asked.lock().unwrap() = None;
 }
 
 /// The question's yes: prepare the restore, then restart into it.
@@ -122,14 +136,19 @@ pub(super) async fn backup_restore(app: AppHandle) -> Result<(), String> {
     blocking(move || {
         let st = app.state::<AppState>();
         let dir = notes::app_dir(st.appdata.as_deref());
-        busy(&st)?;
-        let b = app.state::<Restore>().asked.lock().unwrap().take();
+        let restore = app.state::<Restore>();
+        let b = restore.asked.lock().unwrap().take();
         let b = b.ok_or("Pick the file again.")?;
+        busy(&st)?;
+        let at_work = restore.working.start();
         b.stage(&live(&st, &dir), now_unix_ms())
             // A large backup takes seconds.
             .and_then(|()| busy(&st))
             .and_then(|()| backup::commit(&dir))
-            .inspect_err(|_| backup::discard(&dir))
+            .inspect_err(|_| backup::discard(&dir))?;
+        // Until this process is gone.
+        std::mem::forget(at_work);
+        Ok(())
     })
     .await?;
     crate::single_instance::win::next_waits_for_us();
@@ -148,10 +167,15 @@ fn busy(st: &AppState) -> Result<(), String> {
     }
 }
 
-/// What became of the restore this start finished, if it did.
+/// What became of the restore this start finished, if it did. Told once.
 #[tauri::command]
-pub(super) fn backup_outcome(restore: tauri::State<'_, Restore>) -> Option<Outcome> {
-    restore.outcome.clone()
+pub(super) fn backup_outcome(
+    st: tauri::State<'_, AppState>,
+    restore: tauri::State<'_, Restore>,
+) -> Option<Outcome> {
+    let outcome = restore.outcome.lock().unwrap().take()?;
+    backup::shown(&notes::app_dir(st.appdata.as_deref()));
+    Some(outcome)
 }
 
 /// The data is half old, half new: Murmur must not start on it.

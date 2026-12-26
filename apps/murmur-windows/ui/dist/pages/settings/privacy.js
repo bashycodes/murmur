@@ -51,7 +51,7 @@ ${group("History", row("Keep dictation history", "Shown on Home. Stored only on 
         <option value="100">Newest 100</option>
       </select>`) +
     row("Delete all history", "Erases every saved dictation from disk. This can't be undone.", `<button type="button" id="hist_clear" class="fl-btn fl-btn-destructive">Delete</button>`))}
-${group("Back up & restore", row("Back up to a file", "Without keys, models, audio and plugins' scripts.", `<button type="button" id="bk_save" class="fl-btn fl-btn-secondary">Back up…</button>`) +
+${group("Back up & restore", row("Back up to a file", "Not encrypted. No keys, models, audio or plugin scripts.", `<button type="button" id="bk_save" class="fl-btn fl-btn-secondary">Back up…</button>`) +
     row("Restore from a file", "Replaces this PC's settings and data.", `<button type="button" id="bk_open" class="fl-btn fl-btn-secondary">Restore…</button>`))}
 <p class="lw-status-line"><span id="bk_status" role="status"></span></p>
 ${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what you said.</b> Never uploaded.`, toggle("dev_debug_log", "Debug log")) +
@@ -179,10 +179,10 @@ async function restore() {
         const yes = await askDialog("bk_ask", "bk_ask_ok", "bk_ask_cancel", () => {
             const made = Date.parse(f.created);
             const day = Number.isNaN(made) ? "" : ` on ${dateTime(made)}`;
-            $("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.`;
+            $("bk_ask_body").textContent = `The backup was made${day} with Murmur ${f.app_version}. It holds ${f.holds.join(", ")}.${f.too_old ? ` ${f.too_old}` : ""}`;
         });
         if (!yes)
-            return;
+            return void (await invoke("backup_cancel"));
         setStatus("bk_status", "Restoring…", true);
         await invoke("backup_restore");
     }

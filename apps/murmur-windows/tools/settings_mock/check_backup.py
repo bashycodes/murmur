@@ -4,10 +4,10 @@ against mock-tauri.js.
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_backup.py [port] [shots dir]
-Back up says where the file is; Restore asks first, with what the file holds,
-and changes nothing on Cancel; a refused file and a restore that fails say why;
-after the restart the page opens and says how it went, and OpenRouter asks for
-its yes again. Writes backup-*.png
+Back up says to keep the file private; Restore asks first, with what the file
+holds, and changes nothing on Cancel, which forgets the file; a refused file and
+a restore that fails say why; after the restart the page opens and says how it
+went, and OpenRouter asks for its yes again. Writes backup-*.png
 (default shots/, gitignored). Exits non-zero on a failed check.
 """
 import pathlib
@@ -51,7 +51,8 @@ with sync_playwright() as p:
         shot("section")
         pg.click("#bk_save")
         pg.wait_for_timeout(100)
-        check(f"{scheme}: back up says where", pg.inner_text("#bk_status").endswith("murmur-backup-2026-12-26.json"))
+        check(f"{scheme}: the row says what is not in it", pg.get_by_text("Not encrypted. No keys, models, audio or plugin scripts.").is_visible())
+        check(f"{scheme}: back up says to keep it private", pg.inner_text("#bk_status").startswith("Saved. Keep it private. 1 meeting isn't in it"))
         shot("saved")
         pg.click("#bk_open")
         ask = pg.locator("#bk_ask")
@@ -59,9 +60,12 @@ with sync_playwright() as p:
         body = pg.inner_text("#bk_ask_body")
         check(f"{scheme}: asks with what it holds", "settings, 25 dictionary words, 3 snippets" in body)
         check(f"{scheme}: and when it was made", "26 Dec 2026" in body)
+        check(f"{scheme}: and what stays out", "12 of the dictations won't come back" in body)
         shot("question")
         pg.click("#bk_ask_cancel")
         check(f"{scheme}: Cancel changes nothing", calls(pg, "backup_restore") == 0)
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: and forgets the file", calls(pg, "backup_cancel") == 1)
         pg.evaluate("window.__backupRefused = \"This backup is from the phone app. A PC restores only backups made on a PC.\"")
         pg.click("#bk_open")
         pg.locator("#bk_no").wait_for(state="visible")
