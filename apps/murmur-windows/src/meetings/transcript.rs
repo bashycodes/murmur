@@ -9,7 +9,9 @@
 //!
 //! Without headphones the mic also hears the call: a "Me" segment that
 //! overlaps an "Others" segment in time and repeats most of its words is
-//! that echo, and is dropped ([`drop_echo`]).
+//! that echo, and is dropped ([`drop_echo`]). Before that, a "Me" segment
+//! whose sound is nothing but the call's is dropped whatever its words say
+//! (D244, [`only_leak`]).
 //!
 //! D215: each piece's language is detected alone, and short speech leans to
 //! English, so on Automatic the pieces that came out in another language
@@ -35,6 +37,7 @@ use murmur_router::meeting::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::leak::{only_leak, REACH};
 use super::record::{Source, RATE};
 use super::speakers::Speakers;
 
@@ -491,6 +494,51 @@ fn redo_other_languages(
     Ok(())
 }
 
+/// D244: the microphone's pieces without those that hold only the PC's own
+/// sound. One stays when the call's words there are missing (not transcribed,
+/// so these are the only ones) or a recording can't be read.
+fn drop_leaks(
+    mic: &[Segment],
+    system: &[Segment],
+    paths: [&Path; 2],
+    cancel: &CancelSlot,
+) -> Result<Vec<Segment>, String> {
+    let reach_ms = REACH as u64 * 1000 / RATE;
+    let leak = |s: &Segment, next: Option<&Segment>| -> Result<bool, String> {
+        // All that was transcribed: quiet words can lie outside the times.
+        let to = (s.end_ms + REDO_PAD_MS).min(next.map_or(u64::MAX, |n| n.from_ms));
+        let to = to.max(s.end_ms);
+        let pcm = read_piece(paths[0], s.from_ms, to)?;
+        let before = s.from_ms.min(reach_ms);
+        let mut heard = vec![0; REACH - (before * RATE / 1000) as usize];
+        heard.extend(read_piece(paths[1], s.from_ms - before, to + reach_ms)?);
+        heard.resize(pcm.len() + 2 * REACH, 0);
+        let at = |ms: u64| ((ms - s.from_ms) * RATE / 1000) as usize;
+        Ok(only_leak(&pcm, &heard, at(s.start_ms)..at(s.end_ms)))
+    };
+    let said = |s: &Segment| {
+        let mut there = system.iter().filter(|o| !o.text.trim().is_empty());
+        there.any(|o| o.start_ms < s.end_ms && s.start_ms < o.end_ms)
+    };
+    let mut kept = Vec::new();
+    for (i, s) in mic.iter().enumerate() {
+        let handle = cancel.lock().unwrap().clone();
+        if handle.is_some_and(|c| c.is_cancelled()) {
+            return Err(CANCELLED.into());
+        }
+        let gone = s.error.is_none()
+            && said(s)
+            && leak(s, mic.get(i + 1)).unwrap_or_else(|e| {
+                super::log_line(&format!("a piece not checked for the PC's sound: {e}"));
+                false
+            });
+        if !gone {
+            kept.push(s.clone());
+        }
+    }
+    Ok(kept)
+}
+
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
 /// them. `redo_others` = redo the pieces that came out in another language
 /// than the meeting's main one (D215). `find_speakers` tells the Others
@@ -553,7 +601,9 @@ pub fn transcribe_meeting(
             .entry(route.unwrap_or_else(|| "none".into()))
             .or_default() += 1;
     }
-    Ok((merge(&out[0], &out[1], speakers.as_ref()), routes))
+    let [mic, system] = out;
+    let mic = drop_leaks(&mic, &system, paths, cancel)?;
+    Ok((merge(&mic, &system, speakers.as_ref()), routes))
 }
 
 /// `new`, when it may replace the transcript `old` (D215): it has text,
@@ -609,6 +659,36 @@ mod tests {
             to_text(&t[..2], &Names::new()),
             "[0:00] Me: hello all\n[0:03] Others: hi there, can you hear me"
         );
+    }
+
+    /// D244: twelve quiet seconds, then the user under music on the PC that
+    /// pauses for 90 ms at a time. The quiet is no room to hear them in.
+    #[test]
+    fn silence_ahead_of_the_speech_does_not_make_the_user_a_leak() {
+        use crate::meetings::leak::tests::{leaked, music, over, pcm, voice};
+        const S: usize = RATE as usize;
+        let mut call = music(8, 4 * S);
+        for (i, x) in call.iter_mut().enumerate() {
+            let at = i % (S * 8 / 10);
+            // 5 ms from nothing to full and back.
+            let edge = at.saturating_sub(S * 9 / 100).min(S * 8 / 10 - at);
+            *x *= (edge as f32 / 80.0).min(1.0);
+        }
+        let heard = over(&leaked(&call, 930), &voice(58, 4 * S), -15.0);
+        let dir = std::env::temp_dir().join(format!("murmur-leak-quiet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let [mic, system] = ["mic.wav", "system.wav"].map(|f| dir.join(f));
+        let write = |path: &Path, pcm: &[i16]| {
+            std::fs::write(path, murmur_core::audio::wav_pcm16(pcm, 16_000)).unwrap()
+        };
+        write(&mic, &pcm(&[vec![0.0; 12 * S], heard].concat()));
+        // A PC that plays nothing gives plain zeros.
+        write(&system, &[vec![0; 12 * S], pcm(&call)].concat());
+        let mine = [seg(12_000, 16_000, "my own words")];
+        let theirs = [seg(12_000, 16_000, "a song")];
+        let kept = drop_leaks(&mine, &theirs, [&mic, &system], &Default::default());
+        assert_eq!(kept.unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
