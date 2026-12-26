@@ -808,11 +808,11 @@ pub(crate) fn kind_of(dir: &Path, id: &str) -> Option<ModelKind> {
     Some(tag.kind)
 }
 
-/// The library `dir` has a Hebrew speech model ([`kind_of`]).
-pub(crate) fn has_hebrew_model(dir: &Path) -> bool {
+/// The library `dir` has a model of `kind` ([`kind_of`]).
+pub(crate) fn has_kind(dir: &Path, kind: ModelKind) -> bool {
     let all = std::fs::read_dir(dir).into_iter().flatten().flatten();
     all.filter_map(|f| kind_of(dir, f.file_name().to_str()?))
-        .any(|k| k == ModelKind::Hebrew)
+        .any(|k| k == kind)
 }
 
 /// The library's model folder that holds `p` (both canonicalised when they

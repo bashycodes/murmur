@@ -114,7 +114,8 @@ pub fn parse(text: &str) -> Result<OrgSetup, String> {
 }
 
 /// What a good setup asks for that this server lacks: a speech model in its
-/// library (the folder `library`), the named one or one for Hebrew (D242).
+/// library (the folder `library`), the named one, one for Hebrew or the one that
+/// tells Hebrew from the other languages (D242).
 pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
     // Without a named library model the apps are promised none; Android's own
     // entry still puts Hebrew on phones, which get their models only here.
@@ -130,9 +131,16 @@ pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
             .iter()
             .any(|f| s.hebrew_on_device(*f));
     }
-    (hebrew && !library.is_some_and(crate::library::has_hebrew_model)).then_some(
-        "Hebrew runs on the device, but this server's library has no Hebrew speech model (`kind = \"hebrew\"`, see `murmur-server library list`)",
-    )
+    let lacks = |kind| !library.is_some_and(|dir| crate::library::has_kind(dir, kind));
+    if !hebrew {
+        None
+    } else if lacks(ModelKind::Hebrew) {
+        Some("Hebrew runs on the device, but this server's library has no Hebrew speech model (`kind = \"hebrew\"`, see `murmur-server library list`)")
+    } else if s.languages.iter().flatten().count() > 1 && lacks(ModelKind::Lid) {
+        Some("the device can't tell Hebrew from the other languages: add `whisper-tiny-lid` to this server's library (`kind = \"lid\"`)")
+    } else {
+        None
+    }
 }
 
 /// The file's setup; `None` = there is no file.
@@ -390,8 +398,20 @@ mod tests {
             "languages = ['he']\n[speech_model_source]\nlibrary = 'gone'"
         ));
         model("he", "hebrew");
+        // Then the one that tells the languages apart, when there are several.
+        let warned = |text: &str| warning(&parse(text).unwrap(), Some(lib));
+        for (text, want) in &cases {
+            let w = warned(text);
+            assert_eq!(
+                w.is_some_and(|w| w.contains("whisper-tiny-lid")),
+                *want,
+                "{text}"
+            );
+        }
+        assert_eq!(warned(&format!("languages = ['he']\n{source}")), None);
+        model("whisper-tiny-lid", "lid");
         for (text, _) in &cases {
-            assert!(!warns(text), "{text}");
+            assert_eq!(warned(text), None, "{text}");
         }
     }
 
