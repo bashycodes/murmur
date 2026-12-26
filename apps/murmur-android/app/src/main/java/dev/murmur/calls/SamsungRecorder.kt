@@ -1,8 +1,10 @@
 package dev.murmur.calls
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -97,6 +99,10 @@ class SamsungRecorder(private val ctx: Context) : SamsungSend.Phone {
         private const val PLAY_POLL_MS = 200L
 
         fun installed(ctx: Context): Boolean = ctx.packageManager.getLaunchIntentForPackage(PACKAGE) != null
+
+        /** The media index shows Murmur the phone's recordings; without this [find] sees none and says nothing. */
+        fun canLook(ctx: Context): Boolean =
+            ctx.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED || Environment.isExternalStorageManager()
 
         /**
          * The finished call recording [t] was made from, or null. Looked up by name in Samsung's
