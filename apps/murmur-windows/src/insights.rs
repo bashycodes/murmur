@@ -245,13 +245,15 @@ impl InsightsStore {
 
     /// A retry changed a dictation of `date` from `old` to `new` words:
     /// the counts follow the newest version (same dictation, same audio).
-    /// A dictation not counted before (no words) is counted now.
+    /// A dictation not counted before (no words) is counted now, with its
+    /// length `ms`.
     /// Its route share moves from `routes.0` to `routes.1` too.
     pub fn retried(
         &mut self,
         date: LocalDate,
         old: i64,
         new: i64,
+        ms: i64,
         app: &str,
         routes: (Option<&str>, Option<&str>),
     ) {
@@ -267,7 +269,7 @@ impl InsightsStore {
         let (old, new) = (old.max(0) as u64, new.max(0) as u64);
         let counted = old > 0 && self.data.days.get(&date.key()).is_some_and(|d| d.count > 0);
         if !counted {
-            self.data.add(date, new, 0, app);
+            self.data.add(date, new, ms.max(0) as u64, app);
             return;
         }
         let d = self.data.days.entry(date.key()).or_default();
@@ -398,15 +400,16 @@ mod tests {
         s.record(day, 5, 2000, "slack.exe");
         s.record(day, 3, 1000, "code.exe");
         s.record_extras(day, Some("pc"), Fixes::default());
-        s.retried(day, 5, 8, "slack.exe", (Some("pc"), Some("cloud")));
+        s.retried(day, 5, 8, 2000, "slack.exe", (Some("pc"), Some("cloud")));
         let routes = &s.extra.routes[&day.key()];
         assert_eq!((routes["pc"], routes["cloud"]), (0, 1));
         let d = &s.data.days[&day.key()];
         assert_eq!((d.words, d.count, d.ms), (11, 2, 3000), "same dictations");
         assert_eq!(d.apps["slack.exe"], 8);
         // An empty original was never counted: the retry counts it.
-        s.retried(LocalDate(20_001), 0, 4, "code.exe", (None, None));
-        assert_eq!(s.data.days[&LocalDate(20_001).key()].count, 1);
+        s.retried(LocalDate(20_001), 0, 4, 1500, "code.exe", (None, None));
+        let d = &s.data.days[&LocalDate(20_001).key()];
+        assert_eq!((d.count, d.ms), (1, 1500));
     }
     use crate::history::{word_count, Entry};
     use crate::prefs::Retention;

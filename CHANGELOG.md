@@ -51,6 +51,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
+- Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".
+- Windows: retrying a failed dictation adds its length to Insights too, so the words per minute stay right.
 - Windows and Android: after your Murmur server got its first AI model, a dictation at the moment Murmur checked the server again could still go to the next AI cleanup engine in your order.
 - Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
 - Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.

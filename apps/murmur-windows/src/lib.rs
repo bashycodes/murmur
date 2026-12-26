@@ -23,6 +23,7 @@ pub mod dev_settings;
 pub mod dictation;
 pub mod dictionary;
 pub mod ducking;
+pub mod fail_reason;
 pub mod foreground;
 pub mod functions;
 pub mod history;
