@@ -5,10 +5,13 @@ import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.MediaStore
 import dev.murmur.MurmurApp
@@ -40,8 +43,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.fakes.RoboCursor
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 
@@ -218,6 +221,17 @@ class CallsUiTest {
 
     private val calls = File(ctx.filesDir, "fake-calls")
 
+    /** The phone's media index: it lists [f] and nothing else. */
+    private fun index(f: File?) = ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, object : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?) =
+            MatrixCursor(arrayOf(MediaStore.MediaColumns.DATA)).apply { f?.let { addRow(arrayOf(it.path)) } }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    })
+
     /** Voice Recorder is installed and the phone's media index lists rec-1.m4a. */
     private fun samsungPhone(): File {
         shadowOf(ctx).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
@@ -227,10 +241,7 @@ class CallsUiTest {
             addActivityIfNotPresent(main)
             addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
         }
-        shadowOf(ctx.contentResolver).setCursor(
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            object : RoboCursor() {}.apply { setColumnNames(listOf(MediaStore.MediaColumns.DATA)); setResults(arrayOf(arrayOf<Any>(f.path))) },
-        )
+        index(f)
         return f
     }
 
@@ -246,10 +257,7 @@ class CallsUiTest {
     @Test fun withoutAnyAccessSendIsThereAndLooksOnceAllowed() {
         seed()
         samsungPhone()
-        shadowOf(ctx.contentResolver).setCursor(
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            object : RoboCursor() {}.apply { setColumnNames(listOf(MediaStore.MediaColumns.DATA)); setResults(arrayOf()) },
-        )
+        index(null)
         ShadowEnvironment.addExternalDir("storage")
         shadowOf(ctx).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         fileAccess(AppOpsManager.MODE_ERRORED)
@@ -271,6 +279,7 @@ class CallsUiTest {
         ShadowEnvironment.addExternalDir("storage")
         fileAccess(AppOpsManager.MODE_ERRORED)
         val a = await(detail("k1"), CallsActivity.SEND)
+        assertNull("asked for by the button only", shadowOf(a).nextStartedActivity)
         button(a, CallsActivity.SEND).performClick(); idle()
         assertEquals(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, shadowOf(a).nextStartedActivity.action)
         assertNull("nothing to confirm yet", ShadowAlertDialog.getLatestAlertDialog())
@@ -280,6 +289,25 @@ class CallsUiTest {
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         await(a, "Turn on Murmur's accessibility service first")
         assertEquals("not a real recording", File(calls, "rec-1.m4a").readText())
+    }
+
+    /** The transcript's page was closed and opened again during a send: the button follows it. */
+    @Test fun aSecondPressIsNotPossibleDuringASend() {
+        seed()
+        samsungPhone()
+        val go = java.util.concurrent.CountDownLatch(1)
+        val real = SamsungRecorder(ctx)
+        app.samsungSend = dev.murmur.calls.SamsungSend(
+            File(ctx.filesDir, "samsung-test"),
+            object : dev.murmur.calls.SamsungSend.Phone by real { override val blocker: String? get() { go.await(); return "stop" } },
+        )
+        val t = kotlin.concurrent.thread { runCatching { app.samsungSend.send(File("none"), emptyList()) } }
+        while (!app.samsungSend.busy.value) Thread.sleep(5)
+        val a = await(detail("k1"), CallsActivity.SENDING)
+        assertFalse(button(a, CallsActivity.SENDING).isEnabled)
+        go.countDown(); t.join()
+        await(a, CallsActivity.SEND)
+        assertTrue(button(a, CallsActivity.SEND).isEnabled)
     }
 
     @Test fun mediaIsMutedForTheCallAndNotWhileItPlays() {
@@ -298,20 +326,23 @@ class CallsUiTest {
         assertFalse(audio.isStreamMute(music))
     }
 
-    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun renders() {
+    /** The open transcript and the language choice, for the owner. */
+    private fun draw(name: String, scale: Float = 1f) {
         seed()
         samsungPhone()
-        draw(await(detail("k1"), CallsActivity.SEND), "01-send-to-samsung")
-        draw(await(list(), "Automatic"), "02-language")
+        RuntimeEnvironment.setFontScale(scale)
+        try {
+            val a = Robolectric.buildActivity(CallsActivity::class.java, CallsActivity.detailIntent(ctx, "k1")).setup().visible().get()
+            UiTestKit.shot(await(a, CallsActivity.SEND), "samsung-send", "send-$name.png")
+            val l = Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get()
+            UiTestKit.shot(await(l, "Automatic"), "samsung-send", "language-$name.png")
+        } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
-    private fun draw(a: Activity, name: String) {
-        val root = a.window.decorView
-        val bmp = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
-        root.draw(android.graphics.Canvas(bmp))
-        File("build/reports/screens/calls").apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w411dp-h891dp-xxhdpi") @Test fun drawLight() = draw("light")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w411dp-h891dp-night-xxhdpi") @Test fun drawDark() = draw("dark")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w411dp-h891dp-xxhdpi") @Test fun drawLightLargest() = draw("light-largest", 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w411dp-h891dp-night-xxhdpi") @Test fun drawDarkLargest() = draw("dark-largest", 2f)
 
     private fun button(a: Activity, label: String) =
         walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == label }

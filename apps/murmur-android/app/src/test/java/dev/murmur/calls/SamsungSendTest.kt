@@ -64,6 +64,7 @@ class SamsungSendTest {
         var cantIndex: String? = null
         override fun index(file: File): Long? { log += "index " + file.extension; return if (file.isFile && file.extension != cantIndex) 42 else null }
         override fun mute(): Boolean { step("mute"); muted = muteWorks; return muteWorks }
+        override fun leaves(file: File) { step("leaves"); assertTrue("told while it still has its name", file.exists()) }
         override fun showRecorder() { step("show"); assertFalse("off the list while it syncs", file.exists()); onShow() }
         override fun openRecording(id: Long) { assertTrue(file.exists()); step("open $id") }
         override fun stopPlayback() = step("stop")
@@ -103,7 +104,7 @@ class SamsungSendTest {
         assertArrayEquals(box("moov", mvhd, udta(101, now.moov.copyOfRange(8 + mvhd.size + udta().size, 8 + mvhd.size + udta().size + sttd)), trak), now.moov)
         assertEquals(1_700_000_000_000, file.lastModified())
         assertEquals(emptyList<String>(), dir.list().orEmpty().toList())
-        assertEquals(listOf("mute", "index murmur", "show", "index m4a", "open 42", "stop", "unmute"), phone.log)
+        assertEquals(listOf("mute", "leaves", "index murmur", "show", "index m4a", "open 42", "stop", "unmute"), phone.log)
     }
 
     /** The recorder app looks the class up by these exact names. */
@@ -196,7 +197,7 @@ class SamsungSendTest {
     // ---- failures ----
 
     @Test fun aFailureAtAnyStepPutsTheOriginalBackAndUnmutes() {
-        for (step in listOf("mute", "show")) {
+        for (step in listOf("mute", "leaves", "show")) {
             val bytes = put()
             phone.log.clear(); phone.failAt = step
             try { send.send(file, said); fail(step) } catch (e: IllegalStateException) { }
@@ -207,7 +208,7 @@ class SamsungSendTest {
         // Already written, checked and back in place: the transcript stays.
         put()
         phone.failAt = "open 42"
-        try { send.send(file, said); fail() } catch (e: IllegalStateException) { }
+        assertTrue(refused { send.send(file, said) }.startsWith("Saved in the recording"))
         assertEquals(words, SamsungCallFile.read(file).transcript())
         assertEquals("unmute", phone.log.last())
     }
@@ -227,7 +228,7 @@ class SamsungSendTest {
         val racing = SamsungSend(object : File(dir.path) {
             override fun getUsableSpace(): Long { file.writeBytes(changed); file.setLastModified(1_700_000_000_000); return super.getUsableSpace() }
         }, phone) {}
-        assertEquals("Couldn't back up the recording", refused { racing.send(file, said) })
+        assertEquals("The recording changed just now. Try again later.", refused { racing.send(file, said) })
         assertOriginal(changed)
     }
 
@@ -307,6 +308,115 @@ class SamsungSendTest {
         val bytes = put()
         killedWhileHidden()
         hidden.delete()
+        assertTrue(SamsungSend(dir, phone).recover())
+        assertOriginal(bytes)
+    }
+
+    /** The app is killed between any two steps: every state the files can be in, then the next app start (which may be killed, too). */
+    @Test fun aKillAtAnyStepIsUndone() {
+        val shorter = m4a(box("moov", mvhd, udta(101, box("sttd", ByteArray(20_000) { 9 })), trak)) // its new index is the smaller one
+        for (bytes in listOf(m4a(), shorter)) {
+            put(bytes)
+            killedWhileHidden()
+            val sent = hidden.readBytes()
+            val left = dir.listFiles()!!.associate { it.name to it.readBytes() }
+            assertEquals(setOf("recording.backup", "recording.index", "pending.json"), left.keys)
+            fun state(what: String, at: File, content: ByteArray?, inApp: Map<String, ByteArray> = left) {
+                calls.listFiles()!!.forEach { it.delete() }
+                dir.deleteRecursively(); dir.mkdirs()
+                content?.let { at.writeBytes(it); at.setLastModified(1_700_000_000_000) }
+                inApp.forEach { (n, b) -> File(dir, n).writeBytes(b) }
+                assertTrue(what, SamsungSend(dir, phone).recover())
+                assertOriginal(bytes)
+                assertEquals(what, listOf(file.name), calls.list()!!.toList())
+            }
+            // Before the record of the send: the recording is not touched yet.
+            val copy = left.getValue("recording.backup"); val index = left.getValue("recording.index")
+            state("half a copy", file, bytes, mapOf("recording.backup" to copy.copyOf(1_000)))
+            state("half an index", file, bytes, mapOf("recording.backup" to copy, "recording.index" to index.copyOf(9)))
+            state("half a record", file, bytes, mapOf("recording.backup" to copy, "recording.index" to index, "pending.tmp" to ByteArray(3)))
+            state("not written yet", file, bytes)
+            // Writing the new index over the old one, cut short anywhere.
+            for (n in listOf(1, 7, 8, 100, index.size / 2, index.size - 1, index.size)) {
+                val cut = prefix + index.copyOf(n) + bytes.drop(prefix.size + n)
+                state("written $n", file, cut)
+                state("blank blocks after a power cut $n", file, prefix + index.copyOf(n) + ByteArray(maxOf(index.size, bytes.size - prefix.size) - n))
+            }
+            state("written", file, sent)
+            state("off the list", hidden, sent)
+            state("back, not yet forgotten", file, sent)
+            // Killed while an earlier start was putting it back.
+            state("index put back", hidden, bytes)
+            state("half a copy put back", hidden, bytes.copyOf(5_000))
+            state("gone", file, null)
+        }
+    }
+
+    @Test fun aRecordingSomeoneElseChangedAfterAKillIsKeptBesideTheOriginal() {
+        val bytes = put()
+        killedWhileHidden()
+        hidden.delete()
+        val theirs = m4a(box("moov", mvhd, udta(101, box("sttd", "their transcript".toByteArray())), trak))
+        file.writeBytes(theirs)
+        assertTrue(SamsungSend(dir, phone).recover())
+        assertArrayEquals(theirs, file.readBytes())
+        assertOriginal(bytes, File(calls, "Call sample_one (1).m4a"))
+    }
+
+    @Test fun aRecordingDeletedBeforeTheWriteStaysDeleted() {
+        put()
+        val racing = SamsungSend(object : File(dir.path) {
+            override fun getUsableSpace(): Long { file.delete(); return super.getUsableSpace() }
+        }, phone) {}
+        try { racing.send(file, said); fail() } catch (e: java.io.IOException) { }
+        assertEquals("nothing made up in its place", emptyList<String>(), calls.list()!!.toList())
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+        assertEquals("The recording isn't there any more", refused { send.send(file, said) })
+        try { SamsungCallFile(prefix.size.toLong(), box("moov", mvhd, udta(), trak)).writeTo(file); fail() } catch (e: java.nio.file.NoSuchFileException) { }
+        assertFalse(file.exists())
+    }
+
+    @Test fun aFullDiskLeavesTheRecordingAlone() {
+        val bytes = put()
+        val full = SamsungSend(object : File(dir.path) { override fun getUsableSpace() = 1_000L }, phone) {}
+        assertEquals("Not enough free space", refused { full.send(file, said) })
+        assertOriginal(bytes)
+        // It fills up later: the copy, then the new index, can't be written. /dev/full refuses every byte.
+        org.junit.Assume.assumeTrue(File("/dev/full").exists())
+        for (name in listOf("recording.backup", "recording.index", "pending.tmp")) {
+            val filling = SamsungSend(object : File(dir.path) {
+                override fun getUsableSpace() = super.getUsableSpace().also { Files.createSymbolicLink(File(dir.path, name).toPath(), File("/dev/full").toPath()) }
+            }, phone) {}
+            try { filling.send(file, said); fail(name) } catch (e: java.io.IOException) { }
+            Files.deleteIfExists(File(dir, name).toPath())
+            assertOriginal(bytes)
+        }
+        assertFalse("show" in phone.log)
+    }
+
+    @Test fun aRecordingThatCantBeWrittenIsLeftAlone() {
+        val bytes = put()
+        org.junit.Assume.assumeTrue(file.setWritable(false) && !Files.isWritable(file.toPath()))
+        try { send.send(file, said); fail() } catch (e: java.io.IOException) { }
+        assertOriginal(bytes)
+    }
+
+    /** Samsung's app has the recording open: its handle keeps working through the send, and it reads the same audio. */
+    @Test fun aRecordingOpenElsewhereKeepsItsAudio() {
+        put()
+        file.inputStream().use { open ->
+            open.readNBytes(1_000)
+            send.send(file, said)
+            assertArrayEquals(prefix.copyOfRange(1_000, prefix.size), open.readNBytes(prefix.size - 1_000))
+        }
+    }
+
+    @Test fun aFailureThatCantBeUndoneSaysSoAndIsTriedAgain() {
+        val bytes = put()
+        phone.onShow = { phone.hasAccess = false; error("show failed") }
+        assertEquals(SamsungSend.NOT_BACK, refused { send.send(file, said) })
+        assertTrue("the copy stays", File(dir, "recording.backup").isFile)
+        phone.hasAccess = true
         assertTrue(SamsungSend(dir, phone).recover())
         assertOriginal(bytes)
     }

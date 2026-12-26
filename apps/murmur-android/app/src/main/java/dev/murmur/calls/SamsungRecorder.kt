@@ -69,6 +69,8 @@ class SamsungRecorder(private val ctx: Context) : SamsungSend.Phone {
         return true
     }
 
+    override fun leaves(file: File) = MurmurApp.of(ctx).autoCalls.sentToSamsung(file.name)
+
     override fun showRecorder() {
         val i = ctx.packageManager.getLaunchIntentForPackage(PACKAGE) ?: throw SamsungRefused("Voice Recorder isn't installed")
         ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

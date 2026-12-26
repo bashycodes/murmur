@@ -55,6 +55,8 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
     private var floor = 0L
     private var scanError: String? = null
     private val items = LinkedHashMap<Long, Item>()
+    /** Recordings *Send to Samsung* took off the media index (D245): they come back under a new id. */
+    private val sent = LinkedHashSet<String>()
 
     init { load() }
 
@@ -68,7 +70,7 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
         if (enabled) return
         floor = source.generation()
         enabled = true
-        items.clear(); scanError = null
+        items.clear(); sent.clear(); scanError = null
         save()
     }
 
@@ -76,7 +78,7 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
     @Synchronized
     fun disable() {
         enabled = false
-        items.clear(); scanError = null
+        items.clear(); sent.clear(); scanError = null
         save()
     }
 
@@ -92,12 +94,23 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
         }
         var added = 0
         for (r in found) {
-            if (r.generation <= floor || items.containsKey(r.id)) continue
+            if (r.generation <= floor || items.containsKey(r.id) || r.name in sent) continue
             items[r.id] = Item(r, Status.QUEUED, at = now())
             added++
         }
         if (added > 0 || scanError != null) { scanError = null; prune(); save() }
         return added
+    }
+
+    /** [name] has a transcript already (its name is unique in the call folder); what still waits under its old id would find no file. */
+    @Synchronized
+    fun sentToSamsung(name: String) {
+        if (!enabled) return
+        sent += name
+        for (it in items.values.filter { it.rec.name == name && (it.status == Status.QUEUED || it.status == Status.FAILED) }) {
+            items[it.rec.id] = it.copy(status = Status.DISMISSED)
+        }
+        save()
     }
 
     /** The oldest queued recording as a job request (counts an attempt), or null. */
@@ -175,6 +188,7 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
             enabled = o.optBoolean("enabled")
             floor = o.optLong("floor")
             scanError = if (o.has("scan_error") && !o.isNull("scan_error")) o.getString("scan_error") else null
+            o.optJSONArray("sent")?.let { s -> for (i in 0 until s.length()) sent += s.getString(i) }
             val a = o.optJSONArray("items") ?: JSONArray()
             for (i in 0 until a.length()) {
                 val x = a.getJSONObject(i)
@@ -193,6 +207,7 @@ class AutoQueue(private val file: File, private val source: RecordingSource, pri
         val o = JSONObject().apply {
             put("v", 1); put("enabled", enabled); put("floor", floor)
             scanError?.let { put("scan_error", it) }
+            if (sent.isNotEmpty()) put("sent", JSONArray(sent.toList()))
             put("items", JSONArray().apply {
                 for (it in items.values) put(JSONObject().apply {
                     put("id", it.rec.id); put("uri", it.rec.uri); put("name", it.rec.name)

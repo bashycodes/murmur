@@ -10,6 +10,8 @@ import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /** Why a transcript was not sent, in words for the owner (never a file name). */
 class SamsungRefused(message: String) : IOException(message)
@@ -57,12 +59,13 @@ class SamsungCallFile(val moovStart: Long, val moov: ByteArray) {
         return SamsungCallFile(moovStart, box("moov", body))
     }
 
-    /** Puts this index at the end of [file], whose bytes before [moovStart] are not touched, and syncs it to disk. */
-    fun writeTo(file: File) = RandomAccessFile(file, "rw").use { f ->
-        f.seek(moovStart)
-        f.write(moov)
-        f.setLength(moovStart + moov.size)
-        f.fd.sync()
+    /** Puts this index at the end of [file], whose bytes before [moovStart] are not touched, and syncs it to disk. Never creates the file. */
+    fun writeTo(file: File) = FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { f ->
+        f.position(moovStart)
+        val b = ByteBuffer.wrap(moov)
+        while (b.hasRemaining()) f.write(b)
+        f.truncate(moovStart + moov.size)
+        f.force(true)
     }
 
     private fun kids(b: Box) = boxes(moov, b.body, b.end)

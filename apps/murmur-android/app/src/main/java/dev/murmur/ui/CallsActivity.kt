@@ -24,6 +24,7 @@ import dev.murmur.calls.CallTranscript
 import dev.murmur.calls.CallsView
 import dev.murmur.calls.SamsungRecorder
 import dev.murmur.calls.SamsungRefused
+import dev.murmur.calls.SamsungSend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +79,11 @@ class CallsActivity : Activity() {
             }
             // D49: the app is in the foreground now, so the queue can start (and new files are seen).
             if (app.autoCalls.isEnabled) AutoCalls.kick(this) { runOnUiThread { fillAuto() } }
+        } else {
+            // A send may have been started by an earlier page of this transcript.
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { s ->
+                s.launch { app.samsungSend.busy.collect { b -> sendButton?.apply { text = if (b) SENDING else SEND; isEnabled = !b } } }
+            }
         }
     }
 
@@ -113,7 +119,7 @@ class CallsActivity : Activity() {
         rebuild {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             note("Transcribe call recordings on this phone.")
-            if (recordingLost) banner().show(LOST, Tone.BAD)
+            if (recordingLost) banner().show(lost(), Tone.BAD)
             sectionLabel("Language of the call")
             val langs = listOf(dev.murmur.data.Settings.LANGUAGE_AUTO, "he", "en")
             val current = language()
@@ -294,7 +300,7 @@ class CallsActivity : Activity() {
     private fun renderDetail(t: CallTranscript): Unit = with(ui) {
         rebuild {
             topBar(DETAIL_TITLE, DevUi.TopNav.BACK, { finish() })
-            if (recordingLost) banner().show(LOST, Tone.BAD)
+            if (recordingLost) banner().show(lost(), Tone.BAD)
             card {
                 infoRow("Recorded", DateFormat.getLongDateFormat(this@CallsActivity).format(Date(t.recordedAt)) + ", " +
                     DateFormat.getTimeFormat(this@CallsActivity).format(Date(t.recordedAt)))
@@ -315,15 +321,20 @@ class CallsActivity : Activity() {
 
     // ---- Send to Samsung (D245) ----
 
+    private fun lost() = if (Environment.isExternalStorageManager()) SamsungSend.NOT_BACK else LOST
+
     private fun askSend(t: CallTranscript) {
         sendAsked = true
         if (!Environment.isExternalStorageManager()) {
             toast("Allow all files access, then tap $SEND again")
-            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            PermissionsActivity.openFirst(
+                this, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            )
             return
         }
         val f = recording ?: return load()
         sendAsked = false
+        if (app.calls.state.value.busy && app.calls.current?.name == t.sourceName) { toast("This recording is being transcribed"); return }
         ui.confirm("Send to Samsung?", "Replaces Samsung's own transcript of this call.", "Send", onYes = { send(t, f) })
     }
 
@@ -336,7 +347,7 @@ class CallsActivity : Activity() {
             } catch (e: SamsungRefused) {
                 e.message!! to Tone.BAD
             } catch (e: Exception) { // its own message may hold the file's name
-                "Couldn't send it to Voice Recorder" to Tone.BAD
+                "Couldn't send it. The recording is as it was." to Tone.BAD
             }
             runOnUiThread {
                 sendResult = result

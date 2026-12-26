@@ -278,8 +278,9 @@ has one by default.
 **Transcribe call recordings** (Android). Pick an audio file or call
 recording and the phone turns it into text, in Hebrew, English or
 *Automatic* (detected, also when a call switches). Optionally, new call
-recordings are transcribed automatically. A transcript can be sent into
-its Samsung call recording, to read it in Samsung Voice Recorder.
+recordings are transcribed automatically. On a Samsung
+phone, **Send to Samsung** writes a transcript into its call recording,
+to read it in Samsung Voice Recorder (a try-out: keep a copy).
 *How:* the **Calls** page in the drawer. (There is no live meeting
 notetaker yet. The Windows meeting recorder is hidden in this version.)
 

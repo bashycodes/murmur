@@ -57,6 +57,14 @@ class CallEngineTest {
         assertNull(c.lidPath)
     }
 
+    /** D239: with a Hebrew model alone, Automatic is Hebrew. */
+    @Test fun aHebrewModelAloneTakesTheWholeCall() {
+        install(withLid = false)
+        app.settings.modelPath = null
+        assertEquals("he", plan("auto").loadLanguage)
+        assertEquals("he", spoken("auto"))
+    }
+
     @Test fun aChosenLanguageLoadsOneModelAsBefore() {
         install(withLid = true)
         assertEquals("he", plan("he").loadLanguage)

@@ -34,6 +34,8 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
         fun index(file: File): Long?
         /** Silences media until [unmute]; false when the phone refused. */
         fun mute(): Boolean
+        /** [file] is about to leave the phone's media index and come back as a new entry: it is no new call. */
+        fun leaves(file: File)
         fun showRecorder()
         fun openRecording(id: Long)
         /** Stops the playback that opening a recording starts. */
@@ -47,7 +49,10 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
     val busy: StateFlow<Boolean> = _busy
 
     private val backup = File(dir, "recording.backup")
+    /** The index this send writes, so a write that was cut short can be told from someone else's change. */
+    private val written = File(dir, "recording.index")
     private val pending = File(dir, "pending.json")
+    private val pendingTmp = File(dir, "pending.tmp")
 
     /**
      * Blocking; start it while the app is in front. True: sent. False: sent, but media stays muted
@@ -58,9 +63,10 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
         if (!_busy.compareAndSet(expect = false, update = true)) throw SamsungRefused("Another transcript is being sent")
         try {
             phone.blocker?.let { throw SamsungRefused(it) }
-            putBack()
+            putBackOrSay()
             val words = SamsungCallFile.words(segments)
             if (words.isEmpty()) throw SamsungRefused("There is no text to send")
+            if (!file.isFile) throw SamsungRefused("The recording isn't there any more")
             val size = file.length()
             pause(CallJobs.STABLE_MS)
             if (size == 0L || file.length() != size) throw SamsungRefused("The recording is still being saved. Try again later.")
@@ -69,12 +75,14 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
             val hidden = hidden(file)
             if (hidden.exists()) throw SamsungRefused("A file from an earlier send is in the way. Nothing was changed.")
             dir.mkdirs()
-            if (dir.usableSpace < size + sent.moov.size + SPARE_BYTES) throw SamsungRefused("Not enough free space")
+            if (dir.usableSpace < size + 2L * sent.moov.size + SPARE_BYTES) throw SamsungRefused("Not enough free space")
             try {
                 copy(file, backup)
-                if (backup.length() != size || !sameStart(file, backup, original.moovStart) || !SamsungCallFile.read(backup).moov.contentEquals(original.moov)) {
-                    throw SamsungRefused("Couldn't back up the recording")
+                // Nothing is written yet, so a recording changed or deleted since it was read stays that way.
+                if (!same(file, backup) || !SamsungCallFile.read(backup).moov.contentEquals(original.moov)) {
+                    throw SamsungRefused("The recording changed just now. Try again later.")
                 }
+                FileOutputStream(written).use { it.write(sent.moov); it.fd.sync() }
                 savePending(file)
                 val modified = file.lastModified()
                 sent.writeTo(file)
@@ -84,6 +92,7 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
                 }
                 file.setLastModified(modified)
                 if (!phone.mute()) throw SamsungRefused("Couldn't mute the call's playback, so nothing was sent")
+                phone.leaves(file)
                 move(file, hidden)
                 phone.index(hidden) ?: throw SamsungRefused("Android didn't take the change, so the recording was put back")
                 phone.showRecorder()
@@ -94,12 +103,12 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
                 move(hidden, file)
                 forget()
             } catch (e: Throwable) {
-                putBack()
+                putBackOrSay()
                 throw e
             }
-            val id = phone.index(file) ?: throw SamsungRefused("Saved in the recording, but Voice Recorder couldn't open it")
+            val id = phone.index(file) ?: throw SamsungRefused(NOT_OPENED)
             pause(SYNC_WAIT_MS)
-            phone.openRecording(id)
+            try { phone.openRecording(id) } catch (e: Exception) { throw SamsungRefused(NOT_OPENED) }
             phone.stopPlayback()
             return restoreSound()
         } catch (e: Throwable) {
@@ -150,21 +159,25 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
 
     private fun unmuted() = runCatching { phone.unmute() }.getOrDefault(false)
 
+    private fun putBackOrSay() = try { putBack() } catch (e: Throwable) { throw SamsungRefused(NOT_BACK) }
+
     /** Original bytes and name back, then the copy is deleted. A failure keeps the copy and the record for the next try. */
     private fun putBack() {
-        if (!pending.isFile) { backup.delete(); return }
+        if (!pending.isFile) { pendingTmp.delete(); written.delete(); backup.delete(); return }
         if (!phone.hasAccess) throw SamsungRefused("Allow all files access so Murmur can put a recording back")
         val o = JSONObject(pending.readText(Charsets.UTF_8))
         val file = File(o.getString("path"))
         val hidden = hidden(file)
         val original = SamsungCallFile.read(backup)
+        // A file at the old name that isn't what this send left there was changed by someone else: it stays.
+        val at = if (!hidden.exists() && isOurs(file, original)) file else hidden
+        if (!same(at, backup)) {
+            if (isOurs(at, original)) original.writeTo(at) else copy(backup, at)
+            if (!same(at, backup)) throw SamsungRefused(NOT_BACK)
+        }
+        at.setLastModified(o.getLong("modified"))
         var back = file
-        if (!hidden.exists() && sameStart(file, backup, original.moovStart)) {
-            original.writeTo(file)
-            file.setLastModified(o.getLong("modified"))
-        } else {
-            if (sameStart(hidden, backup, original.moovStart)) original.writeTo(hidden) else copy(backup, hidden)
-            hidden.setLastModified(o.getLong("modified"))
+        if (at == hidden) {
             // Another file took the name meanwhile: it stays, and the recording gets a free one.
             back = generateSequence(0) { it + 1 }
                 .map { n -> if (n == 0) file else File(file.parentFile, "${file.nameWithoutExtension} ($n).${file.extension}") }
@@ -175,19 +188,28 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
         phone.index(back)
     }
 
+    /** [f] is the recording with the original index, this send's, or a mix of both or blanks (a write that was cut short). */
+    private fun isOurs(f: File, original: SamsungCallFile): Boolean {
+        val sent = if (written.isFile) written.readBytes() else ByteArray(0)
+        val from = original.moovStart
+        if (!sameStart(f, backup, from) || f.length() - from > maxOf(sent.size, original.moov.size)) return false
+        val tail = f.inputStream().use { it.channel.position(from); it.readBytes() }
+        return tail.indices.all { i -> tail[i].let { it == sent.getOrNull(i) || it == original.moov.getOrNull(i) || it == 0.toByte() } }
+    }
+
     /** The recording is safe: the record goes first, so the copy alone never triggers a restore. */
     private fun forget() {
         Files.delete(pending.toPath())
+        written.delete()
         backup.delete()
     }
 
     private fun savePending(file: File) {
-        val tmp = File(dir, "pending.tmp")
-        FileOutputStream(tmp).use {
+        FileOutputStream(pendingTmp).use {
             it.write(JSONObject().put("path", file.path).put("modified", file.lastModified()).toString().toByteArray())
             it.fd.sync()
         }
-        if (!tmp.renameTo(pending)) throw SamsungRefused("Couldn't prepare the recording")
+        if (!pendingTmp.renameTo(pending)) throw SamsungRefused("Couldn't prepare the recording")
         FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
     }
 
@@ -200,6 +222,8 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
     private fun move(from: File, to: File) { Files.move(from.toPath(), to.toPath()) }
 
     private fun hidden(file: File) = File(file.path + HIDDEN)
+
+    private fun same(a: File, b: File) = a.length() == b.length() && sameStart(a, b, b.length())
 
     /** The first [n] bytes of both files are the same (false when either is missing or shorter). */
     private fun sameStart(a: File, b: File, n: Long): Boolean {
@@ -220,6 +244,8 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
     companion object {
         /** Not an audio extension, so the phone's media index and Voice Recorder drop the file. */
         const val HIDDEN = ".murmur"
+        const val NOT_BACK = "The recording isn't back yet. Murmur has a copy and will try again."
+        private const val NOT_OPENED = "Saved in the recording, but Voice Recorder couldn't open it"
         /** shortcut: Voice Recorder gives no sign that it has synced, so this is a fixed guess; raise it if a slow phone or a long list misses the change. */
         const val SYNC_WAIT_MS = 4_000L
         private const val UNMUTE_RETRY_MS = 2_000L

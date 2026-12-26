@@ -171,7 +171,7 @@ class PermissionsActivity : Activity() {
         }
 
         /** Opens the first of [pages] this phone has, else its page about Murmur. */
-        private fun openFirst(a: Activity, vararg pages: Intent) {
+        internal fun openFirst(a: Activity, vararg pages: Intent) {
             if (pages.none { runCatching { a.startActivity(it) }.isSuccess }) appInfo(a)
         }
 
