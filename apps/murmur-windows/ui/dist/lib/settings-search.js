@@ -24,6 +24,8 @@ export const SYNONYMS = {
     "Dictation sounds": "beep chime",
     "Paste with": "insert clipboard",
     "Keep dictation history": "history",
+    "Back up to a file": "backup export save move new pc",
+    "Restore from a file": "backup import",
     "Debug log": "logging logs",
     "Access token": "password key",
 };

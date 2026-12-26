@@ -35,7 +35,7 @@ const SERVER_COPY: &str = "server_copy";
 
 /// Most steps of a plugin in a file; the apps make a handful. Checking them
 /// recurses along a chain, so a long one would overflow the stack.
-const MAX_STEPS: usize = 100;
+pub const MAX_STEPS: usize = 100;
 
 const NEWER: &str =
     "This plugins file was made by a newer version of Murmur. Update Murmur to import it.";
@@ -116,7 +116,7 @@ fn content(a: &Action) -> Action {
 /// AI prompt count, because Auto picks a plugin by them
 /// ([`crate::actions::route_step`]) and a script gets the name and id; so does
 /// what this build doesn't know.
-fn same_reach(a: &Action, b: &Action) -> bool {
+pub fn same_reach(a: &Action, b: &Action) -> bool {
     let reach = |a: &Action| {
         let mut a = content(a);
         a.icon.clear();

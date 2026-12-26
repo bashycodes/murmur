@@ -36,7 +36,7 @@ use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
 use crate::model_download::{engine_built, InstalledModel, Progress, Stop};
 use crate::model_import::{self, FolderPick, SlotView};
-use crate::prefs::{AsrEngineChoice, Prefs};
+use crate::prefs::Prefs;
 use crate::server_admin::client_name;
 use crate::server_library as library;
 
@@ -213,16 +213,9 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
     Ok(done)
 }
 
-/// The line for speech to text on this PC without its model.
 fn no_model(app: &dyn App) -> Option<String> {
-    let (p, appdata) = (app.prefs(), app.appdata());
-    let model = match p.asr_engine {
-        AsrEngineChoice::Whisper => p.resolved_model_path(appdata.as_deref()),
-        AsrEngineChoice::Parakeet => p.resolved_parakeet_dir(appdata.as_deref()),
-    };
-    let on_pc = p.developer.functions.get(Function::Speech) == Some(Engine::Device);
-    (on_pc && !model.exists())
-        .then(|| "No speech model yet. Add one in Settings → Speech to text.".into())
+    let line = app.prefs().no_speech_model(app.appdata().as_deref());
+    line.map(Into::into)
 }
 
 /// Each entry of `s` in its setting. A missing entry leaves its setting alone.

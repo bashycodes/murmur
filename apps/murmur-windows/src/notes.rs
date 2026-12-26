@@ -12,6 +12,7 @@
 //! Time is injected (`now_ms` for the debounce, [`WallClock`] for the
 //! created/updated stamps), so both are tested without sleeping.
 
+use crate::backup::patiently;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -97,6 +98,18 @@ struct IndexEntry {
 struct Index {
     #[serde(default)]
     notes: BTreeMap<String, IndexEntry>,
+}
+
+/// A whole note, as a backup holds it (`crate::backup`; the phone's names).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    pub pinned: bool,
+    /// Ms since the Unix epoch.
+    pub created: u64,
+    pub updated: u64,
 }
 
 /// One row of the Notes list.
@@ -266,16 +279,20 @@ impl NoteStore {
     /// all), pinned first, then the most recently updated. The Quick note is
     /// always there (empty until first saved).
     pub fn list(&self, query: &str) -> Result<Vec<NoteMeta>, String> {
-        let index = self.read_index();
+        self.list_with(query, self.read_index())
+    }
+
+    fn list_with(&self, query: &str, index: Index) -> Result<Vec<NoteMeta>, String> {
         let mut ids: Vec<String> = vec![SCRATCHPAD.to_string()];
         match std::fs::read_dir(&self.dir) {
             Ok(rd) => {
-                for ent in rd.flatten() {
+                for ent in rd {
+                    let ent = ent.map_err(|e| format!("{}: {e}", self.dir.display()))?;
                     let name = ent.file_name();
                     let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".txt")) else {
                         continue;
                     };
-                    if valid_id(id) && id != SCRATCHPAD && ent.path().is_file() {
+                    if valid_id(id) && id != SCRATCHPAD && !ent.path().is_dir() {
                         ids.push(id.to_string());
                     }
                 }
@@ -349,6 +366,48 @@ impl NoteStore {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Every note there is a file of, for a backup. `Err` = one, or the index
+    /// with its pins and dates, can't be read now (another program holds it).
+    pub fn saved(&self) -> Result<Vec<Note>, String> {
+        let held = |e: std::io::Error| format!("a note can't be read: {e}");
+        let read = |path: PathBuf| match patiently(|| std::fs::read(&path)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            r => r.map(Some).map_err(held),
+        };
+        let index = read(self.dir.join(INDEX_FILE))?;
+        let index = index.and_then(|b| serde_json::from_slice(&b).ok());
+        let mut out = Vec::new();
+        for m in self.list_with("", index.unwrap_or_default())? {
+            // The Quick note is listed before it exists.
+            if let Some(text) = read(self.path(&m.id)?)? {
+                out.push(Note {
+                    text: String::from_utf8_lossy(&text).into_owned(),
+                    id: m.id,
+                    pinned: m.pinned,
+                    created: m.created_ms,
+                    updated: m.updated_ms,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Write a backup's `notes` into this (new) folder.
+    pub fn restore(&self, notes: &[Note]) -> Result<(), String> {
+        let mut index = Index::default();
+        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        for n in notes {
+            write_atomic(&self.dir, &self.path(&n.id)?, n.text.as_bytes())?;
+            let e = IndexEntry {
+                pinned: n.pinned,
+                created_ms: n.created,
+                updated_ms: n.updated,
+            };
+            index.notes.insert(n.id.clone(), e);
+        }
+        self.update_index(|ix| *ix = index)
     }
 
     /// The path of a note that exists (the Quick note always does).
@@ -437,6 +496,14 @@ impl AutoSave {
     pub fn list(&mut self, query: &str) -> Result<Vec<NoteMeta>, String> {
         self.flush_all();
         self.store.list(query)
+    }
+
+    /// The store with the unsaved edits in it, or why one can't be written.
+    pub fn flushed(&mut self) -> Result<NoteStore, String> {
+        for (_, r) in self.flush_all() {
+            r?;
+        }
+        Ok(self.store.clone())
     }
 
     pub fn create(&mut self) -> Result<String, String> {

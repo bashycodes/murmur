@@ -205,6 +205,14 @@ impl ServerSettings {
         split_scheme(&self.host).1
     }
 
+    /// Is this the server the token of `saved` was saved for (D228)? Also when
+    /// only `https://` was added, but not when it was taken away.
+    pub fn takes_token_of(&self, saved: &ServerSettings) -> bool {
+        self.bare_host().eq_ignore_ascii_case(saved.bare_host())
+            && self.port == saved.port
+            && (self.tls() || !saved.tls())
+    }
+
     /// D138, once per file from before it: the "Encrypt the connection"
     /// switch was on and the address has no scheme, so it gets `wss://`
     /// and stays encrypted. Idempotent: `legacy_tls` is never written.

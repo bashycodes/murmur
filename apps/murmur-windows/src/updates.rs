@@ -38,6 +38,8 @@ const HOUR: Duration = Duration::from_secs(3600);
 pub enum Busy {
     Dictation,
     Meeting,
+    /// Or a restore (D240).
+    Backup,
 }
 
 /// What the window shows (`update:changed`).
