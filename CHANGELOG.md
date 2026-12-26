@@ -59,6 +59,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- Windows: when "Set up with my organization" can't save a key or a setting, your old server, Murmur key and AI server key stay as they were. Before, it said that connecting failed but had already replaced the Murmur key.
 - Windows: downloading a Hebrew speech model in Settings no longer fails when your Murmur server lacks the language-detection model.
 - Windows: when setup takes speech models from a folder and one fails, those that worked are used.
 - Windows and Android: after your Murmur server got its first AI model, a dictation at the moment Murmur checked the server again could still go to the next AI cleanup engine in your order.

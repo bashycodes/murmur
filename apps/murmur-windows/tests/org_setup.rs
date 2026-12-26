@@ -223,12 +223,16 @@ fn ai() -> (MockServer, String) {
 struct Vault {
     keys: std::sync::Arc<MemoryStore>,
     left: AtomicUsize,
+    /// After the first write that fails, all of them do.
+    stays_full: AtomicBool,
 }
 
 impl Vault {
     fn write(&self) -> Result<(), String> {
         let left = self.left.load(Ordering::SeqCst);
-        self.left.store(left.wrapping_sub(1), Ordering::SeqCst);
+        if left > 0 || !self.stays_full.load(Ordering::SeqCst) {
+            self.left.store(left.wrapping_sub(1), Ordering::SeqCst);
+        }
         (left > 0).then_some(()).ok_or("the disk is full".into())
     }
 }
@@ -263,6 +267,7 @@ impl Pc {
             creds: Vault {
                 keys: MemoryStore::new(),
                 left: AtomicUsize::new(usize::MAX),
+                stays_full: AtomicBool::new(false),
             },
             appdata,
             free: AtomicU64::new(u64::MAX),
@@ -1268,6 +1273,83 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
         pc.connect(&s.form(AI_KEY)).unwrap();
         assert!(ready(&pc), "write {n}");
         assert_eq!(credentials::custom_key(&pc.creds).as_deref(), Some(AI_KEY));
+    }
+}
+
+const OLD_AT: &str = "https://old.example.lan";
+
+/// A PC with another Murmur server and another AI server, a key for each.
+fn set_up_before(at: PathBuf) -> Pc {
+    let pc = Pc::new(at);
+    pc.edit(|p| {
+        let dev = &mut p.developer;
+        murmur_windows::openrouter::bind_custom_key(dev, OLD_AT, NOW).unwrap();
+        dev.server.host = "murmur.old.example.lan".into();
+        dev.server.tls_pin_sha256 = "ab".repeat(32);
+        dev.token_dpapi = murmur_windows::secrets::protect("old-murmur-key-0123").unwrap();
+    });
+    credentials::store_custom_key(&pc.creds, "sk-LEAKCHECK-old", OLD_AT).unwrap();
+    pc
+}
+
+/// Whichever write fails: the old servers and both old keys are there, now and
+/// after a restart, and the setup page is told so. No key in a failed assert.
+#[test]
+fn a_connect_that_fails_leaves_everything_as_it_was() {
+    let (_d, server, dir) = dirs();
+    let (_ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    for (key, writes) in [(AI_KEY, 3), (PLAIN_KEY, 1)] {
+        for n in 0..writes {
+            let pc = set_up_before(dir.join(format!("{writes}-{n}")));
+            let ai_key = pc.creds.get(credentials::CUSTOM);
+            let (dev, view) = (pc.prefs().developer, org::view(&pc));
+            pc.creds.left.store(n, Ordering::SeqCst);
+            let e = pc.connect(&s.form(key)).unwrap_err();
+            pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+            assert_eq!((e.code.as_str(), e.text.as_str()), ("", "the disk is full"));
+            for when in ["now", "after a restart"] {
+                let at = format!("write {n} of {writes}, {when}");
+                assert_eq!(org::view(&pc), view, "{at}");
+                let now = pc.prefs().developer;
+                assert!(now.token() == dev.token(), "{at}: the Murmur key");
+                assert!(now == dev, "{at}: the settings");
+                let same = pc.creds.get(credentials::CUSTOM) == ai_key;
+                assert!(same, "{at}: the AI server key");
+                pc.start_app();
+            }
+        }
+    }
+}
+
+/// A disk that stays full: what can't be put back is said, and only then.
+#[test]
+fn a_connect_that_cannot_be_undone_says_so() {
+    let (_d, server, dir) = dirs();
+    let (ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    for (n, code) in [(0, ""), (1, org::HALF_SAVED), (2, org::HALF_SAVED)] {
+        let pc = set_up_before(dir.join(n.to_string()));
+        let file = std::fs::read(pc.prefs_path()).unwrap();
+        pc.creds.stays_full.store(true, Ordering::SeqCst);
+        pc.creds.left.store(n, Ordering::SeqCst);
+        let e = pc.connect(&s.form(AI_KEY)).unwrap_err();
+        assert_eq!(e.code, code, "write {n}");
+        assert!(e.text.starts_with("the disk is full"));
+        assert!(!e.text.contains("LEAKCHECK"));
+        let same = std::fs::read(pc.prefs_path()).unwrap() == file;
+        assert_eq!(same, code.is_empty(), "write {n}");
+        for _ in 0..2 {
+            let cc = pc.prefs().developer.cloud.custom_cleanup;
+            let new = credentials::custom_key(&pc.creds).as_deref() == Some(AI_KEY);
+            let elsewhere = if new { OLD_AT.into() } else { ai.url("") };
+            assert!(!cc.saved_key_allowed_for(&elsewhere), "write {n}: {cc:?}");
+            pc.start_app();
+        }
+        // With space again, Try again does it.
+        pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+        pc.connect(&s.form(AI_KEY)).unwrap();
+        assert!(pc.prefs().developer.token() == AI_KEY);
     }
 }
 

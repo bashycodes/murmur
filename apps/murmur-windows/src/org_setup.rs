@@ -4,8 +4,9 @@
 //! the ones before it stay done:
 //!
 //! 1. [`connect`]: check the key, save the server and the AI server it names
-//!    (`hello_ok.ai_server`), with the key when that is for both (D237); then
-//!    that AI server is tested, and a failure is a note.
+//!    (`hello_ok.ai_server`), with the key when that is for both (D237), or
+//!    nothing at all when one of them can't be saved (D249); then that AI
+//!    server is tested, and a failure is a note.
 //! 2. [`apply`]: fetch the organization setup (D214) and make its settings
 //!    this person's. Once: later changes on the server reach nobody by
 //!    themselves, and [`apply`] runs again only when the person asks.
@@ -29,7 +30,7 @@ use murmur_core::engines::{Engine, Function};
 use murmur_protocol::library::{hebrew_models, LibraryModel};
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
 use murmur_remote::library::LibraryClient;
-use murmur_remote::org_connect::{self, MODEL_GONE};
+use murmur_remote::org_connect::{self, Connected, MODEL_GONE};
 pub use murmur_remote::org_connect::{ConnectForm, Failure, CANCELLED, FOLDER, NO_SETUP};
 use murmur_remote::org_setup::{self, OrgState};
 use serde::Serialize;
@@ -47,7 +48,8 @@ use crate::server_library as library;
 /// What the steps need of the running app.
 pub trait App {
     fn prefs(&self) -> Prefs;
-    /// Save `prefs`, the developer section included, and use them now.
+    /// Save `prefs`, the developer section included, and use them now. When the
+    /// file can't be written, the developer section is in use all the same.
     fn save(&self, prefs: Prefs) -> Result<(), String>;
     fn creds(&self) -> &dyn CredentialStore;
     /// The saved keys changed: use them now.
@@ -61,6 +63,10 @@ pub trait App {
 
 /// [`Failure::code`]: the bytes to download (the text), for the person's yes.
 pub const SIZE: &str = "size";
+
+/// [`Failure::code`]: connecting failed, and what it had saved by then could not
+/// be undone.
+pub const HALF_SAVED: &str = "half_saved";
 
 /// The download's id for `Downloads`, whatever model it gets.
 pub const JOB_ID: &str = "organization";
@@ -141,6 +147,7 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.
+    let before = Before::of(app);
     let mut p = app.prefs();
     p.developer.server = server;
     p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
@@ -148,43 +155,103 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
         line: c.ai_line(),
         note: String::new(),
     };
-    if let Some(Ok(url)) = c.ai_server {
-        if let Some(key) = c.ai_key {
-            crate::openrouter::save_custom_key(
-                p.developer.clone(),
-                &url,
-                now_ms,
-                |developer| {
-                    app.save(Prefs {
-                        developer,
-                        ..p.clone()
-                    })
-                },
-                |at| {
-                    credentials::store_custom_key(app.creds(), &key, at)?;
-                    app.keys_changed();
-                    Ok(())
-                },
-            )?;
-            said.note = test_ai(&url, key);
-            return Ok(said);
-        } else {
-            let a = murmur_router::cloud::custom_server_address(&url)?;
-            // The person's own key for it, if any, stays bound to the host it
-            // was typed for: at another one it is asked for, never sent (D121).
-            let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
-            let cloud = &mut p.developer.cloud;
-            let cc = &mut cloud.custom_cleanup;
-            cc.move_to(a);
-            if key_saved && !cc.consent_ok() {
-                // An older yes to audio alone would take the key along.
-                (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
-            }
-            crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
+    save_connected(app, p, &c, now_ms).map_err(|e| before.put_back(app, e))?;
+    if let (Some(Ok(url)), Some(key)) = (c.ai_server, c.ai_key) {
+        said.note = test_ai(&url, key);
+    }
+    Ok(said)
+}
+
+/// Step 1's saves: `p` with the new Murmur server, and what `c` says about the
+/// AI server.
+fn save_connected(app: &dyn App, mut p: Prefs, c: &Connected, now_ms: u64) -> Result<(), String> {
+    let Some(Ok(url)) = &c.ai_server else {
+        return app.save(p);
+    };
+    if let Some(key) = &c.ai_key {
+        return crate::openrouter::save_custom_key(
+            p.developer.clone(),
+            url,
+            now_ms,
+            |developer| {
+                app.save(Prefs {
+                    developer,
+                    ..p.clone()
+                })
+            },
+            |at| {
+                credentials::store_custom_key(app.creds(), key, at)?;
+                app.keys_changed();
+                Ok(())
+            },
+        );
+    }
+    let a = murmur_router::cloud::custom_server_address(url)?;
+    // The person's own key for it, if any, stays bound to the host it
+    // was typed for: at another one it is asked for, never sent (D121).
+    let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
+    let cloud = &mut p.developer.cloud;
+    let cc = &mut cloud.custom_cleanup;
+    cc.move_to(a);
+    if key_saved && !cc.consent_ok() {
+        // An older yes to audio alone would take the key along.
+        (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+    }
+    crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
+    app.save(p)
+}
+
+/// What step 1 replaces, for when one of its saves fails (D249). No `Debug`: it
+/// holds keys.
+struct Before {
+    developer: DevSettings,
+    /// The AI server key as it is stored; an error = it can't be read.
+    ai_key: Result<Option<String>, String>,
+    prefs_file: Option<Vec<u8>>,
+}
+
+impl Before {
+    fn of(app: &dyn App) -> Self {
+        Self {
+            developer: app.prefs().developer,
+            ai_key: app.creds().get(credentials::CUSTOM),
+            prefs_file: prefs_file(app),
         }
     }
-    app.save(p)?;
-    Ok(said)
+
+    /// Everything as it was, after the save that failed with `e`.
+    fn put_back(self, app: &dyn App, e: String) -> Failure {
+        let half = || {
+            let left = "The old server and keys couldn't be put back. Try again.";
+            Failure::new(HALF_SAVED, format!("{e}. {left}"))
+        };
+        // The key first: the old settings allow the key at the old address.
+        let creds = app.creds();
+        if creds.get(credentials::CUSTOM) != self.ai_key {
+            let done = match &self.ai_key {
+                Ok(Some(key)) => creds.set(credentials::CUSTOM, key),
+                Ok(None) => creds.delete(credentials::CUSTOM),
+                Err(_) => return half(),
+            };
+            if done.is_err() {
+                return half();
+            }
+            app.keys_changed();
+        }
+        let old = Prefs {
+            developer: self.developer,
+            ..app.prefs()
+        };
+        // On a full disk the old file may never have been replaced.
+        if app.save(old).is_err() && prefs_file(app) != self.prefs_file {
+            return half();
+        }
+        e.into()
+    }
+}
+
+fn prefs_file(app: &dyn App) -> Option<Vec<u8>> {
+    std::fs::read(Prefs::default_path(app.appdata().as_deref())).ok()
 }
 
 /// The settings page's connection test, on the AI server at `url` with the `key`
