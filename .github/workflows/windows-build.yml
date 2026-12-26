@@ -386,8 +386,8 @@ jobs:
           if-no-files-found: error
 
   # The same tests on Linux: some are `cfg(unix)` (file permissions), so the
-  # Windows job never runs them, and agents build here on Linux. Without this
-  # one that fails there is found by every branch instead of by its own.
+  # Windows job never runs them. Without this job, a test that fails only on
+  # Linux shows up on every later branch, not on the one that broke it.
   linux-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
