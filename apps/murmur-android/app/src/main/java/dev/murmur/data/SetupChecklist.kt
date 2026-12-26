@@ -29,9 +29,14 @@ object SetupChecklist {
 
     data class Banner(val text: String, val blocking: Boolean)
 
-    const val A11Y_DISCLOSURE =
+    const val A11Y_USE =
         "Reads the text around the cursor and types your words there. Never password or banking fields; " +
-            "what it reads goes only to the engines you choose.\n\nGreyed out? App info › ⋮ › Allow restricted settings."
+            "what it reads goes only to the engines you choose."
+
+    /** An app installed from a file: Android blocks Accessibility for it, and from 15 on Display over other apps too. */
+    const val RESTRICTED = "Greyed out? App info › ⋮ › Allow restricted settings."
+
+    const val A11Y_DISCLOSURE = "$A11Y_USE\n\n$RESTRICTED"
 
     const val A11Y_GHOST =
         "Not responding. Turn Murmur off and on again in Accessibility settings."

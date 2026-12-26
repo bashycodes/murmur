@@ -67,7 +67,7 @@ run on restored values as on any stored ones.
   could not be opened on another install anyway. The filter runs on export
   and again on import (a hand-edited file cannot plant one).
 - Device-local `murmur_settings` values: `model_path`, `parakeet_path`,
-  `llm_model_path`, `service_stopped_by_user`.
+  `llm_model_path`, `service_stopped_by_user`, `whats_new_2`, `first_run`.
 - Models (`files/models`, `files/parakeet`, `files/llm`), the debug log and
   debug audio (`files/debug/`).
 

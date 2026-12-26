@@ -12,6 +12,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -29,6 +30,8 @@ import org.robolectric.shadows.ShadowSettings
 class MainUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
+
+    @Before fun setUpDone() = UiTestKit.pastFirstRun()
 
     @After fun reset() { app.history.clear(); ShadowSettings.setCanDrawOverlays(false) }
 
