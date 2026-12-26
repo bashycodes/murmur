@@ -277,7 +277,7 @@ class SettingsActivity : Activity() {
             sectionLabel("Back up & restore")
             card {
                 navRow(R.drawable.ic_scr_share, "Export all data", "Notes, History, Dictionary, Insights and settings in one file", chevron = false) { exportBackup() }
-                navRow(R.drawable.ic_scr_import, "Restore from a backup", "Replaces this app's data with a backup file", chevron = false) { pickBackup() }
+                navRow(R.drawable.ic_scr_import, "Restore from a backup", "Replaces this app's data with a backup file", chevron = false) { restore.pick() }
             }
             note(Backup.SECRETS_NOTE)
 
@@ -373,10 +373,7 @@ class SettingsActivity : Activity() {
         REQ_BACKUP_EXPORT,
     )
 
-    @Suppress("DEPRECATION")
-    private fun pickBackup() = startActivityForResult(
-        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_BACKUP_IMPORT,
-    )
+    private val restore = BackupRestore(this, REQ_BACKUP_IMPORT) { if (alive()) recreate() }
 
     @Deprecated("platform Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -385,7 +382,7 @@ class SettingsActivity : Activity() {
         if (resultCode != RESULT_OK) return
         when (requestCode) {
             REQ_BACKUP_EXPORT -> writeBackup(uri)
-            REQ_BACKUP_IMPORT -> readBackup(uri)
+            REQ_BACKUP_IMPORT -> restore.picked(uri)
         }
     }
 
@@ -403,62 +400,6 @@ class SettingsActivity : Activity() {
             runOnUiThread {
                 val msg = r.fold({ "Backup saved. API keys and the server token are not in it." }, { "Export failed: ${it.message}" })
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    /** Parse and check the whole file first; nothing is written until the user confirms. */
-    private fun readBackup(uri: android.net.Uri) {
-        thread(name = "backup-read") {
-            val parsed = runCatching {
-                contentResolver.openInputStream(uri)!!.use { input ->
-                    val bytes = input.readNBytes(Backup.MAX_BYTES + 1)
-                    if (bytes.size > Backup.MAX_BYTES) Backup.Parsed.Rejected("This file is too large to be a Murmur backup.")
-                    else Backup.decode(bytes.toString(Charsets.UTF_8))
-                }
-            }.getOrElse { Backup.Parsed.Rejected("Couldn't read the file: ${it.message}") }
-            runOnUiThread { if (alive()) confirmRestore(parsed) }
-        }
-    }
-
-    private fun confirmRestore(p: Backup.Parsed) {
-        when (p) {
-            is Backup.Parsed.Rejected -> AlertDialog.Builder(this)
-                .setTitle("Can't restore this file")
-                .setMessage(p.reason + "\n\nNothing was changed.")
-                .setPositiveButton("OK", null)
-                .show()
-            is Backup.Parsed.Ok -> AlertDialog.Builder(this)
-                .setTitle("Replace your data with this backup?")
-                .setMessage(
-                    Backup.summary(p.meta, p.data).joinToString("\n") +
-                        "\n\nThis replaces your data and can't be undone. " + Backup.SECRETS_NOTE,
-                )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Replace") { _, _ -> restore(p.data) }
-                .show()
-        }
-    }
-
-    private fun restore(d: Backup.Data) {
-        Toast.makeText(this, "Restoring…", Toast.LENGTH_SHORT).show()
-        app.backupRunning = true
-        thread(name = "backup-restore") {
-            val r = runCatching { BackupIo(app).run { restore(d); missingKeys() } }
-            app.backupRunning = false
-            runOnUiThread {
-                if (r.isSuccess) {
-                    Toast.makeText(this, Backup.restored(r.getOrThrow()), Toast.LENGTH_LONG).show()
-                    // The backup's theme (or the kept System of an older one) applies now, not at the next start.
-                    ThemeMode.apply(this, app.settings.load().theme)
-                    if (alive()) recreate()
-                } else if (alive()) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Restore failed")
-                        .setMessage("${r.exceptionOrNull()?.message}\n\nPart of your data may already be restored. The backup file is unchanged: restore it again to finish.")
-                        .setPositiveButton("OK", null)
-                        .show()
-                }
             }
         }
     }

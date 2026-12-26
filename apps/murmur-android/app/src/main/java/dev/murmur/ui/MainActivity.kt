@@ -165,10 +165,8 @@ class MainActivity : Activity() {
     private fun updateNotices() {
         val home = tabs[Tab.HOME] as? HomeTab ?: return
         val out = ArrayList<HomeTab.Notice>()
-        val setup = PermissionsActivity.setupState(this)
-        SetupChecklist.banner(setup)?.takeIf { it.blocking }?.let { b ->
-            val (lead, text) = ShellPages.callout(b.text)
-            out += HomeTab.Notice(lead, text.replace(" below.", " in Permissions."), onClick = ::openPermissions)
+        ShellPages.permissionsCallout(PermissionsActivity.setupState(this))?.let { (lead, text) ->
+            out += HomeTab.Notice(lead, text, onClick = ::openPermissions)
         }
         when (val lib = app.engine.libraryState()) {
             is NativeMurmurCore.LibraryState.Unavailable -> out += HomeTab.Notice(
