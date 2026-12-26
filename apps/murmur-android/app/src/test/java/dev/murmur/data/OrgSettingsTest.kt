@@ -83,12 +83,12 @@ class OrgSettingsTest {
         val on = ai.copy(functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.SERVER))
         val r = apply(org, d = on)
         for (f in listOf(Fn.SPEECH, Fn.HEBREW_SPEECH, Fn.CLEANUP)) assertEquals(Engine.DEVICE, r.dev.functions[f])
-        val lacks = OrgSettings.phoneNotes(r.dev, key, JSONObject(org), done = true)
+        val lacks = OrgSettings.phoneNotes(r.dev, key, JSONObject(org), coming = emptySet())
         assertEquals(listOf("Add a model in Settings › Engines › This phone for: Speech to text, Hebrew speech, AI cleanup."), lacks)
         // What the setup didn't put here is not its business, speech is.
-        assertEquals(listOf("Add a model in Settings › Engines › This phone for: Speech to text."), OrgSettings.phoneNotes(r.dev, key, JSONObject(), done = true))
-        assertTrue("its model comes next", OrgSettings.phoneNotes(r.dev, key, JSONObject(), done = false).isEmpty())
-        assertTrue(OrgSettings.phoneNotes(r.dev, Functions.Setup(phoneSpeech = true), JSONObject(), done = true).isEmpty())
+        assertEquals(listOf("Add a model in Settings › Engines › This phone for: Speech to text."), OrgSettings.phoneNotes(r.dev, key, JSONObject(), coming = emptySet()))
+        assertTrue("its model comes next", OrgSettings.phoneNotes(r.dev, key, JSONObject(), coming = setOf(Fn.SPEECH)).isEmpty())
+        assertTrue(OrgSettings.phoneNotes(r.dev, Functions.Setup(phoneSpeech = true), JSONObject(), coming = emptySet()).isEmpty())
     }
 
     @Test fun openRouterWaitsForAYesOrNamesItsMissingKey() {

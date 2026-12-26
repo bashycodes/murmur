@@ -45,7 +45,8 @@ class ServerInstaller(private val transport: LibraryTransport) {
             before += f.file.size
             onProgress(before, total)
         }
-        if (plan.catalogue == null && (plan.slot == Slot.HEBREW_ZIPFORMER || plan.slot == Slot.HEBREW_PARAKEET)) {
+        // Not when only the language-ID file came, for a model that is here.
+        if (plan.catalogue == null && plan.fetches.any { it.dest.startsWith(plan.target) } && (plan.slot == Slot.HEBREW_ZIPFORMER || plan.slot == Slot.HEBREW_PARAKEET)) {
             val engine = if (plan.slot == Slot.HEBREW_PARAKEET) "parakeet" else "sherpa_online"
             runCatching {
                 java.io.File(plan.target, HebrewModels.ENGINE_FILE)

@@ -17,6 +17,8 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Router};
+use murmur_core::engines::{Engine, Function};
+use murmur_protocol::library::ModelKind;
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource, PATH_ORG_SETUP};
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use toml::Spanned;
@@ -112,15 +114,32 @@ pub fn parse(text: &str) -> Result<OrgSetup, String> {
 }
 
 /// What a good setup asks for that this server lacks: a speech model in its
-/// library (the folder `library`).
+/// library (the folder `library`), the named one, one for Hebrew or the one that
+/// tells Hebrew from the other languages (D242).
 pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
-    match &s.speech_model_source {
-        Some(SpeechModelSource::Library(id))
-            if !library.is_some_and(|dir| crate::library::has_speech_model(dir, id)) =>
-        {
-            Some("`speech_model_source.library` is not a speech model in this server's library (see `murmur-server library list`)")
+    // Without a named library model the apps are promised none; Android's own
+    // entry still puts Hebrew on phones, which get their models only here.
+    let mut hebrew = s.engines.get(Function::HebrewSpeech) == Some(Engine::Device)
+        && s.hebrew_on_device(Function::HebrewSpeech);
+    if let Some(SpeechModelSource::Library(id)) = &s.speech_model_source {
+        match library.and_then(|dir| crate::library::kind_of(dir, id)) {
+            Some(ModelKind::Hebrew) => return None,
+            Some(ModelKind::Stt) => {}
+            _ => return Some("`speech_model_source.library` is not a speech model in this server's library (see `murmur-server library list`)"),
         }
-        _ => None,
+        hebrew = [Function::Speech, Function::HebrewSpeech]
+            .iter()
+            .any(|f| s.hebrew_on_device(*f));
+    }
+    let lacks = |kind| !library.is_some_and(|dir| crate::library::has_kind(dir, kind));
+    if !hebrew {
+        None
+    } else if lacks(ModelKind::Hebrew) {
+        Some("Hebrew runs on the device, but this server's library has no Hebrew speech model (`kind = \"hebrew\"`, see `murmur-server library list`)")
+    } else if s.languages.iter().flatten().count() > 1 && lacks(ModelKind::Lid) {
+        Some("the device can't tell Hebrew from the other languages: add `whisper-tiny-lid` (`ggml-tiny-q5_1.bin`, `kind = \"lid\"`) to this server's library")
+    } else {
+        None
     }
 }
 
@@ -337,6 +356,63 @@ mod tests {
         let p = d.path().join("org-setup.toml");
         std::fs::write(&p, "[speech_model_source]\nlibrary = 'other'\n").unwrap();
         assert!(open(p, Some(lib)).get().unwrap().is_some());
+    }
+
+    /// D242: the apps take the library's Hebrew model, so it has to have one.
+    #[test]
+    fn hebrew_on_the_device_without_a_hebrew_model_is_a_warning() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path();
+        let model = |id: &str, kind: &str| {
+            std::fs::create_dir_all(lib.join(id)).unwrap();
+            let tag = format!("title = \"Example\"\nkind = \"{kind}\"\n");
+            std::fs::write(lib.join(id).join("model.toml"), tag).unwrap();
+        };
+        model("en", "stt");
+        let source = "[speech_model_source]\nlibrary = 'en'\n";
+        let folder = "[speech_model_source]\nfolder = 'C:\\m'\n";
+        let he = "languages = ['en', 'he']\n";
+        let on = |e: &str| format!("[engines]\nspeech = '{e}'\nhebrew_speech = '{e}'\n");
+        let cases = [
+            (format!("{he}{source}"), true),
+            (format!("{he}{}{source}", on("device")), true),
+            (format!("{he}{}", on("device")), true),
+            (format!("{he}{}{folder}", on("device")), true),
+            // A folder on a PC may have one; so may a PC without a source.
+            (format!("{he}{folder}"), false),
+            (he.to_string(), false),
+            (format!("{he}{}{source}", on("own_ai")), false),
+            (
+                format!("languages = ['en']\n{}{source}", on("device")),
+                false,
+            ),
+        ];
+        let warns = |text: &str| {
+            let w = warning(&parse(text).unwrap(), Some(lib));
+            w.is_some_and(|w| w.contains("no Hebrew speech model"))
+        };
+        for (text, want) in &cases {
+            assert_eq!(warns(text), *want, "{text}");
+        }
+        assert!(!warns(
+            "languages = ['he']\n[speech_model_source]\nlibrary = 'gone'"
+        ));
+        model("he", "hebrew");
+        // Then the one that tells the languages apart, when there are several.
+        let warned = |text: &str| warning(&parse(text).unwrap(), Some(lib));
+        for (text, want) in &cases {
+            let w = warned(text);
+            assert_eq!(
+                w.is_some_and(|w| w.contains("whisper-tiny-lid")),
+                *want,
+                "{text}"
+            );
+        }
+        assert_eq!(warned(&format!("languages = ['he']\n{source}")), None);
+        model("whisper-tiny-lid", "lid");
+        for (text, _) in &cases {
+            assert_eq!(warned(text), None, "{text}");
+        }
     }
 
     #[test]

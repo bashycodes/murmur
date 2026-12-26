@@ -164,6 +164,21 @@ pub struct ModelList {
     pub models: Vec<LibraryModel>,
 }
 
+/// The Hebrew speech models of `models`, the one to take first: in the order
+/// [`CATALOGUE`] has them, then the others by id (D242).
+pub fn hebrew_models(models: &[LibraryModel]) -> Vec<&LibraryModel> {
+    let known = |m: &LibraryModel| {
+        let id = m.catalogue_id.as_deref();
+        CATALOGUE.iter().position(|c| Some(c.id) == id)
+    };
+    let mut all: Vec<_> = models
+        .iter()
+        .filter(|m| m.kind == ModelKind::Hebrew)
+        .collect();
+    all.sort_by_key(|m| (known(m).unwrap_or(usize::MAX), &m.id));
+    all
+}
+
 /// The download path of one file of a model.
 pub fn file_path(id: &str, name: &str) -> String {
     format!("{PATH_MODELS}/{id}/files/{name}")
@@ -224,6 +239,32 @@ mod tests {
             engines_hint(),
             r#""whisper", "parakeet", "sherpa_online", "gguf" or "nemo_speech""#
         );
+    }
+
+    #[test]
+    fn hebrew_models_come_in_the_catalogues_order_then_by_id() {
+        let model = |id: &str, kind, catalogue_id: Option<&str>| LibraryModel {
+            id: id.into(),
+            title: id.into(),
+            kind,
+            language: None,
+            catalogue_id: catalogue_id.map(Into::into),
+            engine: None,
+            files: vec![],
+        };
+        let all = [
+            model("z-own", ModelKind::Hebrew, None),
+            model("a-own", ModelKind::Hebrew, None),
+            model(
+                "a",
+                ModelKind::Hebrew,
+                Some("ivrit-whisper-large-v3-turbo-q5_0"),
+            ),
+            model("b", ModelKind::Stt, Some("whisper-base")),
+            model("c", ModelKind::Hebrew, Some("zipformer-he-int8")),
+        ];
+        let ids: Vec<_> = hebrew_models(&all).iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["c", "a", "a-own", "z-own"]);
     }
 
     #[test]
