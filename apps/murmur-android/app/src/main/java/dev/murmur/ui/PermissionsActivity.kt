@@ -80,7 +80,7 @@ class PermissionsActivity : Activity() {
                 callout(text, lead.ifEmpty { null })
             }
             if (featured != null) featuredCard(featured)
-            for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
+            for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(this@PermissionsActivity, r.item) } }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
                 val ex = expandRow(R.drawable.ic_scr_phone, "Keep it running: ${oem.title}", "Phone-specific steps so Android doesn't stop Murmur", oemOpen) {
@@ -127,26 +127,9 @@ class PermissionsActivity : Activity() {
                 for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             col.addView(head)
-            val btn = filledButton(r.action ?: "") { act(r.item) }.apply { contentDescription = "${r.action} ${r.title}" }
+            val btn = filledButton(r.action ?: "") { act(this@PermissionsActivity, r.item) }.apply { contentDescription = "${r.action} ${r.title}" }
             col.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) })
             addView(col)
-        }
-    }
-
-    private fun act(item: Item) {
-        when (item) {
-            Item.MIC -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-            Item.OVERLAY -> startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            Item.ACCESSIBILITY -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            Item.BATTERY -> requestBatteryExemption()
-            Item.NOTIFICATIONS -> requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
-        }
-    }
-
-    private fun requestBatteryExemption() {
-        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-        if (runCatching { startActivity(direct) }.isFailure) {
-            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 
@@ -157,7 +140,7 @@ class PermissionsActivity : Activity() {
             if (runCatching { startActivity(i) }.isSuccess) return
         }
         Toast.makeText(this, "Couldn't open that screen; opening app settings.", Toast.LENGTH_LONG).show()
-        runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        appInfo(this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -168,6 +151,34 @@ class PermissionsActivity : Activity() {
 
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
+
+        /** The permission Android asks for itself, null for a step on one of its Settings pages. */
+        internal fun permission(item: Item): String? = when (item) {
+            Item.MIC -> Manifest.permission.RECORD_AUDIO
+            Item.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
+            else -> null
+        }
+
+        /** What a step's button does, here and in the first-run setup (D239). */
+        internal fun act(a: Activity, item: Item) {
+            val murmur = Uri.parse("package:${a.packageName}")
+            when (item) {
+                Item.MIC, Item.NOTIFICATIONS -> a.requestPermissions(arrayOf(permission(item)!!), 1)
+                Item.OVERLAY -> openFirst(a, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, murmur))
+                Item.ACCESSIBILITY -> openFirst(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                Item.BATTERY -> openFirst(a, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, murmur), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+
+        /** Opens the first of [pages] this phone has, else its page about Murmur. */
+        private fun openFirst(a: Activity, vararg pages: Intent) {
+            if (pages.none { runCatching { a.startActivity(it) }.isSuccess }) appInfo(a)
+        }
+
+        /** Android's own page about Murmur. */
+        internal fun appInfo(a: Activity) {
+            runCatching { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}"))) }
+        }
 
         private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 

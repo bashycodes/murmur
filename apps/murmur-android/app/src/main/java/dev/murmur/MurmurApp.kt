@@ -306,6 +306,8 @@ class MurmurApp : Application() {
             s.language, java.util.Locale.getDefault().language, engine.loadedAsr(), installedLanguages(),
             keyboard = if (s.language == Settings.LANGUAGE_KEYBOARD || s.language == Settings.LANGUAGE_AUTO) keyboardLanguage() else null,
             offPhone = offPhone, lid = engine.lidPath(s) != null, heard = lidHeard,
+            // A Parakeet model is another one also while Whisper is selected.
+            only = s.language == Settings.LANGUAGE_AUTO && !engine.defaultModelInstalled(s.copy(asrEngine = AsrEngine.PARAKEET)),
         )
 
     /** The language whose model the phone keeps loaded for the next dictation ([LanguageDefault.Resolved.load]). */
@@ -438,12 +440,15 @@ class MurmurApp : Application() {
         return out
     }
 
+    private fun screen(a: android.app.Activity) = OwnScreens.Screen(dictation = (a as? DictationScreen)?.dictates == true, split = a.isInMultiWindowMode)
+
+    /** [a] went to another page of its own ([DictationScreen.dictates]). */
+    fun screenChanged(a: android.app.Activity) = ownScreens.refresh(a, screen(a))
+
     /** Feeds [ownScreens]: every activity of ours, started to stopped, re-read on resume, pause and config changes. */
     private inner class OwnScreenCallbacks : ActivityLifecycleCallbacks {
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
         private val configWatches = java.util.WeakHashMap<android.app.Activity, android.content.ComponentCallbacks>()
-
-        private fun screen(a: android.app.Activity) = OwnScreens.Screen(dictation = a is DictationScreen, split = a.isInMultiWindowMode)
 
         override fun onActivityCreated(a: android.app.Activity, state: android.os.Bundle?) {
             // Split screen / free-form entered or left in place: the activity's own config changes (API 31+).

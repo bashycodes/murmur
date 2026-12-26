@@ -172,4 +172,8 @@ object ShellPages {
         if (i < 0) return "" to text
         return text.substring(0, i) + "." to text.substring(i + 2).replaceFirstChar { it.uppercase() }
     }
+
+    /** What still blocks dictation, for a page that opens Permissions (Home, the first-run setup's last step); null = nothing. */
+    fun permissionsCallout(s: SetupChecklist.State): Pair<String, String>? =
+        SetupChecklist.banner(s)?.takeIf { it.blocking }?.let { callout(it.text) }?.let { (lead, text) -> lead to text.replace(" below.", " in Permissions.") }
 }

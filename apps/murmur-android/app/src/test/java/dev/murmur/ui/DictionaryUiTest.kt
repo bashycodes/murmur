@@ -49,7 +49,7 @@ class DictionaryUiTest {
 
     private val savedTeam = TeamDictionary.factory
 
-    @Before fun startUp() = UiTestKit.awaitStartUp()
+    @Before fun startUp() { UiTestKit.awaitStartUp(); UiTestKit.pastFirstRun() }
 
     @After fun clear() {
         store.replaceAll(emptyList())

@@ -36,6 +36,7 @@ class OrgSetupActivity : Activity() {
     private lateinit var anyway: Button
     private lateinit var cancel: Button
     private lateinit var stop: Button
+    private lateinit var skip: Button
     private lateinit var status: DevUi.Result
     /** The model to download: its size, and that it can use mobile data (D41). */
     private lateinit var size: DevUi.Result
@@ -50,6 +51,8 @@ class OrgSetupActivity : Activity() {
     /** The fields as they were last read or filled; null while the page fills them. */
     private var typed: List<String>? = null
     private val reset get() = intent.getBooleanExtra(EXTRA_RESET, false)
+    /** D239: opened by the first-run setup, which goes on at RESULT_OK: done, nothing to set up, or skipped. */
+    private val firstRun get() = intent.getBooleanExtra(EXTRA_FIRST_RUN, false)
     private val onChange: () -> Unit = { if (!isDestroyed) refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,7 +119,11 @@ class OrgSetupActivity : Activity() {
     }
 
     private fun render() = with(ui) {
-        screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::finish) }) {
+        // In the first-run setup it looks like the pages around it.
+        lateinit var top: DevUi.TopBar
+        var head: View? = null
+        screen(header = { top = topBar(if (firstRun) "" else TITLE, DevUi.TopNav.BACK, onNav = ::finish) }) {
+            if (firstRun) head = heading(TITLE)
             card {
                 address = fieldRow("Server address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, DevSettingsForm.PLAINTEXT, "https://murmur.example.com", onEdit = ::edited)
                     .apply { help.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -138,7 +145,9 @@ class OrgSetupActivity : Activity() {
             stop = action("Stop") { ServerDownloads.job?.cancel?.set(true) }
             steps = card {}
             todo = LinearLayout(this@OrgSetupActivity).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+            skip = action("Skip", DevUi.Style.QUIET, ::done).apply { contentDescription = "Skip your organization's setup" }
         }
+        head?.let { startAt(it, top) }
     }
 
     private fun show(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
@@ -166,6 +175,7 @@ class OrgSetupActivity : Activity() {
         showPlain()
         show(anyway, asks)
         show(cancel, asks)
+        show(skip, firstRun && at != Step.DONE && e?.code != OrgSetup.NO_SETUP)
         show(progress.view, job != null)
         show(stop, job != null)
         if (job != null) progress.set(if (job.total > 0) job.done.toFloat() / job.total else 0f, ServerModelPages.progress(job.title, job.done, job.total))
@@ -215,11 +225,13 @@ class OrgSetupActivity : Activity() {
 
     private fun next() {
         when {
-            org.step == Step.DONE || org.error?.code == OrgSetup.NO_SETUP -> finish()
+            org.step == Step.DONE || org.error?.code == OrgSetup.NO_SETUP -> done()
             org.step == Step.CONNECT -> connect()
             else -> org.run()
         }
     }
+
+    private fun done() { setResult(RESULT_OK); finish() }
 
     private fun connect() {
         if ((org.replaces || reset) && !agreed) {
@@ -238,6 +250,7 @@ class OrgSetupActivity : Activity() {
         const val RESET = "Reset to organization defaults"
         const val SUBTITLE = "Sets the server, engines and speech model for you."
         private const val EXTRA_RESET = "reset"
+        private const val EXTRA_FIRST_RUN = "first_run"
         private const val ADDRESS = "address"
         private const val FINGERPRINT = "fingerprint"
         private const val AGREED = "agreed"
@@ -247,7 +260,8 @@ class OrgSetupActivity : Activity() {
         private const val AGAIN = "again"
         private const val SERVER = "server"
 
-        fun intent(c: Context, reset: Boolean = false) = Intent(c, OrgSetupActivity::class.java).putExtra(EXTRA_RESET, reset)
+        fun intent(c: Context, reset: Boolean = false, firstRun: Boolean = false) =
+            Intent(c, OrgSetupActivity::class.java).putExtra(EXTRA_RESET, reset).putExtra(EXTRA_FIRST_RUN, firstRun)
 
         /** The Murmur server page's Organization section: one row, setup until it was applied, then the reset. The returned function updates it. */
         internal fun entry(a: Activity, ui: DevUi, parent: LinearLayout): () -> Unit {

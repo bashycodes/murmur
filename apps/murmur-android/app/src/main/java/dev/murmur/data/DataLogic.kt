@@ -353,7 +353,7 @@ object LanguageDefault {
     }
 
     /** Where the dictation language came from (debug log `language_source`). */
-    enum class Source(val wire: String) { KEYBOARD("keyboard"), PHONE("phone"), FIXED("fixed"), LID("lid") }
+    enum class Source(val wire: String) { KEYBOARD("keyboard"), PHONE("phone"), FIXED("fixed"), LID("lid"), MODEL("model") }
 
     /**
      * The language the next dictation uses ("auto" = detect) and where it came from. [load] = the
@@ -373,11 +373,12 @@ object LanguageDefault {
      * dictation goes to the server or the cloud ([DevSettings.expectedRoute]), which detect the
      * language themselves, so Automatic sends none there (D113); [lid] = the phone has its
      * language-ID model (D119), so Automatic on the phone detects too, starting on the model of
-     * [heard] (the language last identified; before any, the keyboard's, as D113).
+     * [heard] (the language last identified; before any, the keyboard's, as D113); [only] = the phone
+     * has no other speech model, so Automatic on it is the language of the one that is [installed] (D239).
      */
     fun resolve(
         setting: String, deviceLanguage: String?, asr: LoadedAsr?, installed: Set<String> = emptySet(), keyboard: String? = null,
-        offPhone: Boolean = false, lid: Boolean = false, heard: String? = null,
+        offPhone: Boolean = false, lid: Boolean = false, heard: String? = null, only: Boolean = false,
     ): Resolved {
         fun follow(lang: String?): String {
             val l = normalize(lang)
@@ -395,7 +396,9 @@ object LanguageDefault {
             // D119: with the language-ID model the phone detects too; the keyboard is only the first guess of the model to load.
             Settings.LANGUAGE_AUTO -> when {
                 !offPhone && lid -> Resolved(setting, Source.LID, load = (heard ?: kb)?.takeIf { it in installed } ?: setting)
-                else -> kb?.takeIf { !offPhone && it in installed }?.let { Resolved(it, Source.KEYBOARD) } ?: Resolved(setting, Source.FIXED)
+                else -> kb?.takeIf { !offPhone && it in installed }?.let { Resolved(it, Source.KEYBOARD) }
+                    ?: installed.firstOrNull()?.takeIf { !offPhone && only }?.let { Resolved(it, Source.MODEL) }
+                    ?: Resolved(setting, Source.FIXED)
             }
             else -> Resolved(setting, Source.FIXED)
         }
@@ -433,6 +436,7 @@ object LanguageDefault {
             if (effective == "auto") "Auto-detect (keyboard language unknown; phone language not used)"
             else "${name(effective)} (phone language; keyboard language unknown)"
         setting == Settings.LANGUAGE_AUTO && source == Source.LID -> "Automatic (detected from your speech on this phone)"
+        setting == Settings.LANGUAGE_AUTO && source == Source.MODEL -> "${name(effective)} (Automatic: the one model on this phone)"
         setting == Settings.LANGUAGE_AUTO && effective != Settings.LANGUAGE_AUTO -> "${name(effective)} (Automatic: ${name(effective)} keyboard and model)"
         setting != Settings.LANGUAGE_UNSET -> name(effective)
         effective == "auto" -> "Auto-detect (phone language not used: model is English-only or unknown)"

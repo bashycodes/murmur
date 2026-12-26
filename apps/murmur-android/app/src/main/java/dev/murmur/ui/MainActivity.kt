@@ -110,6 +110,8 @@ class MainActivity : Activity() {
         if (frame.drawerOpen) fillDrawer()
         // D181: once after the upgrade from 1.x (the page marks it seen).
         if (app.settings.whatsNewPending) SettingsActivity.open(this, SettingsPages.Page.WHATS_NEW)
+        // D239: over Home until it is done; also after a tap on the icon, which closed it (singleTask).
+        if (app.settings.firstRun.isNotEmpty()) startActivity(FirstRunActivity.intent(this))
     }
 
     override fun onPause() {
@@ -165,10 +167,8 @@ class MainActivity : Activity() {
     private fun updateNotices() {
         val home = tabs[Tab.HOME] as? HomeTab ?: return
         val out = ArrayList<HomeTab.Notice>()
-        val setup = PermissionsActivity.setupState(this)
-        SetupChecklist.banner(setup)?.takeIf { it.blocking }?.let { b ->
-            val (lead, text) = ShellPages.callout(b.text)
-            out += HomeTab.Notice(lead, text.replace(" below.", " in Permissions."), onClick = ::openPermissions)
+        ShellPages.permissionsCallout(PermissionsActivity.setupState(this))?.let { (lead, text) ->
+            out += HomeTab.Notice(lead, text, onClick = ::openPermissions)
         }
         when (val lib = app.engine.libraryState()) {
             is NativeMurmurCore.LibraryState.Unavailable -> out += HomeTab.Notice(
@@ -186,11 +186,9 @@ class MainActivity : Activity() {
         (app.engine.state.value as? EngineHolder.State.Failed)?.let { f ->
             out += HomeTab.Notice("Speech engine failed.", f.message) { openEngines() }
         }
-        // D225: a phone with nothing set up yet, or one whose organization setup still misses its speech model.
-        if (!app.engine.phoneSpeechReady()) app.org.view()?.let { v ->
-            if (v.modelPending) out += HomeTab.Notice(FINISH_ORG, FINISH_ORG_TEXT) { startActivity(OrgSetupActivity.intent(this)) }
-            else if (!app.dev.load().serverConfigured) out += HomeTab.Notice("${OrgSetupActivity.TITLE}.", OrgSetupActivity.SUBTITLE) { startActivity(OrgSetupActivity.intent(this)) }
-        }
+        // D225: the organization setup still misses its speech model.
+        if (!app.engine.phoneSpeechReady() && app.org.view()?.modelPending == true)
+            out += HomeTab.Notice(FINISH_ORG, FINISH_ORG_TEXT) { startActivity(OrgSetupActivity.intent(this)) }
         // D121: optional, until some cleanup engine works or it is dismissed (no step for anyone).
         val ready = app.engine.state.value as? EngineHolder.State.Ready
         if (dev.murmur.data.CloudPage.showSetupCleanupCard(

@@ -16,10 +16,10 @@ import dev.murmur.data.Functions
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.Settings
+import dev.murmur.server.Hub
 import dev.murmur.server.LibraryFailure
 import dev.murmur.server.LibraryFile
 import dev.murmur.server.LibraryJson
-import dev.murmur.server.LibraryTransport
 import dev.murmur.server.ListResult
 import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerDownloads
@@ -44,8 +44,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
-import java.io.RandomAccessFile
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -58,45 +56,6 @@ import java.util.concurrent.CountDownLatch
 class PhoneModelsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
-
-    /**
-     * Hugging Face through `murmur_remote::library`: what arrives goes to `part`, which outlives a
-     * break and a stop but not a wrong end. The files are empty space of the right size.
-     */
-    private class Hub : LibraryTransport {
-        /** Each file asked for, and what was here of it. */
-        val asked = CopyOnWriteArrayList<Pair<String, Long>>()
-        /** Runs once, before anything arrives. */
-        @Volatile var first: () -> Unit = {}
-        /** Runs once, when [upTo] of the file is here; what it returns ends the download. */
-        @Volatile var then: (() -> LibraryFailure?)? = null
-        @Volatile var upTo = 0.5
-        /** Runs when a file has its name. */
-        @Volatile var done: () -> Unit = {}
-        /** A file here that has the right size and isn't the model's. */
-        @Volatile var wrong: File? = null
-
-        override fun list(): ListResult = error("the list needs no network")
-
-        override fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure? {
-            if (dest.length() == file.size && dest != wrong) { onProgress(file.size); return null }
-            onProgress(part.length())
-            if (cancelled()) return LibraryFailure("cancelled", "cancelled")
-            asked += file.name to part.length()
-            first(); first = {}
-            fun reach(n: Long) { RandomAccessFile(part, "rw").use { it.setLength(n) }; onProgress(n) }
-            reach(maxOf(part.length(), (file.size * upTo).toLong()))
-            val end = then.also { then = null }?.invoke()
-            if (end?.kind == "mismatch") part.delete()
-            if (end != null) return end
-            if (cancelled()) return LibraryFailure("cancelled", "cancelled")
-            reach(file.size)
-            check(part.renameTo(dest))
-            if (dest == wrong) wrong = null
-            done()
-            return null
-        }
-    }
 
     private val hub = Hub()
     private val transport = ServerDownloads.transport

@@ -279,6 +279,20 @@ class LanguageDefaultTest {
         assertEquals("keyboard unknown", "auto", LanguageDefault.effective(auto, "iw", multi, he, keyboard = null))
     }
 
+    /** D239: a phone with a Hebrew model alone could not dictate with an English keyboard: Automatic waited for a default model. */
+    @Test fun automaticIsTheLanguageOfTheOnlyModel() {
+        val he = setOf("he")
+        val auto = Settings.LANGUAGE_AUTO
+        for (keyboard in listOf("en", null)) assertEquals(
+            LanguageDefault.Resolved("he", LanguageDefault.Source.MODEL),
+            LanguageDefault.resolve(auto, "en", null, he, keyboard = keyboard, only = true),
+        )
+        assertEquals(LanguageDefault.Source.KEYBOARD, LanguageDefault.resolve(auto, "en", null, he, keyboard = "he", only = true).source)
+        assertEquals("a server detects it", "auto", LanguageDefault.resolve(auto, "en", null, he, offPhone = true, only = true).language)
+        assertEquals("no model at all", "auto", LanguageDefault.resolve(auto, "en", null, only = true).language)
+        assertEquals("a choice stays", "en", LanguageDefault.resolve("en", "en", null, he, only = true).language)
+    }
+
     @Test fun keyboardSubtypeMapsToWhisperCodes() {
         assertEquals("he", KeyboardLanguage.of("he-IL", "iw_IL"))
         assertEquals("deprecated locale when the tag is empty", "he", KeyboardLanguage.of("", "iw_IL"))
@@ -355,6 +369,7 @@ class LanguageDefaultTest {
         assertEquals("Auto-detect (phone language not used: model is English-only or unknown)", LanguageDefault.label(Settings.LANGUAGE_UNSET, "auto"))
         assertEquals("Automatic", LanguageDefault.label("auto", "auto"))
         assertEquals("Hebrew (Automatic: Hebrew keyboard and model)", LanguageDefault.label("auto", "he", LanguageDefault.Source.KEYBOARD))
+        assertEquals("Hebrew (Automatic: the one model on this phone)", LanguageDefault.label("auto", "he", LanguageDefault.Source.MODEL))
         assertEquals("German", LanguageDefault.label("de", "de"))
         val kb = Settings.LANGUAGE_KEYBOARD
         assertEquals("Hebrew (keyboard language)", LanguageDefault.label(kb, "he", LanguageDefault.Source.KEYBOARD))
