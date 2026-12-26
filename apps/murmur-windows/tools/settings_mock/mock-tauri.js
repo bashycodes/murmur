@@ -188,7 +188,9 @@
     cloud_circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
   });
   const devView = () => ({
-    form: structuredClone(dev), caps: { local: true, remote: true, cloud: true },
+    form: structuredClone(dev),
+    // ?remote=0: a build without the server engine.
+    caps: { local: true, remote: new URLSearchParams(location.search).get("remote") !== "0", cloud: true },
     capabilities: { local: true, remote: true, asr_engines: ["whisper", "parakeet"], llm: true, proto: 1, core_version: "0.1.0" },
     version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: route(),
     meetings: { routes: meetingOrder(), follows_dictation: meetingRoutes === null },

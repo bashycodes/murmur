@@ -93,6 +93,7 @@ body.lw-ob-open .lw-settings {
 .lw-ob-h1.is-big {
   font-size: 48px;
   line-height: 52px;
+  outline: none; /* focused when setup opens, never by Tab */
 }
 .lw-ob-h1 em {
   color: var(--dawn-700);
@@ -188,14 +189,6 @@ body.lw-ob-open .lw-settings {
   font: 400 14px/20px var(--font-sans);
   color: var(--foreground-tertiary);
 }
-.lw-ob-lg {
-  padding: 10px 24px;
-}
-.lw-ob-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
 
 /* ---- welcome ---- */
 
@@ -205,6 +198,9 @@ body.lw-ob-open .lw-settings {
   padding: 56px 64px;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  scroll-padding: 8px; /* room for the focus ring */
 }
 .lw-ob-intro-body {
   flex: 1;
@@ -212,23 +208,6 @@ body.lw-ob-open .lw-settings {
   flex-direction: column;
   justify-content: center;
   gap: 24px;
-}
-.lw-ob-bullets {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.lw-ob-bullets li {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  font: 400 15px/20px var(--font-sans);
-}
-.lw-ob-bullets b {
-  font-weight: 600;
 }
 .lw-ob-art {
   flex: 1;
@@ -308,6 +287,25 @@ body.lw-ob-open .lw-settings {
   background: var(--sand-50);
 }
 
+/* Narrower than the smallest window: Windows' text size is turned up. */
+@media (max-width: 900px) {
+  .lw-ob-intro {
+    flex: 1;
+    min-width: 0;
+    padding: 24px 32px;
+  }
+  .lw-ob-intro-body {
+    gap: 12px;
+  }
+  .lw-ob-h1.is-big {
+    font-size: 36px;
+    line-height: 40px;
+  }
+  .lw-ob-art {
+    display: none;
+  }
+}
+
 /* ---- engine cards ---- */
 
 .lw-ob-cards {
@@ -364,6 +362,17 @@ body.lw-ob-open .lw-settings {
   min-height: 60px;
   font: 400 15px/20px var(--font-sans);
   color: var(--neutral-600);
+}
+/* The first screen's two choices, one under the other. */
+.lw-ob-cards.is-choices {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-choices .lw-ob-card {
+  gap: 4px;
+  padding: 16px 20px;
+}
+.is-choices .lw-ob-card-desc {
+  min-height: 0;
 }
 .lw-ob-facts {
   display: flex;

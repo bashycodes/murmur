@@ -40,7 +40,8 @@ interface Host {
   finish(): void;
   /** The numbered steps, from the engine. */
   general(): void;
-  welcome(): void;
+  /** Where the screen was opened from: setup's first screen, or Settings. */
+  back(): void;
 }
 
 let host: Host;
@@ -255,8 +256,7 @@ export const orgStep = {
       return;
     }
     input("ob_org_key").value = "";
-    if (s.onboarded) host.finish();
-    else host.welcome();
+    host.back();
   },
 };
 

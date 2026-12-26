@@ -226,10 +226,7 @@ export const orgStep = {
             return;
         }
         input("ob_org_key").value = "";
-        if (s.onboarded)
-            host.finish();
-        else
-            host.welcome();
+        host.back();
     },
 };
 /** Settings › Murmur server › Organization. */
