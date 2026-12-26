@@ -25,7 +25,7 @@ export const SYNONYMS = {
     "Paste with": "insert clipboard",
     "Keep dictation history": "history",
     "Debug log": "logging logs",
-    "Access token": "password key",
+    "Murmur key": "access token password",
 };
 /** Case-insensitive and accent-blind, safe for Hebrew: niqqud is dropped
  *  and final letters match their usual form, so a prefix typed mid-word

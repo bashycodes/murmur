@@ -214,7 +214,7 @@ fn health_auth_failed() -> HealthReport {
         ok: false,
         engine: EngineKind::Remote,
         error: Some("auth_failed".into()),
-        message: Some("server rejected the token (HTTP 401)".into()),
+        message: Some("server rejected the Murmur key (HTTP 401)".into()),
         server: Some("100.64.0.10:7313".into()),
         checked_at_ms: 1_792_540_800_000,
         ..Default::default()

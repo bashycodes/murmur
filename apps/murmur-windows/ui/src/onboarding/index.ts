@@ -169,9 +169,9 @@ function initialChoices(): void {
   st.modelPicked = false;
   st.moreOpen = false;
   $<HTMLInputElement>("ob_host").value = dev?.host ?? "";
-  $<HTMLInputElement>("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the token";
+  $<HTMLInputElement>("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the key";
   $<HTMLElement>("ob_token_desc").textContent = dev?.token_saved
-    ? "A token is saved. Paste a new one only to replace it."
+    ? "A Murmur key is saved. Paste a new one only to replace it."
     : "Shown when you set up the Murmur server.";
   $<HTMLInputElement>("ob_stt_consent").checked = !!or?.stt.consent;
   $<HTMLInputElement>("ob_clean_consent").checked = cloudConsent();

@@ -52,7 +52,7 @@ run on restored values as on any stored ones.
 
 ## Never in a backup
 
-- Secrets: the server token (`server.token_sealed`), cloud API keys
+- Secrets: the Murmur key (`server.token_sealed`), cloud API keys
   (`cloud.key_sealed.<id>`) and any key whose name contains token, secret,
   password, key_sealed, api_key or credential. They are Keystore-sealed and
   could not be opened on another install anyway. The filter runs on export
@@ -62,8 +62,8 @@ run on restored values as on any stored ones.
 - Models (`files/models`, `files/parakeet`, `files/llm`), the debug log and
   debug audio (`files/debug/`).
 
-After a restore on another install the user enters API keys and the server
-token again and re-imports models. On the same phone the saved ones go on
+After a restore on another install the user enters API keys and the Murmur
+key again and re-imports models. On the same phone the saved ones go on
 working with the servers they were saved for; a restored server that isn't one
 of them gets none, and the app asks for its key (D228).
 

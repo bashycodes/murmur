@@ -43,13 +43,13 @@ function setDirty(on: boolean): void {
 }
 
 const HINTS: Record<string, string> = {
-  auth_failed: "token rejected — copy it again from the server's token file",
+  auth_failed: "Murmur key rejected — copy it again, or ask the server's admin",
   connect_failed: "is murmur-server running / LAN or VPN up?",
   proto_mismatch: "client and server protocol versions differ — update one of them",
   server_not_configured: "enter the server host first",
   timeout: "the server is too slow or stuck",
   busy: "the server is busy with another dictation",
-  throttled: "too many wrong keys from this address: wait, then check the token",
+  throttled: "too many wrong keys from this address: wait, then check the Murmur key",
 };
 
 function hint(code: string | null): string {
@@ -111,7 +111,7 @@ function fillDev(f: DevForm): void {
 function showTokenSaved(saved: boolean): void {
   $<HTMLInputElement>("dev_token").placeholder = saved
     ? "saved (hidden) — leave empty to keep it"
-    : "from murmur-server gen-token";
+    : "Paste the key";
 }
 
 function showCheck(c: DevCheck): void {

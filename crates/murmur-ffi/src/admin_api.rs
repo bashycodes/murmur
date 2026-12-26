@@ -42,7 +42,7 @@ pub(crate) fn saved_client(cfg: ServerConfig) -> Result<AdminClient, AdminError>
     if cfg.host.is_empty() || cfg.token.is_empty() {
         return Err(AdminError::new(
             code::BAD_REQUEST,
-            "save a server address and token first",
+            "save a server address and Murmur key first",
         ));
     }
     Ok(admin_client(cfg))

@@ -30,7 +30,7 @@ object RouteLabel {
         "cert_untrusted" -> "certificate not trusted"
         "throttled" -> "too many wrong keys"
         "busy" -> "server busy"
-        "auth_failed" -> "token or key rejected"
+        "auth_failed" -> "key rejected"
         "proto_mismatch" -> "server version differs"
         "circuit_open" -> "paused after failures"
         "server_not_configured" -> "no server set"

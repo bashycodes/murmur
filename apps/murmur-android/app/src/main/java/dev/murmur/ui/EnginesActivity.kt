@@ -279,7 +279,7 @@ class EnginesActivity : Activity() {
             port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
             pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
                 help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
-            token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
+            token = secretRow("Murmur key", s.token, TOKEN_HELP, "key", onEdit = edit)
             refreshers += {
                 val d = app.dev.load()
                 val h = app.serverReport(d)

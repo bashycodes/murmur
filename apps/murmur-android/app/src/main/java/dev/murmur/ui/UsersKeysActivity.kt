@@ -251,7 +251,7 @@ class UsersKeysActivity : Activity() {
         val box = LinearLayout(this@UsersKeysActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), 0)
-            addView(tv("Copy it now: it's shown only once. Use it as the server token on \"$label\".", TypeScale.SUB, p.text))
+            addView(tv("Copy it now: it's shown only once. Use it as the Murmur key on \"$label\".", TypeScale.SUB, p.text))
             addView(secret)
             addView(outlinedButton("Copy") {
                 val ok = SecretClip.copy(this@UsersKeysActivity, "Server key for $label", secret.text.toString())

@@ -113,7 +113,7 @@ export function dateTime(ms: number): string {
  */
 export function serverFix(h: FailedHealth, host: string, port: number | string): string | null {
   const m = h.message ?? "";
-  if (h.error === "auth_failed") return "Wrong access token. Copy it again from the server's token file.";
+  if (h.error === "auth_failed") return "Wrong Murmur key. Copy it again, or ask the server's admin.";
   if (h.error === "connect_failed" && /resolve/i.test(m)) {
     const name = host.replace(/^\w+:\/\//, "").replace(/[/:].*$/, "");
     return `Can't find a computer called "${name}". Check the name, or that your VPN is on.`;

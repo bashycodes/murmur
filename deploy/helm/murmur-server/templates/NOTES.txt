@@ -4,7 +4,7 @@ murmur-server {{ .Chart.AppVersion }} ({{ include "murmur-server.image" . }}).
    matching asr_path / llm_path in the config (docs/container.md "Helm").
 
 2. On first start the pod waits for the admin key. Create it (the secret is
-   printed once; paste it into the apps as the token):
+   printed once; paste it into the apps as the Murmur key):
 
      kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "murmur-server.fullname" . }} -- murmur-server keys add owner --admin
 

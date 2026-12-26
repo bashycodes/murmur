@@ -78,7 +78,7 @@ class EnginesUiTest {
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
             Engine.DEVICE to listOf("Speech model", "Hebrew model", "AI cleanup model", "Whisper", "Parakeet"),
-            Engine.SERVER to listOf("Host or IP", "Port", "Token", "Test connection"),
+            Engine.SERVER to listOf("Host or IP", "Port", "Murmur key", "Test connection"),
             Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
             Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
         )
@@ -161,10 +161,10 @@ class EnginesUiTest {
                 app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
                 // What a restore does: the address only.
                 ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit().putString("server.host", "old.example.com").commit()
-                assertEquals("", field(launch(), "Token").text.toString())
+                assertEquals("", field(launch(), "Murmur key").text.toString())
                 val a = leave()
                 assertEquals("mk-LEAKCHECK", app.dev.load().token)
-                assertEquals("the form shows it", "mk-LEAKCHECK", field(a, "Token").text.toString())
+                assertEquals("the form shows it", "mk-LEAKCHECK", field(a, "Murmur key").text.toString())
             }
         } finally { dev.murmur.data.FakeAndroidKeystore.remove() }
     }
@@ -172,7 +172,7 @@ class EnginesUiTest {
     @Test fun anEmptiedTokenFieldRemovesTheKey() {
         dev.murmur.data.FakeAndroidKeystore.install()
         try {
-            for (leave in leaves { field(it, "Token").setText("") }) {
+            for (leave in leaves { field(it, "Murmur key").setText("") }) {
                 app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
                 leave()
                 assertFalse(ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).contains("server.token_sealed"))
@@ -211,7 +211,7 @@ class EnginesUiTest {
     }
 
     @Test fun typedKeysNeverReachTheA11yTree() {
-        assertFalse("Token not in saved state", field(launch(), "Token").isSaveEnabled)
+        assertFalse("The key not in saved state", field(launch(), "Murmur key").isSaveEnabled)
         val own = launch(Engine.OWN_AI)
         assertFalse(field(own, "API key (optional)").isSaveEnabled)
         field(own, "API key (optional)").setText("sk-SUPERSECRET-own")
@@ -295,7 +295,7 @@ class EnginesUiTest {
         val host = field(a, "Host or IP")
         host.setText("100.64.0.10")
         assertFalse("no TLS switch any more", "Use TLS (wss)" in texts(a))
-        val port = field(a, "Port"); val token = field(a, "Token")
+        val port = field(a, "Port"); val token = field(a, "Murmur key")
         assertEquals(EditorInfo.IME_ACTION_NEXT, host.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertEquals(EditorInfo.IME_ACTION_NEXT, port.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertEquals(EditorInfo.IME_ACTION_DONE, token.imeOptions and EditorInfo.IME_MASK_ACTION)
@@ -317,7 +317,7 @@ class EnginesUiTest {
     @Test fun keyboardNextVisitsThePinWithAnHttpsHost() {
         val a = launch()
         field(a, "Host or IP").setText("https://100.64.0.10")
-        val port = field(a, "Port"); val pin = field(a, "Certificate pin (optional)"); val token = field(a, "Token")
+        val port = field(a, "Port"); val pin = field(a, "Certificate pin (optional)"); val token = field(a, "Murmur key")
         port.requestFocus()
         port.onEditorAction(EditorInfo.IME_ACTION_NEXT)
         assertTrue("port → pin", pin.hasFocus())
@@ -338,7 +338,7 @@ class EnginesUiTest {
         assertFalse("plain words, no 'client'", dev.murmur.data.DevSettingsForm.NO_HOST.contains("client"))
         // Nothing to warn about: still shown, same lines, a neutral line instead of going away.
         host.setText("https://100.64.0.10")
-        field(a, "Token").setText("a".repeat(dev.murmur.data.DevSettings.MIN_TOKEN_LEN))
+        field(a, "Murmur key").setText("a".repeat(dev.murmur.data.DevSettings.MIN_TOKEN_LEN))
         assertEquals(android.view.View.VISIBLE, banner.visibility)
         assertEquals(EnginesActivity.NO_WARNINGS, banner.text.toString())
     }

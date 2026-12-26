@@ -476,7 +476,7 @@ object DevSettingsForm {
     const val PLAINTEXT = "Unencrypted. Use https:// if the Murmur server has TLS."
     const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet (Engines › OpenRouter)."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
-    const val NO_TOKEN = "No token: a server with auth (the default) will reject the connection."
+    const val NO_TOKEN = "No Murmur key: a server with keys (the default) will refuse the connection."
 
     fun validate(i: Input): Result {
         val errors = LinkedHashMap<Field, String>()
@@ -497,7 +497,7 @@ object DevSettingsForm {
             errors[Field.PIN] = "Certificate pin must be 64 hex characters (SHA-256 of the leaf certificate)"
         }
         val token = i.token.trim()
-        if (token.isNotEmpty() && token.length < DevSettings.MIN_TOKEN_LEN) errors[Field.TOKEN] = "Token must be at least ${DevSettings.MIN_TOKEN_LEN} characters"
+        if (token.isNotEmpty() && token.length < DevSettings.MIN_TOKEN_LEN) errors[Field.TOKEN] = "The Murmur key must be at least ${DevSettings.MIN_TOKEN_LEN} characters"
         val ct = num(Field.CONNECT_TIMEOUT, i.connectTimeoutMs, 100, 10_000, "Connect timeout (ms)")
         val cb = num(Field.COMMIT_TIMEOUT, i.commitTimeoutBaseMs, 500, 60_000, "Commit timeout (ms)")
         val allowServer = i.allowServer

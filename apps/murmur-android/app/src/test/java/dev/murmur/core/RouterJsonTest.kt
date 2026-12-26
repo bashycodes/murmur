@@ -209,7 +209,7 @@ class RouterJsonTest {
         assertFalse(bad.ok)
         assertEquals("auth_failed", bad.error)
         assertNull(bad.rttMs); assertNull(bad.workers)
-        assertTrue(DevText.probe(bad), DevText.probe(bad).startsWith("auth_failed: token rejected"))
+        assertTrue(DevText.probe(bad), DevText.probe(bad).startsWith("auth_failed: Murmur key rejected"))
     }
 
     @Test fun routeStatusFixture() {

@@ -43,7 +43,7 @@ export const SYNONYMS: Record<string, string> = {
   "Paste with": "insert clipboard",
   "Keep dictation history": "history",
   "Debug log": "logging logs",
-  "Access token": "password key",
+  "Murmur key": "access token password",
 };
 
 /** Case-insensitive and accent-blind, safe for Hebrew: niqqud is dropped
