@@ -122,11 +122,12 @@ no choice there; others fail on a new History table or key-like setting.
 
 A backup fails, and says so, when a store can't be read, also after a few
 seconds of trying again: something missing from the file would be gone after a
-restore.
+restore. It reads History through a second connection, and the notes' files
+without their lock, so no window waits for it.
 
 | Store | In the file | Shape, or why not |
 |---|---|---|
-| `prefs.json` | `settings` | as stored: settings, dictionary, snippets, styles, plugins. Without this PC's own: microphone, thread count, paths to model files, the What's-new mark; and without the server token |
+| `prefs.json` | `settings` | as stored: settings, dictionary, snippets, styles, plugins. Without this PC's own: microphone, thread count, paths to model files, the debug log's switch, the What's-new mark; and without the server token |
 | `insights.json` | `insights` | as stored |
 | `suggestions.json` | `learn_suggestions` | as stored |
 | `notes\` | `notes` | as on Android; the text files with their entry of `index.json` |
@@ -167,23 +168,25 @@ restore.
    any step goes on at the next start, and the page's message waits in
    `restore.done` until it has been shown. When a file can't be moved after a few
    seconds (another program holds it) or a restored store can't be opened, all of
-   them go back and the page says that nothing was restored. If even that fails,
-   Murmur says so and doesn't start until it can finish. A `plan.json` that can't
-   be read doesn't stop it: `restore` only gets its name once it is whole, so
-   what is in it is swapped in.
+   them go back and the page says that nothing was restored, also when Murmur
+   was closed before it could. If even that fails, Murmur says so and doesn't
+   start until it can finish. A `plan.json` that can't be read doesn't stop it:
+   `restore` only gets its name once it is whole, so what is in it is swapped in.
 4. **Keys** stay with the server they were saved for (D228): the restored
-   Murmur server gets the token here only when it is the same server, and the
-   AI server the key here only when the key is for its address. Nothing else is
-   deleted. The page says which keys to type again, and that a speech model is
-   missing when speech runs on this PC and none is there.
+   Murmur server gets the key here only when it is the same server, and then
+   this PC's certificate fingerprint too, not the file's. The AI server gets the
+   key here only when the key is for its address. Nothing else is deleted. The
+   page says which keys to type again, and that a speech model is missing when
+   speech runs on this PC and none is there.
 5. **Consents**: OpenRouter asks again (D178). The own AI server doesn't, as
    its address is the consent (D121), unless a key for another one is saved.
 6. **Plugins** that are on in the file follow the rules of an import (D155,
    D217, D224). One that is here too stays on only when it is on here and the
    same in everything `plugins_file::same_reach` compares. A new one stays on,
    except one that runs a program. One that starts after meetings always arrives
-   off, and so does one that couldn't be saved switched on. The page names those
-   switched off.
+   off, and so does one that couldn't be saved switched on. One that couldn't be
+   saved even switched off is left out, as no setting could be saved with it. The
+   page names both.
 7. A meeting that wasn't finished when the backup was made (recording,
    transcribing, summarizing, a plugin waiting for it) arrives finished: nothing
    of it runs or is sent again. Its page says why; Transcribe again (when its
