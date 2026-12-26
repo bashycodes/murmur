@@ -227,7 +227,8 @@ class ModelImportActivity : Activity() {
         val header = runCatching { contentResolver.openInputStream(uri)!!.use { ModelFiles.readHeader(it) } }.getOrNull()
         ModelFiles.rejection(kind, header)?.let { render(it, Tone.BAD); return }
         val dest = File(dir(), name)
-        val tmp = File(dest.parentFile, "$name.part")
+        // Not a download's `<name>.part`, which may be growing now.
+        val tmp = File(dest.parentFile, "$name.import.part")
         if (size > 0 && dir().usableSpace < size + 50_000_000) {
             render("Not enough free space: the file is ${size / 1_000_000} MB, ${dir().usableSpace / 1_000_000} MB free.", Tone.BAD)
             return

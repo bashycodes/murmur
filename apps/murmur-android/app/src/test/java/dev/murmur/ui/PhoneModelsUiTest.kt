@@ -3,7 +3,12 @@ package dev.murmur.ui
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Button
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
@@ -270,6 +275,36 @@ class PhoneModelsUiTest {
         answer(AlertDialog.BUTTON_POSITIVE); ended()
         assertEquals("ggml-base.en-q5_1.bin" to BASE_EN / 2, hub.asked.last())
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
+    }
+
+    /** A document's name and size, as a file manager gives them. */
+    class Documents : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) =
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf(uri.lastPathSegment, 2_000_000L)) }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    @Test fun anImportOfTheSameFileLeavesTheDownloadAlone() {
+        val go = CountDownLatch(1)
+        hub.then = { go.await(); null }
+        val a = open(Screen.WHISPER)
+        tap(a, "Download 59 MB, Whisper base English")
+        waitFor("half of it") { basePart.length() == BASE_EN / 2 }
+        Robolectric.buildContentProvider(Documents::class.java).create("documents")
+        val uri = Uri.parse("content://documents/${baseEn.name}")
+        shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri) { ("lmgg".toByteArray() + ByteArray(2_000_000)).inputStream() }
+        walk(a.window.decorView).filterIsInstance<Button>().first { it.text == "Import model file…" }.performClick()
+        shadowOf(a).receiveResult(shadowOf(a).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(uri))
+        waitFor("the import") { !app.importingModel }
+        val (part, imported) = basePart.length() to baseEn.length()
+        go.countDown(); ended()
+        assertEquals("the download's own", BASE_EN / 2, part)
+        assertEquals(2_000_004L, imported)
+        assertEquals("the checked file is the last one", BASE_EN, baseEn.length())
     }
 
     @Test fun itGoesOnAfterABreakAndAfterARestartOfTheApp() {
