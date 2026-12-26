@@ -88,9 +88,14 @@ class SamsungRecorder(private val ctx: Context, private val pause: (Long) -> Uni
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).build()
         var quiet = 0
         var stopped = false
+        var wasQuiet = false
         repeat(PLAY_POLLS) {
-            if (audio.isMusicActive) { audio.requestAudioFocus(focus); stopped = true; quiet = 0 }
-            else if (++quiet > if (stopped) QUIET_AFTER_STOP else QUIET) { audio.abandonAudioFocusRequest(focus); return }
+            if (audio.isMusicActive) {
+                audio.requestAudioFocus(focus)
+                if (wasQuiet) stopped = true // else it is music from before
+                quiet = 0
+            } else if (++quiet > if (stopped) QUIET_AFTER_STOP else QUIET) { audio.abandonAudioFocusRequest(focus); return }
+            if (quiet > 0) wasQuiet = true
             pause(PLAY_POLL_MS)
         }
         audio.abandonAudioFocusRequest(focus)

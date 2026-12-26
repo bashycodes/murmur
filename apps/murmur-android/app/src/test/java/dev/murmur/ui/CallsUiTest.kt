@@ -300,6 +300,11 @@ class CallsUiTest {
         watch(8_000, 9_000)
         assertNotNull("paused", shadowOf(audio).lastAudioFocusRequest)
         assertTrue("$ms", ms in 10_000..12_000)
+        // Music from before the send is no sign of the call: 10 s of quiet still, and the call at 6 s is caught.
+        ms = 0
+        shadowOf(audio).setIsMusicActive(true)
+        SamsungRecorder(ctx) { ms += it; shadowOf(audio).setIsMusicActive(ms < 1_000 || ms in 6_000 until 7_000) }.stopPlayback()
+        assertTrue("$ms", ms in 8_000..10_000)
         assertTrue("nothing plays", watch(99_000, 99_000) in 9_000..10_000)
         assertEquals("it has an end", 30_000, watch(0, 99_000))
     }

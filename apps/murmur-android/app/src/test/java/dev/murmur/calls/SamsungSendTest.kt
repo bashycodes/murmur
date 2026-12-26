@@ -70,7 +70,7 @@ class SamsungSendTest {
         override fun index(file: File): Long? { alive(); indexed = file; log += "index " + file.extension; return if (file.isFile && file.extension != cantIndex) 42 else null }
         override fun mute(): Boolean { step("mute"); muted = muteWorks; return muteWorks }
         override fun leaves(file: File) { alive(); left += file.name; step("leaves") }
-        override fun showRecorder() { step("show"); assertFalse("off the list while it syncs", file.exists()); onShow() }
+        override fun showRecorder() { step("show"); assertFalse("off the list while it syncs", File(indexed.path.removeSuffix(SamsungSend.HIDDEN)).exists()); onShow() }
         override fun openRecording(id: Long) { assertTrue(indexed.exists()); step("open $id") }
         override fun stopPlayback() = step("stop")
         @Volatile var stuck = 0
@@ -290,6 +290,30 @@ class SamsungSendTest {
             assertTrue(SamsungSend(dir, phone).recover())
             assertOriginal(sent)
             put(); killedWhileHidden()
+        }
+    }
+
+    /** The copy may be the last one: another call under the old name, or under an "(n)" one, is no proof that it isn't needed. */
+    @Test fun anUnreadableCopyIsKeptUntilTheRecordingIsFound() {
+        val theirs = m4a(box("moov", mvhd, udta(), box("trak", ByteArray(300) { 8 })))
+        for (damaged in listOf(false, true)) {
+            val bytes = put()
+            killedWhileHidden()
+            if (damaged) hidden.writeBytes(ByteArray(10)) else hidden.delete()
+            file.writeBytes(theirs)
+            File(calls, "Call sample_one (1).m4a").writeBytes(theirs)
+            val copy = kept("recording.backup").readBytes()
+            kept("recording.backup").writeBytes(ByteArray(10))
+            assertFalse(SamsungSend(dir, phone).recover())
+            assertTrue(kept("recording.backup").isFile && kept("pending.json").isFile)
+            val other = File(calls, "Call sample_two.m4a").apply { writeBytes(m4a()) }
+            assertTrue("others can be sent", SamsungSend(dir, phone) {}.send(other, said))
+            // It could not be read only for a moment.
+            kept("recording.backup").writeBytes(copy)
+            assertTrue(SamsungSend(dir, phone).recover())
+            assertArrayEquals(theirs, file.readBytes())
+            assertOriginal(bytes, File(calls, "Call sample_one (2).m4a"))
+            calls.listFiles()!!.forEach { it.delete() }
         }
     }
 

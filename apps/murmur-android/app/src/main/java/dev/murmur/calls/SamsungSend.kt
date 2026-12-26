@@ -216,9 +216,11 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
             val named = if (readable(hidden) || original != null && sameStart(hidden, backup, original.moovStart)) comeBack() else null
             val there = listOfNotNull(named) + names().takeWhile { it.exists() }
             if (original == null) {
-                if (there.none(::readable)) throw SamsungRefused(NOT_BACK)
+                // This may be the last copy, or unreadable only for now: it goes only when the recording itself is found.
+                val index = if (written.isFile) written.readBytes() else ByteArray(0)
+                if (there.none { f -> runCatching { SamsungCallFile.read(f).moov.contentEquals(index) }.getOrDefault(false) }) throw SamsungRefused(NOT_BACK)
                 forget()
-                return "Murmur's copy was damaged. The recording may have the new transcript."
+                return "Murmur's copy was damaged. The recording has the new transcript."
             }
             val back = there.firstOrNull { isOurs(it, original) } ?: run {
                 copy(backup, hidden)
