@@ -41,7 +41,9 @@ languages = ["en"]
 cleanup_level = "high"
 [engines]
 speech = "server"
+translate = "own_ai"
 [ai]
+chat_model = "example-chat"
 timeout_ms = 9000
 [speech_model_source]
 library = "synthetic"

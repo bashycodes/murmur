@@ -82,7 +82,7 @@ class OrgSetupHostTest {
         assertEquals(Step.MODEL, app.org.step)
         val d = app.dev.load()
         assertEquals(key, d.token)
-        assertEquals(Engine.SERVER, d.functions[Fn.SPEECH])
+        assertEquals(listOf(Engine.SERVER, Engine.OWN_AI), listOf(d.functions[Fn.SPEECH], d.functions[Fn.TRANSLATE]))
         val s = app.settings.load()
         assertEquals(listOf("en", CleanupLevel.HIGH, 9_000L), listOf(s.language, s.cleanup, s.llmTimeoutMs))
         // The AI server the Murmur server names, with the typed key only if that is for it.
