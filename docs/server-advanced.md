@@ -310,7 +310,8 @@ bob,sha256:<64 hex digits>
   terminal, also when the list comes from a pipe. It refuses an empty list. All
   imported keys count as one list: with several sources, put them together.
 * A key you revoked by hand stays revoked, listed or not. One that `--prune`
-  revoked comes back, with its usage, when it is listed again.
+  revoked comes back, with its usage, when it is listed again, unless you also
+  `keys revoke` it.
 * Imported keys are never admin keys. A listed key that was added another way,
   such as your own, stays as it is.
 * Names: anything but `A-Z a-z 0-9 . _ -` becomes a dash, a name that is taken

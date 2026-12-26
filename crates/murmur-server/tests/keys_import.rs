@@ -291,6 +291,73 @@ fn five_thousand_keys_without_a_name_get_one_each() {
     assert!(store.authenticate(&key(4999)).is_some());
 }
 
+/// `revoke` makes a pruned key an admin's: no list brings it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pruned_key_can_be_revoked_for_good() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    write_config(dir);
+    let s = start(file_cfg(dir)).await;
+    let three = format!("ann,{ANN}\nben,{BEN}\neve,{EVE}\n");
+    let prune = ["--prune", "--yes"];
+    imported(
+        dir,
+        &three,
+        &[],
+        "3 added, 0 already there, 0 revoked, 0 still revoked",
+    );
+    let ann = format!("ann,{ANN}\n");
+    imported(
+        dir,
+        &ann,
+        &prune,
+        "0 added, 1 already there, 2 revoked, 0 still revoked",
+    );
+    // By name with the CLI, by id as the admin API does.
+    let (ok, _, err) = run(dir, &["keys", "revoke", "ben"]);
+    assert!(ok && err.contains(&named(dir, "ben").id), "{err}");
+    let eve = named(dir, "eve").id;
+    let api = s.keys().unwrap();
+    assert_eq!(api.revoke_id(&eve, false).unwrap().id, eve);
+    imported(
+        dir,
+        &three,
+        &prune,
+        "0 added, 1 already there, 0 revoked, 2 still revoked",
+    );
+    for key in [BEN, EVE] {
+        assert_eq!(http_get(s.addr(), "/v1/whoami", Some(key)).await.0, 401);
+    }
+    // Now they are like any other revoked key.
+    assert!(api.revoke_id(&eve, false).is_err());
+    let (ok, _, err) = run(dir, &["keys", "revoke", "ben"]);
+    assert!(!ok && err.contains("no active key"), "{err}");
+    s.kill();
+}
+
+/// Names come from another system: one may be the id of somebody's key.
+#[test]
+fn revoke_by_id_takes_no_key_that_is_named_like_it() {
+    let d = tempfile::tempdir().unwrap();
+    let store = cli(d.path());
+    let (phone, _) = store.add("phone", false).unwrap();
+    let list = read_list(&format!("{},{EVE}\nann,{ANN}\nann,{BEN}", phone.id)).unwrap();
+    store.import(&list, false, false).unwrap();
+    let eve = store.authenticate(EVE).unwrap();
+    assert_eq!(eve.name, phone.id);
+    assert_eq!(store.revoke(&phone.id, false).unwrap().id, phone.id);
+    // Also when that one is revoked already.
+    assert!(store.revoke(&phone.id, false).is_err());
+    assert_eq!(store.revoke(&eve.id, false).unwrap().id, eve.id);
+
+    // An active key wins over a pruned one with the same name.
+    let old = named(d.path(), "ann").id;
+    let new = read_list("ann,sk-LEAKCHECK-ann-000009").unwrap();
+    store.import(&new, false, true).unwrap();
+    assert_ne!(store.revoke("ann", false).unwrap().id, old);
+    assert_eq!(store.revoke("ann", false).unwrap().id, old);
+}
+
 /// The script in the docs, as it stands there, against a LiteLLM that pages.
 #[cfg(target_os = "linux")]
 #[test]

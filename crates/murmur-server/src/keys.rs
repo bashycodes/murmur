@@ -104,6 +104,11 @@ impl Key {
         self.active() && !self.admin && self.device.is_some()
     }
 
+    /// One `import` revoked can still come back, so an admin may revoke it.
+    fn revocable(&self) -> bool {
+        self.active() || self.pruned
+    }
+
     fn imported(&self) -> bool {
         self.origin.as_deref() == Some(ORIGIN_IMPORT)
     }
@@ -617,16 +622,23 @@ impl KeyStore {
         Ok((key, secret))
     }
 
-    /// Revoke the active key with this name or id. New connections with it
+    /// Revoke the active key with this id or name. New connections with it
     /// get 401, open ones close when they next ask ([`RECHECK`]), after the
     /// dictation they are in (D227). Refuses to revoke the last active admin key
-    /// ([`KeyError::LastAdmin`]) unless `force`.
+    /// ([`KeyError::LastAdmin`]) unless `force`. A key that `import` revoked is
+    /// found, too, and then stays revoked when it is listed again.
     pub fn revoke(&self, name_or_id: &str, force: bool) -> Result<KeyRef, KeyError> {
-        // A name match wins over an id match (names of active keys are
-        // unique; ids always are).
         let find = |keys: &[Key]| {
-            let pos = |f: &dyn Fn(&Key) -> bool| keys.iter().position(|k| k.active() && f(k));
-            pos(&|k| k.name == name_or_id).or_else(|| pos(&|k| k.id == name_or_id))
+            // Ids first: an imported key's name may be another key's id.
+            if let Some(i) = keys.iter().position(|k| k.id == name_or_id) {
+                return keys[i].revocable().then_some(i);
+            }
+            // The newest: only active keys have a name of their own.
+            let named = |which: fn(&Key) -> bool| {
+                let mut keys = keys.iter();
+                keys.rposition(|k| k.name == name_or_id && which(k))
+            };
+            named(Key::active).or_else(|| named(Key::revocable))
         };
         self.revoke_where(force, find, || {
             format!("no active key named or with id {name_or_id:?}")
@@ -635,7 +647,7 @@ impl KeyStore {
 
     /// [`KeyStore::revoke`] by id only (the admin API).
     pub fn revoke_id(&self, id: &str, force: bool) -> Result<KeyRef, KeyError> {
-        let find = |keys: &[Key]| keys.iter().position(|k| k.active() && k.id == id);
+        let find = |keys: &[Key]| keys.iter().position(|k| k.revocable() && k.id == id);
         self.revoke_where(force, find, || format!("no active key with id {id:?}"))
     }
 
@@ -759,6 +771,7 @@ impl KeyStore {
                 )));
             }
             keys.keys[i].revoked = Some(now_s());
+            keys.keys[i].pruned = false;
             Ok(KeyRef::from(&keys.keys[i]))
         })
     }
