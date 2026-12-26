@@ -323,8 +323,8 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
 
     /// Hand on the chunks that came back without text too (D247), for a
     /// caller that asks for them again.
-    pub fn keep_empty(&mut self) {
-        self.keeps_empty = true;
+    pub fn keep_empty(&mut self, keep: bool) {
+        self.keeps_empty = keep;
     }
 
     /// Length of the whole recording, when known, for [`Progress::percent`].
@@ -1112,9 +1112,7 @@ mod tests {
             });
             let (cfg, params) = Default::default();
             let mut t = MeetingTranscriber::new(m, &cfg, params);
-            if keep {
-                t.keep_empty();
-            }
+            t.keep_empty(keep);
             let tr = transcribe_stream(&mut t, pcm.chunks(S), None, |_| {}, |_| {}).unwrap();
             assert!(tr.segments.iter().all(|s| s.error.is_none()));
             tr.segments.into_iter().map(|s| s.text).collect::<Vec<_>>()

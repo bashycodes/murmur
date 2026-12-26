@@ -307,9 +307,7 @@ fn run(
 ) -> Result<Vec<Segment>, String> {
     let mut job = MeetingTranscriber::new(engine.clone(), cfg, params);
     job.cut_at(audio.cuts);
-    if audio.keep_empty {
-        job.keep_empty();
-    }
+    job.keep_empty(audio.keep_empty);
     // A cancel that landed between two runs of a job stops the next one.
     let last = cancel.lock().unwrap().replace(job.cancel_handle());
     if last.is_some_and(|c| c.is_cancelled()) {
@@ -441,18 +439,27 @@ fn read_piece(path: &Path, from_ms: u64, to_ms: u64) -> Result<Vec<i16>, String>
     read().map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// D215: transcribe the pieces that came out in another language than the
-/// meeting's main one again, forced to it. Works from each piece's times
-/// alone, however the pieces were cut. A redo that gives no text, or fails,
-/// keeps the first text; after `max_consecutive_errors` failures in a row
-/// the rest keep theirs too.
-///
-/// D247: `speakers` = the call's voices, when told apart. Then its pieces that
-/// came back empty are asked for again too, where somebody speaks in them: a
-/// short piece is often heard as English, and the English model writes nothing
-/// for Hebrew. Not in an English meeting: that model had them already.
+/// Whether a piece is transcribed again, forced to the meeting's `main`
+/// language: it came out in another one (D215), or empty where somebody speaks
+/// (D247, `speakers` = the call's voices, when told apart). A short piece is
+/// often heard as English, and the English model writes nothing for Hebrew; in
+/// an English meeting that model had it already.
+fn needs_redo(s: &Segment, main: &str, own: &[String], speakers: Option<&Speakers>) -> bool {
+    let heard = language_of(s, own);
+    if !is_empty(s) {
+        return heard.is_some_and(|l| l != main);
+    }
+    let speech = speakers.map_or(0, |x| x.speech_ms(s.start_ms, s.end_ms));
+    main != "en" && heard.as_deref() != Some(main) && speech >= REDO_SPEECH_MS
+}
+
+/// Transcribe the pieces that came out in another language than the
+/// meeting's main one, or empty, again ([`needs_redo`]). Works from each
+/// piece's times alone, however the pieces were cut. A redo that gives no
+/// text, or fails, keeps what there was; after `max_consecutive_errors`
+/// failures in a row the rest keep theirs too.
 #[allow(clippy::too_many_arguments)]
-fn redo_other_languages(
+fn redo_pieces(
     engine: &Arc<DynEngine>,
     cfg: &SessionConfig,
     paths: [&Path; 2],
@@ -465,17 +472,9 @@ fn redo_other_languages(
     let Some(main) = main_language(tracks, &cfg.languages) else {
         return Ok(());
     };
-    let other: Vec<(usize, usize)> = (0..2)
+    let pieces: Vec<(usize, usize)> = (0..2)
         .flat_map(|t| (0..tracks[t].len()).map(move |i| (t, i)))
-        .filter(|&(t, i)| {
-            let s = &tracks[t][i];
-            let heard = language_of(s, &cfg.languages);
-            if !is_empty(s) {
-                return heard.is_some_and(|l| l != main);
-            }
-            let speech = speakers.map_or(0, |x| x.speech_ms(s.start_ms, s.end_ms));
-            main != "en" && heard.as_ref() != Some(&main) && speech >= REDO_SPEECH_MS
-        })
+        .filter(|&(t, i)| needs_redo(&tracks[t][i], &main, &cfg.languages, speakers))
         .collect();
     let forced = SessionConfig {
         languages: vec![main.clone()],
@@ -487,7 +486,7 @@ fn redo_other_languages(
         ..params
     };
     let mut failed_in_row = 0;
-    for (n, &(t, i)) in other.iter().enumerate() {
+    for (n, &(t, i)) in pieces.iter().enumerate() {
         let track = &tracks[t];
         let s = &track[i];
         // The padding never reaches into the speech next to it.
@@ -522,7 +521,7 @@ fn redo_other_languages(
             s.language = Some(main.clone());
             s.engine = again[0].engine.clone();
         }
-        on_progress((n + 1) as f32 * 100.0 / other.len() as f32);
+        on_progress((n + 1) as f32 * 100.0 / pieces.len() as f32);
     }
     Ok(())
 }
@@ -624,7 +623,7 @@ pub fn transcribe_meeting(
     if redo_others {
         let progress = |p| on_progress(90.0 + p / 10.0);
         let speakers = speakers.as_ref();
-        redo_other_languages(
+        redo_pieces(
             &engine, cfg, paths, params, cancel, speakers, &mut out, progress,
         )?;
     }

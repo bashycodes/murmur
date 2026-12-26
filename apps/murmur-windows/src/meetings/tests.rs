@@ -1410,6 +1410,22 @@ impl Rig {
         self.asr.calls.load(Ordering::SeqCst)
     }
 
+    /// Quit while chunk `at` runs (the test holds it): no other one starts.
+    fn quit_in_chunk(&self, at: usize) {
+        let t0 = Instant::now();
+        let wait = |busy: &dyn Fn() -> bool| {
+            while busy() {
+                assert!(t0.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(&|| self.calls() < at);
+        self.m.shutdown();
+        self.asr.hold.store(0, Ordering::SeqCst);
+        wait(&|| self.m.view().transcribing.is_some());
+        assert_eq!(self.calls(), at, "no chunk after the stop");
+    }
+
     /// Record 7 pieces on the mic and 3 on the call, 3 s each with 1 s
     /// pauses, answered by `answers`.
     fn ten_pieces(&self, answers: Vec<CommitResult>) -> Meeting {
@@ -1645,18 +1661,7 @@ fn stopping_midway_keeps_the_old_transcript_and_the_next_start_goes_on() {
         r.asr.hold.store(before + at, Ordering::SeqCst);
         r.m.set_language(&old.id, "auto").unwrap();
         assert!(r.m.set_language(&old.id, "en").is_err(), "one at a time");
-        let t0 = Instant::now();
-        while r.calls() < before + at {
-            assert!(t0.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        r.m.shutdown();
-        r.asr.hold.store(0, Ordering::SeqCst);
-        while r.m.view().transcribing.is_some() {
-            assert!(t0.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert_eq!(r.calls(), before + at, "no chunk after the stop");
+        r.quit_in_chunk(before + at);
         let m = r.m.get(&old.id).unwrap();
         assert_eq!(m.turns, old.turns, "stopped at {at}");
         assert_eq!(m.status, Status::Transcribing);
@@ -1881,7 +1886,8 @@ fn a_piece_that_stays_empty_leaves_no_line() {
     assert_eq!(m.routes.values().sum::<u32>(), 3);
 }
 
-/// Everything else about these meetings is as in the first test above.
+/// Everything else about these meetings is as in
+/// `an_empty_piece_is_asked_for_once_more_in_the_meetings_language`.
 #[test]
 fn an_empty_piece_is_not_asked_for_again_without_a_reason() {
     let calls = |name: &str, language: &str, labels: bool, answers: Vec<CommitResult>| {
@@ -1954,18 +1960,7 @@ fn stopping_between_two_empty_pieces_asks_for_no_more() {
     let id = r.m.start(None).unwrap();
     r.play(&mic, &[quiet(4_000), sys, quiet(1_000)].concat(), |_| true);
     r.m.stop().unwrap();
-    let t0 = Instant::now();
-    while r.calls() < 6 {
-        assert!(t0.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    r.m.shutdown();
-    r.asr.hold.store(0, Ordering::SeqCst);
-    while r.m.view().transcribing.is_some() {
-        assert!(t0.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(r.calls(), 6, "the second was not asked for");
+    r.quit_in_chunk(6);
     assert_eq!(r.m.get(&id).unwrap().status, Status::Transcribing);
 }
 
