@@ -75,6 +75,16 @@ internal object UiTestKit {
         org.robolectric.shadows.ShadowShortcutManager.reset()
     }
 
+    /** A phone whose first-run setup is over (D239): Home opens nothing by itself. */
+    fun pastFirstRun() { MurmurApp.of(org.robolectric.RuntimeEnvironment.getApplication()).settings.firstRun = emptyList() }
+
+    /** A phone's status bar and buttons, which Robolectric has none of: a [DevUi.screen] gets its margins with them. */
+    fun bars(a: Activity) {
+        val bars = android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, dp(a, 24), 0, dp(a, 48))).build()
+        a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).dispatchApplyWindowInsets(bars)
+        idle()
+    }
+
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
     /** The whole scrolled page as a PNG under build/reports/screens/[dir] (the owner's screenshot). */

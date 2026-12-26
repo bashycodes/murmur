@@ -310,7 +310,8 @@ history.
 
 ## 4. Grant permissions (in order)
 
-Open **Murmur**. The **Permissions** page (menu ☰ → Permissions) lists each permission with its state on
+Open **Murmur**. A fresh install opens a short setup that asks for these one page at a time (D239);
+after *Skip*, *Set up later* or an update, the **Permissions** page (menu ☰ → Permissions) lists each permission with its state on
 the right (*Granted*, *Allowed*, *On*) or the action that fixes it (*Grant*, *Allow*, *Turn on*);
 tap the row. While a required one is missing, a red banner at the top names it and *Setup* sits
 above *Status*.
@@ -320,8 +321,9 @@ above *Status*.
 3. **Accessibility service**: tap the row (*Turn on*) → *Murmur* → on.
    - If you installed from Files or a browser (step 3, second option), Android 13+ greys
      the switch out as a **restricted setting**. Fix it in *Settings → Apps → Murmur →
-     ⋮ (top right) → Allow restricted settings*, then try again. USB installs aren't
-     restricted.
+     ⋮ (top right) → Allow restricted settings*, then try again. That line is there only after you
+     tapped the greyed switch once. Android 15+ does the same to *Display over other apps*. USB
+     installs aren't restricted.
 4. **Battery optimisation**: tap the row (*Allow*) → *Allow*. Without it Android may stop the
    service and the bubble disappears.
 5. **Notifications** (optional) show the status, the session-limit warning and the
@@ -388,8 +390,8 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 
 ## 5b. Server mode
 
-Given a server address and a key by an organization? Home → **Set up with my organization** does all
-of this and gets the speech model (D225). It asks first when the server or its AI server is on the
+Given a server address and a key by an organization? **Set up with my organization** (in the first setup,
+or *Settings → Engines → Murmur server*) does all of this and gets the speech model (D225). It asks first when the server or its AI server is on the
 internet without encryption (D234): *Cancel* leaves the app as it was. By hand:
 
 1. On the server box: run `murmur-server` (see `docs/protocol.md` / `crates/murmur-server`), bound

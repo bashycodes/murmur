@@ -50,6 +50,7 @@ class StyleTabUiTest {
     }
 
     @Before fun apps() {
+        UiTestKit.pastFirstRun()
         install("com.google.android.gm", "Gmail")
         install("com.whatsapp", "WhatsApp")
         install("com.Slack", "Slack")

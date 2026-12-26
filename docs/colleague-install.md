@@ -83,16 +83,19 @@ need the other participants' consent where you are; ask them.
 
 1. Copy `{{APK}}` to the phone and open it in Files. Allow *Install
    unknown apps* for Files when Android asks.
-2. Open Murmur, menu ☰ → **Permissions**, and tap each row:
-   microphone, display over other apps (the bubble), accessibility
-   service, battery optimisation. If the accessibility switch is greyed
-   out ("restricted setting"): Android Settings → Apps → Murmur → ⋮
-   → *Allow restricted settings*, then try again.
-3. **Were you given a server address?** On Home, tap **Set up with my
-   organization**, type the address and your AI key (or the Murmur key you
-   were given), and press **Connect**, then **Download** for the speech
-   model. The next step is not needed. Later it is under Settings → Engines
-   → Murmur server → *Organization*.
+2. Open Murmur. **Were you given a server address?** On the first page of
+   the setup, tap **Set up with my organization**, type the address and your
+   AI key (or the Murmur key you were given), and press **Connect**, then
+   **Download** for the speech model. Step 4 is not needed. Later it is
+   under Settings → Engines → Murmur server → *Organization*. No address?
+   **Use this phone only** downloads a model; to import one of the files
+   below instead, tap *Skip* there.
+3. The setup then asks for one permission at a time: microphone, display
+   over other apps (the bubble), accessibility service, battery
+   optimisation, notifications. If a switch is greyed out ("restricted
+   setting"): tap it once, go back to Murmur, tap **Open App info**, then
+   ⋮ → *Allow restricted settings*, and turn it on. What you skipped is
+   under menu ☰ → **Permissions**.
 4. Import a speech model: Murmur → **Speech model** → *Import
    model folder…* (Parakeet) or *Import model file…* (whisper),
    and pick the files from the unzipped models. For Hebrew: Settings →

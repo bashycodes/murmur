@@ -19,7 +19,13 @@ class SettingsStore(context: Context) {
     private val kv = PrefsKeyValue(sp)
 
     // Before anything else writes here: only a store that is still empty is a fresh install.
-    init { sp.all.isEmpty().let { empty -> WhatsNew.mark(kv, empty); keepOldDefaults(kv, empty) } }
+    init {
+        sp.all.isEmpty().let { empty ->
+            // D239: no key, engine, setting or dictation of the person's either.
+            FirstRun.mark(kv, empty && devPrefs.all.isEmpty() && !context.getDatabasePath(HistoryStore.FILE).exists())
+            WhatsNew.mark(kv, empty); keepOldDefaults(kv, empty)
+        }
+    }
 
     private companion object {
         /** The language default moved auto → phone language; set once that ran (or on any save). */
@@ -231,6 +237,11 @@ class SettingsStore(context: Context) {
         get() = sp.getBoolean("contacts_asked", false)
         set(v) { sp.edit().putBoolean("contacts_asked", v).apply() }
 
+    /** D239: the first-run setup's way so far, the current step last ([FirstRun]); empty = no setup. */
+    var firstRun: List<FirstRun.Step>
+        get() = FirstRun.load(kv)
+        set(v) = FirstRun.save(kv, v)
+
     /** "What's new in Murmur 2.0" is still to show ([WhatsNew.mark]); set false once shown. */
     var whatsNewPending: Boolean
         get() = WhatsNew.pending(kv)
@@ -420,7 +431,9 @@ object HistoryHygiene {
 class HistoryStore(
     context: Context,
     val audio: RetryAudioStore = RetryAudioStore(File(context.filesDir, "retry_audio")),
-) : SQLiteOpenHelper(context, "history.db", null, 8) {
+) : SQLiteOpenHelper(context, FILE, null, 8) {
+    companion object { const val FILE = "history.db" }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.rawQuery(HistoryHygiene.ON_OPEN, null).use { it.moveToFirst() }

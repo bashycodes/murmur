@@ -9,7 +9,10 @@ import kotlinx.coroutines.launch
 import java.util.WeakHashMap
 
 /** A screen of ours made for dictation (a note editor): the bubble works over it like over any app. */
-interface DictationScreen
+interface DictationScreen {
+    /** False while it shows a page without a field to dictate into. After a change: [dev.murmur.MurmurApp.screenChanged]. */
+    val dictates: Boolean get() = true
+}
 
 /**
  * Which of our own screens are in front, fed by the app's activity lifecycle. The one source for
