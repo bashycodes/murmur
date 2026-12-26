@@ -172,7 +172,7 @@ class CoreException(message: String, val kind: String? = null) : Exception(messa
  */
 object Lockout {
     const val CODE = "throttled"
-    private const val LEAD = "Too many wrong keys from this address."
+    const val LEAD = "Too many wrong keys from this address."
     private const val UNCHECKED = "Your key isn't checked until then."
     /** `murmur_router::MAX_RETRY_AFTER_S`: a longer or garbled wait is not believed. */
     const val MAX_WAIT_S = 3600L

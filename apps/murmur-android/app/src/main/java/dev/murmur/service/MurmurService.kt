@@ -898,7 +898,8 @@ class MurmurService : Service() {
             result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: dev.murmur.session.Recording?,
             level: String?, style: String?,
         ) {
-            app.lastRoute.value = dev.murmur.data.LastDictation.of(result, System.currentTimeMillis())
+            // D241: a failure that never got a route says nothing about where dictations run.
+            if (result.status != dev.murmur.core.CommitStatus.ERROR || result.route != null) app.lastRoute.value = dev.murmur.data.LastDictation.of(result, System.currentTimeMillis())
             // D18 / D28: persist this month's cloud counters (speech or cleanup). A cloud failover shows in the live route label.
             if (result.route?.engine == "cloud" || result.route?.llmEngine == "cloud") scope.launch(Dispatchers.IO) { runCatching { app.engine.persistCloudUsage() } }
             val settings = app.settings.load()
