@@ -301,8 +301,8 @@ class FirstRunActivity : Activity(), DictationScreen {
                 drawn = others
                 box.removeAllViews()
                 box.card {
-                    if (others) group = choiceRows(models.sortedBy { it != best }.map { DevUi.Choice(it.id, it.title, about(it)) }, m.id) { picked = it; problem = null; refresh() }
-                    else stateRow(null, m.title, m.about.orEmpty(), if (m == best) "Recommended" else "", Tone.NEUTRAL)
+                    if (others) group = choiceRows(models.sortedBy { it != best }.map { DevUi.Choice(it.id, it.title, about(it) + " · " + ServerModelPages.mb(plan(it).bytes)) }, m.id) { picked = it; problem = null; refresh() }
+                    else stateRow(null, m.title, about(m), "", Tone.NEUTRAL)
                 }
             }
             group?.run { select(m.id); isEnabled = job == null }
@@ -318,7 +318,7 @@ class FirstRunActivity : Activity(), DictationScreen {
         }
     }
 
-    private fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about, ServerModelPages.mb(plan(m).bytes)).joinToString(" · ")
+    private fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about).joinToString(" · ")
 
     // ---- the last step ----
 

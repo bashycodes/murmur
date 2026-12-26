@@ -880,7 +880,7 @@ internal class DevUi(val activity: Activity) {
             addView(st)
             texts.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             // One TalkBack stop: "Microphone, Not granted. Needed to hear you…, Grant".
-            contentDescription = listOf("$title, $state", subtitle, if (actionable) "double-tap to $action" else "").filter { it.isNotEmpty() }.joinToString(". ")
+            contentDescription = listOf(if (state.isEmpty()) title else "$title, $state", subtitle, if (actionable) "double-tap to $action" else "").filter { it.isNotEmpty() }.joinToString(". ")
             isFocusable = true
             if (actionable) {
                 background = ripple(null)

@@ -176,7 +176,8 @@ class FirstRunUiTest {
         val c = page()
         val a = c.get()
         tap(a, "Use this phone only")
-        assertEquals(listOf("Speech model", "Parakeet TDT 0.6B", "English · fastest", "Recommended", "Download 661 MB", "Other models", "Skip"), texts(a).filter { it.isNotEmpty() })
+        assertEquals(listOf("Speech model", "Parakeet TDT 0.6B", "Recommended · English · fastest", "Download 661 MB", "Other models", "Skip"), texts(a).filter { it.isNotEmpty() })
+        assertTrue(walk(a.window.decorView).any { it.contentDescription == "Parakeet TDT 0.6B. Recommended · English · fastest" })
         assertEquals("nothing is fetched before a tap", 0, hub.asked.size)
         tap(a, "Download 661 MB"); ended()
         shows(a, "Continue")
@@ -496,7 +497,7 @@ class FirstRunUiTest {
         shadowOf(ctx.contentResolver).registerInputStream(uri, json.byteInputStream())
         shadowOf(a).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(uri))
         waitFor("the file") { !running("backup-read") && ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true }
-        ShadowAlertDialog.getLatestAlertDialog().getButton(answer).performClick()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(answer).performClick(); idle()
         waitFor("the restore") { !running("backup-restore") }
     }
 
@@ -564,7 +565,11 @@ class FirstRunUiTest {
             assertTrue("$what: ${v.text} is ${l.height} high in ${v.height}", l.height <= v.height - v.paddingTop - v.paddingBottom)
             val at = IntArray(2).also(v::getLocationInWindow)
             assertTrue("$what: ${v.text} at ${at[0]}, ${v.width} wide", at[0] >= 0 && at[0] + v.width <= decor.width)
-            for (i in 0 until l.lineCount) assertTrue("$what: ${v.text}", l.getLineMax(i) <= v.width - v.paddingLeft - v.paddingRight + 1)
+            for (i in 0 until l.lineCount) {
+                assertTrue("$what: ${v.text}", l.getLineMax(i) <= v.width - v.paddingLeft - v.paddingRight + 1)
+                val end = l.getLineEnd(i)
+                assertFalse("$what: a word of ${v.text} is broken", end < v.text.length && v.text[end - 1].isLetter() && v.text[end].isLetter())
+            }
         }
         val s = walk(decor).filterIsInstance<ScrollView>().first()
         val page = s.getChildAt(0).height
