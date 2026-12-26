@@ -425,7 +425,7 @@ def walk(pg, theme):
     # Setup run again, and the connection fails: nothing was saved, so Back goes
     # to the first screen. When that can't be undone, Back closes setup: its
     # last page would say "Nothing changes" (D249).
-    left = "the disk is full. The old server and keys couldn't be put back. Try again."
+    left = "the disk is full. Not everything could be put back. Try again."
     for code, text, first in (("", "the disk is full", True), ("half_saved", left, False)):
         fresh(pg, "")
         pg.evaluate("document.querySelector('[data-run-setup=\"\"]').click()")

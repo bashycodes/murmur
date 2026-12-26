@@ -59,7 +59,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
-- Windows: when "Set up with my organization" can't save a key or a setting, your old server, Murmur key and AI server key stay as they were. Before, it said that connecting failed but had already replaced the Murmur key.
+- Windows: when "Set up with my organization" can't save a key or a setting, your old server, Murmur key and AI server key stay as they were, or setup says so. Before, it said that connecting failed but had already replaced the Murmur key.
 - Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
 - Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".
 - Windows: retrying a failed dictation adds its length to Insights too, so the words per minute stay right.

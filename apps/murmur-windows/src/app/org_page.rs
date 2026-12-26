@@ -21,6 +21,13 @@ impl org::App for Running<'_> {
         Ok(())
     }
 
+    fn use_unsaved(&self, dev: &DevSettings) {
+        if let Some(r) = self.state.router.get() {
+            let _ = r.apply(dev); // the save's error is the one to show
+        }
+        refresh_debug_secrets(self.state, dev);
+    }
+
     fn creds(&self) -> &dyn CredentialStore {
         &*self.state.creds
     }

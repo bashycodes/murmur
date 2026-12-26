@@ -19,7 +19,7 @@ use murmur_remote::org_setup::OrgState;
 use murmur_server::keys::{read_list, KeyStore};
 use murmur_windows::core_api::CleanupLevel;
 use murmur_windows::credentials::{self, CredentialStore, MemoryStore};
-use murmur_windows::dev_settings::BuildCaps;
+use murmur_windows::dev_settings::{BuildCaps, DevSettings};
 use murmur_windows::functions;
 use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
@@ -225,6 +225,7 @@ struct Vault {
     left: AtomicUsize,
     /// After the first write that fails, all of them do.
     stays_full: AtomicBool,
+    unreadable: AtomicBool,
 }
 
 impl Vault {
@@ -239,6 +240,9 @@ impl Vault {
 
 impl CredentialStore for Vault {
     fn get(&self, id: &str) -> Result<Option<String>, String> {
+        if self.unreadable.load(Ordering::SeqCst) {
+            return Err("can't be read".into());
+        }
         self.keys.get(id)
     }
     fn set(&self, id: &str, key: &str) -> Result<(), String> {
@@ -256,6 +260,8 @@ struct Pc {
     appdata: PathBuf,
     prefs: Mutex<Prefs>,
     creds: Vault,
+    /// What the router works with.
+    router: Mutex<DevSettings>,
     /// Free bytes on its drive.
     free: AtomicU64,
 }
@@ -268,7 +274,9 @@ impl Pc {
                 keys: MemoryStore::new(),
                 left: AtomicUsize::new(usize::MAX),
                 stays_full: AtomicBool::new(false),
+                unreadable: AtomicBool::new(false),
             },
+            router: Mutex::default(),
             appdata,
             free: AtomicU64::new(u64::MAX),
         };
@@ -280,6 +288,7 @@ impl Pc {
     fn start_app(&self) {
         let (mut p, _) = Prefs::load(&self.prefs_path());
         functions::migrate(&mut p, BuildCaps::current(), false);
+        *self.router.lock().unwrap() = p.developer.clone();
         *self.prefs.lock().unwrap() = p;
     }
 
@@ -373,7 +382,12 @@ impl App for Pc {
         prefs.save(&path).map_err(|e| e.to_string())?;
         *self.prefs.lock().unwrap() = prefs;
         murmur_windows::router_adapter::router_config(&dev, BuildCaps::current())?;
+        *self.router.lock().unwrap() = dev;
         Ok(())
+    }
+
+    fn use_unsaved(&self, dev: &DevSettings) {
+        *self.router.lock().unwrap() = dev.clone();
     }
 
     fn creds(&self) -> &dyn CredentialStore {
@@ -1238,14 +1252,9 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
     let (_d, server, pc) = dirs();
     let (ai, conf) = ai();
     let s = Server::start(&server, &conf);
-    const OLD: &str = "sk-LEAKCHECK-old";
-    let (old_at, new_at) = ("https://old.example.lan", ai.url(""));
+    let new_at = ai.url("");
     for n in 0.. {
-        let pc = Pc::new(pc.join(n.to_string()));
-        pc.edit(|p| {
-            murmur_windows::openrouter::bind_custom_key(&mut p.developer, old_at, NOW).unwrap()
-        });
-        credentials::store_custom_key(&pc.creds, OLD, old_at).unwrap();
+        let pc = set_up_before(pc.join(n.to_string()));
         pc.creds.left.store(n, Ordering::SeqCst);
         let r = pc.connect(&s.form(AI_KEY));
         pc.creds.left.store(usize::MAX, Ordering::SeqCst);
@@ -1253,7 +1262,7 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
         for _ in 0..2 {
             let cc = pc.prefs().developer.cloud.custom_cleanup;
             let key = credentials::custom_key(&pc.creds).expect("no key is lost");
-            let elsewhere = if key == OLD { &new_at } else { old_at };
+            let elsewhere = if key == AI_KEY { OLD_AT } else { &new_at };
             assert!(!cc.saved_key_allowed_for(elsewhere), "write {n}: {cc:?}");
             pc.start_app();
         }
@@ -1265,10 +1274,6 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
             assert!(ready(&pc));
             assert_eq!(n, 3, "settings, key, settings");
             break;
-        }
-        if n == 0 {
-            let cc = pc.prefs().developer.cloud.custom_cleanup;
-            assert!(cc.saved_key_allowed_for(old_at), "nothing changed on disk");
         }
         pc.connect(&s.form(AI_KEY)).unwrap();
         assert!(ready(&pc), "write {n}");
@@ -1314,6 +1319,7 @@ fn a_connect_that_fails_leaves_everything_as_it_was() {
                 let now = pc.prefs().developer;
                 assert!(now.token() == dev.token(), "{at}: the Murmur key");
                 assert!(now == dev, "{at}: the settings");
+                assert!(*pc.router.lock().unwrap() == dev, "{at}: the router");
                 let same = pc.creds.get(credentials::CUSTOM) == ai_key;
                 assert!(same, "{at}: the AI server key");
                 pc.start_app();
@@ -1331,6 +1337,7 @@ fn a_connect_that_cannot_be_undone_says_so() {
     for (n, code) in [(0, ""), (1, org::HALF_SAVED), (2, org::HALF_SAVED)] {
         let pc = set_up_before(dir.join(n.to_string()));
         let file = std::fs::read(pc.prefs_path()).unwrap();
+        let dev = pc.prefs().developer;
         pc.creds.stays_full.store(true, Ordering::SeqCst);
         pc.creds.left.store(n, Ordering::SeqCst);
         let e = pc.connect(&s.form(AI_KEY)).unwrap_err();
@@ -1339,17 +1346,40 @@ fn a_connect_that_cannot_be_undone_says_so() {
         assert!(!e.text.contains("LEAKCHECK"));
         let same = std::fs::read(pc.prefs_path()).unwrap() == file;
         assert_eq!(same, code.is_empty(), "write {n}");
+        // Settings show the old server, so that is the one in use.
+        assert!(pc.prefs().developer == dev, "write {n}: the settings");
+        assert!(*pc.router.lock().unwrap() == dev, "write {n}: the router");
         for _ in 0..2 {
             let cc = pc.prefs().developer.cloud.custom_cleanup;
             let new = credentials::custom_key(&pc.creds).as_deref() == Some(AI_KEY);
             let elsewhere = if new { OLD_AT.into() } else { ai.url("") };
-            assert!(!cc.saved_key_allowed_for(&elsewhere), "write {n}: {cc:?}");
+            let goes = credentials::custom_key_to(&pc.creds, &cc, &elsewhere);
+            assert!(goes.is_none(), "write {n}: {cc:?}");
             pc.start_app();
         }
         // With space again, Try again does it.
         pc.creds.left.store(usize::MAX, Ordering::SeqCst);
         pc.connect(&s.form(AI_KEY)).unwrap();
         assert!(pc.prefs().developer.token() == AI_KEY);
+    }
+}
+
+/// The old AI server key can't be read, so it can't be put back once the new
+/// one is stored: said, and the rest is as it was.
+#[test]
+fn an_old_key_that_cannot_be_read_is_not_taken_for_unchanged() {
+    let (_d, server, dir) = dirs();
+    let (_ai, conf) = ai();
+    let s = Server::start(&server, &conf);
+    for (n, code) in [(0, ""), (1, ""), (2, org::HALF_SAVED)] {
+        let pc = set_up_before(dir.join(n.to_string()));
+        let dev = pc.prefs().developer;
+        pc.creds.unreadable.store(true, Ordering::SeqCst);
+        pc.creds.left.store(n, Ordering::SeqCst);
+        let e = pc.connect(&s.form(AI_KEY)).unwrap_err();
+        assert_eq!(e.code, code, "write {n}");
+        pc.start_app();
+        assert!(pc.prefs().developer == dev, "write {n}: the settings");
     }
 }
 

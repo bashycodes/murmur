@@ -23,6 +23,7 @@
 //! after they saw its name, because opening a network folder sends this PC's
 //! sign-in to that computer.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,8 +50,11 @@ use crate::server_library as library;
 pub trait App {
     fn prefs(&self) -> Prefs;
     /// Save `prefs`, the developer section included, and use them now. When the
-    /// file can't be written, the developer section is in use all the same.
+    /// file can't be written, [`Self::prefs`] has the new developer section, but
+    /// the router still works with the one before.
     fn save(&self, prefs: Prefs) -> Result<(), String>;
+    /// The router works with `dev` too, after a [`Self::save`] that failed.
+    fn use_unsaved(&self, dev: &DevSettings);
     fn creds(&self) -> &dyn CredentialStore;
     /// The saved keys changed: use them now.
     fn keys_changed(&self);
@@ -155,7 +159,8 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
         line: c.ai_line(),
         note: String::new(),
     };
-    save_connected(app, p, &c, now_ms).map_err(|e| before.put_back(app, e))?;
+    save_connected(app, p, &c, now_ms, &before.key_replaced)
+        .map_err(|e| before.put_back(app, e))?;
     if let (Some(Ok(url)), Some(key)) = (c.ai_server, c.ai_key) {
         said.note = test_ai(&url, key);
     }
@@ -163,8 +168,14 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
 }
 
 /// Step 1's saves: `p` with the new Murmur server, and what `c` says about the
-/// AI server.
-fn save_connected(app: &dyn App, mut p: Prefs, c: &Connected, now_ms: u64) -> Result<(), String> {
+/// AI server. `key_replaced`: set once the new AI server key is stored.
+fn save_connected(
+    app: &dyn App,
+    mut p: Prefs,
+    c: &Connected,
+    now_ms: u64,
+    key_replaced: &Cell<bool>,
+) -> Result<(), String> {
     let Some(Ok(url)) = &c.ai_server else {
         return app.save(p);
     };
@@ -181,6 +192,7 @@ fn save_connected(app: &dyn App, mut p: Prefs, c: &Connected, now_ms: u64) -> Re
             },
             |at| {
                 credentials::store_custom_key(app.creds(), key, at)?;
+                key_replaced.set(true);
                 app.keys_changed();
                 Ok(())
             },
@@ -208,6 +220,8 @@ struct Before {
     /// The AI server key as it is stored; an error = it can't be read.
     ai_key: Result<Option<String>, String>,
     prefs_file: Option<Vec<u8>>,
+    /// The new AI server key is stored in place of `ai_key`.
+    key_replaced: Cell<bool>,
 }
 
 impl Before {
@@ -216,37 +230,37 @@ impl Before {
             developer: app.prefs().developer,
             ai_key: app.creds().get(credentials::CUSTOM),
             prefs_file: prefs_file(app),
+            key_replaced: Cell::new(false),
         }
     }
 
     /// Everything as it was, after the save that failed with `e`.
     fn put_back(self, app: &dyn App, e: String) -> Failure {
-        let half = || {
-            let left = "The old server and keys couldn't be put back. Try again.";
-            Failure::new(HALF_SAVED, format!("{e}. {left}"))
-        };
-        // The key first: the old settings allow the key at the old address.
-        let creds = app.creds();
-        if creds.get(credentials::CUSTOM) != self.ai_key {
-            let done = match &self.ai_key {
-                Ok(Some(key)) => creds.set(credentials::CUSTOM, key),
-                Ok(None) => creds.delete(credentials::CUSTOM),
-                Err(_) => return half(),
-            };
-            if done.is_err() {
-                return half();
-            }
-            app.keys_changed();
-        }
+        // The settings first: the old key may have no address of its own, and
+        // these allow it at the new one. The new key has one (D228).
         let old = Prefs {
-            developer: self.developer,
+            developer: self.developer.clone(),
             ..app.prefs()
         };
-        // On a full disk the old file may never have been replaced.
-        if app.save(old).is_err() && prefs_file(app) != self.prefs_file {
-            return half();
+        let settings = app.save(old).is_ok() || {
+            app.use_unsaved(&self.developer);
+            // On a full disk the old file may never have been replaced.
+            prefs_file(app) == self.prefs_file
+        };
+        let key = !self.key_replaced.get() || {
+            let done = match self.ai_key {
+                Ok(Some(key)) => app.creds().set(credentials::CUSTOM, &key),
+                Ok(None) => app.creds().delete(credentials::CUSTOM),
+                Err(e) => Err(e),
+            };
+            app.keys_changed();
+            done.is_ok()
+        };
+        if settings && key {
+            return e.into();
         }
-        e.into()
+        let line = format!("{e}. Not everything could be put back. Try again.");
+        Failure::new(HALF_SAVED, line)
     }
 }
 
