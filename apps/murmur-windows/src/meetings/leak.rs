@@ -11,6 +11,7 @@
 #![allow(clippy::needless_range_loop)]
 
 use std::f32::consts::PI;
+use std::ops::Range;
 
 use super::record::RATE;
 
@@ -38,8 +39,8 @@ const UNEXPLAINED_BANDS: usize = 3;
 /// That many such frames (96 ms) are speech.
 const SPEECH_FRAMES: usize = 6;
 /// A gap: a frame in which this many bands of the PC's sound are under the
-/// floor. A quiet user is only heard in those, so three fifths of the frames
-/// must be gaps, and one in every second ([`FIT`]).
+/// floor. A quiet user is only heard in those, so over three fifths of the
+/// speech's frames must be gaps, and one in every second ([`FIT`]).
 const GAP_BANDS: usize = 18;
 /// The filter must explain three quarters of the sound (leaks: 88 % up).
 const EXPLAINED: f32 = 4.0;
@@ -247,14 +248,15 @@ fn fit(spectra: &[Spectra], early: usize) -> Vec<[Bands; 3]> {
 }
 
 /// `mic` is nothing but the system track, heard through the loudspeakers.
-/// `system` = the same time with [`REACH`] more at both ends.
-pub fn only_leak(mic: &[i16], system: &[i16]) -> bool {
-    unexplained(mic, system).is_some_and(|frames| frames < SPEECH_FRAMES)
+/// `system` = the same time with [`REACH`] more at both ends; `speech` = the
+/// samples of `mic` without the silence around them.
+pub fn only_leak(mic: &[i16], system: &[i16], speech: Range<usize>) -> bool {
+    unexplained(mic, system, speech).is_some_and(|frames| frames < SPEECH_FRAMES)
 }
 
 /// Frames of `mic` with a sound that the system track doesn't explain;
 /// `None` = it explains too little, or leaves too few gaps, to say.
-fn unexplained(mic: &[i16], system: &[i16]) -> Option<usize> {
+fn unexplained(mic: &[i16], system: &[i16], speech: Range<usize>) -> Option<usize> {
     if mic.len() < FRAME + (MIN_FRAMES - 1) * HOP || system.len() != mic.len() + 2 * REACH {
         return None;
     }
@@ -286,7 +288,10 @@ fn unexplained(mic: &[i16], system: &[i16]) -> Option<usize> {
     let gap = |t: &usize| bands(&|f, b| limit(f, *t, b) < floor) >= GAP_BANDS;
     let gaps: Vec<usize> = (0..count).filter(gap).collect();
     let ends = [&[0], &gaps[..], &[count]].concat();
-    if gaps.len() * 5 < count * 3 || ends.windows(2).any(|w| w[1] - w[0] > FIT) {
+    // Silence ahead of the speech would make up for a PC that never pauses.
+    let speech = speech.start / HOP..count.min(speech.end / HOP);
+    let within = gaps.iter().filter(|t| speech.contains(t)).count();
+    if within * 5 <= speech.len() * 3 || ends.windows(2).any(|w| w[1] - w[0] > FIT) {
         return None;
     }
     let strange = |t: &usize| {
@@ -349,7 +354,7 @@ pub(super) mod tests {
     }
 
     /// Chords without a pause, and a voice over them.
-    fn music(seed: u32, len: usize) -> Vec<f32> {
+    pub fn music(seed: u32, len: usize) -> Vec<f32> {
         let mut hiss = noise(seed + 9);
         let chord = |i: usize| {
             let root = [110.0, 147.0, 98.0, 131.0][(i / SECOND + seed as usize) % 4];
@@ -368,7 +373,7 @@ pub(super) mod tests {
     }
 
     /// `x` on the microphone, `db` against the PC's sound `heard` there.
-    fn over(heard: &[f32], x: &[f32], db: f32) -> Vec<f32> {
+    pub fn over(heard: &[f32], x: &[f32], db: f32) -> Vec<f32> {
         // Of the time there is a sound.
         let level = |x: &[f32]| {
             let loud = x.iter().filter(|x| x.abs() > 1e-4);
@@ -426,7 +431,11 @@ pub(super) mod tests {
 
     fn judge(mic: &[f32], system: &[f32]) -> bool {
         let quiet = vec![0; REACH];
-        only_leak(&pcm(mic), &[&quiet[..], &pcm(system), &quiet].concat())
+        only_leak(
+            &pcm(mic),
+            &[&quiet[..], &pcm(system), &quiet].concat(),
+            0..mic.len(),
+        )
     }
 
     /// The PC's sound on the microphone: 24 dB down.
@@ -482,13 +491,13 @@ pub(super) mod tests {
         let user = moved(&room(&voice(20, LEN), 9), 0.06, 0);
         assert!(!judge(&user, &voice(21, LEN)), "headphones");
         assert!(!judge(&user, &vec![0.0; LEN]), "a silent PC");
-        assert!(!only_leak(&pcm(&user), &vec![0; LEN + 2 * REACH]));
-        assert!(!only_leak(&vec![0; LEN], &vec![0; LEN + 2 * REACH]));
+        assert!(!only_leak(&pcm(&user), &vec![0; LEN + 2 * REACH], 0..LEN));
+        assert!(!only_leak(&vec![0; LEN], &vec![0; LEN + 2 * REACH], 0..LEN));
         assert!(!judge(&vec![0.0; LEN], &voice(21, LEN)), "a muted user");
         // Too short to tell, and nothing at all.
         let short = SECOND * 4 / 10;
         assert!(!judge(&user[..short], &voice(21, short)));
-        assert!(!only_leak(&[], &[]));
+        assert!(!only_leak(&[], &[], 0..0));
     }
 
     #[test]

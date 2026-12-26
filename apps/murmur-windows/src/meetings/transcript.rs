@@ -513,7 +513,8 @@ fn drop_leaks(
         let mut heard = vec![0; REACH - (before * RATE / 1000) as usize];
         heard.extend(read_piece(paths[1], s.from_ms - before, to + reach_ms)?);
         heard.resize(pcm.len() + 2 * REACH, 0);
-        Ok(only_leak(&pcm, &heard))
+        let at = |ms: u64| ((ms - s.from_ms) * RATE / 1000) as usize;
+        Ok(only_leak(&pcm, &heard, at(s.start_ms)..at(s.end_ms)))
     };
     let said = |s: &Segment| {
         let mut there = system.iter().filter(|o| !o.text.trim().is_empty());
@@ -658,6 +659,36 @@ mod tests {
             to_text(&t[..2], &Names::new()),
             "[0:00] Me: hello all\n[0:03] Others: hi there, can you hear me"
         );
+    }
+
+    /// D244: twelve quiet seconds, then the user under music on the PC that
+    /// pauses for 90 ms at a time. The quiet is no room to hear them in.
+    #[test]
+    fn silence_ahead_of_the_speech_does_not_make_the_user_a_leak() {
+        use crate::meetings::leak::tests::{leaked, music, over, pcm, voice};
+        const S: usize = RATE as usize;
+        let mut call = music(8, 4 * S);
+        for (i, x) in call.iter_mut().enumerate() {
+            let at = i % (S * 8 / 10);
+            // 5 ms from nothing to full and back.
+            let edge = at.saturating_sub(S * 9 / 100).min(S * 8 / 10 - at);
+            *x *= (edge as f32 / 80.0).min(1.0);
+        }
+        let heard = over(&leaked(&call, 930), &voice(58, 4 * S), -15.0);
+        let dir = std::env::temp_dir().join(format!("murmur-leak-quiet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let [mic, system] = ["mic.wav", "system.wav"].map(|f| dir.join(f));
+        let write = |path: &Path, pcm: &[i16]| {
+            std::fs::write(path, murmur_core::audio::wav_pcm16(pcm, 16_000)).unwrap()
+        };
+        write(&mic, &pcm(&[vec![0.0; 12 * S], heard].concat()));
+        // A PC that plays nothing gives plain zeros.
+        write(&system, &[vec![0; 12 * S], pcm(&call)].concat());
+        let mine = [seg(12_000, 16_000, "my own words")];
+        let theirs = [seg(12_000, 16_000, "a song")];
+        let kept = drop_leaks(&mine, &theirs, [&mic, &system], &Default::default());
+        assert_eq!(kept.unwrap(), mine);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
