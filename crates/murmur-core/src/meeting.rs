@@ -109,7 +109,8 @@ pub struct Segment {
     /// words can come ahead of `start_ms`.
     #[serde(skip)]
     pub from_ms: u64,
-    /// The chunk's `final_text` (empty only with `error`).
+    /// The chunk's `final_text` (empty only with `error`, or when asked for:
+    /// [`MeetingTranscriber::keep_empty`]).
     pub text: String,
     /// Language the engine reported for this chunk.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -258,6 +259,8 @@ pub struct MeetingTranscriber<E: ChunkTranscriber> {
     own_cuts: VecDeque<usize>,
     /// The caller cuts, so pauses are cut only where they must be.
     joins: bool,
+    /// Chunks without text are segments too ([`Self::keep_empty`]).
+    keeps_empty: bool,
     /// With `joins`: the last pause that can end the open chunk, should it
     /// get too long.
     held: Option<usize>,
@@ -290,6 +293,7 @@ impl<E: ChunkTranscriber + Send + Sync + 'static> MeetingTranscriber<E> {
             cuts_seen: 0,
             own_cuts: VecDeque::new(),
             joins: false,
+            keeps_empty: false,
             held: None,
             long_pause: 0,
             total: None,
@@ -315,6 +319,12 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
     pub fn cut_at(&mut self, samples: Vec<usize>) {
         self.joins = !samples.is_empty();
         self.own_cuts = samples.into();
+    }
+
+    /// Hand on the chunks that came back without text too (D247), for a
+    /// caller that asks for them again.
+    pub fn keep_empty(&mut self, keep: bool) {
+        self.keeps_empty = keep;
     }
 
     /// Length of the whole recording, when known, for [`Progress::percent`].
@@ -535,7 +545,7 @@ impl<E: ChunkTranscriber> MeetingTranscriber<E> {
             }
             _ => {
                 self.errors_in_row = 0;
-                if !seg.text.is_empty() {
+                if self.keeps_empty || !seg.text.is_empty() {
                     self.segments += 1;
                     out.push(seg);
                 }
@@ -705,6 +715,8 @@ mod tests {
         calls: Mutex<Vec<(usize, Vec<String>)>>,
         /// Calls (1-based) that fail.
         fail: Vec<usize>,
+        /// Calls (1-based) that give no text.
+        blank: Vec<usize>,
         aborts: Mutex<usize>,
     }
 
@@ -719,6 +731,10 @@ mod tests {
                 r.error = None;
                 r.final_text = format!("chunk {n}");
                 r.language = cfg.languages.first().cloned();
+            }
+            if self.blank.contains(&n) {
+                r.status = CommitStatus::Empty;
+                r.final_text.clear();
             }
             r
         }
@@ -1083,6 +1099,26 @@ mod tests {
         assert_eq!(tr.segments[1].text, "");
         assert_eq!(tr.segments[2].text, "chunk 3");
         assert!(tr.to_text().contains("[error: server down]"));
+    }
+
+    /// D247.
+    #[test]
+    fn a_chunk_without_text_is_handed_on_only_when_asked_for() {
+        let (_, pcm) = recording(&[(1000, 12_000), (1000, 12_000), (1000, 12_000)]);
+        let texts = |keep: bool| {
+            let m = Arc::new(Mock {
+                blank: vec![2],
+                ..Default::default()
+            });
+            let (cfg, params) = Default::default();
+            let mut t = MeetingTranscriber::new(m, &cfg, params);
+            t.keep_empty(keep);
+            let tr = transcribe_stream(&mut t, pcm.chunks(S), None, |_| {}, |_| {}).unwrap();
+            assert!(tr.segments.iter().all(|s| s.error.is_none()));
+            tr.segments.into_iter().map(|s| s.text).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(false), ["chunk 1", "chunk 3"]);
+        assert_eq!(texts(true), ["chunk 1", "", "chunk 3"]);
     }
 
     #[test]

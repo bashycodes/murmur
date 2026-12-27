@@ -15,7 +15,8 @@
 //!
 //! D215: each piece's language is detected alone, and short speech leans to
 //! English, so on Automatic the pieces that came out in another language
-//! than the meeting's main one are transcribed again, forced to it.
+//! than the meeting's main one are transcribed again, forced to it. With
+//! speaker labels, so are the call's pieces that came back empty (D247).
 //!
 //! D223: with the speaker-label model, the system track is cut where the
 //! speaker changes too, and its turns say Speaker 1, 2, 3 ([`Speakers`]), or
@@ -291,6 +292,8 @@ struct Audio<I> {
     total: Option<usize>,
     /// Where to cut besides the pauses (samples).
     cuts: Vec<usize>,
+    /// Hand on the pieces without text too.
+    keep_empty: bool,
 }
 
 /// Run one recording, or a piece of one, through the engine.
@@ -304,6 +307,7 @@ fn run(
 ) -> Result<Vec<Segment>, String> {
     let mut job = MeetingTranscriber::new(engine.clone(), cfg, params);
     job.cut_at(audio.cuts);
+    job.keep_empty(audio.keep_empty);
     // A cancel that landed between two runs of a job stops the next one.
     let last = cancel.lock().unwrap().replace(job.cancel_handle());
     if last.is_some_and(|c| c.is_cancelled()) {
@@ -323,7 +327,8 @@ fn run(
     })
 }
 
-/// Transcribe one file into segments, `cuts` = [`Audio::cuts`].
+/// Transcribe one file into segments. With `speakers` it is cut where they
+/// change, and its pieces without text are among the segments (D247).
 /// `on_progress` gets 0-100.
 fn transcribe_file(
     engine: &Arc<DynEngine>,
@@ -331,7 +336,7 @@ fn transcribe_file(
     path: &Path,
     params: MeetingParams,
     cancel: &CancelSlot,
-    cuts: Vec<usize>,
+    speakers: Option<&Speakers>,
     on_progress: impl FnMut(f32),
 ) -> Result<Vec<Segment>, String> {
     if !path.is_file() {
@@ -343,7 +348,8 @@ fn transcribe_file(
     let audio = Audio {
         blocks: blocks.map_while(|b| b.map_err(|e| read_err = Some(e)).ok()),
         total: Some(total),
-        cuts,
+        cuts: speakers.map(Speakers::cuts).unwrap_or_default(),
+        keep_empty: speakers.is_some(),
     };
     let out = run(engine, cfg, params, cancel, audio, on_progress);
     match read_err {
@@ -394,11 +400,16 @@ fn language_of(s: &Segment, own: &[String]) -> Option<String> {
     })
 }
 
+/// Transcribed without an error, and nothing came back.
+fn is_empty(s: &Segment) -> bool {
+    s.text.is_empty() && s.error.is_none()
+}
+
 /// The language with the most speech, both tracks together. A tie is not
 /// English: detection leans to it on short speech (`murmur_core::lid`).
 fn main_language(tracks: &[Vec<Segment>; 2], own: &[String]) -> Option<String> {
     let mut time: BTreeMap<String, u64> = BTreeMap::new();
-    for s in tracks.iter().flatten() {
+    for s in tracks.iter().flatten().filter(|s| !is_empty(s)) {
         if let Some(l) = language_of(s, own) {
             *time.entry(l).or_default() += s.end_ms.saturating_sub(s.start_ms);
         }
@@ -407,6 +418,10 @@ fn main_language(tracks: &[Vec<Segment>; 2], own: &[String]) -> Option<String> {
         .max_by_key(|(l, ms)| (*ms, l != "en"))
         .map(|(l, _)| l)
 }
+
+/// D247: an empty piece is asked for again when somebody speaks this long in
+/// it: for a noise, an engine forced to one language can write a word (D219).
+const REDO_SPEECH_MS: u64 = 300;
 
 /// Quiet kept after a redone piece's speech, so soft last sounds survive:
 /// what the VAD keeps.
@@ -424,26 +439,42 @@ fn read_piece(path: &Path, from_ms: u64, to_ms: u64) -> Result<Vec<i16>, String>
     read().map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// D215: transcribe the pieces that came out in another language than the
-/// meeting's main one again, forced to it. Works from each piece's times
-/// alone, however the pieces were cut. A redo that gives no text, or fails,
-/// keeps the first text; after `max_consecutive_errors` failures in a row
-/// the rest keep theirs too.
-fn redo_other_languages(
+/// Whether a piece is transcribed again, forced to the meeting's `main`
+/// language: it came out in another one (D215), or empty where somebody speaks
+/// (D247, `speakers` = the call's voices, when told apart). A short piece is
+/// often heard as English, and the English model writes nothing for Hebrew; in
+/// an English meeting that model had it already.
+fn needs_redo(s: &Segment, main: &str, own: &[String], speakers: Option<&Speakers>) -> bool {
+    let heard = language_of(s, own);
+    if !is_empty(s) {
+        return heard.is_some_and(|l| l != main);
+    }
+    let speech = speakers.map_or(0, |x| x.speech_ms(s.start_ms, s.end_ms));
+    main != "en" && heard.as_deref() != Some(main) && speech >= REDO_SPEECH_MS
+}
+
+/// Transcribe the pieces that came out in another language than the
+/// meeting's main one, or empty, again ([`needs_redo`]). Works from each
+/// piece's times alone, however the pieces were cut. A redo that gives no
+/// text, or fails, keeps what there was; after `max_consecutive_errors`
+/// failures in a row the rest keep theirs too.
+#[allow(clippy::too_many_arguments)]
+fn redo_pieces(
     engine: &Arc<DynEngine>,
     cfg: &SessionConfig,
     paths: [&Path; 2],
     params: MeetingParams,
     cancel: &CancelSlot,
+    speakers: Option<&Speakers>,
     tracks: &mut [Vec<Segment>; 2],
     mut on_progress: impl FnMut(f32),
 ) -> Result<(), String> {
     let Some(main) = main_language(tracks, &cfg.languages) else {
         return Ok(());
     };
-    let other: Vec<(usize, usize)> = (0..2)
+    let pieces: Vec<(usize, usize)> = (0..2)
         .flat_map(|t| (0..tracks[t].len()).map(move |i| (t, i)))
-        .filter(|&(t, i)| language_of(&tracks[t][i], &cfg.languages).is_some_and(|l| l != main))
+        .filter(|&(t, i)| needs_redo(&tracks[t][i], &main, &cfg.languages, speakers))
         .collect();
     let forced = SessionConfig {
         languages: vec![main.clone()],
@@ -455,7 +486,7 @@ fn redo_other_languages(
         ..params
     };
     let mut failed_in_row = 0;
-    for (n, &(t, i)) in other.iter().enumerate() {
+    for (n, &(t, i)) in pieces.iter().enumerate() {
         let track = &tracks[t];
         let s = &track[i];
         // The padding never reaches into the speech next to it.
@@ -468,6 +499,7 @@ fn redo_other_languages(
             blocks: std::iter::once(pcm),
             total: None,
             cuts: Vec::new(),
+            keep_empty: false,
         };
         let out = run(engine, &forced, whole, cancel, piece, |_| {});
         let again = match out {
@@ -489,7 +521,7 @@ fn redo_other_languages(
             s.language = Some(main.clone());
             s.engine = again[0].engine.clone();
         }
-        on_progress((n + 1) as f32 * 100.0 / other.len() as f32);
+        on_progress((n + 1) as f32 * 100.0 / pieces.len() as f32);
     }
     Ok(())
 }
@@ -583,16 +615,20 @@ pub fn transcribe_meeting(
                 None
             });
         }
-        let cuts = speakers.as_ref().map(Speakers::cuts).unwrap_or_default();
-        *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, cuts, |p| {
+        let speakers = speakers.as_ref();
+        *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, speakers, |p| {
             progress(found + p * (1.0 - found / 100.0))
         })?;
     }
     if redo_others {
-        redo_other_languages(&engine, cfg, paths, params, cancel, &mut out, |p| {
-            on_progress(90.0 + p / 10.0)
-        })?;
+        let progress = |p| on_progress(90.0 + p / 10.0);
+        let speakers = speakers.as_ref();
+        redo_pieces(
+            &engine, cfg, paths, params, cancel, speakers, &mut out, progress,
+        )?;
     }
+    // Still without text (D247): no line.
+    out[1].retain(|s| !is_empty(s));
     on_progress(100.0);
     let mut routes = BTreeMap::new();
     for s in out.iter().flatten() {
@@ -943,7 +979,7 @@ mod tests {
     fn the_main_language_has_the_most_speech_over_both_tracks() {
         let lang = |start, end, l: &str| Segment {
             language: (!l.is_empty()).then(|| l.into()),
-            ..seg(start, end, "")
+            ..seg(start, end, "-")
         };
         let main = |mic: Vec<Segment>, sys: Vec<Segment>| main_language(&[mic, sys], &[]);
         // More pieces in English, more speech in Hebrew; names and tags count.

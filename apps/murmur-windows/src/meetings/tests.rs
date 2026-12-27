@@ -1410,6 +1410,22 @@ impl Rig {
         self.asr.calls.load(Ordering::SeqCst)
     }
 
+    /// Quit while chunk `at` runs (the test holds it): no other one starts.
+    fn quit_in_chunk(&self, at: usize) {
+        let t0 = Instant::now();
+        let wait = |busy: &dyn Fn() -> bool| {
+            while busy() {
+                assert!(t0.elapsed() < Duration::from_secs(10));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait(&|| self.calls() < at);
+        self.m.shutdown();
+        self.asr.hold.store(0, Ordering::SeqCst);
+        wait(&|| self.m.view().transcribing.is_some());
+        assert_eq!(self.calls(), at, "no chunk after the stop");
+    }
+
     /// Record 7 pieces on the mic and 3 on the call, 3 s each with 1 s
     /// pauses, answered by `answers`.
     fn ten_pieces(&self, answers: Vec<CommitResult>) -> Meeting {
@@ -1645,18 +1661,7 @@ fn stopping_midway_keeps_the_old_transcript_and_the_next_start_goes_on() {
         r.asr.hold.store(before + at, Ordering::SeqCst);
         r.m.set_language(&old.id, "auto").unwrap();
         assert!(r.m.set_language(&old.id, "en").is_err(), "one at a time");
-        let t0 = Instant::now();
-        while r.calls() < before + at {
-            assert!(t0.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        r.m.shutdown();
-        r.asr.hold.store(0, Ordering::SeqCst);
-        while r.m.view().transcribing.is_some() {
-            assert!(t0.elapsed() < Duration::from_secs(10));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert_eq!(r.calls(), before + at, "no chunk after the stop");
+        r.quit_in_chunk(before + at);
         let m = r.m.get(&old.id).unwrap();
         assert_eq!(m.turns, old.turns, "stopped at {at}");
         assert_eq!(m.status, Status::Transcribing);
@@ -1801,7 +1806,7 @@ fn no_model_a_failure_or_one_voice_leave_the_others_as_they_were() {
     assert_eq!(before.1.len(), 3, "{before:?}");
     let fails: FindSpeakers = Arc::new(|_, _, _| Err("it stopped with exit code: 5".into()));
     assert_eq!(seen("nolabels", Some(fails)), before);
-    let one = hears(&[(0, 4_000), (4, 11_000), (2, 500), (4, 3_500)]);
+    let one = hears(&[(0, 4_000), (4, 11_000), (2, 450), (4, 3_550)]);
     assert_eq!(seen("onevoice", Some(one)), before);
 }
 
@@ -1835,6 +1840,128 @@ fn a_redone_turn_keeps_its_speaker() {
     let heard = r.asr.heard.lock().unwrap().clone();
     assert_eq!(heard.len(), 6);
     assert!(is_only(heard[5].1, 450.0), "its own words only: {heard:?}");
+}
+
+// ---- D247: quick replies ----------------------------------------------------
+
+/// A Hebrew meeting of five pieces (`three_on_the_call`), the ones in `blank`
+/// without text, then `again`.
+fn hebrew_but(blank: &[usize], again: Vec<CommitResult>) -> Vec<CommitResult> {
+    let mut answers = ten_hebrew();
+    answers.truncate(5);
+    for &n in blank {
+        answers[n] = said(None, "");
+    }
+    answers.extend(again);
+    answers
+}
+
+#[test]
+fn an_empty_piece_is_asked_for_once_more_in_the_meetings_language() {
+    let r = rig("askagain", false);
+    r.hear(hears(&THREE_VOICES));
+    r.script(hebrew_but(&[2], vec![said(Some("he"), "לא נכון")]));
+    let m = r.three_on_the_call();
+    assert_eq!(m.turns.len(), 5, "{:?}", m.turns);
+    assert_eq!(
+        (m.turns[2].who(&m.speaker_names), m.turns[2].text.as_str()),
+        ("Speaker 2".into(), "לא נכון")
+    );
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), 6, "{heard:?}");
+    assert_eq!(heard[5].0, ["he"]);
+    assert!(is_only(heard[5].1, 450.0), "its own words only: {heard:?}");
+}
+
+#[test]
+fn a_piece_that_stays_empty_leaves_no_line() {
+    let r = rig("staysempty", false);
+    r.hear(hears(&THREE_VOICES));
+    let again = vec![said(Some("he"), ""), broken()];
+    r.script(hebrew_but(&[2, 3], again));
+    let m = r.three_on_the_call();
+    assert_eq!((m.status, m.error.as_ref()), (Status::Done, None));
+    assert_eq!(texts(&m), ["ישן 0", "ישן 1", "ישן 4"]);
+    assert_eq!(r.calls(), 7, "each is asked for once");
+    assert_eq!(m.routes.values().sum::<u32>(), 3);
+}
+
+/// Everything else about these meetings is as in
+/// `an_empty_piece_is_asked_for_once_more_in_the_meetings_language`.
+#[test]
+fn an_empty_piece_is_not_asked_for_again_without_a_reason() {
+    let calls = |name: &str, language: &str, labels: bool, answers: Vec<CommitResult>| {
+        let r = rig(name, false);
+        *r.language.lock().unwrap() = language.into();
+        if labels {
+            r.hear(hears(&THREE_VOICES));
+        }
+        r.script(answers);
+        let m = r.three_on_the_call();
+        assert!(m.turns.iter().all(|t| !t.text.is_empty()), "{:?}", m.turns);
+        r.calls()
+    };
+    let blank = || hebrew_but(&[2], vec![]);
+    assert_eq!(calls("askauto", AUTO, true, blank()), 6);
+    // Another language pick, or no speaker labels (three pieces then).
+    assert_eq!(calls("askmixed", MIXED, true, blank()), 5);
+    assert_eq!(calls("askhe", "he", true, blank()), 5);
+    assert_eq!(calls("asknolabels", AUTO, false, blank()), 3);
+    // It was heard in Hebrew already.
+    let mut answers = blank();
+    answers[2] = said(Some("he"), "");
+    assert_eq!(calls("askheard", AUTO, true, answers), 5);
+    // An English meeting.
+    let english = (0..5).map(|n| said(None, if n == 2 { "" } else { "a line" }));
+    assert_eq!(calls("askenglish", AUTO, true, english.collect()), 5);
+    // The microphone's piece: the speaker model does not listen to it.
+    assert_eq!(calls("askmic", AUTO, true, hebrew_but(&[0], vec![])), 5);
+}
+
+/// A noise after a pause, in which the model hears a voice for `ms`.
+#[test]
+fn an_empty_piece_is_asked_for_again_only_where_somebody_speaks() {
+    for (ms, calls) in [(290, 3), (300, 4)] {
+        let r = rig("asknoise", false);
+        r.hear(hears(&[
+            (4, 4_000),
+            (1, 4_000),
+            (0, 5_000),
+            (1, ms),
+            (0, 3_000),
+        ]));
+        let mut answers = ten_hebrew();
+        answers.truncate(2);
+        answers.push(said(None, ""));
+        r.script(answers);
+        let id = r.m.start(None).unwrap();
+        let sys = [
+            voiced(300.0, 4_000),
+            voiced(450.0, 4_000),
+            quiet(4_000),
+            voiced(600.0, 3_000),
+            quiet(1_000),
+        ];
+        r.play(&quiet(16_000), &sys.concat(), |_| true);
+        r.m.stop().unwrap();
+        r.wait_done(&id);
+        assert_eq!(r.calls(), calls, "{ms} ms");
+    }
+}
+
+#[test]
+fn stopping_between_two_empty_pieces_asks_for_no_more() {
+    let r = rig("askstop", false);
+    r.hear(hears(&THREE_VOICES));
+    r.script(hebrew_but(&[2, 3], vec![]));
+    r.asr.hold.store(6, Ordering::SeqCst);
+    let (mut mic, sys) = (voiced(150.0, 3_000), voiced(300.0, 15_000));
+    mic.extend(quiet(17_000));
+    let id = r.m.start(None).unwrap();
+    r.play(&mic, &[quiet(4_000), sys, quiet(1_000)].concat(), |_| true);
+    r.m.stop().unwrap();
+    r.quit_in_chunk(6);
+    assert_eq!(r.m.get(&id).unwrap().status, Status::Transcribing);
 }
 
 // ---- D226: a speaker's name -------------------------------------------------

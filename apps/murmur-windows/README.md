@@ -107,7 +107,9 @@ engine when done (a second local model costs about its size in RAM while it
 runs). Parts that came out in another language than the meeting's main one
 are transcribed again in it (D215). With the speaker-label model on the PC,
 the Others track is also cut where the speaker changes and its turns say
-Speaker 1, 2, 3 (D223, below). The two tracks merge into Me / Others
+Speaker 1, 2, 3 (D223, below); on Automatic, its parts that came back empty
+though somebody speaks in them are then transcribed once more in the main
+language, unless that is English (D247). The two tracks merge into Me / Others
 turns by time. Unfinished meetings resume at the next start; while its audio
 is kept, a failed meeting can be transcribed again, and the page's language
 menu transcribes any meeting again (Mixed = each part's own language). A pick

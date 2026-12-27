@@ -140,7 +140,7 @@ The Windows feature that records a meeting (microphone + what the PC plays) and 
 _Avoid_: meeting bot, call recorder
 
 **Main language** (of a meeting):
-The language most of a meeting's speech is in, both sources together. On Automatic, the parts that came out in another language are transcribed again in it (D215); on Mixed each part keeps its own.
+The language most of a meeting's speech is in, both sources together. On Automatic, the parts that came out in another language are transcribed again in it (D215), and with speaker labels so are the call's parts that came back empty, unless it is English (D247); on Mixed each part keeps its own.
 _Avoid_: dominant language, detected language (one part's)
 
 **Meeting summary**:
