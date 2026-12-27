@@ -918,7 +918,7 @@ fn each_entry_sets_its_own_setting_and_nothing_else() {
         (
             "cleanup_level = \"high\"\n[android]\nbubble_size = 125\nshrink_to_dot = false\n\
              theme = \"light\"\nkeep_both_languages = true\nmax_dictation_minutes = 9\n\
-             keep_recordings = 3",
+             keep_recordings = 5",
             vec!["/cleanup_level".into()],
         ),
         (

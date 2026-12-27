@@ -545,6 +545,18 @@ impl Prefs {
                 !(*b == StyleBucket::Other && matches!(kind, AppKind::Ai | AppKind::Terminal))
             });
         }
+        // An id that can't be one (`author//model`) was saved by a looser rule.
+        // The router now refuses all of the settings with it, dictation included.
+        use murmur_router::cloud::{valid_model_id, DEFAULT_CLEANUP_MODEL, DEFAULT_STT_MODEL};
+        let or = &mut self.developer.cloud.openrouter;
+        for (model, default) in [
+            (&mut or.stt.model, DEFAULT_STT_MODEL),
+            (&mut or.cleanup.model, DEFAULT_CLEANUP_MODEL),
+        ] {
+            if !valid_model_id(model) {
+                *model = default.into();
+            }
+        }
         self.developer.server.migrate_tls();
         self.take_legacy_webhook();
         if self.prefs_rev < 14 {
@@ -2608,6 +2620,22 @@ mod tests {
         );
         assert_eq!(q, p);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_saved_model_id_that_cannot_be_one_becomes_the_default() {
+        let mut p = Prefs::default();
+        p.developer.cloud.openrouter.stt.model = "example/stt:free".into();
+        p.developer.cloud.openrouter.cleanup.model = "example//chat".into();
+        assert!(p.developer.cloud.validate().is_err());
+        p.migrate();
+        let or = &p.developer.cloud.openrouter;
+        assert_eq!(or.stt.model, "example/stt:free");
+        assert_eq!(
+            or.cleanup.model,
+            murmur_router::cloud::DEFAULT_CLEANUP_MODEL
+        );
+        assert_eq!(p.developer.cloud.validate(), Ok(()));
     }
 
     #[test]

@@ -14,7 +14,6 @@ import dev.murmur.data.HebrewModels
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OrgSettings
 import dev.murmur.data.Settings
-import dev.murmur.data.SettingsPages
 import dev.murmur.server.LibraryJson
 import dev.murmur.server.LibraryModel
 import dev.murmur.server.ListResult
@@ -26,7 +25,7 @@ import dev.murmur.server.ServerInstaller
 import dev.murmur.server.ServerModelPages
 import dev.murmur.server.ServerSlots
 import dev.murmur.server.Slot
-import dev.murmur.ui.ThemeMode
+import dev.murmur.ui.SettingsActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -105,8 +104,10 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     @Volatile var error: AdminResult.Err? = null; private set
     /** Step 2 applies the settings, also if they were before: the person typed and connected, and it isn't done yet. */
     @Volatile var again = false; private set
-    /** Something is set up here already: replacing it asks first. */
-    @Volatile var replaces = false; private set
+    /** Something is set up here already, or the setup may delete kept recordings (D251): that asks first. */
+    @Volatile var replaces = false
+        get() = field || app.history.audio.ids().isNotEmpty()
+        private set
     /** The server this run goes on with after step 1. */
     @Volatile var at = ""; private set
     @Volatile var aiLine = ""; private set
@@ -314,12 +315,8 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     private fun save(d: DevSettings, s: Settings) {
-        val old = app.settings.load()
         app.dev.save(d)
-        app.settings.save(s)
-        // As in Settings: open screens are made again in the new theme, and recordings over the number go.
-        if (s.theme != old.theme) ThemeMode.apply(app, s.theme)
-        if (SettingsPages.effects(old, s).pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(s.retryAudioKeep) } }
+        SettingsActivity.saveSettings(app, s)
         app.engine.reload()
     }
 

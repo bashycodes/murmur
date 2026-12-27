@@ -38,6 +38,14 @@ pub const MAX_NAME_CHARS: usize = 100;
 const MAX_FOLDER_CHARS: usize = 1024;
 /// The AI server's time limit range (ms), the apps' "Give up after".
 pub const AI_TIMEOUT_RANGE_MS: (u64, u64) = (800, 30_000);
+/// The phone's bubble size, in percent, and its step.
+const BUBBLE_SIZE_RANGE: (u32, u32) = (75, 150);
+const BUBBLE_SIZE_STEP: u32 = 5;
+/// The phone's longest dictation, in minutes.
+const DICTATION_RANGE_MIN: (u32, u32) = (1, 20);
+/// The choices of the phone's History page (`RetryLogic.KEEP_CHOICES`): it
+/// would show another number as one of these.
+const KEEP_RECORDINGS: [u32; 6] = [0, 5, 10, 20, 50, 100];
 /// The entries that are tables of entries.
 const TABLES: [&str; 5] = [
     "engines",
@@ -114,7 +122,7 @@ impl AiSetup {
 /// person's.
 #[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct OpenRouterSetup {
-    /// AI cleanup's model ([`valid_openrouter_model_id`]).
+    /// AI cleanup's model, `author/model` ([`valid_openrouter_model_id`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_model: Option<String>,
 }
@@ -128,7 +136,7 @@ impl OpenRouterSetup {
 /// The Android app's look and behaviour (D251).
 #[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AndroidSetup {
-    /// Percent, 75-150 in steps of 5.
+    /// Percent, in [`BUBBLE_SIZE_RANGE`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bubble_size: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,10 +147,11 @@ pub struct AndroidSetup {
     /// Keep the Hebrew and the default speech model loaded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_both_languages: Option<bool>,
-    /// 1-20.
+    /// In [`DICTATION_RANGE_MIN`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_dictation_minutes: Option<u32>,
-    /// How many of the newest dictations keep their recording, 0-200.
+    /// How many of the newest dictations keep their recording, one of
+    /// [`KEEP_RECORDINGS`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_recordings: Option<u32>,
 }
@@ -189,15 +198,17 @@ pub fn valid_ai_model_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// An OpenRouter model id, `author/model` with optional `:variant`s:
-/// `^[a-z0-9._~/-]+(:[a-z]+)*$`, at most 128 characters.
+/// The one check of an OpenRouter model id, for the apps, the router, the
+/// OpenRouter client (it goes in a URL) and the setup file:
+/// `^[a-z0-9._~/-]+(:[a-z]+)*$`, at most 128 characters, without empty, `.`
+/// or `..` path parts.
 pub fn valid_openrouter_model_id(id: &str) -> bool {
     if id.is_empty() || id.len() > 128 {
         return false;
     }
     let mut parts = id.split(':');
     let head = parts.next().unwrap_or("");
-    !head.is_empty()
+    head.split('/').all(|p| !["", ".", ".."].contains(&p))
         && head
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._~/-".contains(&b))
@@ -355,16 +366,20 @@ impl OrgSetup {
             }
             ("openrouter", "cleanup_model") => (
                 take(&mut self.openrouter.cleanup_model, v, |m: &String| {
-                    valid_openrouter_model_id(m)
+                    // Both parts, so that a pasted key is refused.
+                    valid_openrouter_model_id(m) && m.split('/').count() == 2
                 }),
                 "must be a model id as openrouter.ai shows it (author/model)".into(),
             ),
-            ("android", "bubble_size") => (
-                take(&mut self.android.bubble_size, v, |p| {
-                    (75..=150).contains(p) && p % 5 == 0
-                }),
-                "must be a number, 75-150 in steps of 5".into(),
-            ),
+            ("android", "bubble_size") => {
+                let ((lo, hi), step) = (BUBBLE_SIZE_RANGE, BUBBLE_SIZE_STEP);
+                (
+                    take(&mut self.android.bubble_size, v, |p| {
+                        (lo..=hi).contains(p) && p % step == 0
+                    }),
+                    format!("must be a number, {lo}-{hi} in steps of {step}"),
+                )
+            }
             ("android", "shrink_to_dot" | "keep_both_languages") => {
                 let slot = match entry {
                     "shrink_to_dot" => &mut self.android.shrink_to_dot,
@@ -378,15 +393,20 @@ impl OrgSetup {
                 }),
                 "must be system, light or dark".into(),
             ),
-            ("android", "max_dictation_minutes") => (
-                take(&mut self.android.max_dictation_minutes, v, |m| {
-                    (1..=20).contains(m)
-                }),
-                "must be a number, 1-20".into(),
-            ),
+            ("android", "max_dictation_minutes") => {
+                let (lo, hi) = DICTATION_RANGE_MIN;
+                (
+                    take(&mut self.android.max_dictation_minutes, v, |m| {
+                        (lo..=hi).contains(m)
+                    }),
+                    format!("must be a number, {lo}-{hi}"),
+                )
+            }
             ("android", "keep_recordings") => (
-                take(&mut self.android.keep_recordings, v, |n| *n <= 200),
-                "must be a number, 0-200".into(),
+                take(&mut self.android.keep_recordings, v, |n| {
+                    KEEP_RECORDINGS.contains(n)
+                }),
+                format!("must be one of {}", KEEP_RECORDINGS.map(|n| n.to_string()).join(", ")),
             ),
             ("speech_model_source", "folder" | "library") => {
                 if self.speech_model_source.is_some() {
@@ -469,7 +489,7 @@ mod tests {
         for (table, entry, ends) in [
             ("android", "bubble_size", [json!(75), json!(150)]),
             ("android", "max_dictation_minutes", [json!(1), json!(20)]),
-            ("android", "keep_recordings", [json!(0), json!(200)]),
+            ("android", "keep_recordings", [json!(0), json!(100)]),
             ("android", "theme", [json!("light"), json!("dark")]),
             ("android", "shrink_to_dot", [json!(true), json!(false)]),
             (
@@ -480,7 +500,10 @@ mod tests {
             (
                 "openrouter",
                 "cleanup_model",
-                [json!("a/b"), json!("x".repeat(128))],
+                [
+                    json!("~example/chat-latest:free"),
+                    json!(format!("a/{}", "x".repeat(126))),
+                ],
             ),
         ] {
             for v in ends {
@@ -535,7 +558,14 @@ mod tests {
             ("ai", "timeout_ms", json!(30001)),
             ("", "openrouter", json!(SECRET)),
             ("openrouter", "cleanup_model", json!(SECRET)),
-            ("openrouter", "cleanup_model", json!("x".repeat(129))),
+            (
+                "openrouter",
+                "cleanup_model",
+                json!(format!("a/{}", "x".repeat(127))),
+            ),
+            ("openrouter", "cleanup_model", json!("a/b/c")),
+            ("openrouter", "cleanup_model", json!("a//b")),
+            ("openrouter", "cleanup_model", json!("../b")),
             ("openrouter", "cleanup_model", json!(5)),
             ("openrouter", "consent_host", json!(SECRET)),
             ("", "android", json!(SECRET)),
@@ -553,7 +583,8 @@ mod tests {
             ("android", "max_dictation_minutes", json!(21)),
             ("android", "max_dictation_minutes", json!(SECRET)),
             ("android", "keep_recordings", json!(-1)),
-            ("android", "keep_recordings", json!(201)),
+            ("android", "keep_recordings", json!(1)),
+            ("android", "keep_recordings", json!(200)),
             ("android", "keep_recordings", json!([SECRET])),
             ("android", "vibrate", json!(SECRET)),
             ("speech_model_source", "url", json!(SECRET)),
@@ -581,6 +612,19 @@ mod tests {
         assert_eq!(strict(&doc), doc);
         let shown = format!("{:?}", OrgSetup::read(&doc));
         assert!(!shown.contains("LEAKCHECK"), "{shown}");
+    }
+
+    /// A key made of the characters of a model id.
+    #[test]
+    fn a_key_pasted_as_the_openrouter_model_is_refused_and_never_shown() {
+        let key = format!("sk-or-v1-{}", "0f".repeat(32));
+        let doc = json!({"openrouter": {"cleanup_model": key}});
+        let (s, refused) = OrgSetup::read(&doc);
+        assert!(s == OrgSetup::default());
+        assert_eq!(refused.len(), 1);
+        let said = format!("{}{refused:?}", refused[0]);
+        assert!(said.starts_with("`openrouter.cleanup_model` must be"));
+        assert!(!said.contains("0f0f"), "{said}");
     }
 
     /// `C:\Models\<RLO>…` can show as another folder than the one it opens.

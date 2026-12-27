@@ -116,7 +116,7 @@ object RetryLogic {
     /** "Keep recordings for retry" default: the newest 20 History rows. */
     const val DEFAULT_KEEP = 20
     const val MAX_KEEP = 200
-    /** The History page's choices (0 = off). */
+    /** The History page's choices (0 = off); the organization setup takes only these (`KEEP_RECORDINGS` in murmur-protocol). */
     val KEEP_CHOICES = listOf(0, 5, 10, 20, 50, 100)
 
     const val RETRY_LABEL = "Retry with current settings"

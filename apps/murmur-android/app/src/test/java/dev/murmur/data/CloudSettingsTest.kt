@@ -66,10 +66,14 @@ class CloudSettingsTest {
     }
 
     @Test fun modelIdRuleMatchesTheRouter() {
-        for (ok in listOf("openai/whisper-large-v3-turbo", "meta-llama/llama-3.3-70b-instruct:nitro", "x/y.z~1_2-3", "a")) assertTrue(ok, OpenRouter.validModelId(ok))
-        for (bad in listOf("", "Openai/Whisper", "a b", "x/y:Nitro", "x/y:", "x".repeat(129), "https://openrouter.ai/x")) assertFalse(bad, OpenRouter.validModelId(bad))
+        for (ok in listOf("openai/whisper-large-v3-turbo", "meta-llama/llama-3.3-70b-instruct:nitro", "x/y.z~1_2-3", "~example/chat-latest:free", "a")) assertTrue(ok, OpenRouter.validModelId(ok))
+        for (bad in listOf("", "Openai/Whisper", "a b", "x/y:Nitro", "x/y:", "x".repeat(129), "https://openrouter.ai/x", "a//b", "/x", "x/", "../b", "x/.")) assertFalse(bad, OpenRouter.validModelId(bad))
         assertNull(OpenRouter.modelIdError(" openai/whisper-large-v3 "))
         assertEquals("Model ids are lower case", OpenRouter.modelIdError("OpenAI/x"))
+        // One saved by the looser rule before: the router would refuse all of the settings with it.
+        assertEquals(OpenRouter.DEFAULT_CLEANUP_MODEL, CleanupSettings.fromJson(JSONObject("""{"model":"a//b"}""")).model)
+        assertEquals(OpenRouter.DEFAULT_STT_MODEL, SttSettings.fromJson(JSONObject("""{"model":"x/"}""")).model)
+        assertEquals("a/b:free", CleanupSettings.fromJson(JSONObject("""{"model":"a/b:free"}""")).model)
     }
 
     @Test fun inputs() {

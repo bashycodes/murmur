@@ -163,7 +163,7 @@ timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 
 # For functions on openrouter. Not a yes: the app still asks each person.
 [openrouter]
-cleanup_model = "meta-llama/llama-3.3-70b-instruct"   # AI cleanup's model, an id from openrouter.ai
+cleanup_model = "meta-llama/llama-3.3-70b-instruct"   # AI cleanup's model, author/model as openrouter.ai shows it
 
 # The device's own speech model: this server's library or a folder on the PC,
 # not both. With "he" in languages, a Hebrew model comes from the same place by
@@ -180,7 +180,7 @@ shrink_to_dot = true            # the idle bubble is a dot, not a smaller bubble
 theme = "dark"                  # system (follows the phone), light or dark
 keep_both_languages = false     # Hebrew and the other speech model stay loaded: faster, more memory
 max_dictation_minutes = 5       # 1-20: the longest dictation
-keep_recordings = 20            # 0-200: the newest dictations that keep their recording, for Retry
+keep_recordings = 20            # 0, 5, 10, 20, 50 or 100: the newest dictations that keep their recording, for Retry
 ```
 
 Entries outside a `[table]` go first, as above. Save the file as
