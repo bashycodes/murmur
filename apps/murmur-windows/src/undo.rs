@@ -49,7 +49,7 @@ pub fn or_undo(
     save(&before.key_replaced).map_err(|e| before.put_back(app, e))
 }
 
-/// Settings › Engines and setup: the `key` typed for the AI server at
+/// Settings › Engines: the `key` typed for the AI server at
 /// `base_url`, and that address.
 pub fn save_ai_key(app: &dyn App, base_url: &str, key: &str, now_ms: u64) -> Result<(), NotSaved> {
     or_undo(app, |key_replaced| {
@@ -66,22 +66,33 @@ pub fn save_ai_server(
     key: Option<&str>,
     now_ms: u64,
 ) -> Result<(), NotSaved> {
-    or_undo(app, |key_replaced| {
-        let mut p = app.prefs();
-        let mut form = form.clone();
-        if key.is_some() {
-            crate::openrouter::bind_custom_key(&mut p.developer, &form.base_url, now_ms)?;
-        } else {
-            let cc = &p.developer.cloud.custom_cleanup;
-            form.key_withheld =
-                credentials::saved_custom_key_withheld(app.creds(), cc, &form.base_url);
-        }
-        crate::openrouter::apply_custom_cleanup(&mut p.developer, &form, now_ms)?;
-        match key {
-            Some(key) => store_ai_key(app, &p, &form.base_url, key, now_ms, key_replaced),
-            None => app.save(p),
-        }
+    // Outside the undo: a form that is refused writes nothing.
+    let p = with_ai_server(app, form, key.is_some(), now_ms)
+        .map_err(|line| NotSaved { line, half: false })?;
+    or_undo(app, |key_replaced| match key {
+        Some(key) => store_ai_key(app, &p, &form.base_url, key, now_ms, key_replaced),
+        None => app.save(p),
     })
+}
+
+/// The settings in use with the AI server's fields from `form`.
+fn with_ai_server(
+    app: &dyn App,
+    form: &CustomCleanupForm,
+    key_typed: bool,
+    now_ms: u64,
+) -> Result<Prefs, String> {
+    let mut p = app.prefs();
+    let mut form = form.clone();
+    if key_typed {
+        // Refuses an empty address, which the form alone may have.
+        crate::openrouter::bind_custom_key(&mut p.developer, &form.base_url, now_ms)?;
+    } else {
+        let cc = &p.developer.cloud.custom_cleanup;
+        form.key_withheld = credentials::saved_custom_key_withheld(app.creds(), cc, &form.base_url);
+    }
+    crate::openrouter::apply_custom_cleanup(&mut p.developer, &form, now_ms)?;
+    Ok(p)
 }
 
 /// The saved AI server key is removed.

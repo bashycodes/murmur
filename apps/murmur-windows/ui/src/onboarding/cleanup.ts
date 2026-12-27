@@ -351,6 +351,8 @@ export async function applyCleanup(): Promise<boolean> {
     }
     return true;
   } catch (e) {
+    // Not everything may be put back (D250). First: the redraw clears the status line.
+    if (st.cleanup === "own") views.setOr(await invoke<OrView>("dev_or_get").catch(() => views.or));
     status("ob_cleanup_status", errText(e), false);
     return false;
   }

@@ -24,6 +24,7 @@ use murmur_windows::functions;
 use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
+use murmur_windows::undo::NotSaved;
 use serde_json::{json, Value};
 
 const ADMIN: &str = "test-admin-key-0123456789abcdef";
@@ -1482,14 +1483,77 @@ fn a_key_that_cannot_be_removed_stays() {
     }
 }
 
-fn typed_in_setup(pc: &Pc) -> Result<(), murmur_windows::undo::NotSaved> {
+fn save_ai_server(pc: &Pc, base_url: &str, key: Option<&str>) -> Result<(), NotSaved> {
     let form = murmur_windows::openrouter::CustomCleanupForm {
-        base_url: NEW_AT.into(),
+        base_url: base_url.into(),
         model: "synthetic-chat".into(),
         timeout_ms: 4000,
         ..Default::default()
     };
-    murmur_windows::undo::save_ai_server(pc, &form, Some(AI_KEY), NOW)
+    murmur_windows::undo::save_ai_server(pc, &form, key, NOW)
+}
+
+fn typed_in_setup(pc: &Pc) -> Result<(), NotSaved> {
+    save_ai_server(pc, NEW_AT, Some(AI_KEY))
+}
+
+/// Settings › Engines: the address and models without a key typed.
+#[test]
+fn ai_server_fields_that_cannot_be_saved_leave_the_old_ones() {
+    let (_d, _, dir) = dirs();
+    for has_key in [true, false] {
+        for stays_full in [false, true] {
+            let at = format!("key: {has_key}, stays full: {stays_full}");
+            let pc = set_up_before(dir.join(format!("{has_key}-{stays_full}")));
+            pc.engines.store(true, Ordering::SeqCst);
+            if !has_key {
+                pc.creds.delete(credentials::CUSTOM).unwrap();
+            }
+            let was = saved(&pc);
+            pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
+            pc.creds.left.store(0, Ordering::SeqCst);
+            let e = save_ai_server(&pc, NEW_AT, None).unwrap_err();
+            assert_eq!((e.line.as_str(), e.half), ("the disk is full", false));
+            pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+            assert!(saved(&pc) == was, "{at}: now");
+            pc.start_app();
+            assert!(saved(&pc) == was, "{at}: after a restart");
+
+            // Saved: the new address has a yes only without another server's key.
+            save_ai_server(&pc, NEW_AT, None).unwrap();
+            let (dev, router, key) = saved(&pc);
+            let cc = dev.cloud.custom_cleanup.clone();
+            assert_eq!(cc.host(), "10.0.0.5", "{at}");
+            assert_eq!(cc.model, "synthetic-chat", "{at}");
+            assert_eq!(cc.consent_ok(), !has_key, "{at}");
+            assert_eq!(cc.stt_consent_ok(), !has_key, "{at}");
+            assert!(router == dev && key == was.2, "{at}");
+        }
+    }
+}
+
+/// A form that is refused is no save that failed: nothing is written.
+#[test]
+fn a_refused_ai_server_form_writes_nothing() {
+    let (_d, _, dir) = dirs();
+    let pc = set_up_before(dir);
+    pc.engines.store(true, Ordering::SeqCst);
+    let was = saved(&pc);
+    let file = std::fs::read(pc.prefs_path()).unwrap();
+    pc.creds.left.store(9, Ordering::SeqCst);
+    // Without a key an empty address is fine: not set up yet.
+    for (url, key) in [
+        ("not a url", None),
+        ("not a url", Some(AI_KEY)),
+        ("", Some(AI_KEY)),
+    ] {
+        let e = save_ai_server(&pc, url, key).unwrap_err();
+        assert!(e.line.starts_with("Base URL: ") && !e.half, "{}", e.line);
+        let left = pc.creds.left.load(Ordering::SeqCst);
+        assert_eq!(left, 9, "{url:?}, key: {}: no write", key.is_some());
+        assert!(saved(&pc) == was);
+        assert!(std::fs::read(pc.prefs_path()).unwrap() == file);
+    }
 }
 
 /// Setup's AI cleanup step: the key, its address and the model, or none.
