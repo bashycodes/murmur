@@ -335,6 +335,7 @@ pub fn save_custom_key(
 
 /// The saved key is removed (`delete`). Without it the address set up now is
 /// the consent again (D121), so a server that needs no key works at once (D228).
+/// Nothing is put back after a failure: [`crate::undo::or_undo`] does.
 pub fn clear_custom_key(
     mut dev: DevSettings,
     now_ms: u64,

@@ -8,7 +8,7 @@ import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel, pl
 import { sourceHint, type SourceView } from "../lib/model-source.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { doesNotFit, fitText, fitWarning, machineLine } from "../lib/machine-fit.js";
-import type { KeyState, OrView } from "../lib/types.js";
+import type { OrView } from "../lib/types.js";
 import { cloudMissingLine, enginesFor, levelWhenOn, recommendedCleanup, serverOption, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -267,23 +267,22 @@ async function applyOwn(level: string): Promise<boolean> {
   if (!(await testOwn())) return false;
   const key = $<HTMLInputElement>("ob_ai_key");
   const baseUrl = $<HTMLInputElement>("ob_ai_url").value.trim();
+  const stt = $<HTMLInputElement>("ob_ai_stt").checked && own.speech.length > 0;
+  // Its address, key and models, all or none (D250); the function picks below put AI cleanup on it (D177).
+  const or = await invoke<OrView>("dev_or_set_custom_cleanup", {
+    form: {
+      base_url: baseUrl,
+      model: $<HTMLSelectElement>("ob_ai_model").value,
+      timeout_ms: views.or?.cleanup.custom.timeout_ms ?? 4000,
+      stt_model: stt ? own.speech[0] : null,
+    },
+    key: key.value.trim() || null,
+  });
   if (key.value.trim()) {
-    await invoke<KeyState>("dev_cloud_set_custom_key", { key: key.value.trim(), baseUrl });
     key.value = "";
     own.tested = "";
   }
-  const stt = $<HTMLInputElement>("ob_ai_stt").checked && own.speech.length > 0;
-  // Its address and models; the function picks below put AI cleanup on it (D177).
-  views.setOr(
-    await invoke<OrView>("dev_or_set_custom_cleanup", {
-      form: {
-        base_url: baseUrl,
-        model: $<HTMLSelectElement>("ob_ai_model").value,
-        timeout_ms: views.or?.cleanup.custom.timeout_ms ?? 4000,
-        stt_model: stt ? own.speech[0] : null,
-      },
-    }),
-  );
+  views.setOr(or);
   // AI cleanup (and, ticked, speech) on it, first in the old lists too.
   await chooseFunction("cleanup", "own_ai");
   if (stt) await chooseFunction("speech", "own_ai");
@@ -352,6 +351,8 @@ export async function applyCleanup(): Promise<boolean> {
     }
     return true;
   } catch (e) {
+    // Not everything may be put back (D250). First: the redraw clears the status line.
+    if (st.cleanup === "own") views.setOr(await invoke<OrView>("dev_or_get").catch(() => views.or));
     status("ob_cleanup_status", errText(e), false);
     return false;
   }

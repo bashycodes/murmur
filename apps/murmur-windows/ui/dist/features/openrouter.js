@@ -610,10 +610,10 @@ function cuSaveKey() {
 }
 function cuClearKey() {
     return writes.run(async () => {
-        if (await orCall("dev_cloud_clear_custom_key", {}, "or_cleanup_msg", "Key removed")) {
+        if (await orCall("dev_cloud_clear_custom_key", {}, "or_cleanup_msg", "Key removed"))
             forgetTest("own_ai");
-            await loadOr();
-        }
+        // Also after an error: not everything may be put back (D250).
+        await loadOr();
     });
 }
 /** Test connection: `GET /v1/models` on the typed address (typed key, else

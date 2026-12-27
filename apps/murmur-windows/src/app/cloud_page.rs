@@ -274,19 +274,20 @@ pub(super) fn dev_or_set_cleanup(
 
 /// D52: the AI server's base URL,
 /// model and time limit (D121: the typed address is the consent unless a key is
-/// saved for another one).
+/// saved for another one). `key`: typed with them in setup, saved for this
+/// address in the same go (D250).
 #[tauri::command]
 pub(super) fn dev_or_set_custom_cleanup(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
-    mut form: crate::openrouter::CustomCleanupForm,
+    form: crate::openrouter::CustomCleanupForm,
+    key: Option<String>,
 ) -> Result<crate::openrouter::OrView, String> {
-    edit_cloud(&app, &state, |d| {
-        let cc = &d.cloud.custom_cleanup;
-        form.key_withheld =
-            credentials::saved_custom_key_withheld(&*state.creds, cc, &form.base_url);
-        crate::openrouter::apply_custom_cleanup(d, &form, now_unix_ms())
-    })
+    let key = key.as_deref().map(credentials::normalize_key).transpose()?;
+    let running = Running::cloud(&app, &state);
+    crate::undo::save_ai_server(&running, &form, key.as_deref(), now_unix_ms())
+        .map_err(|e| e.line)?;
+    Ok(or_view(&state))
 }
 
 /// AI cleanup → Advanced → Give up after: both cloud limits, nothing else.
@@ -575,6 +576,17 @@ pub(super) struct Running<'a> {
     pub(super) save: fn(&AppHandle, &AppState, Prefs) -> Result<(), String>,
 }
 
+impl<'a> Running<'a> {
+    /// Saving as Settings › Engines does.
+    fn cloud(app: &'a AppHandle, state: &'a AppState) -> Self {
+        Self {
+            app,
+            state,
+            save: |app, state, p| save_cloud(app, state, p.developer),
+        }
+    }
+}
+
 impl crate::undo::App for Running<'_> {
     fn prefs(&self) -> Prefs {
         self.state.prefs.read().unwrap().clone()
@@ -621,11 +633,7 @@ pub(super) fn dev_cloud_set_custom_key(
 ) -> Result<KeyState, String> {
     let key = credentials::normalize_key(&key)?;
     // D121: the key goes only to the address it was typed (and tested) with.
-    let running = Running {
-        app: &app,
-        state: &state,
-        save: |app, state, p| save_cloud(app, state, p.developer),
-    };
+    let running = Running::cloud(&app, &state);
     crate::undo::save_ai_key(&running, &base_url, &key, now_unix_ms()).map_err(|e| e.line)?;
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
 }
@@ -635,19 +643,7 @@ pub(super) fn dev_cloud_clear_custom_key(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<KeyState, String> {
-    let dev = state.prefs.read().unwrap().developer.clone();
-    crate::openrouter::clear_custom_key(
-        dev,
-        now_unix_ms(),
-        |d| save_cloud(&app, &state, d),
-        || {
-            state.creds.delete(credentials::CUSTOM)?;
-            if let Some(r) = state.router.get() {
-                r.router().set_cloud_key(credentials::CUSTOM, None);
-            }
-            Ok(())
-        },
-    )?;
+    crate::undo::clear_ai_key(&Running::cloud(&app, &state), now_unix_ms()).map_err(|e| e.line)?;
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
 }
 

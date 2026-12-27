@@ -995,14 +995,16 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       const url = normalizeBase(baseUrl ?? "");
       return url === null ? { error: "bad_base_url", message: "not a valid address", model_ok: !!model } : { url, host: hostOf(url), model_ok: !!model };
     },
-    dev_or_set_custom_cleanup: ({ form }) => {
+    dev_or_set_custom_cleanup: ({ form, key }) => {
       const url = form.base_url.trim();
       const base = url === "" ? "" : normalizeBase(url);
       if (base === null) throw "Base URL: base URL must be http(s)://host[:port][/path]";
       const cc = { ...or.cleanup.custom, base_url: base, model: form.model.trim(), timeout_ms: form.timeout_ms };
       const host = hostOf(base);
-      // imply_own_server_consent (D121): the typed address is the consent.
-      if (host && !customKey) Object.assign(cc, { consent_host: host, consent_at_ms: Date.now() });
+      // imply_own_server_consent (D121): the typed address is the consent,
+      // and a key typed with it is saved for it (D250).
+      if (key) customKey = key.trim();
+      if (host && (key || !customKey)) Object.assign(cc, { consent_host: host, consent_at_ms: Date.now() });
       or.cleanup.custom = cc;
       if (form.stt_model != null) or.stt.custom_model = form.stt_model;
       return orView();

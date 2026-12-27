@@ -64,6 +64,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows, Meetings: without headphones, a bit of what your PC plays that the microphone heard wrong shows up less often as something you said. When Murmur can't be sure that you were silent, such as over music, the line usually stays.
 - Windows: when "Set up with my organization" can't save a key or a setting, your old server, Murmur key and AI server key stay as they were, or setup says so. Before, it said that connecting failed but had already replaced the Murmur key.
 - Windows: when an AI server key typed in Settings › Engines can't be saved, the key you had stays, or the page says so. Before, the new key could stay stored though the page showed an error.
+- Windows: when removing the AI server key, or saving an AI server in setup's AI cleanup step, fails, the key, address and model you had stay, or the page says so. Before, the key could be gone, or the new one stored, though the page showed an error.
 - Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
 - Windows: quitting Murmur, updating it or shutting down Windows in the middle of a dictation keeps that dictation in History. If you had finished speaking, you can retry it while its recording is kept. Before, it was lost.
 - Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".

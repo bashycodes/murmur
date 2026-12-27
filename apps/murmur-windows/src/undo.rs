@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::credentials::{self, CredentialStore};
 use crate::dev_settings::DevSettings;
+use crate::openrouter::CustomCleanupForm;
 use crate::prefs::Prefs;
 
 /// The running app, for what saves more than one thing.
@@ -39,7 +40,7 @@ pub struct NotSaved {
 }
 
 /// `save`, or everything as it was. `save` sets its flag once a new AI server
-/// key is stored.
+/// key is stored or the old one is removed.
 pub fn or_undo(
     app: &dyn App,
     save: impl FnOnce(&Cell<bool>) -> Result<(), String>,
@@ -48,11 +49,67 @@ pub fn or_undo(
     save(&before.key_replaced).map_err(|e| before.put_back(app, e))
 }
 
-/// Settings › Engines and setup: the `key` typed for the AI server at
+/// Settings › Engines: the `key` typed for the AI server at
 /// `base_url`, and that address.
 pub fn save_ai_key(app: &dyn App, base_url: &str, key: &str, now_ms: u64) -> Result<(), NotSaved> {
     or_undo(app, |key_replaced| {
         store_ai_key(app, &app.prefs(), base_url, key, now_ms, key_replaced)
+    })
+}
+
+/// The AI server's fields, and the `key` typed with them (setup). They go into
+/// the same saves as the key: a later one that failed could leave an old key
+/// that has no address of its own with a yes for the new server.
+pub fn save_ai_server(
+    app: &dyn App,
+    form: &CustomCleanupForm,
+    key: Option<&str>,
+    now_ms: u64,
+) -> Result<(), NotSaved> {
+    // Outside the undo: a form that is refused writes nothing.
+    let p = with_ai_server(app, form, key.is_some(), now_ms)
+        .map_err(|line| NotSaved { line, half: false })?;
+    or_undo(app, |key_replaced| match key {
+        Some(key) => store_ai_key(app, &p, &form.base_url, key, now_ms, key_replaced),
+        None => app.save(p),
+    })
+}
+
+/// The settings in use with the AI server's fields from `form`.
+fn with_ai_server(
+    app: &dyn App,
+    form: &CustomCleanupForm,
+    key_typed: bool,
+    now_ms: u64,
+) -> Result<Prefs, String> {
+    let mut p = app.prefs();
+    let mut form = form.clone();
+    if key_typed {
+        // Refuses an empty address, which the form alone may have.
+        crate::openrouter::bind_custom_key(&mut p.developer, &form.base_url, now_ms)?;
+    } else {
+        let cc = &p.developer.cloud.custom_cleanup;
+        form.key_withheld = credentials::saved_custom_key_withheld(app.creds(), cc, &form.base_url);
+    }
+    crate::openrouter::apply_custom_cleanup(&mut p.developer, &form, now_ms)?;
+    Ok(p)
+}
+
+/// The saved AI server key is removed.
+pub fn clear_ai_key(app: &dyn App, now_ms: u64) -> Result<(), NotSaved> {
+    or_undo(app, |key_replaced| {
+        let p = app.prefs();
+        crate::openrouter::clear_custom_key(
+            p.developer.clone(),
+            now_ms,
+            |developer| app.save(Prefs { developer, ..p }),
+            || {
+                app.creds().delete(credentials::CUSTOM)?;
+                key_replaced.set(true);
+                app.keys_changed();
+                Ok(())
+            },
+        )
     })
 }
 
@@ -91,7 +148,7 @@ struct Before {
     /// The AI server key as it is stored; an error = it can't be read.
     ai_key: Result<Option<String>, String>,
     prefs_file: Option<Vec<u8>>,
-    /// The new AI server key is stored in place of `ai_key`.
+    /// `ai_key` is no longer stored: a new one is in its place, or none.
     key_replaced: Cell<bool>,
 }
 
