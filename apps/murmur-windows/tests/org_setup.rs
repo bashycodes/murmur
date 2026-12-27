@@ -226,6 +226,8 @@ struct Vault {
     /// After the first write that fails, all of them do.
     stays_full: AtomicBool,
     unreadable: AtomicBool,
+    /// How many more settings writes work while the keys' still do.
+    settings_left: AtomicUsize,
 }
 
 impl Vault {
@@ -235,6 +237,14 @@ impl Vault {
             self.left.store(left.wrapping_sub(1), Ordering::SeqCst);
         }
         (left > 0).then_some(()).ok_or("the disk is full".into())
+    }
+
+    fn write_settings(&self) -> Result<(), String> {
+        let take = |n: usize| n.checked_sub(1);
+        let left = &self.settings_left;
+        left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
+            .map_err(|_| "the disk is full")?;
+        self.write()
     }
 }
 
@@ -277,6 +287,7 @@ impl Pc {
                 left: AtomicUsize::new(usize::MAX),
                 stays_full: AtomicBool::new(false),
                 unreadable: AtomicBool::new(false),
+                settings_left: AtomicUsize::new(usize::MAX),
             },
             router: Mutex::default(),
             engines: AtomicBool::new(false),
@@ -379,7 +390,7 @@ impl App for Pc {
             let mut all = self.prefs();
             all.developer = prefs.developer;
             *self.router.lock().unwrap() = all.developer.clone();
-            self.creds.write()?;
+            self.creds.write_settings()?;
             all.save(&self.prefs_path()).map_err(|e| e.to_string())?;
             *self.prefs.lock().unwrap() = all;
             return Ok(());
@@ -391,7 +402,7 @@ impl App for Pc {
         let prefs = prefs.into_saved(&self.prefs())?;
         let path = self.prefs_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        self.creds.write()?;
+        self.creds.write_settings()?;
         prefs.save(&path).map_err(|e| e.to_string())?;
         *self.prefs.lock().unwrap() = prefs;
         murmur_windows::router_adapter::router_config(&dev, BuildCaps::current())?;
@@ -1296,6 +1307,7 @@ fn a_write_that_fails_loses_no_key_and_a_retry_completes() {
 }
 
 const OLD_AT: &str = "https://old.example.lan";
+const NEW_AT: &str = "http://10.0.0.5:4000";
 
 /// A PC with another Murmur server and another AI server, a key for each.
 fn set_up_before(at: PathBuf) -> Pc {
@@ -1401,8 +1413,7 @@ fn an_old_key_that_cannot_be_read_is_not_taken_for_unchanged() {
 #[test]
 fn an_engines_key_that_cannot_be_saved_leaves_the_old_one() {
     let (_d, _, dir) = dirs();
-    let new_at = "http://10.0.0.5:4000";
-    let save = |pc: &Pc| murmur_windows::undo::save_ai_key(pc, new_at, AI_KEY, NOW);
+    let save = |pc: &Pc| murmur_windows::undo::save_ai_key(pc, NEW_AT, AI_KEY, NOW);
     for (n, stays_full) in [(2, false), (1, false), (0, false), (1, true), (2, true)] {
         let pc = set_up_before(dir.join(format!("{n}-{stays_full}")));
         pc.engines.store(true, Ordering::SeqCst);
@@ -1420,8 +1431,136 @@ fn an_engines_key_that_cannot_be_saved_leaves_the_old_one() {
         pc.creds.left.store(usize::MAX, Ordering::SeqCst);
         save(&pc).unwrap();
         let cc = pc.prefs().developer.cloud.custom_cleanup;
-        assert!(cc.saved_key_allowed_for(new_at));
+        assert!(cc.saved_key_allowed_for(NEW_AT));
         assert!(credentials::custom_key(&pc.creds).as_deref() == Some(AI_KEY));
+    }
+}
+
+/// The developer settings, the router's and the stored AI server key.
+fn saved(pc: &Pc) -> (DevSettings, DevSettings, Result<Option<String>, String>) {
+    let router = pc.router.lock().unwrap().clone();
+    (
+        pc.prefs().developer,
+        router,
+        pc.creds.get(credentials::CUSTOM),
+    )
+}
+
+/// Settings › Engines: Remove takes the key away first. When the settings
+/// can't be saved after it, the key is back, or the line says that it isn't.
+#[test]
+fn a_key_that_cannot_be_removed_stays() {
+    let (_d, _, dir) = dirs();
+    let clear = |pc: &Pc| murmur_windows::undo::clear_ai_key(pc, NOW);
+    for (n, stays_full) in [(0, false), (1, false), (0, true), (1, true)] {
+        let pc = set_up_before(dir.join(format!("{n}-{stays_full}")));
+        pc.engines.store(true, Ordering::SeqCst);
+        // Another server's address since, so removing the key says yes to it.
+        pc.edit(|p| {
+            let cc = &mut p.developer.cloud.custom_cleanup;
+            cc.move_to(murmur_router::cloud::custom_server_address(NEW_AT).unwrap());
+        });
+        let was = saved(&pc);
+        pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
+        pc.creds.left.store(n, Ordering::SeqCst);
+        let e = clear(&pc).unwrap_err();
+        // Only the key that was gone and can't be written again is lost.
+        let half = stays_full && n == 1;
+        assert_eq!(e.half, half, "write {n}, stays full: {stays_full}");
+        assert_eq!(e.line.contains("Not everything could be put back"), half);
+        for when in ["now", "after a restart"] {
+            let now = saved(&pc);
+            assert!(now.0 == was.0, "write {n}, {when}: the settings");
+            assert!(now.1 == was.1, "write {n}, {when}: the router");
+            assert_eq!(now.2 == was.2, !half, "write {n}, {when}: the key");
+            pc.start_app();
+        }
+        pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+        clear(&pc).unwrap();
+        assert!(credentials::custom_key(&pc.creds).is_none());
+        assert!(pc.prefs().developer.cloud.custom_cleanup.consent_ok());
+    }
+}
+
+fn typed_in_setup(pc: &Pc) -> Result<(), murmur_windows::undo::NotSaved> {
+    let form = murmur_windows::openrouter::CustomCleanupForm {
+        base_url: NEW_AT.into(),
+        model: "synthetic-chat".into(),
+        timeout_ms: 4000,
+        ..Default::default()
+    };
+    murmur_windows::undo::save_ai_server(pc, &form, Some(AI_KEY), NOW)
+}
+
+/// Setup's AI cleanup step: the key, its address and the model, or none.
+#[test]
+fn an_ai_server_that_cannot_be_saved_in_setup_changes_nothing() {
+    let (_d, _, dir) = dirs();
+    // An old key with an address of its own, and one from before D228.
+    for bound in [true, false] {
+        for stays_full in [false, true] {
+            for n in 0.. {
+                let at = format!("write {n}, bound: {bound}, stays full: {stays_full}");
+                let pc = set_up_before(dir.join(at.replace([',', ':', ' '], "-")));
+                pc.engines.store(true, Ordering::SeqCst);
+                if !bound {
+                    pc.creds
+                        .set(credentials::CUSTOM, "sk-LEAKCHECK-old")
+                        .unwrap();
+                }
+                let was = saved(&pc);
+                pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
+                pc.creds.left.store(n, Ordering::SeqCst);
+                let r = typed_in_setup(&pc);
+                pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+                let Err(e) = r else {
+                    assert!(n > 0, "{at}");
+                    let cc = pc.prefs().developer.cloud.custom_cleanup;
+                    assert_eq!(cc.model, "synthetic-chat");
+                    assert!(cc.saved_key_allowed_for(NEW_AT));
+                    assert!(credentials::custom_key(&pc.creds).as_deref() == Some(AI_KEY));
+                    break;
+                };
+                assert_eq!(e.half, stays_full && n > 0, "{at}");
+                let now = saved(&pc);
+                assert!(now.0 == was.0, "{at}: the settings");
+                assert!(now.1 == was.1, "{at}: the router");
+                if !e.half {
+                    assert!(now.2 == was.2, "{at}: the key");
+                    pc.start_app();
+                    assert!(saved(&pc) == was, "{at}: after a restart");
+                }
+            }
+        }
+    }
+}
+
+/// The settings file can't be written again but the key can: an old key without
+/// an address of its own still doesn't go to the new server (D121, D228).
+#[test]
+fn an_old_key_put_back_never_goes_to_the_new_server() {
+    let (_d, _, dir) = dirs();
+    for n in 0.. {
+        let pc = set_up_before(dir.join(n.to_string()));
+        pc.engines.store(true, Ordering::SeqCst);
+        let old = "sk-LEAKCHECK-old";
+        pc.creds.set(credentials::CUSTOM, old).unwrap();
+        pc.creds.settings_left.store(n, Ordering::SeqCst);
+        if typed_in_setup(&pc).is_ok() {
+            assert_eq!(n, 2, "settings before and after the key");
+            break;
+        }
+        for when in ["now", "after a restart"] {
+            let at = format!("write {n}, {when}");
+            assert!(
+                credentials::custom_key(&pc.creds).as_deref() == Some(old),
+                "{at}"
+            );
+            let cc = pc.prefs().developer.cloud.custom_cleanup;
+            let goes = credentials::custom_key_to(&pc.creds, &cc, NEW_AT);
+            assert!(goes.is_none(), "{at}");
+            pc.start_app();
+        }
     }
 }
 

@@ -259,21 +259,22 @@ async function applyOwn(level) {
         return false;
     const key = $("ob_ai_key");
     const baseUrl = $("ob_ai_url").value.trim();
-    if (key.value.trim()) {
-        await invoke("dev_cloud_set_custom_key", { key: key.value.trim(), baseUrl });
-        key.value = "";
-        own.tested = "";
-    }
     const stt = $("ob_ai_stt").checked && own.speech.length > 0;
-    // Its address and models; the function picks below put AI cleanup on it (D177).
-    views.setOr(await invoke("dev_or_set_custom_cleanup", {
+    // Its address, key and models, all or none (D250); the function picks below put AI cleanup on it (D177).
+    const or = await invoke("dev_or_set_custom_cleanup", {
         form: {
             base_url: baseUrl,
             model: $("ob_ai_model").value,
             timeout_ms: views.or?.cleanup.custom.timeout_ms ?? 4000,
             stt_model: stt ? own.speech[0] : null,
         },
-    }));
+        key: key.value.trim() || null,
+    });
+    if (key.value.trim()) {
+        key.value = "";
+        own.tested = "";
+    }
+    views.setOr(or);
     // AI cleanup (and, ticked, speech) on it, first in the old lists too.
     await chooseFunction("cleanup", "own_ai");
     if (stt)

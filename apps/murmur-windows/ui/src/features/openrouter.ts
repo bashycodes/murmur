@@ -692,10 +692,9 @@ function cuSaveKey(): Promise<void> {
 
 function cuClearKey(): Promise<void> {
   return writes.run(async () => {
-    if (await orCall<KeyState>("dev_cloud_clear_custom_key", {}, "or_cleanup_msg", "Key removed")) {
-      forgetTest("own_ai");
-      await loadOr();
-    }
+    if (await orCall<KeyState>("dev_cloud_clear_custom_key", {}, "or_cleanup_msg", "Key removed")) forgetTest("own_ai");
+    // Also after an error: not everything may be put back (D250).
+    await loadOr();
   });
 }
 
