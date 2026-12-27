@@ -853,19 +853,25 @@ class SettingsActivity : Activity() {
 
         fun open(ctx: Context, p: Page) = ctx.startActivity(intent(ctx, p))
 
+        /** Saves [n], with its effects on History and on open screens; the engine's are the caller's. */
+        internal fun saveSettings(app: MurmurApp, n: Settings): SettingsPages.Effects {
+            val old = app.settings.load()
+            app.settings.save(n)
+            val e = SettingsPages.effects(old, n)
+            // Database work off the main thread (the engine reload is non-blocking).
+            if (e.purgeHistory) thread(name = "history-purge") { runCatching { app.history.purge(n.retention) } }
+            if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
+            if (n.theme != old.theme) ThemeMode.apply(app, n.theme)
+            return e
+        }
+
         /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects; false if nothing changed. */
         internal fun applySettings(a: Activity, f: Settings.() -> Settings): Boolean {
             val app = MurmurApp.of(a)
             val old = app.settings.load()
             val n = old.f()
             if (n == old) return false
-            app.settings.save(n)
-            val e = SettingsPages.effects(old, n)
-            // Database work off the main thread (the engine reload is non-blocking).
-            if (e.purgeHistory) thread(name = "history-purge") { runCatching { app.history.purge(n.retention) } }
-            if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
-            if (n.theme != old.theme) ThemeMode.apply(a, n.theme)
-            if (e.reloadEngine) app.engine.reload()
+            if (saveSettings(app, n).reloadEngine) app.engine.reload()
             // Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
             else if (n.language != old.language) app.engine.ensureLanguage()
             if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {

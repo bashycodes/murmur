@@ -23,7 +23,11 @@ object OpenRouter {
     private val MODEL_ID = Regex("^[a-z0-9._~/-]+(:[a-z]+)*$")
 
     /** `murmur_router::cloud::valid_model_id`: free text is allowed (e.g. `:nitro`), within this shape. */
-    fun validModelId(id: String) = id.length in 1..128 && MODEL_ID.matches(id)
+    fun validModelId(id: String) = id.length in 1..128 && MODEL_ID.matches(id) &&
+        id.substringBefore(':').split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+    /** A saved [id], or [default] for one that can't be an id: the router refuses all of the settings with it. */
+    fun savedModel(id: String, default: String) = id.takeIf(::validModelId) ?: default
 
     /** Inline error for a typed model id, or null when it is valid. */
     fun modelIdError(raw: String): String? {
@@ -82,7 +86,7 @@ data class SttSettings(
         fun fromJson(o: JSONObject?): SttSettings {
             if (o == null) return SttSettings()
             return SttSettings(
-                model = o.optString("model", OpenRouter.DEFAULT_STT_MODEL).ifEmpty { OpenRouter.DEFAULT_STT_MODEL },
+                model = OpenRouter.savedModel(o.optString("model"), OpenRouter.DEFAULT_STT_MODEL),
                 sttPath = o.optString("stt_path", "auto").ifEmpty { "auto" },
                 language = o.optString("language"),
                 sendDictionary = o.optBoolean("send_dictionary", true),
@@ -119,7 +123,7 @@ data class CleanupSettings(
         fun fromJson(o: JSONObject?): CleanupSettings {
             if (o == null) return CleanupSettings()
             return CleanupSettings(
-                model = o.optString("model", OpenRouter.DEFAULT_CLEANUP_MODEL).ifEmpty { OpenRouter.DEFAULT_CLEANUP_MODEL },
+                model = OpenRouter.savedModel(o.optString("model"), OpenRouter.DEFAULT_CLEANUP_MODEL),
                 sort = o.optString("sort", "latency"),
                 timeoutMs = o.optLong("timeout_ms", 2_500),
                 connectTimeoutMs = o.optLong("connect_timeout_ms", 1_500),

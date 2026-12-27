@@ -179,7 +179,8 @@ mod tests {
         let text = &doc[start..start + doc[start..].find("```").unwrap()];
         let v = serde_json::to_value(parse(text).unwrap()).unwrap();
         let keys = |v: &serde_json::Value| v.as_object().unwrap().len();
-        assert_eq!((keys(&v), keys(&v["ai"])), (7, 4), "{v}");
+        assert_eq!((keys(&v), keys(&v["ai"])), (9, 4), "{v}");
+        assert_eq!((keys(&v["openrouter"]), keys(&v["android"])), (1, 6), "{v}");
         // All but Calls, which have no choice of engine.
         let functions = murmur_core::engines::Function::ALL.len() - 1;
         assert_eq!(keys(&v["engines"]), functions, "{v}");
@@ -234,6 +235,22 @@ mod tests {
             // An entry that doesn't exist, close or not.
             ("cleanup = 'LEAKCHECK-value'", "cleanup", 3),
             ("[engines]\ncalls = 'device'", "engines.calls", 4),
+            (
+                "[android]\ntheme = 'dark'\nbubble_size = 102",
+                "android.bubble_size",
+                5,
+            ),
+            ("[android]\ntheme = 'LEAKCHECK-value'", "android.theme", 4),
+            (
+                "[android]\nvibrate = 'LEAKCHECK-value'",
+                "android.vibrate",
+                4,
+            ),
+            (
+                "[openrouter]\ncleanup_model = 'LEAKCHECK-value'",
+                "openrouter.cleanup_model",
+                4,
+            ),
         ] {
             let e = parse(&format!("name = 'Example Org'\r\n\n{text}\n")).unwrap_err();
             assert!(
@@ -269,6 +286,13 @@ mod tests {
                 e.starts_with("line ") && !e.contains(char::is_control),
                 "{e:?}"
             );
+        }
+        // One of the newer tables (D251) alone sets something.
+        for text in [
+            "[android]\nkeep_recordings = 0",
+            "[openrouter]\ncleanup_model = 'a/b'",
+        ] {
+            assert!(parse(text).is_ok(), "{text}");
         }
         let e = parse("[speech_model_source]\nfolder = 'C:\\m'\nlibrary = 'm'\n").unwrap_err();
         assert!(
@@ -307,6 +331,9 @@ mod tests {
             ("ai", "base_url"),
             ("ai", "consent_at_ms"),
             ("engines", "consent"),
+            ("openrouter", "key"),
+            ("openrouter", "consent_host"),
+            ("openrouter", "data_collection"),
             ("speech_model_source", "url"),
             ("speech_model_source", "script"),
         ] {

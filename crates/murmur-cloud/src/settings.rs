@@ -4,6 +4,7 @@
 //! glue in `lib.rs` converts from the router's config types. Keys are
 //! never part of these types.
 
+pub use murmur_router::cloud::valid_model_id;
 use serde::{Deserialize, Serialize};
 
 /// Default STT model: ZDR on Groq + DeepInfra, $0.012-0.04 per hour (§2.3).
@@ -228,23 +229,6 @@ impl From<&murmur_router::OpenRouterConfig> for CleanupSettings {
     }
 }
 
-/// Free-text model id check (§2.2): `^[a-z0-9._~/-]+(:[a-z]+)*$`, ≤ 128.
-pub fn valid_model_id(id: &str) -> bool {
-    if id.is_empty() || id.len() > 128 {
-        return false;
-    }
-    let mut parts = id.split(':');
-    let base = parts.next().unwrap_or("");
-    !base.is_empty()
-        && base
-            .split('/')
-            .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
-        && base
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._~/-".contains(&b))
-        && parts.all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_lowercase()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,12 +260,26 @@ mod tests {
             "meta-llama/llama-3.3-70b-instruct:nitro",
             "x/y:free:nitro",
             "a~b/c.d_e",
+            "~example/chat-latest:free",
         ] {
             assert!(valid_model_id(ok), "{ok}");
+        }
+        // Every id OpenRouter lists in the fixtures.
+        for list in [
+            include_str!("../fixtures/openrouter/models_all.json"),
+            include_str!("../fixtures/openrouter/models_transcription.json"),
+        ] {
+            let list: serde_json::Value = serde_json::from_str(list).unwrap();
+            for m in list["data"].as_array().unwrap() {
+                let id = m["id"].as_str().unwrap();
+                assert!(valid_model_id(id), "{id}");
+            }
         }
         for bad in [
             "",
             "../../etc",
+            "x/.",
+            "x/",
             "a//b",
             "/x",
             "Openai/x",

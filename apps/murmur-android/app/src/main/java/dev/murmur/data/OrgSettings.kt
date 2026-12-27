@@ -43,6 +43,20 @@ object OrgSettings {
             if (m != s.readAloudServerModel) s = s.copy(readAloudServerModel = m, readAloudServerVoice = "")
         }
 
+        // Only the model: consent, privacy and sort stay the person's.
+        org.optJSONObject("openrouter")?.optString("cleanup_model")?.ifEmpty { null }
+            ?.let { d = CloudPage.withModel(d, CloudCatalog.Use.CLEANUP, it) }
+        org.optJSONObject("android")?.let { o ->
+            s = s.copy(
+                bubbleScale = if (o.has("bubble_size")) Settings.bubbleScaleOf(o.getInt("bubble_size") / 100f) else s.bubbleScale,
+                shrinkToDot = o.optBoolean("shrink_to_dot", s.shrinkToDot),
+                theme = AppTheme.fromKey(o.optString("theme", s.theme.key)),
+                keepBothLanguages = o.optBoolean("keep_both_languages", s.keepBothLanguages),
+                capMinutes = o.optInt("max_dictation_minutes", s.capMinutes),
+                retryAudioKeep = o.optInt("keep_recordings", s.retryAudioKeep),
+            )
+        }
+
         // A function goes on this phone also before its model is here: the model comes next, or a line says what to add.
         val asIfHere = setup.copy(phoneSpeech = true, hebrewModel = true, phoneAi = true)
         val ask = ArrayList<Fn>()

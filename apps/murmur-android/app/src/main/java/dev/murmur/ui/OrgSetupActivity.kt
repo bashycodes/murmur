@@ -241,7 +241,7 @@ class OrgSetupActivity : Activity() {
         if ((org.replaces || reset) && !agreed) {
             val keys = if (key.text.isBlank()) "" else "\n\nAlso your Murmur key, and the AI server key if the new key is for it. Admin keys stay."
             ui.confirm(
-                "Use your organization's settings?", "This replaces the server, engines, language, AI settings and speech model.$keys", "Replace",
+                "Use your organization's settings?", "Replaces the server, engines, language, models and app settings. May delete recordings.$keys", "Replace",
                 onYes = { agreed = true; connect() }, onNo = { if (reset && key.text.isBlank()) finish() },
             )
             return

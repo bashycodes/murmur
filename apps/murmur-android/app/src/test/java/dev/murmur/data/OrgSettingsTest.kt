@@ -66,6 +66,25 @@ class OrgSettingsTest {
         assertEquals("the address and its consent are step 1's", ai.cloud.customCleanup.copy(model = "example-chat", timeoutMs = 15_000), c)
     }
 
+    /** D251: the phone's own settings. */
+    @Test fun androidEntries() {
+        val own = Settings(bubbleScale = 1.25f, shrinkToDot = false, theme = AppTheme.LIGHT, keepBothLanguages = true, capMinutes = 9, retryAudioKeep = 5)
+        for ((entry, want) in listOf(
+            """"bubble_size":95""" to own.copy(bubbleScale = 0.95f), """"shrink_to_dot":true""" to own.copy(shrinkToDot = true),
+            """"theme":"system"""" to own.copy(theme = AppTheme.SYSTEM), """"keep_both_languages":false""" to own.copy(keepBothLanguages = false),
+            """"max_dictation_minutes":20""" to own.copy(capMinutes = 20), """"keep_recordings":0""" to own.copy(retryAudioKeep = 0),
+        )) assertEquals("the others stay", want, apply("""{"android":{$entry}}""", s = own).settings)
+        assertEquals("a missing entry leaves it alone", own, apply("{}", s = own).settings)
+    }
+
+    /** D251: the model, and nothing else of OpenRouter's. */
+    @Test fun openRouterCleanupModel() {
+        val own = CloudPage.withPrivacy(CloudPage.withCleanup(ai) { copy(model = "own/model", sort = "price") }, zdr = false)
+        val was = apply("{}", d = own).dev
+        assertEquals("a missing entry leaves it alone", "own/model", was.cloud.cleanup.model)
+        assertEquals(CloudPage.withCleanup(was) { copy(model = "example/chat:nitro") }, apply("""{"openrouter":{"cleanup_model":"example/chat:nitro"}}""", d = own).dev)
+    }
+
     @Test fun enginesOnlyChangeWhatTheyName() {
         val on = ai.copy(functions = Functions.migrate(ai, Settings(), key) + (Fn.TRANSLATE to Engine.SERVER))
         val r = apply("""{"engines":{"speech":"server","cleanup":"own_ai"},"ai":{"chat_model":"example-chat"}}""", d = on)

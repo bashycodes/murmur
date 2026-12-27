@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.UiModeManager
 import android.content.Context
 import android.os.Bundle
 import android.os.Parcel
@@ -14,6 +15,7 @@ import dev.murmur.admin.OrgSetup
 import dev.murmur.admin.OrgSetup.Step
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.CustomModels
+import dev.murmur.data.AppTheme
 import dev.murmur.data.CloudKeyStore
 import dev.murmur.data.CloudPage
 import dev.murmur.data.DevSettingsForm
@@ -24,8 +26,11 @@ import dev.murmur.data.FirstRun
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HebrewModels
+import dev.murmur.data.HistoryRow
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
+import dev.murmur.data.Retention
+import dev.murmur.data.SettingsStore
 import dev.murmur.data.SpeechEngines
 import dev.murmur.server.LibraryFailure
 import dev.murmur.server.LibraryFile
@@ -253,6 +258,32 @@ class OrgSetupUiTest {
         for (secret in listOf(aiKey, TOKEN)) assertFalse(secret in atRest())
         tap(a, "Finish")
         assertTrue(a.isFinishing)
+    }
+
+    /** D251: saved, and in effect at once as after a change in Settings. */
+    @Test fun thePhonesOwnSettingsApplyAtOnce() {
+        native.setup.remove("speech_model_source")
+        native.setup.put("android", JSONObject("""{"bubble_size":125,"shrink_to_dot":false,"theme":"light","keep_both_languages":true,"max_dictation_minutes":9,"keep_recordings":5}"""))
+            .put("openrouter", JSONObject("""{"cleanup_model":"example/chat"}"""))
+        val ids = (1L..6L).map { at -> app.history.add(HistoryRow(0, at, "com.example.notes", "FORMATTED", "note", "Note.", true, 1_000), Retention.KEEP)!! }
+        for (id in ids) app.history.recordAudio(id, ShortArray(1_600), keep = 20)
+        assertEquals(ids.toSet(), app.history.withAudio(ids))
+        val a = open().get()
+        type(a); tap(a, "Connect")
+        // Nothing else is set up here, but recordings may go: a question first, and No deletes none.
+        assertTrue("recordings" in shadowOf(dialog()).message.toString())
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        assertTrue(native.did("connect").isEmpty())
+        assertEquals(ids.toSet(), app.history.withAudio(ids))
+        connect(a)
+        assertEquals(Step.DONE, app.org.step)
+        val s = SettingsStore(ctx).load()
+        assertEquals(listOf(1.25f, false, AppTheme.LIGHT, true, 9, 5), listOf(s.bubbleScale, s.shrinkToDot, s.theme, s.keepBothLanguages, s.capMinutes, s.retryAudioKeep))
+        assertEquals("the running bubble sees it", 1.25f to false, app.settings.bubbleScale.value to app.settings.shrinkToDot.value)
+        assertEquals("open screens follow", UiModeManager.MODE_NIGHT_NO, shadowOf(ctx.getSystemService(UiModeManager::class.java)).applicationNightMode)
+        waitFor("the recordings over the number") { app.history.withAudio(ids) == ids.takeLast(5).toSet() }
+        val c = app.dev.load().cloud.cleanup
+        assertEquals("example/chat" to false, c.model to c.consentOk)
     }
 
     /** Reset to defaults took the setup's settings away: the same server gives them again, though nothing here is left to replace. */
