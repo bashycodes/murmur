@@ -566,6 +566,50 @@ pub(super) fn dev_cloud_clear_key(state: tauri::State<'_, AppState>) -> Result<K
     ))
 }
 
+/// The running app, for [`crate::undo`] and organization setup.
+pub(super) struct Running<'a> {
+    pub(super) app: &'a AppHandle,
+    pub(super) state: &'a AppState,
+    /// How the page saves: `save_functions` all of `Prefs`, `save_cloud` only
+    /// their developer section.
+    pub(super) save: fn(&AppHandle, &AppState, Prefs) -> Result<(), String>,
+}
+
+impl crate::undo::App for Running<'_> {
+    fn prefs(&self) -> Prefs {
+        self.state.prefs.read().unwrap().clone()
+    }
+
+    fn save(&self, prefs: Prefs) -> Result<(), String> {
+        (self.save)(self.app, self.state, prefs)?;
+        refresh_debug_secrets(self.state, &self.prefs().developer);
+        Ok(())
+    }
+
+    fn use_unsaved(&self, dev: &DevSettings) {
+        self.state.prefs.write().unwrap().developer = dev.clone();
+        if let Some(r) = self.state.router.get() {
+            let _ = r.apply(dev); // the save's error is the one to show
+        }
+        refresh_debug_secrets(self.state, dev);
+    }
+
+    fn creds(&self) -> &dyn CredentialStore {
+        &*self.state.creds
+    }
+
+    fn keys_changed(&self) {
+        if let Some(r) = self.state.router.get() {
+            r.load_cloud_keys(&*self.state.creds);
+        }
+        refresh_debug_secrets(self.state, &self.prefs().developer);
+    }
+
+    fn appdata(&self) -> Option<String> {
+        self.state.appdata.clone()
+    }
+}
+
 /// D52: save the custom cleanup server's optional key (Credential Manager
 /// `murmur/cloud/custom`), then the router. Never echoed back.
 #[tauri::command]
@@ -577,22 +621,12 @@ pub(super) fn dev_cloud_set_custom_key(
 ) -> Result<KeyState, String> {
     let key = credentials::normalize_key(&key)?;
     // D121: the key goes only to the address it was typed (and tested) with.
-    let dev = state.prefs.read().unwrap().developer.clone();
-    crate::openrouter::save_custom_key(
-        dev,
-        &base_url,
-        now_unix_ms(),
-        |d| save_cloud(&app, &state, d),
-        |at| {
-            credentials::store_custom_key(&*state.creds, &key, at)?;
-            if let Some(r) = state.router.get() {
-                r.load_cloud_keys(&*state.creds);
-            }
-            Ok(())
-        },
-    )?;
-    let dev = state.prefs.read().unwrap().developer.clone();
-    refresh_debug_secrets(&state, &dev);
+    let running = Running {
+        app: &app,
+        state: &state,
+        save: |app, state, p| save_cloud(app, state, p.developer),
+    };
+    crate::undo::save_ai_key(&running, &base_url, &key, now_unix_ms()).map_err(|e| e.line)?;
     Ok(credentials::key_state(&*state.creds, credentials::CUSTOM))
 }
 

@@ -180,6 +180,8 @@ async function run(): Promise<void> {
     }
   } catch (e) {
     s = { ...s, failed: asFailure(e) };
+    // Any other failed connection saved nothing (D249).
+    if (s.failed?.code === "half_saved") wrote = true;
     // What came before the failure is saved, a model too: Back saves these pages' settings.
     await host.reload().catch((x) => console.error("reload after a failed step", x));
   }

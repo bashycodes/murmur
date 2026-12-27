@@ -4,8 +4,9 @@
 //! the ones before it stay done:
 //!
 //! 1. [`connect`]: check the key, save the server and the AI server it names
-//!    (`hello_ok.ai_server`), with the key when that is for both (D237); then
-//!    that AI server is tested, and a failure is a note.
+//!    (`hello_ok.ai_server`), with the key when that is for both (D237), or
+//!    nothing at all when one of them can't be saved (D249); then that AI
+//!    server is tested, and a failure is a note.
 //! 2. [`apply`]: fetch the organization setup (D214) and make its settings
 //!    this person's. Once: later changes on the server reach nobody by
 //!    themselves, and [`apply`] runs again only when the person asks.
@@ -22,6 +23,7 @@
 //! after they saw its name, because opening a network folder sends this PC's
 //! sign-in to that computer.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -29,13 +31,13 @@ use murmur_core::engines::{Engine, Function};
 use murmur_protocol::library::{hebrew_models, LibraryModel};
 use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource};
 use murmur_remote::library::LibraryClient;
-use murmur_remote::org_connect::{self, MODEL_GONE};
+use murmur_remote::org_connect::{self, Connected, MODEL_GONE};
 pub use murmur_remote::org_connect::{ConnectForm, Failure, CANCELLED, FOLDER, NO_SETUP};
 use murmur_remote::org_setup::{self, OrgState};
 use serde::Serialize;
 
 use crate::core_api::CleanupLevel;
-use crate::credentials::{self, CredentialStore};
+use crate::credentials;
 use crate::dev_settings::{BuildCaps, DevForm, DevSettings, ServerSettings};
 use crate::functions::{self, Keys};
 use crate::model_download::{engine_built, InstalledModel, Progress, State, Stop};
@@ -43,24 +45,15 @@ use crate::model_import::{self, FolderPick, SlotView};
 use crate::prefs::Prefs;
 use crate::server_admin::client_name;
 use crate::server_library as library;
-
-/// What the steps need of the running app.
-pub trait App {
-    fn prefs(&self) -> Prefs;
-    /// Save `prefs`, the developer section included, and use them now.
-    fn save(&self, prefs: Prefs) -> Result<(), String>;
-    fn creds(&self) -> &dyn CredentialStore;
-    /// The saved keys changed: use them now.
-    fn keys_changed(&self);
-    fn appdata(&self) -> Option<String>;
-    /// Free bytes on the drive of `dir`; `None` = not known.
-    fn free_disk(&self, dir: &Path) -> Option<u64> {
-        crate::machine_fit::free_disk(dir)
-    }
-}
+use crate::undo;
+pub use crate::undo::App;
 
 /// [`Failure::code`]: the bytes to download (the text), for the person's yes.
 pub const SIZE: &str = "size";
+
+/// [`Failure::code`]: connecting failed, and what it had saved by then could not
+/// be undone.
+pub const HALF_SAVED: &str = "half_saved";
 
 /// The download's id for `Downloads`, whatever model it gets.
 pub const JOB_ID: &str = "organization";
@@ -148,43 +141,44 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
         line: c.ai_line(),
         note: String::new(),
     };
-    if let Some(Ok(url)) = c.ai_server {
-        if let Some(key) = c.ai_key {
-            crate::openrouter::save_custom_key(
-                p.developer.clone(),
-                &url,
-                now_ms,
-                |developer| {
-                    app.save(Prefs {
-                        developer,
-                        ..p.clone()
-                    })
-                },
-                |at| {
-                    credentials::store_custom_key(app.creds(), &key, at)?;
-                    app.keys_changed();
-                    Ok(())
-                },
-            )?;
-            said.note = test_ai(&url, key);
-            return Ok(said);
-        } else {
-            let a = murmur_router::cloud::custom_server_address(&url)?;
-            // The person's own key for it, if any, stays bound to the host it
-            // was typed for: at another one it is asked for, never sent (D121).
-            let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
-            let cloud = &mut p.developer.cloud;
-            let cc = &mut cloud.custom_cleanup;
-            cc.move_to(a);
-            if key_saved && !cc.consent_ok() {
-                // An older yes to audio alone would take the key along.
-                (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
-            }
-            crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
-        }
+    undo::or_undo(app, |key_replaced| {
+        save_connected(app, p, &c, now_ms, key_replaced)
+    })
+    .map_err(|e| Failure::new(if e.half { HALF_SAVED } else { "" }, e.line))?;
+    if let (Some(Ok(url)), Some(key)) = (c.ai_server, c.ai_key) {
+        said.note = test_ai(&url, key);
     }
-    app.save(p)?;
     Ok(said)
+}
+
+/// Step 1's saves: `p` with the new Murmur server, and what `c` says about the
+/// AI server. `key_replaced`: set once the new AI server key is stored.
+fn save_connected(
+    app: &dyn App,
+    mut p: Prefs,
+    c: &Connected,
+    now_ms: u64,
+    key_replaced: &Cell<bool>,
+) -> Result<(), String> {
+    let Some(Ok(url)) = &c.ai_server else {
+        return app.save(p);
+    };
+    if let Some(key) = &c.ai_key {
+        return undo::store_ai_key(app, &p, url, key, now_ms, key_replaced);
+    }
+    let a = murmur_router::cloud::custom_server_address(url)?;
+    // The person's own key for it, if any, stays bound to the host it
+    // was typed for: at another one it is asked for, never sent (D121).
+    let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
+    let cloud = &mut p.developer.cloud;
+    let cc = &mut cloud.custom_cleanup;
+    cc.move_to(a);
+    if key_saved && !cc.consent_ok() {
+        // An older yes to audio alone would take the key along.
+        (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
+    }
+    crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
+    app.save(p)
 }
 
 /// The settings page's connection test, on the AI server at `url` with the `key`

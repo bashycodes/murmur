@@ -422,6 +422,27 @@ def walk(pg, theme):
     kept = pg.evaluate("window.__TAURI__.core.invoke('get_prefs').then(p => p.model_path)")
     check("Back keeps the model that came before the failure", kept == r"C:\new\ggml-new.bin", str(kept))
 
+    # Setup run again, and the connection fails: nothing was saved, so Back goes
+    # to the first screen. When that can't be undone, Back closes setup: its
+    # last page would say "Nothing changes" (D249).
+    left = "the disk is full. Not everything could be put back. Try again."
+    for code, text, first in (("", "the disk is full", True), ("half_saved", left, False)):
+        fresh(pg, "")
+        pg.evaluate("document.querySelector('[data-run-setup=\"\"]').click()")
+        pg.wait_for_selector('[data-ob="org"]')
+        fail(pg, "org_connect", code, text)
+        who = to_form(pg)
+        who.click(NEXT)
+        pg.wait_for_selector("#ob_org_dlg[open]")
+        pg.click("#ob_org_dlg_ok")
+        settled(pg, "Try again")
+        check(f"{code or 'nothing saved'}: the line", status(pg) == text, status(pg))
+        if not first:
+            shot("half-saved")
+        pg.click(BACK)
+        pg.wait_for_timeout(200)
+        check(f"{code or 'nothing saved'}: Back", pg.is_visible('[data-ob="org"]') == first and pg.is_visible("#onboarding") == first)
+
     # 7. Already set up: from Settings, asks first; then Reset.
     fresh(pg, "")
     pg.evaluate("window.__goPage('settings-server')")

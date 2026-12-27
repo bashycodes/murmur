@@ -59,6 +59,7 @@ pub mod suggestions;
 pub mod team_dictionary;
 pub mod transforms;
 pub mod tts;
+pub mod undo;
 #[cfg(feature = "tls")]
 pub mod updates;
 pub mod voice_actions;
