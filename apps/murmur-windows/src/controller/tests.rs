@@ -3411,6 +3411,301 @@ fn silence_esc_and_history_off_leave_no_failed_row() {
     assert_eq!(h.audio(1).unwrap(), None);
 }
 
+const CLOSED: &str = "Murmur was closed before the text was ready.";
+
+/// A dictation in a normal field whose engine has not answered yet; its
+/// answer is returned.
+fn transcribing(r: &mut Rig) -> Input {
+    speak_and_release(r);
+    let late = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let mut g = r.c.shared.sessions.lock().unwrap();
+    g.values_mut().for_each(|i| i.result = None);
+    late
+}
+
+fn late_words(prefs: Prefs) -> Rig {
+    let words = CommitResult::text(CommitStatus::RawTranscript, "late words", false);
+    let r = scripted(words, prefs);
+    *r.fake.password.lock().unwrap() = Some(false);
+    r
+}
+
+/// Quit Murmur as the app does; what History holds then, and how long it took.
+fn quit(r: Rig) -> (Arc<Mutex<History>>, Duration) {
+    let h = r.c.history.clone().unwrap();
+    let running = r.c.spawn(r.rx).unwrap();
+    let t = std::time::Instant::now();
+    running.stop();
+    (h, t.elapsed())
+}
+
+/// Every row, newest first, and whether its recording was kept.
+fn kept(h: &Mutex<History>) -> Vec<(history::Entry, bool)> {
+    let h = h.lock().unwrap();
+    let all = h
+        .list("", 10, crate::prefs::Retention::Keep, history::now_ms())
+        .unwrap();
+    all.into_iter()
+        .map(|e| {
+            let audio = h.has_audio(e.id).unwrap();
+            (e, audio)
+        })
+        .collect()
+}
+
+/// Wait until the recording's end was checked for a password field.
+fn wait_password_at_stop(r: &Rig) {
+    for _ in 0..400 {
+        let g = r.c.shared.sessions.lock().unwrap();
+        if g.values().all(|i| i.password_at_stop.is_some()) {
+            return;
+        }
+        drop(g);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("never read");
+}
+
+/// D248: Murmur is quit while it transcribes: one row that says why, with the
+/// recording, also when the result comes after all.
+#[test]
+fn quitting_while_transcribing_leaves_a_row_to_retry() {
+    let mut r = late_words(Prefs::default());
+    let late = transcribing(&mut r);
+    wait_password_at_stop(&r);
+    r.c.tx.send(Input::Exit).unwrap();
+    r.c.tx.send(late).unwrap();
+    let all = kept(&quit(r).0);
+    assert_eq!(all.len(), 1);
+    let (e, audio) = &all[0];
+    assert_eq!(e.details.error.as_deref(), Some(CLOSED));
+    assert_eq!((e.best_text(), e.duration_ms), ("", 1000));
+    assert_eq!(e.app, "slack.exe");
+    assert!(audio);
+}
+
+/// D248: quit while recording: a row, and the muted sound is back on. Which
+/// field had the focus nobody knows by then, so the recording isn't kept.
+#[test]
+fn quitting_while_recording_leaves_a_row_without_the_recording() {
+    let mut r = late_words(Prefs::default());
+    r.at(0, Input::Hotkey(HotkeyAction::HandsFreeToggle));
+    r.fake.feed_audio(&[1000; 16_000]);
+    let fake = r.fake.clone();
+    let all = kept(&quit(r).0);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].0.details.error.as_deref(), Some(CLOSED));
+    assert!(!all[0].1);
+    let log = fake.log();
+    assert!(log.contains(&"capture stop".to_string()));
+    assert!(log.contains(&"unduck".to_string()));
+}
+
+/// D248: D246's exceptions hold at an exit too.
+#[test]
+fn quitting_keeps_nothing_it_should_not() {
+    let off = Prefs {
+        retention: crate::prefs::Retention::Never,
+        ..Prefs::default()
+    };
+    let mut r = late_words(off.clone());
+    transcribing(&mut r);
+    let (h, _) = quit(r);
+    assert_eq!(h.lock().unwrap().count().unwrap(), 0, "History off");
+
+    // Nor is a paste waited for then.
+    let mut r = late_words(off);
+    let (_hang, gate) = mpsc::channel();
+    *r.fake.paste_gate.lock().unwrap() = Some(gate);
+    speak_and_release(&mut r);
+    r.pump(); // Committed
+    assert!(quit(r).1 < EXIT_PASTE_WAIT, "History off, pasting");
+
+    // A command, recording and transcribing.
+    for released in [false, true] {
+        let mut r = late_words(Prefs::default());
+        r.at(0, Input::Hotkey(HotkeyAction::CommandDown));
+        r.fake.feed_audio(&[1000; 16_000]);
+        if released {
+            r.at(1000, Input::Hotkey(HotkeyAction::CommandUp));
+        }
+        assert!(kept(&quit(r).0).is_empty(), "command, released {released}");
+    }
+
+    // An app's own dictation.
+    let mut r = late_words(Prefs::default());
+    transcribing(&mut r);
+    let mut g = r.c.shared.sessions.lock().unwrap();
+    g.values_mut().for_each(|i| i.api = true);
+    drop(g);
+    assert!(kept(&quit(r).0).is_empty(), "an app's dictation");
+
+    // Silence whose answer is there but not handled yet.
+    let mut quiet = CommitResult::with_status(CommitStatus::Empty);
+    quiet.empty_reason = Some("no_speech".into());
+    let mut r = scripted(quiet, Prefs::default());
+    speak_and_release(&mut r);
+    let _ = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(kept(&quit(r).0).is_empty(), "no speech");
+
+    // Silence the engine has not seen yet, recording and transcribing.
+    for released in [false, true] {
+        let mut r = late_words(Prefs::default());
+        r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+        r.fake.feed_audio(&[0; 16_000]);
+        if released {
+            r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
+            let _ = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            let mut g = r.c.shared.sessions.lock().unwrap();
+            g.values_mut().for_each(|i| i.result = None);
+        }
+        assert!(kept(&quit(r).0).is_empty(), "silence, released {released}");
+    }
+}
+
+/// D248: a password field's recording isn't kept, nor one whose field nobody
+/// knows. Quitting moves the focus to the tray, so the field counts as it was
+/// when the recording ended, with the dictation's window in front.
+#[test]
+fn quitting_keeps_no_recording_of_a_password_field() {
+    for (at_stop, tray_in_front, audio) in [
+        (Some(false), false, true),
+        (Some(true), false, false),
+        (None, false, false),
+        (Some(false), true, false),
+    ] {
+        for answered in [false, true] {
+            let mut r = late_words(Prefs::default());
+            *r.fake.focus.lock().unwrap() = window(1);
+            r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+            r.fake.feed_audio(&[1000; 16_000]);
+            r.c.wait_context(r.c.current_session().unwrap());
+            *r.fake.password.lock().unwrap() = at_stop;
+            if tray_in_front {
+                *r.fake.focus.lock().unwrap() = window(2);
+            }
+            r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
+            let done = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            if at_stop.is_some() && !tray_in_front {
+                wait_password_at_stop(&r);
+            }
+            // The tray: no password field, not the dictation's window.
+            *r.fake.focus.lock().unwrap() = window(2);
+            *r.fake.password.lock().unwrap() = Some(false);
+            if answered {
+                // The paste guard refuses it as Murmur is quit.
+                r.c.handle(done);
+            } else {
+                let mut g = r.c.shared.sessions.lock().unwrap();
+                g.values_mut().for_each(|i| i.result = None);
+            }
+            let all = kept(&quit(r).0);
+            assert_eq!(all.len(), 1);
+            assert_eq!(
+                all[0].1, audio,
+                "{at_stop:?} tray {tray_in_front} answered {answered}"
+            );
+        }
+    }
+}
+
+/// D248: the words are there, not handled yet, when Murmur is quit: they are
+/// the one row, whichever comes first.
+#[test]
+fn a_result_during_the_exit_is_one_row() {
+    for handled_first in [true, false] {
+        let result = CommitResult::text(CommitStatus::RawTranscript, "just in time", false);
+        let mut r = scripted(result, Prefs::default());
+        speak_and_release(&mut r);
+        let done = r.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        if handled_first {
+            // The paste runs as Murmur is quit.
+            r.c.handle(done);
+        }
+        let all = kept(&quit(r).0);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].0.best_text(), "just in time");
+        assert_eq!(all[0].0.details.error, None);
+        assert_eq!(all[0].0.pasted.is_some(), handled_first);
+    }
+}
+
+/// D248: a paste that hangs is waited for briefly; its words are one row.
+/// What Esc cancelled stays gone.
+#[test]
+fn an_exit_waits_briefly_for_a_paste_that_hangs() {
+    for esc in [false, true] {
+        let result = CommitResult::text(CommitStatus::RawTranscript, "said in time", false);
+        let mut r = scripted(result, Prefs::default());
+        let (_hang, gate) = mpsc::channel();
+        *r.fake.paste_gate.lock().unwrap() = Some(gate);
+        speak_and_release(&mut r);
+        r.pump(); // Committed
+        if esc {
+            r.at(1100, Input::Hotkey(HotkeyAction::Cancel));
+        }
+        let (h, took) = quit(r);
+        assert!(took < EXIT_WAIT, "{took:?}");
+        let all = kept(&h);
+        assert_eq!(all.len(), usize::from(!esc), "esc {esc}");
+        if !esc {
+            assert_eq!(all[0].0.best_text(), "said in time");
+        }
+    }
+}
+
+/// D248: why the exit waits for a paste after Esc too: one that did happen is
+/// a row, as without the exit.
+#[test]
+fn a_paste_that_ends_during_the_exit_is_a_row_also_after_esc() {
+    let mut r = late_words(Prefs::default());
+    let (end, gate) = mpsc::channel();
+    *r.fake.paste_gate.lock().unwrap() = Some(gate);
+    speak_and_release(&mut r);
+    r.pump(); // Committed
+              // The paste holds its gate's lock once it has begun.
+    while r.fake.paste_gate.try_lock().is_ok() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    r.at(1100, Input::Hotkey(HotkeyAction::Cancel));
+    end.send(()).unwrap();
+    let all = kept(&quit(r).0);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].0.pasted.as_deref(), Some("late words"));
+}
+
+/// D248: nothing in progress ends at once; a disk or a field that hangs holds
+/// the exit for `EXIT_WAIT` at most, and a second exit not again.
+#[test]
+fn the_wait_of_an_exit_is_bounded() {
+    let r = late_words(Prefs::default());
+    assert!(quit(r).1 < EXIT_PASTE_WAIT, "at rest");
+
+    // The field snapshot never answers: the row is there all the same.
+    let mut r = late_words(Prefs::default());
+    let (_hang, gate) = mpsc::channel();
+    *r.fake.snapshot_gate.lock().unwrap() = Some(gate);
+    transcribing(&mut r);
+    let (h, took) = quit(r);
+    assert!(took < EXIT_WAIT, "{took:?}");
+    assert_eq!(kept(&h).len(), 1);
+
+    // The disk hangs: whoever writes to History holds its lock.
+    let mut r = late_words(Prefs::default());
+    transcribing(&mut r);
+    let h = r.c.history.clone().unwrap();
+    let _disk = h.lock().unwrap();
+    let running = r.c.spawn(r.rx).unwrap();
+    let t = std::time::Instant::now();
+    running.stop();
+    let took = t.elapsed();
+    assert!(took >= EXIT_WAIT, "{took:?}");
+    assert!(took < EXIT_WAIT + Duration::from_secs(1), "{took:?}");
+    let t = std::time::Instant::now();
+    running.stop();
+    assert!(t.elapsed() < EXIT_PASTE_WAIT, "waited again");
+}
+
 /// D246: "Paste last" gives the last words, not a failure's nothing.
 #[test]
 fn paste_last_skips_a_failed_dictation() {

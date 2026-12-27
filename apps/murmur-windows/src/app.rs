@@ -144,6 +144,8 @@ struct AppState {
     router: OnceLock<Arc<RouterAdapter>>,
     /// Controller's "dictation running" flag (Test session must not race it).
     dictating: OnceLock<Arc<std::sync::atomic::AtomicBool>>,
+    /// The dictation controller, to end it when the app closes (D248).
+    controller: OnceLock<crate::controller::ControllerHandle>,
     /// Controller input (overlay ✕/✓ clicks).
     input: OnceLock<mpsc::Sender<Input>>,
     /// Box (CSS px) of the bubble's "Fix →" link while the overlay shows
@@ -186,6 +188,17 @@ struct AppState {
     /// Did the bar's page paint after a show (`overlay_action` ready /
     /// painted).
     paint: Arc<crate::overlay::PaintWatch>,
+}
+
+impl AppState {
+    /// D248: Murmur is closing: the dictation in progress goes to History.
+    /// Bounded; every way out that can calls it off the UI thread first, and
+    /// `RunEvent::Exit` for the rest.
+    fn keep_dictation(&self) {
+        if let Some(c) = self.controller.get() {
+            c.stop();
+        }
+    }
 }
 
 fn hwnd_of(w: &WebviewWindow) -> Option<HWND> {
@@ -695,6 +708,7 @@ pub fn run() {
             setup_server: Mutex::new(None),
             router: OnceLock::new(),
             dictating: OnceLock::new(),
+            controller: OnceLock::new(),
             input: OnceLock::new(),
             overlay_link: Arc::new(Mutex::new(None)),
             history: history.clone(),
@@ -963,9 +977,10 @@ pub fn run() {
                 let _ = app.state::<AppState>().meetings.set(m.clone());
                 setup_meeting_detection(&handle, m);
             }
-            std::thread::Builder::new()
-                .name("murmur-controller".into())
-                .spawn(move || controller.run(rx))?;
+            let _ = app
+                .state::<AppState>()
+                .controller
+                .set(controller.spawn(rx)?);
 
             #[cfg(feature = "local-api")]
             start_local_api(&handle);
@@ -990,19 +1005,23 @@ pub fn run() {
             } => api.prevent_exit(),
             RunEvent::Exit => {
                 let st = app.state::<AppState>();
-                if let Some(r) = st.router.get() {
-                    persist_usage(&st, r);
-                }
-                // Quit with the Scratchpad open: its last edits.
-                log_note_writes(st.notes.lock().unwrap().flush_all());
-                // Nothing listens once the app is gone (D201).
-                crate::local_api::remove_discovery(&crate::local_api::discovery_path(
-                    st.appdata.as_deref(),
-                ));
-                // A recording is kept and transcribed next start.
-                if let Some(m) = st.meetings.get() {
-                    m.shutdown();
-                }
+                // Beside the rest: Windows shutting down leaves seconds.
+                std::thread::scope(|s| {
+                    s.spawn(|| st.keep_dictation());
+                    if let Some(r) = st.router.get() {
+                        persist_usage(&st, r);
+                    }
+                    // Quit with the Scratchpad open: its last edits.
+                    log_note_writes(st.notes.lock().unwrap().flush_all());
+                    // Nothing listens once the app is gone (D201).
+                    crate::local_api::remove_discovery(&crate::local_api::discovery_path(
+                        st.appdata.as_deref(),
+                    ));
+                    // A recording is kept and transcribed next start.
+                    if let Some(m) = st.meetings.get() {
+                        m.shutdown();
+                    }
+                });
             }
             _ => {}
         });
@@ -1071,7 +1090,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<(MenuItem<tauri::Wry>, MenuItem
             }
             "scratchpad" => show_scratchpad(app),
             "notes" => show_notes_window(app, "view=notes".into()),
-            "quit" => app.exit(0),
+            "quit" => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    app.state::<AppState>().keep_dictation();
+                    app.exit(0);
+                });
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, ev| {

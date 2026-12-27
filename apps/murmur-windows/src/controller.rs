@@ -255,6 +255,14 @@ const START_WAIT: Duration = Duration::from_secs(30);
 /// the paste finished (normally long done by then).
 const CONTEXT_WAIT: Duration = Duration::from_secs(2);
 
+/// D248: the longest an exit waits for the dictation in progress to be kept,
+/// whatever hangs (disk, microphone, UI Automation).
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+/// Of it: for a paste or plugin already under way ...
+const EXIT_PASTE_WAIT: Duration = Duration::from_secs(1);
+/// ... and for a field snapshot.
+const EXIT_CONTEXT_WAIT: Duration = Duration::from_millis(300);
+
 /// Outcome of a session's background start, awaited by commit and
 /// set_context.
 #[derive(Default)]
@@ -298,6 +306,9 @@ struct SessionInfo {
     target: Option<crate::paste::FocusTarget>,
     /// The focused control was a password field at start (UIA snapshot).
     password_at_start: Option<bool>,
+    /// The same when the recording ended, `None` also when the dictation's
+    /// window was not in front then or nothing was read yet (D248).
+    password_at_stop: Option<bool>,
     /// Debug log only (all unset while it is off): `hold` / `tap` /
     /// `handsfree`, the stop time, speech/silence tracker fed by the mic
     /// and its last-speech → stop value, the live route last shown, the
@@ -413,6 +424,28 @@ pub struct Controller {
     /// D205: the app waiting on the API dictation `session` (0 until its
     /// session begins).
     api: Option<(SessionId, crate::local_api::dictate::Call)>,
+    /// D248: Murmur is closing.
+    exiting: bool,
+}
+
+/// The controller on its own thread, and the way to end it (D248).
+pub struct ControllerHandle {
+    tx: Sender<Input>,
+    /// Disconnected once the thread is gone.
+    gone: Mutex<Option<Receiver<()>>>,
+}
+
+impl ControllerHandle {
+    /// Murmur is closing: keep the dictation in progress, for at most
+    /// [`EXIT_WAIT`]. A second call has nothing left to wait for. Not on the
+    /// UI thread when that can be avoided: a UI Automation read may need it.
+    pub fn stop(&self) {
+        let mut gone = self.gone.lock().unwrap();
+        if let Some(gone) = gone.take() {
+            let _ = self.tx.send(Input::Exit);
+            let _ = gone.recv_timeout(EXIT_WAIT);
+        }
+    }
 }
 
 impl Controller {
@@ -449,6 +482,7 @@ impl Controller {
             creds: crate::credentials::MemoryStore::new(),
             speech_turn: Arc::default(),
             api: None,
+            exiting: false,
         }
     }
 
@@ -760,7 +794,7 @@ impl Controller {
             self.record_failed(session, &message);
         }
         if let Some(session) = timed_out {
-            self.record_timed_out(session);
+            self.record_unfinished(session, crate::fail_reason::TIMEOUT);
         }
         let looked = self.note_action();
         if self.debug_on() {
@@ -1010,14 +1044,20 @@ impl Controller {
             .get_mut(&session)
             .and_then(|i| i.context_done.take());
         if let Some(done) = snapshot {
-            let _ = done.wait(CONTEXT_WAIT);
+            let _ = done.wait(if self.exiting {
+                EXIT_CONTEXT_WAIT
+            } else {
+                CONTEXT_WAIT
+            });
         }
     }
 
-    /// D246: the processing timeout ended a dictation: its words when they
-    /// were there already (a slow translation or plugin), else a failed row.
-    fn record_timed_out(&self, session: SessionId) {
-        let words = {
+    /// D246, D248: the processing timeout or Murmur's exit (`why`) ended a
+    /// dictation: its words when they were there already (a slow translation
+    /// or plugin), else a failed row; none when nothing was said.
+    fn record_unfinished(&self, session: SessionId, why: &str) {
+        use crate::dictation::CommitOutcome;
+        let outcome = {
             let mut g = self.shared.sessions.lock().unwrap();
             let Some(i) = g.get_mut(&session) else { return };
             // The paste or plugin still running says how it went.
@@ -1025,21 +1065,38 @@ impl Controller {
             if i.pasting || i.api {
                 return;
             }
-            i.result
-                .as_ref()
-                .is_some_and(|r| matches!(to_outcome(r), crate::dictation::CommitOutcome::Text(_)))
+            i.result.as_ref().map(to_outcome)
         };
-        if words {
-            self.record(session, &Err(PASTE_CANCELLED.to_string()));
-        } else {
-            self.record_failed(session, crate::fail_reason::TIMEOUT);
+        match outcome {
+            Some(CommitOutcome::Text(_)) => self.record(session, &Err(PASTE_CANCELLED.to_string())),
+            Some(CommitOutcome::Empty | CommitOutcome::Notice(_)) => {}
+            Some(CommitOutcome::Failed(message)) => self.record_failed(session, &message),
+            None if self.exiting && self.said_nothing(session) => {}
+            None => self.record_failed(session, why),
         }
+    }
+
+    /// D248: the engine's own check finds no speech in the recording. Without
+    /// a recording nobody knows: `false`.
+    fn said_nothing(&self, session: SessionId) -> bool {
+        let g = self.shared.sessions.lock().unwrap();
+        let audio = g.get(&session).and_then(|i| i.rerun_audio.clone());
+        drop(g);
+        audio.is_some_and(|a| {
+            let pcm = a.lock().unwrap();
+            let pcm: Vec<f32> = pcm.iter().map(|&s| f32::from(s) / 32768.0).collect();
+            murmur_core::vad::detect(&pcm).is_none_or(|sp| sp.only_taps())
+        })
     }
 
     /// D246: may the words of a dictation that reached no paste guard belong
     /// to a password field? One focused at the start or now; a field nobody
-    /// could read counts as one. Bounded (UIA), a few hundred ms.
-    fn maybe_password(&self, at_start: Option<bool>) -> bool {
+    /// could read counts as one. Bounded (UIA), a few hundred ms. At an exit
+    /// the focus may be on the tray, so the end of the recording counts (D248).
+    fn maybe_password(&self, at_start: Option<bool>, at_stop: Option<bool>) -> bool {
+        if self.exiting {
+            return at_start != Some(false) || at_stop != Some(false);
+        }
         at_start != Some(false) || self.platform.focused_is_password() != Some(false)
     }
 
@@ -1060,7 +1117,7 @@ impl Controller {
         // Never a password field's recording.
         let audio = info
             .audio
-            .filter(|_| !self.maybe_password(info.password_at_start));
+            .filter(|_| !self.maybe_password(info.password_at_start, info.password_at_stop));
         let ctx = info.context.unwrap_or_default();
         let entry = history::Entry {
             ts: history::now_ms(),
@@ -1154,12 +1211,15 @@ impl Controller {
         }
         let mut row = None;
         if let Some(h) = &self.history {
-            // Retry: the recording, never a password field's (at the start,
-            // or one the paste guard refused; the timeout came before it).
+            // Retry: the recording, never a password field's (at the start or
+            // the end, or one the paste guard refused; a timeout comes before
+            // the guard, and at an exit the guard sees the tray).
             let why = paste.as_ref().err().map(String::as_str);
             let secret = info.password_at_start == Some(true)
+                || info.password_at_stop == Some(true)
                 || why == Some(crate::paste::GuardFailure::Guarded.message())
-                || (why == Some(PASTE_CANCELLED) && self.maybe_password(info.password_at_start));
+                || ((why == Some(PASTE_CANCELLED) || (self.exiting && why.is_some()))
+                    && self.maybe_password(info.password_at_start, info.password_at_stop));
             let ctx = info.context.clone().unwrap_or_default();
             let entry = history::Entry {
                 id: 0,
@@ -1416,10 +1476,85 @@ impl Controller {
         });
     }
 
-    /// Event loop: ticks every 100 ms when idle of input.
+    /// [`Controller::run`] on its own thread.
+    pub fn spawn(self, rx: Receiver<Input>) -> std::io::Result<ControllerHandle> {
+        let tx = self.tx.clone();
+        let (alive, gone) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("murmur-controller".into())
+            .spawn(move || {
+                let _alive = alive;
+                self.run(rx)
+            })?;
+        Ok(ControllerHandle {
+            tx,
+            gone: Mutex::new(Some(gone)),
+        })
+    }
+
+    /// D248: Murmur is closing. A dictation still recording or transcribing
+    /// is kept by D246's rules; a paste or plugin under way gets a moment to
+    /// say how it went. Nothing is handled after this, so a late result adds
+    /// no second row.
+    fn exit(&mut self, rx: &Receiver<Input>) {
+        self.exiting = true;
+        if let Some(session) = self.current_session() {
+            let now = (self.clock)();
+            let effects = self
+                .machine
+                .handle(Input::Hotkey(HotkeyAction::Cancel), now);
+            for e in effects {
+                // The engine isn't told: that could wait for it, and the
+                // process is about to end anyway.
+                if !matches!(e, Effect::CancelSession(_) | Effect::Overlay(_)) {
+                    self.execute(e);
+                }
+            }
+            self.record_unfinished(session, crate::fail_reason::CLOSED);
+        }
+        // History off: no row can come of it.
+        if self.history.is_none()
+            || self.prefs.read().unwrap().retention == crate::prefs::Retention::Never
+        {
+            return;
+        }
+        // Also for a command or after Esc: a paste that did happen is a row.
+        let until = std::time::Instant::now() + EXIT_PASTE_WAIT;
+        while !self.pasting().is_empty() {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(i @ (Input::PasteFinished { .. } | Input::ActionFinished { .. })) => {
+                    self.handle(i)
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        // No answer in time: the words stay, as after the timeout.
+        for session in self.pasting() {
+            if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&session) {
+                // Not what the user cancelled.
+                i.timed_out |= !i.cancelled.load(Ordering::SeqCst);
+            }
+            self.record(session, &Err(PASTE_CANCELLED.to_string()));
+        }
+    }
+
+    /// Sessions whose paste or plugin is still running.
+    fn pasting(&self) -> Vec<SessionId> {
+        let g = self.shared.sessions.lock().unwrap();
+        g.iter()
+            .filter(|(_, i)| i.pasting)
+            .map(|(s, _)| *s)
+            .collect()
+    }
+
+    /// Event loop: ticks every 100 ms when idle of input, until
+    /// [`Input::Exit`].
     pub fn run(mut self, rx: Receiver<Input>) {
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(Input::Exit) => return self.exit(&rx),
                 Ok(i) => self.handle(i),
                 Err(RecvTimeoutError::Timeout) => self.handle(Input::Tick),
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -1708,6 +1843,7 @@ impl Controller {
                 ) {
                     self.begin_selection_capture(session);
                 }
+                self.note_password_at_stop(session);
                 // D58: the keyboard at the stop decides the language.
                 let rerun = self.apply_stop_language(session, &prefs);
                 if rerun.is_some() {
@@ -1909,6 +2045,28 @@ impl Controller {
                 self.platform.pause_speech(paused);
             }
         }
+    }
+
+    /// D248: is a password field focused as the recording ends? Read on its
+    /// own thread, only for a recording that is kept, and only believed while
+    /// the dictation's window is in front (not the tray or another app).
+    fn note_password_at_stop(&self, session: SessionId) {
+        let g = self.shared.sessions.lock().unwrap();
+        let kept = |i: &&SessionInfo| i.audio.is_some() && i.command.is_none();
+        let Some(target) = g.get(&session).filter(kept).map(|i| i.target.clone()) else {
+            return;
+        };
+        drop(g);
+        let (platform, shared) = (self.platform.clone(), self.shared.clone());
+        std::thread::spawn(move || {
+            let in_front = || platform.focus_target() == target;
+            let before = in_front();
+            let password = platform.focused_is_password();
+            let password = password.filter(|_| before && in_front());
+            if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
+                i.password_at_stop = password;
+            }
+        });
     }
 
     /// The paste of `text` for `session`, to run on a worker thread (it

@@ -5,12 +5,15 @@
 
 /// A dictation that got no result in time.
 pub const TIMEOUT: &str = "It took too long.";
+/// D248: Murmur was quit, updated or shut down before the dictation was done.
+pub const CLOSED: &str = "Murmur was closed before the text was ready.";
 const OTHER: &str = "The speech engine stopped with an error.";
 const NOT_READY: &str = "On-device speech model is not ready.";
 const NO_ENGINE: &str = "Speech to text has no engine chosen. Pick one in Settings › Functions.";
 
 /// How this app's own error texts begin, and what the row says for them.
-const KNOWN: [(&str, &str); 14] = [
+const KNOWN: [(&str, &str); 15] = [
+    (CLOSED, CLOSED),
     ("dictation start timed out", TIMEOUT),
     (
         "Too many wrong keys",
