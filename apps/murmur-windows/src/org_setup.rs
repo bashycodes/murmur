@@ -297,6 +297,11 @@ fn apply_to(p: &mut Prefs, caps: BuildCaps, keys: Keys, s: &OrgSetup, now_ms: u6
         p.read_aloud_server_model = m.clone();
     }
 
+    // Only the model: consent, privacy and sort stay the person's.
+    if let Some(m) = &s.openrouter.cleanup_model {
+        p.developer.cloud.openrouter.cleanup.model = m.clone();
+    }
+
     let runs = |f, e| {
         functions::WINDOWS.contains(&f) && (e == Engine::Off || functions::offered(caps, f, e))
     };

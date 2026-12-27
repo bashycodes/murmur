@@ -39,7 +39,13 @@ const MAX_FOLDER_CHARS: usize = 1024;
 /// The AI server's time limit range (ms), the apps' "Give up after".
 pub const AI_TIMEOUT_RANGE_MS: (u64, u64) = (800, 30_000);
 /// The entries that are tables of entries.
-const TABLES: [&str; 3] = ["engines", "ai", "speech_model_source"];
+const TABLES: [&str; 5] = [
+    "engines",
+    "ai",
+    "openrouter",
+    "speech_model_source",
+    "android",
+];
 
 /// Everything a setup file can set. Every entry is optional; a missing one
 /// leaves the app's own setting alone.
@@ -65,8 +71,13 @@ pub struct OrgSetup {
     /// The AI server's models. Its address is `hello_ok.ai_server`.
     #[serde(skip_serializing_if = "AiSetup::is_empty")]
     pub ai: AiSetup,
+    #[serde(skip_serializing_if = "OpenRouterSetup::is_empty")]
+    pub openrouter: OpenRouterSetup,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speech_model_source: Option<SpeechModelSource>,
+    /// The phone app's own settings (D251); Windows doesn't use them.
+    #[serde(skip_serializing_if = "AndroidSetup::is_empty")]
+    pub android: AndroidSetup,
 }
 
 /// No values: even a valid model name may be a key pasted in the wrong place.
@@ -94,6 +105,49 @@ pub struct AiSetup {
 }
 
 impl AiSetup {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// OpenRouter's settings (D251). Never consent or privacy: those are the
+/// person's.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+pub struct OpenRouterSetup {
+    /// AI cleanup's model ([`valid_openrouter_model_id`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleanup_model: Option<String>,
+}
+
+impl OpenRouterSetup {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The Android app's look and behaviour (D251).
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
+pub struct AndroidSetup {
+    /// Percent, 75-150 in steps of 5.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bubble_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shrink_to_dot: Option<bool>,
+    /// `system`, `light` or `dark`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Keep the Hebrew and the default speech model loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_both_languages: Option<bool>,
+    /// 1-20.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_dictation_minutes: Option<u32>,
+    /// How many of the newest dictations keep their recording, 0-200.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_recordings: Option<u32>,
+}
+
+impl AndroidSetup {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -133,6 +187,21 @@ impl fmt::Display for Refused {
 /// characters.
 pub fn valid_ai_model_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 256 && !id.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// An OpenRouter model id, `author/model` with optional `:variant`s:
+/// `^[a-z0-9._~/-]+(:[a-z]+)*$`, at most 128 characters.
+pub fn valid_openrouter_model_id(id: &str) -> bool {
+    if id.is_empty() || id.len() > 128 {
+        return false;
+    }
+    let mut parts = id.split(':');
+    let head = parts.next().unwrap_or("");
+    !head.is_empty()
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._~/-".contains(&b))
+        && parts.all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 /// Unicode's invisible direction marks and zero-width characters: they can
@@ -284,6 +353,41 @@ impl OrgSetup {
                     format!("must be a number, {lo}-{hi}"),
                 )
             }
+            ("openrouter", "cleanup_model") => (
+                take(&mut self.openrouter.cleanup_model, v, |m: &String| {
+                    valid_openrouter_model_id(m)
+                }),
+                "must be a model id as openrouter.ai shows it (author/model)".into(),
+            ),
+            ("android", "bubble_size") => (
+                take(&mut self.android.bubble_size, v, |p| {
+                    (75..=150).contains(p) && p % 5 == 0
+                }),
+                "must be a number, 75-150 in steps of 5".into(),
+            ),
+            ("android", "shrink_to_dot" | "keep_both_languages") => {
+                let slot = match entry {
+                    "shrink_to_dot" => &mut self.android.shrink_to_dot,
+                    _ => &mut self.android.keep_both_languages,
+                };
+                (take(slot, v, |_| true), "must be true or false".into())
+            }
+            ("android", "theme") => (
+                take(&mut self.android.theme, v, |t: &String| {
+                    ["system", "light", "dark"].contains(&t.as_str())
+                }),
+                "must be system, light or dark".into(),
+            ),
+            ("android", "max_dictation_minutes") => (
+                take(&mut self.android.max_dictation_minutes, v, |m| {
+                    (1..=20).contains(m)
+                }),
+                "must be a number, 1-20".into(),
+            ),
+            ("android", "keep_recordings") => (
+                take(&mut self.android.keep_recordings, v, |n| *n <= 200),
+                "must be a number, 0-200".into(),
+            ),
             ("speech_model_source", "folder" | "library") => {
                 if self.speech_model_source.is_some() {
                     return Err(
@@ -333,7 +437,12 @@ mod tests {
                 "chat_model": "example/chat-8b", "speech_model": "example-stt",
                 "voice_model": "example-tts", "timeout_ms": 15000
             },
-            "speech_model_source": {"library": "parakeet-tdt-0.6b-v2-int8"}
+            "openrouter": {"cleanup_model": "example/chat-70b:nitro"},
+            "speech_model_source": {"library": "parakeet-tdt-0.6b-v2-int8"},
+            "android": {
+                "bubble_size": 110, "shrink_to_dot": false, "theme": "system",
+                "keep_both_languages": true, "max_dictation_minutes": 10, "keep_recordings": 50
+            }
         })
     }
 
@@ -356,6 +465,28 @@ mod tests {
         for f in [r"C:\Models\parakeet", r"\\files\models\parakeet"] {
             let one = json!({"speech_model_source": {"folder": f}});
             assert_eq!(strict(&one), one);
+        }
+        for (table, entry, ends) in [
+            ("android", "bubble_size", [json!(75), json!(150)]),
+            ("android", "max_dictation_minutes", [json!(1), json!(20)]),
+            ("android", "keep_recordings", [json!(0), json!(200)]),
+            ("android", "theme", [json!("light"), json!("dark")]),
+            ("android", "shrink_to_dot", [json!(true), json!(false)]),
+            (
+                "android",
+                "keep_both_languages",
+                [json!(true), json!(false)],
+            ),
+            (
+                "openrouter",
+                "cleanup_model",
+                [json!("a/b"), json!("x".repeat(128))],
+            ),
+        ] {
+            for v in ends {
+                let one = json!({ table: { entry: v } });
+                assert_eq!(strict(&one), one);
+            }
         }
         // Automatic is said, not left out.
         let auto = json!({"languages": []});
@@ -402,6 +533,29 @@ mod tests {
             ("ai", "timeout_ms", json!(SECRET)),
             ("ai", "timeout_ms", json!(799)),
             ("ai", "timeout_ms", json!(30001)),
+            ("", "openrouter", json!(SECRET)),
+            ("openrouter", "cleanup_model", json!(SECRET)),
+            ("openrouter", "cleanup_model", json!("x".repeat(129))),
+            ("openrouter", "cleanup_model", json!(5)),
+            ("openrouter", "consent_host", json!(SECRET)),
+            ("", "android", json!(SECRET)),
+            ("android", "bubble_size", json!(70)),
+            ("android", "bubble_size", json!(155)),
+            ("android", "bubble_size", json!(102)),
+            ("android", "bubble_size", json!(1.1)),
+            ("android", "bubble_size", json!(SECRET)),
+            ("android", "shrink_to_dot", json!(1)),
+            ("android", "shrink_to_dot", json!(SECRET)),
+            ("android", "theme", json!(SECRET)),
+            ("android", "theme", json!(true)),
+            ("android", "keep_both_languages", json!(SECRET)),
+            ("android", "max_dictation_minutes", json!(0)),
+            ("android", "max_dictation_minutes", json!(21)),
+            ("android", "max_dictation_minutes", json!(SECRET)),
+            ("android", "keep_recordings", json!(-1)),
+            ("android", "keep_recordings", json!(201)),
+            ("android", "keep_recordings", json!([SECRET])),
+            ("android", "vibrate", json!(SECRET)),
             ("speech_model_source", "url", json!(SECRET)),
             ("speech_model_source", "folder", json!(SECRET)),
             // `"C:\temp"` in double quotes is a tab.

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub use murmur_core::Usd;
 pub use murmur_protocol::org_setup::valid_ai_model_id as valid_custom_model_id;
+pub use murmur_protocol::org_setup::valid_openrouter_model_id as valid_model_id;
 
 use crate::net;
 
@@ -714,20 +715,6 @@ impl Default for CleanupConfig {
 
 fn consent_ok(host: &str, at_ms: u64) -> bool {
     at_ms > 0 && host.eq_ignore_ascii_case(OPENROUTER_HOST)
-}
-
-/// `^[a-z0-9._~/-]+(:[a-z]+)*$`, at most 128 chars (spec §2.2).
-pub fn valid_model_id(id: &str) -> bool {
-    if id.is_empty() || id.len() > 128 {
-        return false;
-    }
-    let mut parts = id.split(':');
-    let head = parts.next().unwrap_or("");
-    !head.is_empty()
-        && head
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._~/-".contains(&b))
-        && parts.all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 impl SttConfig {

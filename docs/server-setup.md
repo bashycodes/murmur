@@ -161,6 +161,10 @@ speech_model = "example-stt"
 voice_model = "example-tts"
 timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 
+# For functions on openrouter. Not a yes: the app still asks each person.
+[openrouter]
+cleanup_model = "meta-llama/llama-3.3-70b-instruct"   # AI cleanup's model, an id from openrouter.ai
+
 # The device's own speech model: this server's library or a folder on the PC,
 # not both. With "he" in languages, a Hebrew model comes from the same place by
 # itself (below): for ["en", "he"] the library needs an English model, a Hebrew
@@ -168,6 +172,15 @@ timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 [speech_model_source]
 library = "parakeet-tdt-0.6b-v2-int8"   # an id from `murmur-server library list`
 # folder = 'C:\Models\parakeet'          # single quotes; a \\server\share works too
+
+# The Android app's own settings; Windows skips them.
+[android]
+bubble_size = 100               # percent, 75-150 in steps of 5
+shrink_to_dot = true            # the idle bubble is a dot, not a smaller bubble
+theme = "dark"                  # system (follows the phone), light or dark
+keep_both_languages = false     # Hebrew and the other speech model stay loaded: faster, more memory
+max_dictation_minutes = 5       # 1-20: the longest dictation
+keep_recordings = 20            # 0-200: the newest dictations that keep their recording, for Retry
 ```
 
 Entries outside a `[table]` go first, as above. Save the file as
@@ -191,6 +204,9 @@ editor replaces it.
   (where the text isn't TOML at all, only the line), never its value. Apps
   keep getting the last good version. After a restart there is none until
   the file is fixed; dictation is not affected.
+* A server older than this version doesn't know `[openrouter]` and `[android]`
+  (D251) and refuses a file that has one: update the server first. Older apps
+  skip the two tables and apply the rest.
 * A file that sets nothing, empty or only comments, counts as broken too. To
   stop handing out a setup, delete the file.
 * A `library` id that isn't a speech model of this server is only a warning
@@ -263,6 +279,8 @@ Engines → Murmur server → *Organization*.
   * `meetings`, `summaries`, `summary_prompt` and `ai.speech_model` do
     nothing.
   * There is one language setting: several `languages` are Automatic.
+  * A lower `keep_recordings` deletes the recordings over that number, as in
+    Settings; the dictations' text stays.
   * `cleanup_level = "none"` turns AI cleanup off, and `timeout_ms` is its
     *Give up after*.
   * A `folder` is on a PC, so a phone without a speech model takes one of

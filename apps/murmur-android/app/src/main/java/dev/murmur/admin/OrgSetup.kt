@@ -14,6 +14,7 @@ import dev.murmur.data.HebrewModels
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OrgSettings
 import dev.murmur.data.Settings
+import dev.murmur.data.SettingsPages
 import dev.murmur.server.LibraryJson
 import dev.murmur.server.LibraryModel
 import dev.murmur.server.ListResult
@@ -25,6 +26,7 @@ import dev.murmur.server.ServerInstaller
 import dev.murmur.server.ServerModelPages
 import dev.murmur.server.ServerSlots
 import dev.murmur.server.Slot
+import dev.murmur.ui.ThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -312,8 +314,12 @@ class OrgSetup internal constructor(private val app: MurmurApp) {
     }
 
     private fun save(d: DevSettings, s: Settings) {
+        val old = app.settings.load()
         app.dev.save(d)
         app.settings.save(s)
+        // As in Settings: open screens are made again in the new theme, and recordings over the number go.
+        if (s.theme != old.theme) ThemeMode.apply(app, s.theme)
+        if (SettingsPages.effects(old, s).pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(s.retryAudioKeep) } }
         app.engine.reload()
     }
 
