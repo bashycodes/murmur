@@ -329,6 +329,8 @@ impl Router {
                     };
                     let mut a = Active::live(cfg, backend, kind, route);
                     a.ident = ident;
+                    // `try_server` drew the last number, under this lock.
+                    a.contact = st.contacts;
                     a.remote_cfg = rcfg;
                     a.server_cleans = server_cleans;
                     return (a, Ok(queued));
@@ -423,7 +425,10 @@ impl Router {
         // Auth/proto failures are not retried until the config changes,
         // even without a fallback.
         if st.circuit.sticky {
-            let kind = st.circuit.reason.unwrap_or(Failure::AuthFailed);
+            let kind = st
+                .circuit
+                .why(Instant::now())
+                .unwrap_or(Failure::AuthFailed);
             return Try::Skip(BackendError::new(
                 kind,
                 "not retried until the server settings change",
@@ -458,7 +463,10 @@ impl Router {
         route.provider = Some(view.provider_id().into());
         route.model = Some(view.model());
         if st.cloud_circuit.sticky {
-            let kind = st.cloud_circuit.reason.unwrap_or(Failure::AuthFailed);
+            let kind = st
+                .cloud_circuit
+                .why(Instant::now())
+                .unwrap_or(Failure::AuthFailed);
             return Try::Skip(BackendError::new(
                 kind,
                 "not retried until the cloud key or provider changes",

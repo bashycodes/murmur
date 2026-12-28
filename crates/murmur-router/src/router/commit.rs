@@ -27,7 +27,7 @@ impl Router {
             } else {
                 if let Some(e) = a.relevant_failure(engine.session_failure()) {
                     let e = normalize_mid_session(e);
-                    self.note_failure(&a.ident, None, &e, engine.server_hello());
+                    self.note_failure(&a.ident, Some(a.contact), &e, engine.server_hello());
                     self.begin_switch(a, e);
                     continue;
                 }

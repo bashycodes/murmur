@@ -141,6 +141,8 @@ pub(crate) struct Circuit {
     /// Auth/proto (server) or auth/quota (cloud) failures: open until the
     /// config (or key) changes.
     pub(crate) sticky: bool,
+    /// Why it is sticky: a later failure of another kind doesn't hide it.
+    refused: Option<Failure>,
     /// Cloud rules: quota is sticky, provider errors back off, 429 opens
     /// for 5 s.
     cloud: bool,
@@ -153,6 +155,7 @@ impl Circuit {
             backoff: BACKOFF_MIN,
             reason: None,
             sticky: false,
+            refused: None,
             cloud,
         }
     }
@@ -187,16 +190,10 @@ impl Circuit {
                 }
                 None => self.back_off(kind, now),
             },
-            Failure::AuthFailed | Failure::ProtoMismatch => {
-                self.sticky = true;
-                self.reason = Some(kind);
-            }
+            Failure::AuthFailed | Failure::ProtoMismatch => self.refuse(kind),
             // D28: no zero-retention provider for this model: retrying
             // cannot help until the model or privacy settings change.
-            Failure::QuotaExceeded | Failure::NoPrivateRoute if self.cloud => {
-                self.sticky = true;
-                self.reason = Some(kind);
-            }
+            Failure::QuotaExceeded | Failure::NoPrivateRoute if self.cloud => self.refuse(kind),
             Failure::ConnectFailed
             | Failure::CertUntrusted
             | Failure::Timeout
@@ -210,6 +207,21 @@ impl Circuit {
             _ => return false,
         }
         true
+    }
+
+    fn refuse(&mut self, kind: Failure) {
+        self.sticky = true;
+        self.refused = Some(kind);
+        self.reason = Some(kind);
+    }
+
+    /// Why it is open: a running lockout, else what needs the user (a refused
+    /// key), else the last failure.
+    pub(crate) fn why(&self, now: Instant) -> Option<Failure> {
+        if self.throttled_left(now).is_some() {
+            return self.reason;
+        }
+        self.refused.or(self.reason)
     }
 
     fn back_off(&mut self, kind: Failure, now: Instant) {
@@ -238,7 +250,7 @@ impl Circuit {
         CircuitStatus {
             open,
             reason: open
-                .then(|| self.reason.map(|r| r.as_str().to_string()))
+                .then(|| self.why(now).map(|r| r.as_str().to_string()))
                 .flatten(),
             retry_in_ms: match (open, self.sticky, self.open_until) {
                 (true, false, Some(t)) => Some(t.saturating_duration_since(now).as_millis() as u64),
@@ -440,6 +452,8 @@ struct Active {
     kind: EngineKind,
     /// What `engine` talks to (S5 re-checks).
     ident: Ident,
+    /// When its server session started ([`State::next_contact`], D254).
+    contact: u64,
     /// Backends to switch to, in order, if the current one fails.
     fallbacks: VecDeque<Hop>,
     /// Session PCM (only while a fallback exists), capped at `max_samples`.
@@ -889,15 +903,15 @@ impl Router {
                 true
             }
             Err(e) => {
-                let now = Instant::now();
-                self.server_failed(&mut st, &server, n, &e, hello);
                 // D36: the server cleanup hop skips it too, instead of
                 // spending the next dictation's LLM budget connecting.
-                self.server_clean
-                    .st
-                    .lk()
-                    .circuit
-                    .record(e.kind, e.retry_after_s, now);
+                if self.server_failed(&mut st, &server, n, &e, hello) {
+                    self.server_clean.st.lk().circuit.record(
+                        e.kind,
+                        e.retry_after_s,
+                        Instant::now(),
+                    );
+                }
                 false
             }
         }
@@ -1075,7 +1089,7 @@ impl Router {
         });
         if let Some(e) = failure {
             let e = normalize_mid_session(e);
-            self.note_failure(&a.ident, None, &e, engine.server_hello());
+            self.note_failure(&a.ident, Some(a.contact), &e, engine.server_hello());
             self.begin_switch(a, e);
         }
         true
@@ -1275,6 +1289,7 @@ impl Active {
             engine: Some(engine),
             kind,
             ident: Ident::local(),
+            contact: 0,
             fallbacks: VecDeque::new(),
             buffer: None,
             samples: 0,
@@ -1296,6 +1311,7 @@ impl Active {
             engine: None,
             kind: EngineKind::Local,
             ident: Ident::local(),
+            contact: 0,
             fallbacks: VecDeque::new(),
             buffer: None,
             samples: 0,

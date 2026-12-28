@@ -129,9 +129,10 @@ impl Gate {
             return Err(Failure::CloudCleanupNotConfigured);
         }
         let inner = st.inner.clone().ok_or(Failure::CloudCleanupNotConfigured)?;
-        if st.circuit.is_open(Instant::now()) {
+        let now = Instant::now();
+        if st.circuit.is_open(now) {
             return Err(if st.circuit.sticky {
-                st.circuit.reason.unwrap_or(Failure::CircuitOpen)
+                st.circuit.why(now).unwrap_or(Failure::CircuitOpen)
             } else {
                 Failure::CircuitOpen
             });

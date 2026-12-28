@@ -13,10 +13,10 @@ impl State {
 impl Router {
     /// D254: every contact with a server ends up here. `n` = when it started
     /// ([`State::next_contact`]): an answer to an older question changes
-    /// nothing, nor does one from a server (or key) no longer saved.
-    fn contact(&self, st: &mut State, server: &ServerConfig, n: u64, mut h: HealthReport) {
+    /// nothing, nor does one from a server (or key) no longer saved (false).
+    fn contact(&self, st: &mut State, server: &ServerConfig, n: u64, mut h: HealthReport) -> bool {
         if !st.cfg.server.same_server(server) || n < st.contact.seq {
-            return;
+            return false;
         }
         h.server.get_or_insert_with(|| server.addr());
         if h.ok {
@@ -36,6 +36,7 @@ impl Router {
         }
         st.contact.newest = Some(h);
         st.contact.seq = n;
+        true
     }
 
     /// The server answered a dictation or pre-warm; `hello`: what it said
@@ -65,6 +66,7 @@ impl Router {
 
     /// A dictation or pre-warm failed. A busy server is up; a cancelled
     /// dictation or one the server refused for itself says nothing about it.
+    /// True: it is the newest thing known, and a failure of the server.
     pub(super) fn server_failed(
         &self,
         st: &mut State,
@@ -72,10 +74,13 @@ impl Router {
         n: u64,
         e: &BackendError,
         hello: Option<murmur_protocol::HelloOk>,
-    ) {
+    ) -> bool {
         match e.kind {
-            Failure::Busy => self.server_answered(st, server, n, hello),
-            Failure::Error => {}
+            Failure::Busy => {
+                self.server_answered(st, server, n, hello);
+                false
+            }
+            Failure::Error => false,
             _ => self.contact(st, server, n, HealthReport::failed(EngineKind::Remote, e)),
         }
     }
@@ -265,7 +270,7 @@ impl Router {
                             Some(BackendError::throttled(Some(left)))
                         } else if st.circuit.sticky {
                             Some(BackendError::new(
-                                st.circuit.reason.unwrap_or(Failure::CircuitOpen),
+                                st.circuit.why(now).unwrap_or(Failure::CircuitOpen),
                                 "paused after recent failures",
                             ))
                         } else {

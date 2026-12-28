@@ -1062,6 +1062,83 @@ fn a_good_test_reopens_a_refused_server_cleanup() {
     assert!(!cleanup().open, "{:?}", cleanup());
 }
 
+/// D254: a pre-warm that failed after a newer answer says nothing, for the
+/// server's cleanup too.
+#[test]
+fn an_old_failed_prewarm_does_not_stop_the_server_cleanup() {
+    let mut c = cfg(true, false);
+    c.cleanup_order = vec![CleanupRoute::Server];
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
+    *k.remote.warm_fail.lock().unwrap() = Some(Failure::ConnectFailed);
+    k.remote.block_warm.store(true, Ordering::SeqCst);
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| k.router.prewarm());
+        while k.remote.warms.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        assert!(k.router.probe_server().ok);
+        k.remote.block_warm.store(false, Ordering::SeqCst);
+        assert!(!slow.join().unwrap());
+    });
+    let cleanup = || k.router.cleanup_status().server_circuit.unwrap();
+    assert!(!cleanup().open, "{:?}", cleanup());
+    // The newest one does.
+    assert!(!k.router.prewarm());
+    assert!(cleanup().open);
+}
+
+/// A refused key stays the reason, whatever a Test fails with afterwards.
+#[test]
+fn a_failed_test_keeps_a_refused_key_as_the_reason() {
+    let k = rig(true, false);
+    let start = |m| {
+        *k.remote.start.lock().unwrap() = m;
+        k.router
+            .start_session(SessionConfig::default())
+            .unwrap_err()
+    };
+    start(StartMode::Fail(Failure::AuthFailed));
+    *k.remote.probe_fail.lock().unwrap() = Some(Failure::ConnectFailed);
+    k.router.probe_server();
+    let st = k.router.route_status();
+    assert_eq!(st.circuit.reason.as_deref(), Some("auth_failed"));
+    assert!(st.circuit.until_config_change);
+    assert_eq!(
+        st.health.unwrap().error.as_deref(),
+        Some("connect_failed"),
+        "the newest contact is still the Test"
+    );
+    start(StartMode::Ok);
+    let last = k.router.failed_route().unwrap();
+    assert_eq!(last.fallback.as_deref(), Some("auth_failed"));
+}
+
+/// D254: a dictation that breaks off counts from when it started: a Test
+/// begun after that knows better.
+#[test]
+fn a_broken_off_dictation_counts_from_its_start() {
+    for at_commit in [false, true] {
+        let k = rig(true, false);
+        k.router.start_session(SessionConfig::default()).unwrap();
+        assert!(k.router.push_audio(&[100i16; N / 10]));
+        assert!(k.router.probe_server().ok);
+        *k.remote.die_after.lock().unwrap() = Some(1);
+        let r = if at_commit {
+            k.router.commit()
+        } else {
+            dictate(&k.router)
+        };
+        assert_eq!(r.status, CommitStatus::Error);
+        let st = k.router.route_status();
+        assert!(st.health.as_ref().unwrap().ok, "{at_commit}: {st:?}");
+        assert!(!st.circuit.open, "{at_commit}: {st:?}");
+    }
+}
+
 /// A Test with other timeouts still asks the saved server; one with another
 /// key doesn't.
 #[test]
