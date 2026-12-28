@@ -91,11 +91,12 @@
     });
     or.notice = null;
     fns.cleanup = "own_ai";
-    // &stt=own: speech on it too.
+    // &stt=own: speech on it too, as functions::set leaves it.
     if (new URLSearchParams(location.search).get("stt") === "own") {
       or.stt.custom_model = "whisper-1";
       or.stt.allow = true;
       fns.speech = "own_ai";
+      dev.route_order = ["cloud", "server", "client"];
     }
   }
   // ?cloud=both (D200): both cloud engines set up; AI cleanup on OpenRouter,
@@ -156,7 +157,9 @@
     return { ...c, host: hostOf(c.base_url), consent: consentOk(c), plain_http: c.base_url.startsWith("http:"), key: customKeyState() };
   };
   const orView = () => ({
-    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: fns.speech !== "own_ai" || !!or.stt.custom_model, provider: fns.speech === "own_ai" ? "custom" : "openrouter" },
+    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: fns.speech !== "own_ai" || !!or.stt.custom_model, provider: fns.speech === "own_ai" ? "custom" : "openrouter",
+      // stt_consent_ok: the AI server's own yes, implied by its address (imply_own_server_consent).
+      consent: fns.speech === "own_ai" ? consentOk(or.cleanup.custom) : or.stt.consent },
     cleanup: { ...or.cleanup, provider: fns.cleanup === "own_ai" ? "custom" : "openrouter", status: cleanupStatus(), custom: customView() }, budget: or.budget, usage: usage(), catalog: { ...catStatus },
     notice: or.notice,
     warnings: [!orKey && (or.stt.allow || or.cleanup.allow) ? "OpenRouter is on but no key is saved." : "", or.privacy.zdr ? "" : "Zero retention is off: providers may keep your audio/text."].filter(Boolean),
@@ -291,6 +294,8 @@
   if (onboard) {
     prefs.onboarded = false;
     prefs.llm_enabled = false;
+    // functions::migrate: no server set up, so speech is on this PC.
+    if (fns.speech === "server") fns.speech = "device";
     dev = { ...dev, host: "", token: "", allow_server: true };
     or.notice = null;
     modelStatus = { state: "missing", path: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\ggml-base.bin" };
@@ -1036,7 +1041,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (!typed && customKey && !consentOk(or.cleanup.custom, host))
         return { error: "consent_needed", message: "your saved key only goes to a server you agreed to send text to" };
       if (!host) return { error: "bad_config", message: "not a valid address" };
-      return { models: ["llama-3.1-8b-instruct"] };
+      return { models: ["llama-3.1-8b-instruct"], speech_models: ["whisper-1"] };
     },
     dev_or_ack_notice: () => { or.notice = null; return orView(); },
     dev_or_key_info: () => orKey
@@ -1044,13 +1049,16 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       : { error: "cloud_not_configured" },
     dev_or_set_privacy: ({ zdr, dataCollection }) => { or.privacy = { zdr, data_collection: dataCollection }; return orView(); },
     dev_or_set_stt: ({ form }) => {
-      if (form.allow && !or.stt.consent && !form.consent) throw "consent required before turning on cloud speech";
-      if (form.consent) { or.stt.consent = true; or.stt.consent_at_ms = Date.now(); }
+      // openrouter::apply_stt: the yes here is OpenRouter's only.
+      const own = fns.speech === "own_ai";
+      if (form.allow && !orView().stt.consent && (own || !form.consent)) throw "consent required before turning on cloud speech";
+      if (form.consent && !own) { or.stt.consent = true; or.stt.consent_at_ms = Date.now(); }
       or.stt = { ...or.stt, allow: form.allow, language: form.language, send_dictionary: form.send_dictionary, stt_path: form.stt_path };
       return orView();
     },
     dev_or_set_cleanup: ({ form }) => {
-      if (form.allow && !or.cleanup.consent && !form.consent) throw "consent required before turning on cloud cleanup";
+      // cleanup_cloud: the AI server's own yes counts while AI cleanup is on it.
+      if (form.allow && !or.cleanup.consent && !form.consent && !(fns.cleanup === "own_ai" && consentOk(or.cleanup.custom))) throw "consent required before turning on cloud cleanup";
       if (form.consent) { or.cleanup.consent = true; or.cleanup.consent_at_ms = Date.now(); }
       const { consent, order, ...rest } = form;
       // order: null/absent = keep (CleanupForm.order: Option); else completed, flags kept.
@@ -1455,6 +1463,12 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     },
   });
   window.__mockCalls = [];
+  // The saved settings as a whole, to start check_setup_keep.py's rows from.
+  window.__mockState = () => structuredClone({ prefs, dev, or, fns, orKey, customKey });
+  window.__mockRestore = (s) => {
+    ({ prefs, dev, or, orKey, customKey } = structuredClone(s));
+    Object.assign(fns, s.fns);
+  };
   window.__TAURI__ = {
     core: {
       invoke: async (cmd, args) => {

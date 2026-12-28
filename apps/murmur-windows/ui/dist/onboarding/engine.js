@@ -2,10 +2,16 @@
 import { devStore } from "../lib/dev-store.js";
 import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
-import { providerOf, setupCloudCopy } from "../lib/provider-names.js";
+import { setupCloudCopy } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
+import { savedSpeech, speechEngine } from "./rerun.js";
 import { chooseFunction, errText, has, refreshDev, saveKey, showCounter, srcView, st, status } from "./state.js";
 const ENGINE_ROUTE = { pc: "client", server: "server", cloud: "cloud" };
+/** The cloud card is the AI server (D96): speech is on it, or on neither cloud engine and it was when setup opened (D252). */
+export function cloudIsOwn() {
+    const e = speechEngine();
+    return e === "own_ai" || (e !== "openrouter" && st.cloudOwn);
+}
 export function pickEngine(e) {
     if (!has(e))
         return;
@@ -23,7 +29,7 @@ export function renderEngine() {
         b.querySelector("[data-ob-rec]").hidden = id !== st.recEngine;
     }
     // D96: the cloud card names the AI server when speech runs there.
-    const copy = setupCloudCopy(providerOf(views.or));
+    const copy = setupCloudCopy(cloudIsOwn() ? "custom" : "openrouter");
     const card = document.querySelector('#onboarding [data-ob-engine="cloud"]');
     if (card) {
         card.querySelector(".lw-ob-card-title").textContent = copy.sttTitle;
@@ -31,7 +37,7 @@ export function renderEngine() {
         card.querySelector(".lw-ob-facts").replaceChildren(...copy.sttFacts.map((f) => el("span", undefined, f)));
     }
     placeServerForm();
-    $("ob_cloud_detail").hidden = st.engine !== "cloud";
+    $("ob_cloud_detail").hidden = st.engine !== "cloud" || cloudIsOwn();
     $("ob_engine_hint").textContent = "";
     showCounter();
 }
@@ -117,6 +123,11 @@ export async function applyEngine() {
     }
     if (st.engine === "server")
         return (await saveServer({ allow_server: true, route_order: order })) && speechOn("server");
+    // The AI server is set up in Settings → Engines and needs no yes (D121); a refusal shows by Continue.
+    if (cloudIsOwn()) {
+        await chooseFunction("speech", "own_ai");
+        return true;
+    }
     // OpenRouter speech: key + this use's consent (D18/D28), then cloud first.
     if (!(await saveKey("ob_stt_key", "ob_cloud_status")))
         return false;
@@ -154,15 +165,14 @@ async function speechOn(engine) {
         return false;
     }
 }
-/** Step 2 on a re-run with the saved engine still picked and nothing new typed: Continue saves nothing. */
+/** Step 2 on a re-run with the engine speech is on now picked and nothing new typed: Continue saves nothing. */
 function engineKept() {
-    const b = st.rerunSnapshot;
-    if (!b || st.engine !== b.cfg.engine)
+    if (!st.rerunSnapshot || st.engine !== savedSpeech())
         return false;
     if (st.engine === "server") {
         return $("ob_host").value.trim() === (views.dev?.form.host.trim() ?? "") && !$("ob_token").value.trim();
     }
     if (st.engine === "cloud")
-        return !$("ob_stt_key").value.trim() && $("ob_stt_consent").checked;
+        return cloudIsOwn() || (!$("ob_stt_key").value.trim() && $("ob_stt_consent").checked);
     return true;
 }

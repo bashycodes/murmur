@@ -8,7 +8,7 @@ import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { setupSteps, type SetupStep, type SpeechRow } from "../lib/setup-model.js";
 import type { SetupConfig } from "../lib/setup-diff.js";
 import type { TryLineSource } from "../lib/setup-try.js";
-import type { CleanupEngine, DevForm, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
+import type { CleanupEngine, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
 import { initialCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -55,8 +55,12 @@ export const st = {
   modelPicked: false,
   /** Step 3's "More languages" is open. */
   moreOpen: false,
+  /** The cloud card was the AI server when setup opened (engine.ts `cloudIsOwn`). */
+  cloudOwn: false,
   /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
   rerunSnapshot: null as Before | null,
+  /** What Keep couldn't put back, shown until the step changes. */
+  keepFailed: "",
   /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
   tokenSaves: 0,
   /** D121: the AI server the Murmur server named in this run's Test / Connect. */
@@ -80,7 +84,6 @@ export interface Before {
   cfg: SetupConfig;
   /** D177: Speech to text's and AI cleanup's chosen engines (`null` = off). */
   functions: Partial<Record<"speech" | "cleanup", FnEngine | null>>;
-  dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
   stt: OrView["stt"] | null;
   cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[] } | null;
   prefs: Partial<Prefs>;
@@ -143,10 +146,10 @@ export function steps(): Step[] {
 export async function chooseFunction(fn: string, engine: FnEngine | null, consented = false): Promise<void> {
   const set = (answered: string): Promise<FunctionTile[]> => invoke("dev_function_set", { function: fn, engine, answered });
   try {
-    await set("");
+    views.setFns(await set(""));
   } catch (e) {
     const msg = String(e);
-    if (consented && msg.startsWith("Accept sending")) await set(msg);
+    if (consented && msg.startsWith("Accept sending")) views.setFns(await set(msg));
     else throw e;
   }
   await refreshDev();
@@ -155,6 +158,7 @@ export async function chooseFunction(fn: string, engine: FnEngine | null, consen
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
 export async function chosenFunctions(): Promise<Before["functions"]> {
   const tiles = await invoke<FunctionTile[]>("dev_functions_get").catch(() => [] as FunctionTile[]);
+  if (tiles.length) views.setFns(tiles);
   return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
 }
 
