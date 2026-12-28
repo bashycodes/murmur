@@ -188,6 +188,14 @@
     models: { speech: { id: "parakeet-unified-en-0.6b-int8", title: "Parakeet unified 0.6B (English)" }, languages: { he: { id: "zipformer-he", title: "Zipformer Hebrew" } } },
     checked_at_ms: Date.now(),
   };
+  // The router's newest contact with the saved server (D254): a Test of it, or window.__contact(h), as a dictation would.
+  let contact = health;
+  let contacts = 0;
+  const met = (h) => (contact = h && { ...h, checked_at_ms: Date.now() + ++contacts });
+  window.__contact = (h) => {
+    met(h?.ok ? { ...health, ...h } : h);
+    window.__emit("dev:route", route());
+  };
   const route = () => ({
     last: { engine: "local", fallback: "connect_failed", server: "100.64.0.10:7313", rtt_ms: null, queue_ms: null,
             server_core: null, asr_ms: 812, total_ms: 1630, status: "FORMATTED", empty_reason: null, error: null, at_ms: Date.now() - 5000,
@@ -195,7 +203,7 @@
             llm_model: "meta-llama/llama-3.3-70b-instruct", llm_cost_usd: 0.0007,
             llm_row: "AI cleaned · OpenRouter · meta-llama/llama-3.3-70b-instruct · $0.0007", row: null, notice: null },
     circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
-    health,
+    health: contact,
     cloud_circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
   });
   const devView = () => ({
@@ -987,10 +995,13 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
     dev_test_connection: ({ form }) => {
       const fail = new URLSearchParams(location.search).get("srvfail");
-      if (!fail) return health;
+      const saved = form.host === dev.host && form.port === dev.port && !form.token;
+      const answer = (h) => (saved ? met(h) : h);
+      if (window.__testAnswer) return answer(window.__testAnswer);
+      if (!fail) return answer(health);
       const dns = fail === "dns";
-      return { ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
-        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" };
+      return answer({ ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
+        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" });
     },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
     dev_route_status: route,

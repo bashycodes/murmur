@@ -24,6 +24,10 @@ export function readinessLine(r, downloading = false) {
 export function readinessErrorLine(e) {
     return { text: `Couldn't check whether dictation is ready: ${String(e)}`, bad: true };
 }
+/** A dictation made since setup opened arrived; not one that failed (its row says why), nor a change to an older one. */
+export const arrived = (row, openedAt) => !!row && row.ts >= openedAt && !row.error;
+/** Why a finished dictation gave no text. */
+export const notHeard = (l) => `That didn't work: ${bare(l.notice ?? l.empty_reason ?? l.error ?? l.status)}. Try again.`;
 /** While and after the user holds the shortcut. `null` = keep the current line
  *  (resting, or a finished dictation, which `dev:route` / history report). */
 export function pillLine(s) {

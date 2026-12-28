@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   cloudTimeout,
-  currentAnswer,
   llmModelChip,
   pcModelChip,
   pcModelEntry,
   serverInUse,
   serverKey,
   serverSpeechModel,
+  serverState,
   skippedWarning,
   timeoutNote,
 } from "../dist/lib/model-pages.js";
@@ -136,31 +136,42 @@ test("the sidebar's name: the default model alone, by the same rules", () => {
   assert.equal(serverSpeechModel(null), "");
 });
 
-const answer = (asr_model, checked_at_ms) => ({ ok: true, asr_model, checked_at_ms });
-const base = { fields: "A", saved: "A", health: null, tested: null };
+const saved = { host: "a", port: 1, tls_pin_sha256: "", token: "", token_saved: true, connect_timeout_ms: 5 };
+const good = (id) => ({ ok: true, llm: true, models: { speech: { id }, cleanup: { id: `${id}-ai` } } });
+const down = { ok: false, error: "connect_failed" };
+/** Badge, sidebar name, result box, models in use. */
+const shown = (o) => {
+  const s = serverState({ saved, ...o });
+  return [s.badge[0], s.name, s.answer?.ok ?? null, s.inUse.speech, s.inUse.cleanup];
+};
 
-test("current answer: the newest of the router's and the Test's; no health keeps the Test's", () => {
-  const [old, late] = [answer("old", 1), answer("late", 2)];
-  assert.equal(currentAnswer({ ...base, health: old, tested: { server: "A", health: late } }), late);
-  assert.equal(currentAnswer({ ...base, health: late, tested: { server: "A", health: old } }), late);
-  assert.equal(currentAnswer({ ...base, tested: { server: "A", health: late } }), late);
-  assert.equal(currentAnswer(base), null);
+test("server state: everything follows the router's newest contact", () => {
+  assert.deepEqual(shown({ health: null }), ["Not tested", "", null, "", ""]);
+  assert.deepEqual(shown({ health: good("m") }), ["Connected", "m", true, "m", "m-ai"]);
+  assert.deepEqual(shown({ health: down }), ["Error", "", false, "", ""]);
+  assert.deepEqual(shown({ health: good("m"), saved: { ...saved, host: "" } })[0], "Not set up");
+  assert.deepEqual(
+    [null, good("m"), down].map((health) => serverState({ health, saved }).up),
+    [null, true, false],
+  );
 });
 
-test("current answer: only the server in the fields", () => {
-  const [a, b] = [answer("a", 1), answer("b", 2)];
-  assert.equal(currentAnswer({ ...base, fields: "B", health: a }), null);
-  // A Test that ends after the address was typed back.
-  assert.equal(currentAnswer({ ...base, health: a, tested: { server: "B", health: b } }), a);
-  assert.equal(currentAnswer({ ...base, fields: "B", health: a, tested: { server: "B", health: b } }), b);
+test("server state: unsaved edits keep the saved server's live badge", () => {
+  const fields = { ...saved, host: "b" };
+  assert.deepEqual(shown({ fields, health: good("m") }), ["Saved settings: connected", "m", null, "", ""]);
+  assert.deepEqual(shown({ fields, health: down }), ["Error", "", null, "", ""]);
+  // Another timeout is not another server.
+  assert.deepEqual(shown({ fields: { ...saved, connect_timeout_ms: 9 }, health: down }), ["Error", "", false, "", ""]);
 });
 
-test("current answer: a failure is as old as when it happened", () => {
-  const failed = { ok: false, error: "connect_failed", checked_at_ms: 5 };
-  const [before, after] = [answer("a", 4), answer("b", 6)];
-  assert.equal(currentAnswer({ ...base, health: failed, tested: { server: "A", health: before } }), failed);
-  // A good Test since: the failure doesn't hide it, though the circuit may still be open.
-  assert.equal(currentAnswer({ ...base, health: failed, tested: { server: "A", health: after } }), after);
+test("server state: a Test of a server not saved is its own, while the fields name it", () => {
+  const fields = { ...saved, host: "b" };
+  const tested = { server: serverKey(fields), health: good("t") };
+  assert.deepEqual(shown({ fields, tested, health: down }), ["Error", "", true, "t", "t-ai"]);
+  assert.deepEqual(shown({ fields, tested: { ...tested, health: down }, health: good("m") }), ["Saved settings: connected", "m", false, "", ""]);
+  // Typed back, or typed on.
+  assert.deepEqual(shown({ tested, health: down }), ["Error", "", false, "", ""]);
+  assert.equal(shown({ fields: { ...saved, host: "bc" }, tested, health: good("m") })[2], null);
 });
 
 test("server key: address, port, fingerprint and key; never the timeouts", () => {

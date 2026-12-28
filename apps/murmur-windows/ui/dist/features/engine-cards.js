@@ -1,9 +1,9 @@
 // Settings → Engines (pages/settings/engines.ts): each engine row's status badge.
 // This PC's models come from `get_model_status` and their events; the
-// connection engines show "Not set up" until saved, then the last Test of
-// the saved settings (features/engines.ts and features/openrouter.ts report
-// it here). Saving another address, port, fingerprint, token or key
-// forgets the result (`forgetTest` from the save paths, and a changed view).
+// cloud engines show "Not set up" until saved, then the last Test of
+// the saved settings (features/openrouter.ts reports it here). Saving
+// another address or key forgets the result (`forgetTest` from the save
+// paths, and a changed view). The Murmur server's is features/engines.ts'.
 import { engineBadge, localModelBadge } from "../lib/engine-status.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { views } from "../lib/views.js";
@@ -23,14 +23,11 @@ function aiLine(m, stem) {
         return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
     return m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem);
 }
-const tested = { server: null, own_ai: null, openrouter: null };
+const tested = { own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
- *  token and keys themselves never come back: their savers call forgetTest). */
-const testedFor = { server: "", own_ai: "", openrouter: "" };
-/** Edits not saved yet on the setup page (only the server form tracks this):
- *  undefined = none, null = not tested, else their last Test result. */
-const edits = { server: undefined, own_ai: undefined, openrouter: undefined };
-function show(id, [text, kind]) {
+ *  keys themselves never come back: their savers call forgetTest). */
+const testedFor = { own_ai: "", openrouter: "" };
+export function showBadge(id, [text, kind]) {
     const b = document.getElementById(`engine_badge_${id}`);
     if (!b)
         return;
@@ -38,10 +35,6 @@ function show(id, [text, kind]) {
     b.className = `fl-badge fl-badge-${kind}`;
 }
 function savedSetup(id) {
-    if (id === "server") {
-        const f = views.dev?.form;
-        return f?.host ? JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token_saved]) : "";
-    }
     if (id === "own_ai") {
         const c = views.or?.cleanup.custom;
         return c?.base_url ? JSON.stringify([c.base_url, c.key.masked]) : "";
@@ -49,29 +42,16 @@ function savedSetup(id) {
     return views.or?.key.set ? views.or.key.masked : "";
 }
 function render() {
-    for (const id of ["server", "own_ai", "openrouter"]) {
+    for (const id of ["own_ai", "openrouter"]) {
         const s = savedSetup(id);
         const ok = s === testedFor[id] ? tested[id] : null;
-        show(id, engineBadge(s !== "", ok, edits[id]));
+        showBadge(id, engineBadge(s !== "", ok));
     }
 }
-/** A Test of the saved settings finished (or the server's last health check came in). */
+/** A Test of the saved settings finished. */
 export function testResult(id, ok) {
     testedFor[id] = savedSetup(id);
     tested[id] = ok;
-    render();
-}
-/** The form's fields changed (not tested yet), or were saved (`on` false). */
-export function setUnsaved(id, on) {
-    const next = on ? null : undefined;
-    if (edits[id] === next)
-        return;
-    edits[id] = next;
-    render();
-}
-/** A Test of the unsaved edits finished. */
-export function editsTested(id, ok) {
-    edits[id] = ok;
     render();
 }
 /** New settings were saved: the last result no longer applies. */
@@ -81,11 +61,11 @@ export function forgetTest(id) {
 }
 const local = {};
 function showLocal(id, m) {
-    show(id, localModelBadge(m.state));
+    showBadge(id, localModelBadge(m.state));
     // The This PC row on Engines (D194): an error or warning of either model, else the speech model's state.
     local[id] = localModelBadge(m.state);
     const both = [local.device_speech, local.device_ai].filter((b) => !!b);
-    show("pc", both.find((b) => b[1] === "destructive") ?? both.find((b) => b[1] === "warning") ?? both[0]);
+    showBadge("pc", both.find((b) => b[1] === "destructive") ?? both.find((b) => b[1] === "warning") ?? both[0]);
     const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
     const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem));
     const e = document.getElementById(`engine_${id}_text`);
@@ -94,7 +74,6 @@ function showLocal(id, m) {
 }
 export const engineCards = {
     init() {
-        views.onDev(render);
         views.onOr(render);
         void onEvent("model:status", (e) => showLocal("device_speech", e.payload));
         void onEvent("llm:status", (e) => showLocal("device_ai", e.payload));

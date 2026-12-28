@@ -5,6 +5,7 @@
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
 
+import { engineBadge, type Badge } from "./engine-status.js";
 import type { CloudProvider, DevForm, Health, ServerModel } from "./types.js";
 
 /** A speech model in the catalogue, as far as the chip needs it. */
@@ -145,18 +146,37 @@ export function serverKey(f: Pick<DevForm, "host" | "port" | "tls_pin_sha256" | 
   return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
 }
 
+/** The router's word on the saved server, and the form as saved and as typed. */
+interface ServerKnown {
+  /** The router's newest contact with the saved server (`dev:route`). */
+  health: Health | null | undefined;
+  saved: DevForm;
+  /** The form's fields (default: nothing typed). */
+  fields?: DevForm;
+  /** The last Test of fields other than the saved ones, and their [serverKey]. */
+  tested?: { server: string; health: Health } | null;
+}
+
+export interface ServerState {
+  badge: Badge;
+  /** The saved server's newest contact worked; null = none yet. */
+  up: boolean | null;
+  /** The saved server's default speech model ("" = not known, or it is down). */
+  name: string;
+  /** What is known about the server in the fields: the result box and "in use". */
+  answer: Health | null;
+  inUse: { speech: string; cleanup: string };
+}
+
 /**
- * The newest answer of the server in the form's fields ([fields], a [serverKey]): the router's for
- * the saved server (a probe, or a dictation that failed or worked again since), or a Test's.
+ * D254: everything the app shows about the Murmur server, from the router's one newest contact.
+ * Only a Test of a server that isn't saved is known here alone, and only while the fields name it.
  */
-export function currentAnswer(o: {
-  fields: string;
-  saved: string;
-  health: Health | null;
-  tested: { server: string; health: Health } | null;
-}): Health | null {
-  const at = (h: Health): number => h.checked_at_ms ?? 0;
-  const test = o.tested?.server === o.fields ? o.tested.health : null;
-  const known = o.fields === o.saved ? o.health : null;
-  return test && known ? (at(known) > at(test) ? known : test) : (test ?? known);
+export function serverState(o: ServerKnown): ServerState {
+  const health = o.health ?? null;
+  const fields = serverKey(o.fields ?? o.saved);
+  const edited = fields !== serverKey(o.saved);
+  const answer = edited ? (o.tested?.server === fields ? o.tested.health : null) : health;
+  const up = health ? health.ok : null;
+  return { badge: engineBadge(!!o.saved.host, up, edited), up, name: serverSpeechModel(health), answer, inUse: serverInUse(answer) };
 }

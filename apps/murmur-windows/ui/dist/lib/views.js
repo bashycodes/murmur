@@ -5,6 +5,7 @@
 const devListeners = [];
 const orListeners = [];
 const fnListeners = [];
+const routeListeners = [];
 export const views = {
     dev: null,
     or: null,
@@ -12,6 +13,10 @@ export const views = {
     fns: null,
     onDev(l) {
         devListeners.push(l);
+    },
+    /** `views.dev.route` changed alone (a dictation, a Test). */
+    onRoute(l) {
+        routeListeners.push(l);
     },
     onOr(l) {
         orListeners.push(l);
@@ -23,6 +28,13 @@ export const views = {
         views.dev = v;
         for (const l of devListeners)
             l(v);
+    },
+    setRoute(r) {
+        if (!views.dev)
+            return;
+        views.dev.route = r;
+        for (const l of routeListeners)
+            l();
     },
     /** null = a build without OpenRouter. */
     setOr(v) {

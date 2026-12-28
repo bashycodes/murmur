@@ -3,6 +3,8 @@
 // on the pill. Pure, so `npm test` runs it on the
 // built dist without a page.
 
+import type { LastDictation } from "./types.js";
+
 /** `setup_readiness`: can a dictation start now (router_adapter::Readiness). */
 export type Readiness =
   | { state: "ready"; engine: "local" | "remote" | "cloud" }
@@ -48,6 +50,19 @@ export function readinessLine(r: Readiness, downloading = false): TryLine | null
 export function readinessErrorLine(e: unknown): TryLine {
   return { text: `Couldn't check whether dictation is ready: ${String(e)}`, bad: true };
 }
+
+/** The newest History row, as far as setup needs it. */
+export interface NewestRow {
+  ts: number;
+  error?: string | null;
+}
+
+/** A dictation made since setup opened arrived; not one that failed (its row says why), nor a change to an older one. */
+export const arrived = (row: NewestRow | undefined, openedAt: number): boolean => !!row && row.ts >= openedAt && !row.error;
+
+/** Why a finished dictation gave no text. */
+export const notHeard = (l: Pick<LastDictation, "notice" | "empty_reason" | "error" | "status">): string =>
+  `That didn't work: ${bare(l.notice ?? l.empty_reason ?? l.error ?? l.status)}. Try again.`;
 
 /** While and after the user holds the shortcut. `null` = keep the current line
  *  (resting, or a finished dictation, which `dev:route` / history report). */
