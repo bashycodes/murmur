@@ -36,6 +36,11 @@ jobs:
           node-version: 20
       - name: Front-end (ui/dist)
         run: npm --prefix ui ci && npm --prefix ui run build
+      # windows-build builds its own, so it would not notice.
+      - name: Committed ui/dist is current
+        run: |
+          git add -A ui/dist
+          git diff --cached --exit-code --stat -- ui/dist || { echo "::error::ui/dist is outdated: npm --prefix ui run build, then commit it"; exit 1; }
       - name: Cache Playwright and Chromium
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -50,7 +55,10 @@ jobs:
           python3 -m venv ~/playwright-venv
           ~/playwright-venv/bin/pip install -r tools/settings_mock/requirements.txt
           ~/playwright-venv/bin/playwright install --with-deps --only-shell chromium
+      # Its own limit, below the job's: that one cancels the job, and then the
+      # screenshots would not be uploaded.
       - name: Browser checks
+        timeout-minutes: 10
         run: ~/playwright-venv/bin/python tools/settings_mock/run_checks.py
       # Only the mock's made-up data is on them.
       - name: Screenshots
