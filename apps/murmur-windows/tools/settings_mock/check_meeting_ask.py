@@ -12,10 +12,11 @@ Writes meeting-ask-{empty,answering,answered,not-covered,error}-{light,dark}.png
 to the shots dir (default shots/, gitignored). Exits non-zero on a failed check.
 """
 import sys
-import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+from page_clock import hold
 
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "shots"
@@ -39,11 +40,9 @@ with sync_playwright() as p:
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 860}, color_scheme=scheme)
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        # The page's time stands still but for settle(), so an answer (800 ms in
-        # the mock) comes neither early nor late on a busy machine.
-        pg.clock.install()
+        hold(pg)  # an answer takes the mock 800 ms
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&meetings=speakers")
-        pg.clock.pause_at(time.time() + 3600)
+        pg.clock.run_for(500)
         pg.evaluate("window.__goPage('meetings')")
         pg.evaluate("a => { window.__answers = a; }", {HALL: HALL_A, HEB: HEB_A})
         box, button, cancel = pg.locator("#mt_question"), pg.locator("#mt_ask"), pg.locator("#mt_ask_cancel")

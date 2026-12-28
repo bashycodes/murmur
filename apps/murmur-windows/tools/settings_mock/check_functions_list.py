@@ -18,6 +18,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 HERE = pathlib.Path(__file__).resolve().parent
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "shots"
@@ -47,7 +49,7 @@ def marked(pg):
 def suggestions(pg, q):
     """What Settings search offers for `q` (each option's label and page)."""
     pg.fill("#settings_search", q)
-    pg.wait_for_timeout(200)
+    pg.clock.run_for(200)
     got = pg.eval_on_selector_all("#settings_search_list li", "ls => ls.map(l => l.innerText.replace(/\\s+/g, ' '))")
     pg.fill("#settings_search", "")
     return got
@@ -61,15 +63,16 @@ def saved(pg, f):
 
 def go(pg, page):
     pg.evaluate(f"window.__goPage('{page}')")
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
 
 
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1040, "height": 900})
+    hold(pg)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
-    pg.wait_for_timeout(600)
+    pg.clock.run_for(600)
     go(pg, "settings-engines")
 
     nav = pg.locator("#settings_nav").inner_text()
@@ -90,7 +93,7 @@ with sync_playwright() as p:
     ]:
         pg.locator(f"#engine_row_{row}").focus()
         pg.keyboard.press("Enter")
-        pg.wait_for_timeout(250)
+        pg.clock.run_for(250)
         check(f"Enter opens {page}", on(pg, page) and marked(pg) == "settings-engines", marked(pg))
         crumbs = pg.locator(f"#page_{page} h2").inner_text()
         check(f"{page}: breadcrumb", crumbs.startswith("Engines"), crumbs)
@@ -100,35 +103,37 @@ with sync_playwright() as p:
         if page == "settings-openrouter":
             pg.screenshot(path=str(out / "settings-engines-openrouter.png"))
         pg.keyboard.press("Escape")
-        pg.wait_for_timeout(250)
+        pg.clock.run_for(250)
         check(f"Esc from {page}: back on Engines, focus on its row", on(pg, "settings-engines") and focused(pg) == f"engine_row_{row}", focused(pg))
         check("Settings stays open", pg.locator("#settings").is_visible())
 
     # Users & keys (an admin key: the default mock): two levels down; the breadcrumb goes straight to Engines.
     main = pg
     pg = b.new_page(viewport={"width": 1040, "height": 900})
+    hold(pg)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html")
-    pg.wait_for_timeout(600)
+    pg.clock.run_for(600)
     go(pg, "settings-server")
     got = suggestions(pg, "Admin")
     check("search: Users & keys with an admin key", any("Users & keys" in g for g in got), got)
     pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible")
     pg.click("#srv_keys button[data-go='settings-keys']")
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     check("Users & keys: Engines › Murmur server › Users & keys", "Murmur server" in pg.locator("#page_settings-keys h2").inner_text() and marked(pg) == "settings-engines")
     pg.keyboard.press("Escape")
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("Esc from Users & keys: Murmur server", on(pg, "settings-server"))
     pg.locator("#page_settings-server .lw-crumb").click()
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("breadcrumb Engines: back, focus on the Murmur server row", on(pg, "settings-engines") and focused(pg) == "engine_row_server", focused(pg))
     pg.close()
     # Search skips a sub-page whose row or link is hidden: Users & keys
     # without an admin key (D39).
     pg = b.new_page(viewport={"width": 1040, "height": 900})
+    hold(pg)
     pg.goto(f"http://127.0.0.1:{port}/settings.html?admin=0")
-    pg.wait_for_timeout(600)
+    pg.clock.run_for(600)
     go(pg, "settings-server")
     got = suggestions(pg, "Admin")
     check("search: nothing from Users & keys without an admin key", not any("Users & keys" in g or "Keys for people" in g for g in got), got)
@@ -145,17 +150,17 @@ with sync_playwright() as p:
 
     pg.locator("#fn_row_read_aloud").focus()
     pg.keyboard.press("Enter")
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("Enter opens Functions › Read aloud", on(pg, "settings-fn-read-aloud") and marked(pg) == "settings-functions")
     check("focus on the sub-page's heading", pg.evaluate("document.activeElement.tagName") == "H2")
     check("its voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
     pg.screenshot(path=str(out / "settings-functions-read-aloud.png"))
     pg.keyboard.press("Escape")
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("Esc: list, focus on the row, Settings open", on(pg, "settings-functions") and focused(pg) == "fn_row_read_aloud" and pg.locator("#settings").is_visible(), focused(pg))
 
     pg.locator("#fn_row_speech").click()
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("Speech to text: engine and the old page's controls", on(pg, "settings-speech") and all(pg.locator(f"#page_settings-speech #{i}").count() == 1 for i in ["fn_engine_speech", "asr_engine", "or_stt_path", "model_path", "dev_warnings"]))
     pg.screenshot(path=str(out / "settings-functions-speech.png"))
     opts = pg.evaluate("[...document.getElementById('fn_engine_speech').options].filter(o => !o.disabled && o.value).map(o => o.value)")
@@ -165,17 +170,17 @@ with sync_playwright() as p:
     if other:
         pg.focus("#fn_engine_speech")
         pg.select_option("#fn_engine_speech", other)
-        pg.wait_for_timeout(400)
+        pg.clock.run_for(400)
         label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent").strip()
         check("a pick shows Saved", saved(pg, "speech"))
         check("focus stays on the dropdown after a pick", focused(pg) == "fn_engine_speech", focused(pg))
         pg.keyboard.press("Escape")
-        pg.wait_for_timeout(250)
+        pg.clock.run_for(250)
         check("a pick updates the row", pg.locator("#fn_value_speech").inner_text().strip() == label, label)
         check("focus on the row after pick + Esc", focused(pg) == "fn_row_speech")
 
     pg.locator("#fn_row_cleanup").click()
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("AI cleanup: engine and the old page's controls", on(pg, "settings-cleanup") and all(pg.locator(f"#page_settings-cleanup #{i}").count() == 1 for i in ["fn_engine_cleanup", "level_seg", "llm_timeout_ms", "or_cleanup_sort", "llm_model_path"]))
     pg.screenshot(path=str(out / "settings-functions-cleanup.png"))
 
@@ -192,19 +197,19 @@ with sync_playwright() as p:
     opts = pg.evaluate("[...document.getElementById('fn_engine_cleanup').options].filter(o => !o.disabled && o.value).map(o => o.value)")
     cur = pg.evaluate("document.getElementById('fn_engine_cleanup').value")
     pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     check("consent dialog asks", pg.locator("#or_cleanup_consent_dlg").is_visible())
     pg.keyboard.press("Escape")
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     check("Esc on the dialog cancels it, the page stays", on(pg, "settings-cleanup") and not pg.locator("#or_cleanup_consent_dlg").is_visible())
     pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     pg.locator("#or_cleanup_consent_ok").click()
-    pg.wait_for_timeout(500)
+    pg.clock.run_for(500)
     msg = pg.locator("#fn_msg_cleanup").inner_text().strip()
     check("after consent the page shows Saved", on(pg, "settings-cleanup") and saved(pg, "cleanup"), msg)
     pg.locator("#page_settings-cleanup .lw-crumb").click()
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
     check("breadcrumb Functions: focus on the row", on(pg, "settings-functions") and focused(pg) == "fn_row_cleanup", focused(pg))
     b.close()
 

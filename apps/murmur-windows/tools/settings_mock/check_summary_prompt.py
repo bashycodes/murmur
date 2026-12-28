@@ -14,6 +14,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 HERE = pathlib.Path(__file__).resolve().parent
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "shots"
@@ -33,11 +35,12 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 900}, color_scheme=scheme)
+        hold(pg)
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
-        pg.wait_for_timeout(600)
+        pg.clock.run_for(600)
         pg.evaluate("window.__goPage('settings-fn-summaries')")
-        pg.wait_for_timeout(300)
+        pg.clock.run_for(300)
         field, reset, msg = pg.locator("#summary_prompt"), pg.locator("#summary_prompt_reset"), pg.locator("#summary_prompt_msg")
 
         def stored():
@@ -45,12 +48,12 @@ with sync_playwright() as p:
 
         def shoot(name):
             pg.mouse.move(0, 0)
-            pg.wait_for_timeout(1900)  # past the Saved check
+            pg.clock.run_for(1900)  # past the Saved check
             pg.screenshot(path=str(out / f"summary-prompt-{name}-{scheme}.png"))
 
         def leave():
             pg.locator("#page_settings-fn-summaries h2").click()
-            pg.wait_for_timeout(200)
+            pg.clock.run_for(200)
 
         murmurs = field.input_value()
         check("starts from Murmur's prompt", "Key points:" in murmurs and "Open questions:" in murmurs, murmurs[:60])
@@ -79,7 +82,7 @@ with sync_playwright() as p:
         # Reset clicked straight from the field: its change saves first.
         field.fill(OWN + " Be brief.")
         reset.click()
-        pg.wait_for_timeout(300)
+        pg.clock.run_for(300)
         check("Reset brings Murmur's prompt back", field.input_value() == murmurs and not reset.is_visible())
         check("Reset stores the default", stored() == "", stored())
         check("Reset clears the message", msg.inner_text().strip() == "", msg.inner_text())
@@ -97,9 +100,9 @@ with sync_playwright() as p:
             };
             window.__goPage("meetings");
         }""")
-        pg.wait_for_timeout(300)
+        pg.clock.run_for(300)
         pg.click('#mt_list [data-id="m2"] .lw-mt-open')
-        pg.wait_for_timeout(200)
+        pg.clock.run_for(200)
         pg.click("#mt_tab_summary")
         by = pg.inner_text("#mt_summary_by")
         check("an older server's own prompt is named", by == "by the Murmur server, with its own prompt. Update it to use yours.", by)

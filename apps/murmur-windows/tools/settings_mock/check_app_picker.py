@@ -11,6 +11,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 shot = sys.argv[2] if len(sys.argv) > 2 else None
 
@@ -26,11 +28,12 @@ def check(name, got, want):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1280, "height": 1400})
+    hold(pg)
     errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html")
     pg.click("[data-page=style]")
-    pg.wait_for_selector("#app_recent option[value=notepad]", state="attached")
+    pg.clock.run_for(300)
     rows = lambda: pg.eval_on_selector_all(
         "#app_rows tr",
         "trs => trs.map(t => [t.cells[0].innerText, t.querySelector('select').value])",
@@ -62,8 +65,7 @@ with sync_playwright() as p:
     ])
     check("built-in rows overridden", pg.eval_on_selector_all(
         "#app_default_rows tr.overridden", "t => t.map(x => x.cells[0].innerText)"), ["Slackslack.exe", "Telegramtelegram.exe"])
-    # Style autosaves on every change; the last one is Telegram's.
-    pg.wait_for_function("window.__TAURI__.core.invoke('get_prefs').then(p => p.app_buckets.telegram === 'work')")
+    pg.clock.run_for(200)  # Style autosaves on every change.
     check("saved", pg.evaluate("window.__TAURI__.core.invoke('get_prefs')")["app_buckets"], {
         "crm.example.com": "other", "mychat.exe": "work", "notepad": "other", "slack": "email", "telegram": "work",
     })

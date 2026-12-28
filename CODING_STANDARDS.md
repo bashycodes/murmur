@@ -66,9 +66,9 @@ Each rule comes from a problem a review caught before merge.
 
 ## Tests
 
-- **Browser checks wait for a state, not a time** (D255): `wait_for_function`,
-  or the page's own clock (`pg.clock`, as in `check_onboarding.py`) for a
-  moment in between, such as a download halfway.
+- **Browser checks measure time on the page's clock** (D255,
+  `settings_mock/page_clock.py`), not the machine's: a page that is late
+  fails, a slow machine doesn't.
 - **A fix carries a regression test** that fails on the old code, or the
   report says why one isn't possible (device-only behaviour).
 - **Benchmarks measure what the change is about.** A punctuation or

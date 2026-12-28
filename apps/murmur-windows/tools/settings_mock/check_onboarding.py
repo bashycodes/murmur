@@ -25,9 +25,10 @@ goes to step 4. Writes shots/ob-*.png (gitignored).
 """
 import pathlib
 import sys
-import time
 
 from playwright.sync_api import sync_playwright
+
+from page_clock import hold
 
 HERE = pathlib.Path(__file__).resolve().parent
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
@@ -59,11 +60,8 @@ def orv(pg):
 
 
 def page(b, **how):
-    """A page whose time moves only with pg.clock.run_for(), so the mock's
-    downloads and answers come neither early nor late on a busy machine."""
     pg = b.new_page(**how)
-    pg.clock.install()
-    pg.clock.pause_at(time.time() + 3600)
+    hold(pg)
     return pg
 
 
@@ -275,13 +273,13 @@ def walk(pg, scheme):
     # Item of History that failed: never "It works"; one that has text: it does.
     pg.evaluate("""() => { const inv = window.__TAURI__.core.invoke; window.__row = { ts: Date.now(), error: "The Murmur server can't be reached." };
         window.__TAURI__.core.invoke = async (c, a) => (c === "history_list" ? [window.__row] : inv(c, a)); }""")
-    pg.wait_for_timeout(2100)  # the route result above no longer covers it
+    pg.clock.run_for(2100)  # the route result above no longer covers it
     line = lambda: pg.inner_text("#ob_result_text")
     pg.evaluate("""window.__emit('dictation:status', { state: 'error', message: "The Murmur server can't be reached." }); window.__emit('history:changed', null)""")
-    pg.wait_for_timeout(450)
+    pg.clock.run_for(450)
     check(tag + "a failed dictation in History is not 'It works'", "It works" not in line() and "reached" in line(), line())
     pg.evaluate("window.__row = { ts: Date.now() }; window.__emit('history:changed', null)")
-    pg.wait_for_timeout(450)
+    pg.clock.run_for(450)
     check(tag + "one with text is", "It works" in line(), line())
     # Change records the keys through the hook (mock: __capture).
     pg.click("#ob_ptt_change")

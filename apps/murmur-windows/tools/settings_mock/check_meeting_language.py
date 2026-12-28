@@ -20,6 +20,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "shots"
 out.mkdir(parents=True, exist_ok=True)
@@ -36,28 +38,29 @@ def check(name, cond, extra=""):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1040, "height": 760})
+    hold(pg)
     pg.on("pageerror", lambda e: errors.append(str(e)))
 
     def open_meeting(id="m2", meetings=""):
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&meetings={meetings}")
         pg.wait_for_function("() => !!window.__goPage")
-        pg.wait_for_timeout(200)
+        pg.clock.run_for(200)
         pg.evaluate("window.__goPage('meetings')")
         pg.click(f'#mt_list [data-id="{id}"] .lw-mt-open')
         pg.wait_for_selector("#mt_detail:visible")
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
 
     def press(*keys):
         for k in keys:
             pg.keyboard.press(k)
-            pg.wait_for_timeout(40)
+            pg.clock.run_for(40)
 
     def value():
         return pg.input_value("#mt_lang")
 
     def starts():
         """The languages it was transcribed again in, after all is quiet."""
-        pg.wait_for_timeout(150)
+        pg.clock.run_for(150)
         return pg.evaluate("window.__mockCalls.filter(c => c[0] === 'meeting_set_language').map(c => c[1].language)")
 
     def is_open():
@@ -84,7 +87,7 @@ with sync_playwright() as p:
     check("then Enter starts exactly 1", starts() == ["en"], starts())
     check("and does not open the list", not is_open())
     leave()
-    pg.wait_for_timeout(1000)
+    pg.clock.run_for(1000)
     check("nor does leaving it later start another", starts() == ["en"] and value() == "en", starts())
     pg.focus("#mt_lang")
     press("ArrowDown", "ArrowUp", "Enter")
@@ -110,7 +113,7 @@ with sync_playwright() as p:
     pg.focus("#mt_lang")
     press("ArrowDown", "ArrowDown")
     pg.evaluate("""() => window.__emit("meetings:changed", { recording: null, transcribing: { id: "other", percent: 41 }, queued: 0, warning: "" })""")
-    pg.wait_for_timeout(100)
+    pg.clock.run_for(100)
     check("another meeting's progress leaves the pick alone", value() == "he" and starts() == [], value())
     # What the menu gets when another window comes to the front.
     pg.evaluate("document.getElementById('mt_lang').dispatchEvent(new FocusEvent('blur'))")
@@ -127,7 +130,7 @@ with sync_playwright() as p:
             else:
                 pg.focus("#mt_lang")
                 press(opener)
-            pg.wait_for_timeout(100)
+            pg.clock.run_for(100)
             opened = is_open()
             press("ArrowDown", "ArrowDown")
             before = starts()
@@ -143,7 +146,7 @@ with sync_playwright() as p:
     check("a click on an option starts exactly 1, at once", starts() == ["he"], starts())
     leave()
     check("and leaving starts no other", starts() == ["he"], starts())
-    pg.wait_for_timeout(900)
+    pg.clock.run_for(900)
     click_option("he")
     leave()
     check("a click on the language in use starts nothing", starts() == ["he"], starts())
@@ -161,7 +164,7 @@ with sync_playwright() as p:
     # Names would be lost: one question, and Enter on the menu answers it not.
     open_meeting("m6", "speakers")
     pg.evaluate("window.__TAURI__.core.invoke('meeting_name_speaker', { id: 'm6', voice: 1, name: 'Dana' })")
-    pg.wait_for_timeout(150)
+    pg.clock.run_for(150)
     pg.focus("#mt_lang")
     press("ArrowDown", "Enter")
     asks = pg.locator("#mt_again_dlg")
@@ -182,23 +185,23 @@ with sync_playwright() as p:
         pg.click("#mt_tab_summary")
         pg.evaluate("window.__copied = null")
         pg.select_option("#mt_lang", "he")
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         check("transcribing again", "Transcribing… 40%" in pg.inner_text("#mt_sub") and pg.is_visible("#mt_summary_text"), pg.inner_text("#mt_sub"))
         check("Copy summary is on", pg.is_enabled("#mt_copy_summary"))
         if pg.is_enabled("#mt_copy_summary"):
             pg.click("#mt_copy_summary")
-            pg.wait_for_timeout(50)
+            pg.clock.run_for(50)
         copied = pg.evaluate("window.__copied") or ""
         check("and copies the summary shown", copied.startswith("The release plan was reviewed") and "Action items:" in copied, copied)
         pg.mouse.move(0, 0)
-        pg.wait_for_timeout(300)
+        pg.clock.run_for(300)
         pg.screenshot(path=str(out / f"meeting-redo-summary-{scheme}.png"))
 
         open_meeting("m7", "blank")
         sub = pg.inner_text("#mt_sub")
         check("nothing recognised: says where it was transcribed", sub.endswith("Transcribed on the Murmur server") and pg.inner_text("#mt_turns") == "Nothing was said in this meeting.", sub)
         pg.mouse.move(0, 0)
-        pg.wait_for_timeout(300)
+        pg.clock.run_for(300)
         pg.screenshot(path=str(out / f"meeting-blank-{scheme}.png"))
     check("no page errors", errors == [], errors)
     b.close()

@@ -20,6 +20,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 HERE = pathlib.Path(__file__).resolve().parent
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = HERE / "shots"
@@ -47,9 +49,10 @@ def row(pg, mid):
 
 def open_page(b, scheme, query):
     pg = b.new_page(viewport={"width": 1280, "height": 1000}, color_scheme=scheme)
+    hold(pg)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html{query}")
-    pg.wait_for_timeout(500)
+    pg.clock.run_for(500)
     pg.evaluate("window.__dlSteps = 3; window.__dlTickMs = 30")
     go(pg, "settings-server")
     return pg
@@ -58,7 +61,7 @@ def open_page(b, scheme, query):
 def go(pg, page):
     """The library is on Murmur server; the speech picker is in Speech to text's Advanced fold."""
     pg.evaluate(f"window.__goPage('{page}'); document.querySelectorAll('details.lw-fold').forEach(d => d.open = true)")
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
 
 
 with sync_playwright() as p:
@@ -83,7 +86,7 @@ with sync_playwright() as p:
         check(tag + "catalogue: every row from the server", all(c["available"] and c.get("from_server") for c in cat))
         go(pg, "settings-speech")
         pg.select_option("#dl_model", "whisper-small-q5_1")
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         st = pg.inner_text("#dl_status")
         check(tag + "speech row: not on the server, no Download", not pg.is_visible("#dl_start") and pg.is_visible("#dl_import") and pg.is_visible("#dl_missing") and "Not on the Murmur server" in st, st)
         go(pg, "settings-server")
@@ -92,22 +95,22 @@ with sync_playwright() as p:
 
         # --- A custom whisper model.
         row(pg, "whisper-large-he").locator("button").click()
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         check(tag + "confirm dialog first", pg.is_visible("#dl_confirm") and calls(pg, "server_model_download") == [])
         check(tag + "dialog: from the Murmur server, its fingerprint", pg.inner_text("#dl_from").startswith("Murmur server") and "the Murmur server's SHA-256" in pg.inner_text("#dl_check"), pg.inner_text("#dl_check"))
         check(tag + "dialog: saved under models\\server", pg.inner_text("#dl_dest").endswith("server\\whisper-large-he\\ggml-large-he.bin"), pg.inner_text("#dl_dest"))
         if scheme == "light":
             pg.locator("#dl_confirm").screenshot(path=str(out / "server-confirm.png"))
         pg.click("#dl_cancel")
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         check(tag + "dialog cancel: nothing starts", calls(pg, "server_model_download") == [])
         row(pg, "whisper-large-he").locator("button").click()
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         pg.click("#dl_ok")
-        pg.wait_for_timeout(60)
+        pg.clock.run_for(60)
         txt = row(pg, "whisper-large-he").inner_text()
         check(tag + "progress from the Murmur server", "from the Murmur server" in txt or "fingerprint" in txt, txt)
-        pg.wait_for_timeout(900)
+        pg.clock.run_for(900)
         after = prefs(pg)
         check(tag + "custom: server_model_download, never model_download_start", calls(pg, "server_model_download") == [{"id": "whisper-large-he"}] and calls(pg, "model_download_start") == [])
         check(tag + "custom: engine points at it", after["asr_engine"] == "whisper" and after["model_path"].endswith("server\\whisper-large-he\\ggml-large-he.bin"), str(after["model_path"]))
@@ -118,31 +121,31 @@ with sync_playwright() as p:
 
         # --- A catalogue copy (AI cleanup): the built-in fingerprint.
         row(pg, "qwen15").locator("button").click()
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         check(tag + "catalogue copy: built-in fingerprint", "built-in SHA-256" in pg.inner_text("#dl_check"))
         pg.click("#dl_ok")
-        pg.wait_for_timeout(900)
+        pg.clock.run_for(900)
         check(tag + "catalogue copy: model_download_start with the catalogue id", calls(pg, "model_download_start") == [{"id": "qwen2.5-1.5b-instruct-q4_k_m"}], str(calls(pg, "model_download_start")))
         check(tag + "catalogue copy: cleanup on with it", prefs(pg)["llm_enabled"] is True)
 
         # --- Cancel.
         row(pg, "tiny-lid").locator("button").click()
-        pg.wait_for_timeout(100)
-        # Too slow to finish before Cancel; each tick redraws the row, and its button.
-        pg.evaluate("window.__dlSteps = 1000; window.__dlTickMs = 500")
+        pg.clock.run_for(100)
+        pg.evaluate("window.__dlTickMs = 200")
         pg.click("#dl_ok")
+        pg.clock.run_for(80)
         row(pg, "tiny-lid").locator("button", has_text="Cancel").click()
-        row(pg, "tiny-lid").get_by_text("cancelled").wait_for()
+        pg.clock.run_for(500)
         txt = row(pg, "tiny-lid").inner_text()
         check(tag + "cancel: nothing kept, Download again", "cancelled" in txt and "Download" in row(pg, "tiny-lid").locator("button").inner_text(), txt)
         check(tag + "cancel: prefs untouched", not prefs(pg).get("lid_model_path"))
-        pg.evaluate("window.__dlSteps = 3; window.__dlTickMs = 30")
+        pg.evaluate("window.__dlTickMs = 30")
 
         # --- A custom Hebrew model.
         row(pg, "zipformer-he-v2").locator("button").click()
-        pg.wait_for_timeout(100)
+        pg.clock.run_for(100)
         pg.click("#dl_ok")
-        pg.wait_for_timeout(900)
+        pg.clock.run_for(900)
         after = prefs(pg)
         check(tag + "Hebrew: route points at the server folder", after["hebrew_model"] == "zipformer" and after["hebrew_model_dir"].endswith("server\\zipformer-he-v2"), str(after.get("hebrew_model_dir")))
         go(pg, "settings-speech")
@@ -163,7 +166,7 @@ with sync_playwright() as p:
     check("no server: server_models not even asked", calls(pg, "server_models") == [])
     go(pg, "settings-speech")
     pg.select_option("#dl_model", "whisper-small-q5_1")
-    pg.wait_for_timeout(100)
+    pg.clock.run_for(100)
     check("no server: Download from Hugging Face is back", pg.is_visible("#dl_start"))
     pg.close()
     b.close()
