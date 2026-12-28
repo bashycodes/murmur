@@ -37,6 +37,8 @@ class QuietHandler(serve.Handler):
 def names(given):
     """The check files for `given` ("notes", "check_notes" or "check_notes.py"), or all."""
     every = {f.stem.removeprefix("check_"): f for f in sorted(HERE.glob("check_*.py"))}
+    if not every:
+        raise SystemExit(f"no checks found in {HERE}")
     if not given:
         return every
     picked = {pathlib.Path(g).stem.removeprefix("check_") for g in given}
@@ -80,6 +82,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=180, help="seconds before a check counts as hung (default: %(default)s)")
     args = ap.parse_args()
     checks = names(args.check)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # as Ctrl-C: the checks stop too
 
     server = serve.make_server(0, QuietHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
