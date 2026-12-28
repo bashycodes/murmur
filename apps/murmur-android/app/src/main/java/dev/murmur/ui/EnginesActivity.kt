@@ -173,9 +173,8 @@ class EnginesActivity : Activity() {
     private val probes = object : QuietCheck.Probes {
         override fun ready() = app.engine.router() != null
         override fun savedServer() = app.dev.load().takeIf { it.serverConfigured }?.effective()
-        override fun routerHealth() = app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() }
-        // Test connection's probe: works before the engine loads and for a server nothing uses yet.
-        override fun server(d: DevSettings) = NativeMurmurCore.probeServer(d.toServerConfigJson().toString())
+        override fun routerHealth() = app.routerHealth()
+        override fun server(d: DevSettings) = app.probeServer(d)
         override fun ownUrl() = LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl)
         override fun ownSetup() = this@EnginesActivity.ownSetup()
         override fun ownKeyStored() = app.cloudKeys.has(LiteLLM.ID)
@@ -186,13 +185,13 @@ class EnginesActivity : Activity() {
     private val checks by lazy { QuietCheck(app.engineTests, app.serverHealth, probes) }
 
     /** Retries while a check waits for the engine to load (a cold start). */
-    private val quietPoll = Runnable { quietCheck() }
+    private val quietPoll = Runnable { quietCheck(again = true) }
 
-    private fun quietCheck() {
+    private fun quietCheck(again: Boolean = false) {
         main.removeCallbacks(quietPoll)
         // Every probe is native (none in JVM tests, where nothing could answer).
         if (NativeMurmurCore.loadLibrary() !is NativeMurmurCore.LibraryState.Loaded) return
-        if (checks.start { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
+        if (checks.start(again) { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
     }
 
     /** Back: valid server edits are saved on the way out; ones that cannot be saved yet are asked about. */
@@ -265,6 +264,10 @@ class EnginesActivity : Activity() {
     private lateinit var commitTimeout: DevUi.FieldRow
     private var banner: DevUi.Result? = null
     private var probeResult: DevUi.Result? = null
+    /** A probe the user asked for is running: what it says meanwhile. */
+    private var probing: String? = null
+    /** The user tested on this page: the result line shows what is known now ([showServer]). */
+    private var probeAsked = false
     private var usersKeys: UsersKeysActivity.Entry? = null
     private lateinit var speechInUse: TextView
     private lateinit var cleanupInUse: TextView
@@ -291,7 +294,7 @@ class EnginesActivity : Activity() {
                 val d = app.dev.load()
                 val h = app.serverReport(d)
                 head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
-                showInUse(draft.result().settings)
+                showServer(draft.result().settings)
             }
         }
         action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to the Murmur server"
@@ -347,21 +350,21 @@ class EnginesActivity : Activity() {
         pin.edit.isEnabled = typedTls
         pin.edit.alpha = if (typedTls) 1f else 0.5f
         chainAddress()
-        showInUse(r.settings)
+        showServer(r.settings)
         // Every server field is on this page; "no engine is on" is Speech to text's.
         val lines = DevPages.warningsFor(DevPages.Page.SERVER, r.warnings)
         if (lines.isEmpty()) banner?.show(NO_WARNINGS) else banner?.show(lines.joinToString("\n"), Tone.WARN)
         return r
     }
 
-    /** The models of the server in the fields ([typed]; null = not valid): hidden until that server answered. */
-    private fun showInUse(typed: DevSettings?) {
-        val saved = DevSettingsForm.validate(draft.saved).settings
-        val h = when {
-            typed == null -> null
-            saved != null && ServerHealth.sameServer(typed.effective(), saved.effective()) -> app.serverReport(saved)
-            else -> app.serverHealth.latest(typed.effective(), null)?.report
-        }
+    /**
+     * What is known about the server in the fields ([typed]; null = not valid): its models, hidden until it
+     * answered, and the result line of a Test. Both follow [dev.murmur.MurmurApp.serverReport], like the badge.
+     */
+    private fun showServer(typed: DevSettings?) {
+        val h = typed?.let(app::serverReport)
+        val said = h?.takeIf { probeAsked }?.let(DevText::probe)
+        probeResult?.show(probing ?: said.orEmpty(), if (probing != null || h == null) Tone.NEUTRAL else if (h.ok) Tone.OK else Tone.BAD)
         for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
             row.text = text.orEmpty()
             (row.parent as View).visibility = if (text == null) View.GONE else View.VISIBLE
@@ -396,17 +399,7 @@ class EnginesActivity : Activity() {
         // Another server (or none) has another team dictionary.
         app.team.refresh()
         // §5: a probe runs after each save; its result fills the badge and Status → Server info.
-        if (s.effective().allowServer && s.serverConfigured) {
-            val router = app.engine.router()
-            if (router == null) probe(s) else {
-                probeResult?.show("Probing ${s.host}:${s.port}…")
-                thread(name = "engines-probe-saved") {
-                    val h = runCatching { router.probeSaved() }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
-                    probed(s, h)
-                    runOnUiThread { if (alive()) { probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
-                }
-            }
-        }
+        if (s.effective().allowServer && s.serverConfigured) probe(s)
         refresh()
     }
 
@@ -416,14 +409,16 @@ class EnginesActivity : Activity() {
         probe(s)
     }
 
-    /** `probe_server()` with the form's (unsaved) values, off the UI thread. */
+    /** Probe [s] (the saved server, or the form's unsaved values) off the UI thread. */
     private fun probe(s: DevSettings) {
-        probeResult?.show("Testing ${s.host}:${s.port}…")
-        val json = s.effective().toServerConfigJson().toString()
+        val line = "Testing ${s.host}:${s.port}…"
+        probing = line
+        probeAsked = true
+        probeResult?.show(line)
         thread(name = "engines-probe") {
-            val h = NativeMurmurCore.probeServer(json)
+            val h = runCatching { app.probeServer(s.effective()) }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
             probed(s, h)
-            runOnUiThread { if (alive()) { probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
+            runOnUiThread { if (alive()) { if (probing === line) probing = null; refresh() } }
         }
     }
 

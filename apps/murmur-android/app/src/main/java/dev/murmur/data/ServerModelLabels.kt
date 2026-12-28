@@ -35,10 +35,11 @@ fun ServerModelNames.cleanupLabel(): String? = cleanup?.name
 fun withModel(name: String, model: String?): String = if (model == null) name else "$name · $model"
 
 /**
- * The models a connected probe ([this]) names, with the router's cleanup model ([cleanupStatusModel],
+ * The models of the server that gave this answer (none when it failed, D254), with the router's cleanup model ([cleanupStatusModel],
  * `cleanup_status.server_llm_model`, kept from the last hello without a probe) ahead of the probe's.
  */
 fun HealthReport?.serverModelNames(cleanupStatusModel: String? = null): ServerModelNames {
-    val m = this?.takeIf { it.ok }?.models ?: ServerModelNames()
+    if (this?.ok == false) return ServerModelNames()
+    val m = this?.models ?: ServerModelNames()
     return if (cleanupStatusModel == null) m else m.copy(cleanup = ServerModelName(title = cleanupStatusModel))
 }

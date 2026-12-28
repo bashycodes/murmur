@@ -102,6 +102,14 @@ public class JniSmoke {
         System.out.println(NativeMurmurCore.nativeCommand(r, "write hello", null));
         // D90: translation on the same route: no LLM either (never null).
         System.out.println(NativeMurmurCore.nativeTranslate(r, "{\"text\":\"hello there\",\"target\":\"he\"}"));
+        // D254: a Test of the router's own server is its newest contact; one of another server is not.
+        if (server != null) {
+            String own = cfg.substring(cfg.indexOf("\"server\":") + 9, cfg.length() - 1);
+            NativeMurmurCore.nativeProbeRouterServer(r, own.replace("\"token\":\"", "\"token\":\"x"));
+            System.out.println(NativeMurmurCore.nativeRouteStatus(r));
+            System.out.println(NativeMurmurCore.nativeProbeRouterServer(r, own));
+            System.out.println(NativeMurmurCore.nativeRouteStatus(r));
+        }
         NativeMurmurCore.nativeResetCircuit(r);
         NativeMurmurCore.nativeUnload(r);
         check(NativeMurmurCore.nativeOpenRouter("{\"allow_server\":false,\"allow_client\":false}", 0) == 0, "both off must refuse");
@@ -137,6 +145,7 @@ class NativeMurmurCore {
     static native boolean nativeUpdateRouter(long h, String cfg);
     static native String nativeProbeServer(String cfg);
     static native String nativeProbeRouter(long h);
+    static native String nativeProbeRouterServer(long h, String cfg);
     static native String nativeRouteStatus(long h);
     static native void nativeResetCircuit(long h);
     static native String nativeStartSessionInfo(long h, String cfg);
