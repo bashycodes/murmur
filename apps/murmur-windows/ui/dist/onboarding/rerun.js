@@ -6,7 +6,7 @@ import { invoke } from "../lib/ipc.js";
 import { languageNames } from "../lib/model-pages.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { PARAKEET_TITLE, whisperRow } from "../lib/setup-model.js";
-import { changesLine, savedEngine, setupChanges } from "../lib/setup-diff.js";
+import { CARD_OF, changesLine, savedEngine, setupChanges } from "../lib/setup-diff.js";
 import { providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -14,28 +14,30 @@ import { chooseFunction, chosenFunctions, errText, has, savedCleanup, st } from 
 import { activeModel } from "./model.js";
 import { cleanupForm, cloudConsent } from "./cleanup.js";
 import { renderTry } from "./try.js";
-/** The card of the engine speech is on now (an address counts trimmed, as everywhere). */
-export function savedSpeech() {
+/** The engine speech is on now (an address counts trimmed, as everywhere). */
+export function speechEngine() {
     const dev = views.dev?.form;
     if (!dev)
         return null;
     const chosen = views.fns?.find((t) => t.function === "speech")?.engine;
-    return savedEngine({ route_order: dev.route_order, allow_client: dev.allow_client, allow_server: dev.allow_server, host: dev.host, cloudStt: !!views.or?.stt.allow, chosen });
+    return savedEngine({ route_order: dev.route_order, allow_client: dev.allow_client, allow_server: dev.allow_server, host: dev.host, cloudStt: !!views.or?.stt.allow, own: providerOf(views.or) === "custom", chosen });
+}
+/** Its card on step 2. */
+export function savedSpeech() {
+    const e = speechEngine();
+    return e && CARD_OF[e];
 }
 /** Names for the line only; choices are compared as saved. */
 const LABELS = {
     modelName: (m) => (m.asr_engine === "parakeet" ? PARAKEET_TITLE : whisperRow(m.model_path, models.catalog()).title),
     hebrewName: (model) => hebrewEntry(model)?.title ?? model,
     languageNames,
-    get provider() {
-        return providerOf(views.or);
-    },
 };
 /** Setup's choices as the saved settings have them now. */
 function savedConfig() {
     const p = prefsStore.get();
     return {
-        engine: savedSpeech(),
+        engine: speechEngine(),
         host: views.dev?.form.host.trim() ?? "",
         tokenSaves: st.tokenSaves,
         model: has("pc") && p ? { asr_engine: p.asr_engine, model_path: p.model_path, parakeet_model_dir: p.parakeet_model_dir } : null,
@@ -114,15 +116,8 @@ export async function keepBefore() {
             st.tokenSaves = 0;
             $("ob_host").value = views.dev?.form.host ?? "";
         }
-        if (keys.has("engine")) {
-            if (b.stt && views.or && views.or.stt.allow !== b.stt.allow) {
-                const s = b.stt;
-                views.setOr(await invoke("dev_or_set_stt", {
-                    form: { allow: s.allow, consent: s.consent, language: s.language, send_dictionary: s.send_dictionary, stt_path: s.stt_path },
-                }));
-            }
+        if (keys.has("engine"))
             await devStore.save(b.dev);
-        }
         const back = {};
         if (keys.has("model"))
             Object.assign(back, savedPrefs("asr_engine", "model_path", "parakeet_model_dir"));
@@ -145,6 +140,8 @@ export async function keepBefore() {
         }
         // D177: the functions as they were; one that can't go back without a
         // confirm (it would move another, or OpenRouter asks) is left as is.
+        // The AI server's audio consent is never a yes to OpenRouter (D252).
+        const sttYes = !!b.stt?.consent && b.stt.provider !== "custom";
         const now = await chosenFunctions();
         const left = [];
         for (const [fn, key] of [["speech", "engine"], ["cleanup", "cleanup"]]) {
@@ -152,7 +149,14 @@ export async function keepBefore() {
             // `null` = it was off: put back too.
             if (!keys.has(key) || was === undefined || now[fn] === was)
                 continue;
-            await chooseFunction(fn, was).catch(() => left.push(fn === "speech" ? "Speech to text" : "AI cleanup"));
+            await chooseFunction(fn, was, fn === "speech" && sttYes).catch(() => left.push(fn === "speech" ? "Speech to text" : "AI cleanup"));
+        }
+        // After speech is back: the consent asked for is that engine's.
+        if (keys.has("engine") && !left.includes("Speech to text") && b.stt && views.or && views.or.stt.allow !== b.stt.allow) {
+            const s = b.stt;
+            views.setOr(await invoke("dev_or_set_stt", {
+                form: { allow: s.allow, consent: sttYes, language: s.language, send_dictionary: s.send_dictionary, stt_path: s.stt_path },
+            }));
         }
         if (left.length)
             $("ob_summary_text").textContent = `${left.join(" and ")}: choose it again under Settings → Functions.`;
@@ -167,7 +171,8 @@ export async function keepBefore() {
         $("ob_summary_text").textContent = errText(e);
         return;
     }
-    st.engine = b.cfg.engine ?? st.engine;
+    if (b.cfg.engine)
+        st.engine = CARD_OF[b.cfg.engine];
     st.cleanup = b.cfg.cleanup;
     st.cleanupPicked = false;
     st.modelPick = activeModel();

@@ -2,13 +2,16 @@
 import { devStore } from "../lib/dev-store.js";
 import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
-import { providerOf, setupCloudCopy } from "../lib/provider-names.js";
+import { setupCloudCopy } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
-import { savedSpeech } from "./rerun.js";
+import { savedSpeech, speechEngine } from "./rerun.js";
 import { chooseFunction, errText, has, refreshDev, saveKey, showCounter, srcView, st, status } from "./state.js";
 const ENGINE_ROUTE = { pc: "client", server: "server", cloud: "cloud" };
-/** The cloud card is the AI server (D96), not OpenRouter. */
-export const cloudIsOwn = () => providerOf(views.or) === "custom";
+/** The cloud card is the AI server (D96): speech is on it, or on neither cloud engine and it was when setup opened (D252). */
+export function cloudIsOwn() {
+    const e = speechEngine();
+    return e === "own_ai" || (e !== "openrouter" && st.cloudOwn);
+}
 export function pickEngine(e) {
     if (!has(e))
         return;
@@ -26,7 +29,7 @@ export function renderEngine() {
         b.querySelector("[data-ob-rec]").hidden = id !== st.recEngine;
     }
     // D96: the cloud card names the AI server when speech runs there.
-    const copy = setupCloudCopy(providerOf(views.or));
+    const copy = setupCloudCopy(cloudIsOwn() ? "custom" : "openrouter");
     const card = document.querySelector('#onboarding [data-ob-engine="cloud"]');
     if (card) {
         card.querySelector(".lw-ob-card-title").textContent = copy.sttTitle;
@@ -170,6 +173,6 @@ function engineKept() {
         return $("ob_host").value.trim() === (views.dev?.form.host.trim() ?? "") && !$("ob_token").value.trim();
     }
     if (st.engine === "cloud")
-        return cloudIsOwn() || !$("ob_stt_key").value.trim() && $("ob_stt_consent").checked;
+        return cloudIsOwn() || (!$("ob_stt_key").value.trim() && $("ob_stt_consent").checked);
     return true;
 }

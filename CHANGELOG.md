@@ -61,6 +61,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Fixed
 
 - Windows: setup keeps speech to text on the engine it is on when you press Continue without a change. With speech on your AI server it could ask for an OpenRouter key, and going on would have sent your audio to OpenRouter.
+- Windows: running setup again says so when speech to text moves between your AI server and OpenRouter, and "Keep my old setup" puts it back.
 - Windows, Meetings: with speaker labels, a quick reply of half a second or more no longer goes to the person who spoke before it.
 - Windows, Meetings: with speaker labels and the language on Automatic, parts of a call that came back without text are transcribed once more in the meeting's main language, unless that is English. It takes a little longer, and on OpenRouter these extra requests are billed.
 - Windows, Meetings: without headphones, a bit of what your PC plays that the microphone heard wrong shows up less often as something you said. When Murmur can't be sure that you were silent, such as over music, the line usually stays.

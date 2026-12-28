@@ -32,6 +32,8 @@ export const st = {
     modelPicked: false,
     /** Step 3's "More languages" is open. */
     moreOpen: false,
+    /** The cloud card was the AI server when setup opened (engine.ts `cloudIsOwn`). */
+    cloudOwn: false,
     /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
     rerunSnapshot: null,
     /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
@@ -112,6 +114,8 @@ export async function chooseFunction(fn, engine, consented = false) {
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
 export async function chosenFunctions() {
     const tiles = await invoke("dev_functions_get").catch(() => []);
+    if (tiles.length)
+        views.setFns(tiles);
     return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
 }
 export const panel = (s) => document.querySelector(`#onboarding [data-ob-step="${s}"]`);

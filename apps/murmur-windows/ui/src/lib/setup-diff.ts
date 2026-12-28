@@ -7,9 +7,9 @@
 // `npm test` runs it on the built dist without a page.
 
 import type { SetupCleanup } from "./setup-cleanup.js";
-import { cloudShortName } from "./provider-names.js";
-import { ENGINE_LABEL, type SetupEngine } from "./setup-engine.js";
-import type { CloudProvider, Engine } from "./types.js";
+import { engineLabel } from "./engine-status.js";
+import type { SetupEngine } from "./setup-engine.js";
+import type { Engine } from "./types.js";
 
 /** The speech model on this PC, as the prefs save it. */
 export interface SpeechModel {
@@ -20,8 +20,8 @@ export interface SpeechModel {
 
 /** Setup's choices as the saved settings have them. */
 export interface SetupConfig {
-  /** Where speech runs: the first engine the saved settings would use (null: none set up). */
-  engine: SetupEngine | null;
+  /** The engine speech is on (null: off or none set up). The AI server and OpenRouter share a card, never a value (D252). */
+  engine: Engine | null;
   /** The Murmur server's address, trimmed ("" = none). */
   host: string;
   /** How many times a server token was saved since setup opened (the token itself is never read). */
@@ -61,8 +61,6 @@ export interface Labels {
   hebrewName?: (model: string) => string;
   /** Language codes by name (default: the codes). */
   languageNames?: (codes: string[]) => string[];
-  /** Speech's cloud engine: "OpenRouter" or "AI server" (D96, D198, D200). */
-  provider?: CloudProvider;
 }
 
 const WHAT: Record<SetupKey, string> = {
@@ -98,7 +96,7 @@ const languageKey = (c: SetupConfig): string => (c.language?.keyboard ? "keyboar
 
 /** Each choice: whether two configs differ, and how one reads. */
 const CHOICES: Record<SetupKey, { same: (a: SetupConfig, b: SetupConfig) => boolean; label: (c: SetupConfig, l: Labels) => string }> = {
-  engine: { same: (a, b) => a.engine === b.engine, label: (c, l) => (c.engine === "cloud" ? cloudShortName(l.provider) : c.engine ? ENGINE_LABEL[c.engine] : "Not set up") },
+  engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Not set up") },
   host: { same: (a, b) => a.host.trim() === b.host.trim(), label: (c) => c.host.trim() || "None" },
   token: { same: (a, b) => a.tokenSaves === b.tokenSaves, label: (c) => (c.tokenSaves ? "Replaced" : "As it was") },
   model: { same: (a, b) => sameModel(a.model, b.model), label: (c, l) => (c.model ? l.modelName(c.model) : "None") },
@@ -171,18 +169,21 @@ export interface RouteFacts {
   host: string;
   /** OpenRouter speech is on. */
   cloudStt: boolean;
-  /** Speech to text's engine on Settings → Functions (none: off, or not read). */
+  /** Cloud speech goes to the AI server. */
+  own?: boolean;
+  /** Speech to text's engine on Settings → Functions (null: off; undefined: not read). */
   chosen?: Engine | null;
 }
 
-const ENGINE_OF = { client: "pc", server: "server", cloud: "cloud" } as const;
-const CARD_OF: Record<Engine, SetupEngine> = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
+/** Setup's card for each engine. */
+export const CARD_OF: Record<Engine, SetupEngine> = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
 
 /** The engine speech is on (D177, D252), else the first the old lists would use: on, and (a server) with an address. */
-export function savedEngine(f: RouteFacts): SetupEngine | null {
-  if (f.chosen) return CARD_OF[f.chosen];
+export function savedEngine(f: RouteFacts): Engine | null {
+  if (f.chosen !== undefined) return f.chosen;
   const first = f.route_order.find((r) =>
     r === "client" ? f.allow_client : r === "server" ? f.allow_server && !!f.host.trim() : f.cloudStt,
   );
-  return first ? ENGINE_OF[first] : null;
+  if (first === "cloud") return f.own ? "own_ai" : "openrouter";
+  return first === "client" ? "device" : first ?? null;
 }

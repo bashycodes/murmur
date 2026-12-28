@@ -4,9 +4,6 @@
 
 export type SetupEngine = "pc" | "server" | "cloud";
 
-/** Each engine in the app's words (setup, Insights, the re-run line). */
-export const ENGINE_LABEL: Record<SetupEngine, string> = { pc: "This PC", server: "Murmur server", cloud: "OpenRouter" };
-
 /** What setup knows about the build and the saved settings. */
 export interface EngineFacts {
   /** The build has this engine. */

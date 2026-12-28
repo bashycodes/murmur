@@ -3,7 +3,7 @@
 // saved, never by display name. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changesLine, choiceLabel, savedEngine, setupChanges, STEP_OF } from "../dist/lib/setup-diff.js";
+import { CARD_OF, changesLine, choiceLabel, savedEngine, setupChanges, STEP_OF } from "../dist/lib/setup-diff.js";
 
 const turbo = { asr_engine: "whisper", model_path: "C:\\m\\ggml-large-v3-turbo.bin", parakeet_model_dir: null };
 const cfg = {
@@ -72,7 +72,7 @@ test("the speech model compares as saved, not by its name", () => {
 });
 
 test("several changes, in step order", () => {
-  const ch = setupChanges(cfg, { ...cfg, engine: "pc", host: "", cleanup: "rules", ptt: "Ctrl+Win", mic: "USB Mic" }, L);
+  const ch = setupChanges(cfg, { ...cfg, engine: "device", host: "", cleanup: "rules", ptt: "Ctrl+Win", mic: "USB Mic" }, L);
   assert.deepEqual(
     ch.map((c) => c.key),
     ["engine", "host", "cleanup", "ptt", "mic"],
@@ -95,14 +95,13 @@ test("labels for the empty cases", () => {
 });
 
 test("D96: the line names the AI server, not Cloud, when that is the provider", () => {
-  const own = { ...L, provider: "custom" };
   // D121: setup's cleanup step has its own option for it; Cloud is OpenRouter.
-  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "own" }, own), "AI server");
-  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, own), "OpenRouter");
-  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, own), "AI server");
-  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, { ...L, provider: "openrouter" }), "OpenRouter");
+  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "own" }, L), "AI server");
+  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, L), "OpenRouter");
+  assert.equal(choiceLabel("engine", { ...cfg, engine: "own_ai" }, L), "AI server");
+  assert.equal(choiceLabel("engine", { ...cfg, engine: "openrouter" }, L), "OpenRouter");
   assert.equal(
-    changesLine(setupChanges({ ...cfg, cleanup: "own" }, { ...cfg, cleanup: "rules" }, own)),
+    changesLine(setupChanges({ ...cfg, cleanup: "own" }, { ...cfg, cleanup: "rules" }, L)),
     "Finish changes Cleanup: AI server → Rules only.",
   );
 });
@@ -129,22 +128,32 @@ const routes = { route_order: ["server", "client", "cloud"], allow_client: true,
 test("savedEngine: the first route in the order that would be used", () => {
   assert.equal(savedEngine(routes), "server");
   // A server without an address is skipped.
-  assert.equal(savedEngine({ ...routes, host: "  " }), "pc");
-  assert.equal(savedEngine({ ...routes, allow_server: false }), "pc");
+  assert.equal(savedEngine({ ...routes, host: "  " }), "device");
+  assert.equal(savedEngine({ ...routes, allow_server: false }), "device");
   // Cloud first counts only when cloud speech is on.
   assert.equal(savedEngine({ ...routes, route_order: ["cloud", "server", "client"] }), "server");
-  assert.equal(savedEngine({ ...routes, route_order: ["cloud", "server", "client"], cloudStt: true }), "cloud");
+  assert.equal(savedEngine({ ...routes, route_order: ["cloud", "server", "client"], cloudStt: true }), "openrouter");
+  assert.equal(savedEngine({ ...routes, route_order: ["cloud", "server", "client"], cloudStt: true, own: true }), "own_ai");
   assert.equal(savedEngine({ ...routes, allow_client: false, allow_server: false }), null);
 });
 
 test("savedEngine: the engine on Settings → Functions, whatever the old lists say (D252)", () => {
   const lists = { ...routes, route_order: ["cloud", "server", "client"], cloudStt: true };
   for (const [chosen, card] of [["device", "pc"], ["server", "server"], ["own_ai", "cloud"], ["openrouter", "cloud"]]) {
-    assert.equal(savedEngine({ ...lists, chosen }), card, chosen);
+    assert.equal(savedEngine({ ...lists, chosen }), chosen);
+    assert.equal(CARD_OF[chosen], card);
   }
-  assert.equal(savedEngine({ ...routes, chosen: "own_ai" }), "cloud");
-  // Off, or not read: the lists.
-  assert.equal(savedEngine({ ...lists, chosen: null }), "cloud");
+  // Off is off, whatever the lists name first; not read: the lists.
+  assert.equal(savedEngine({ ...routes, chosen: null }), null);
+  assert.equal(savedEngine({ ...lists, chosen: undefined }), "openrouter");
+});
+
+test("a move between the AI server and OpenRouter is a change, each named (D252)", () => {
+  const own = { ...cfg, engine: "own_ai" };
+  const or = { ...cfg, engine: "openrouter" };
+  assert.equal(changesLine(setupChanges(own, or, L)), "Finish changes Speech: AI server → OpenRouter.");
+  assert.equal(changesLine(setupChanges(or, own, L)), "Finish changes Speech: OpenRouter → AI server.");
+  assert.deepEqual(setupChanges(own, own, L), []);
 });
 
 test("a folder import's Hebrew model, language-ID file and language are listed, and old configs compare equal", () => {

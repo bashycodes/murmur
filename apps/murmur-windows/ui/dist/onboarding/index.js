@@ -10,6 +10,7 @@ import { hasServer, models, setDownloadSource } from "../features/models.js";
 import { $, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
+import { providerOf } from "../lib/provider-names.js";
 import { fileState, initialModel } from "../lib/setup-model.js";
 import { STEP_OF } from "../lib/setup-diff.js";
 import { pillLine } from "../lib/setup-try.js";
@@ -17,7 +18,7 @@ import { initialEngine, recommendedEngine } from "../lib/setup-engine.js";
 import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
 import { TEMPLATE } from "./templates.js";
-import { errText, firstCleanup, has, hasCleanup, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
+import { errText, firstCleanup, has, hasCleanup, chosenFunctions, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
 import { applyEngine, cloudIsOwn, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
 import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
@@ -176,6 +177,9 @@ function initialChoices() {
     const facts = { has, serverSaved: hasServer() };
     st.recEngine = recommendedEngine(facts);
     st.engine = initialEngine(savedSpeech(), !!p?.onboarded, facts);
+    st.cloudOwn = providerOf(or) === "custom";
+    // Speech's own engine wins over the view.
+    st.cloudOwn = cloudIsOwn();
     st.cleanup = firstCleanup();
     st.cleanupPicked = false;
     st.modelPick = initialModel(activeModel(), !!p?.onboarded, fileState(st.model), recRow());
@@ -380,6 +384,7 @@ export const onboarding = {
         catch (e) {
             console.error("setup: model status failed", e);
         }
+        await chosenFunctions();
         initialChoices();
         folder?.reset();
         // A re-run keeps the current setup and says before Finish what it changes (D95).

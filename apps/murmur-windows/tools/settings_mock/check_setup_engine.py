@@ -10,6 +10,7 @@ or consent, and picking it puts speech on the AI server or says it isn't set up.
 import pathlib
 import sys
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
@@ -50,6 +51,10 @@ def press(pg, what):
 
 def card(pg):
     return pg.eval_on_selector_all("[data-ob-engine][aria-checked=true]", "es => es.map(e => e.dataset.obEngine).join()")
+
+
+def title(pg):
+    return pg.text_content("[data-ob-engine=cloud] .lw-ob-card-title").strip()
 
 
 def said(pg):
@@ -158,7 +163,14 @@ def picked(pg):
     pg.click("[data-ob-engine=pc]")
     press(pg, "next")
     check(tag + "AI server → This PC", speech(pg) == "device" and step(pg) == "model", f"{speech(pg)} {step(pg)}")
-    press(pg, "back")
+    # A saved cleanup change re-reads the settings; the card stays the AI server.
+    press(pg, "next")
+    pg.click("[data-ob-cleanup=rules]")
+    press(pg, "next")
+    check(tag + "cleanup saved", step(pg) == "try", step(pg))
+    for _ in range(3):
+        press(pg, "back")
+    check(tag + "the AI server card is still there", step(pg) == "engine" and title(pg) == "AI server", f"{step(pg)} {title(pg)}")
     pg.click("[data-ob-engine=cloud]")
     press(pg, "next")
     check(tag + "and back to the AI server", speech(pg) == "own_ai" and step(pg) == "cleanup", f"{speech(pg)} {step(pg)} {said(pg)}")
@@ -201,6 +213,104 @@ def picked(pg):
     check(tag + "back to the Murmur server in the same run", speech(pg) == "server", speech(pg))
 
 
+def to_try(pg):
+    for _ in range(5):
+        if step(pg) == "try":
+            return
+        press(pg, "next")
+    check("reaches the last step", False, f"{step(pg)} {said(pg)} {pg.text_content('#ob_cleanup_status')}")
+
+
+def keep(pg):
+    pg.click("#ob_summary_keep")
+    pg.wait_for_timeout(400)
+
+
+def summary(pg):
+    return pg.inner_text("#ob_summary_text").strip()
+
+
+NOTHING = "Nothing changes. Finish keeps your setup as it was."
+
+
+def put_back(pg):
+    """The line before Finish names the real engines, and Keep puts them back."""
+    tag = "[Keep: AI server] "
+    load(pg, OWN)
+    step2(pg)
+    pg.click("[data-ob-engine=pc]")
+    press(pg, "next")
+    press(pg, "next")
+    pg.click("[data-ob-cleanup=rules]")
+    to_try(pg)
+    check(tag + "the line names it", "Speech: AI server → This PC" in summary(pg), summary(pg))
+    # OpenRouter's switch no longer as setup found it: Keep writes it back, without a yes.
+    ipc(pg, "dev_or_set_stt", form={"allow": False, "consent": False, "language": "", "send_dictionary": True, "stt_path": "auto"})
+    reload(pg)
+    keep(pg)
+    check(tag + "speech is back", speech(pg) == "own_ai" and summary(pg) == NOTHING, f"{speech(pg)} {summary(pg)}")
+    ipc(pg, "dev_function_set", function="speech", engine="device", answered="")
+    check(tag + "no consent to OpenRouter was recorded", not ipc(pg, "dev_or_get")["stt"]["consent"])
+    ipc(pg, "dev_function_set", function="speech", engine="own_ai", answered="")
+    for _ in range(3):
+        if step(pg) != "engine":
+            press(pg, "back")
+    check(tag + "the card is still the AI server", step(pg) == "engine" and title(pg) == "AI server", f"{step(pg)} {title(pg)}")
+    press(pg, "next")
+    check(tag + "Continue asks nothing", step(pg) == "cleanup" and speech(pg) == "own_ai", f"{step(pg)} {said(pg)}")
+
+    tag = "[Keep: OpenRouter] "
+    load(pg, "?cloud=custom")
+    on_openrouter(pg)
+    reload(pg)
+    step2(pg)
+    press(pg, "next")
+    pg.click("[data-ob-cleanup=own]")
+    # The test of the address lists its speech models.
+    pg.dispatch_event("#ob_ai_url", "change")
+    pg.wait_for_timeout(300)
+    pg.check("#ob_ai_stt")
+    to_try(pg)
+    check(tag + "step 4 moved speech", speech(pg) == "own_ai", speech(pg))
+    check(tag + "the line says so", "Speech: OpenRouter → AI server" in summary(pg), summary(pg))
+    keep(pg)
+    o = ipc(pg, "dev_or_get")["stt"]
+    check(tag + "speech and its consent are back", speech(pg) == "openrouter" and o["consent"] and summary(pg) == NOTHING, f"{speech(pg)} {o['consent']} {summary(pg)}")
+
+
+def off(pg):
+    tag = "[speech off] "
+    load(pg)
+    on_pc(pg)
+    ipc(pg, "dev_function_set", function="speech", engine=None, answered="")
+    reload(pg)
+    step2(pg)
+    pg.click("[data-ob-engine=pc]")
+    press(pg, "next")
+    check(tag + "picking This PC turns it on", speech(pg) == "device" and step(pg) == "model", f"{speech(pg)} {step(pg)}")
+
+
+def first_run(pg):
+    """Nothing saved yet: Continue saves the picked engine."""
+    for want, engine in (("pc", "device"), ("server", "server"), ("cloud", "openrouter")):
+        tag = f"[first run: {engine}] "
+        load(pg, "?onboard=1")
+        press(pg, "next")
+        check(tag + "This PC is preselected", card(pg) == "pc", card(pg))
+        pg.click(f"[data-ob-engine={want}]")
+        if want == "server":
+            pg.fill("#ob_host", "100.64.0.10")
+            pg.fill("#ob_token", "abcdefghijklmnop1234")
+        if want == "cloud":
+            check(tag + "no consent yet", not pg.is_checked("#ob_stt_consent"))
+            pg.fill("#ob_stt_key", "sk-or-synthetic-0001")
+            pg.check("#ob_stt_consent")
+        press(pg, "next")
+        check(tag + "saved", speech(pg) == engine and step(pg) == ("model" if want == "pc" else "cleanup"), f"{speech(pg)} {step(pg)} {said(pg)}")
+        if want == "cloud":
+            check(tag + "with the consent given", ipc(pg, "dev_or_get")["stt"]["consent"])
+
+
 def shoot(b):
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 675}, color_scheme=scheme)
@@ -213,12 +323,15 @@ def shoot(b):
 with sync_playwright() as p:
     b = p.chromium.launch()
     errors = []
-    for part in (kept, picked):
+    for part in (kept, picked, put_back, off, first_run):
         pg = b.new_page(viewport={"width": 1040, "height": 675})
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.set_default_timeout(5000)
         pg.set_default_navigation_timeout(30000)
-        part(pg)
+        try:
+            part(pg)
+        except PlaywrightTimeout as e:
+            check(f"{part.__name__} got to its end", False, str(e).splitlines()[0])
         pg.close()
     shoot(b)
     b.close()

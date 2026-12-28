@@ -1038,7 +1038,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (!typed && customKey && !consentOk(or.cleanup.custom, host))
         return { error: "consent_needed", message: "your saved key only goes to a server you agreed to send text to" };
       if (!host) return { error: "bad_config", message: "not a valid address" };
-      return { models: ["llama-3.1-8b-instruct"] };
+      return { models: ["llama-3.1-8b-instruct"], speech_models: ["whisper-1"] };
     },
     dev_or_ack_notice: () => { or.notice = null; return orView(); },
     dev_or_key_info: () => orKey
@@ -1046,13 +1046,16 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       : { error: "cloud_not_configured" },
     dev_or_set_privacy: ({ zdr, dataCollection }) => { or.privacy = { zdr, data_collection: dataCollection }; return orView(); },
     dev_or_set_stt: ({ form }) => {
-      if (form.allow && !or.stt.consent && !form.consent) throw "consent required before turning on cloud speech";
-      if (form.consent) { or.stt.consent = true; or.stt.consent_at_ms = Date.now(); }
+      // openrouter::apply_stt: the yes here is OpenRouter's only.
+      const own = fns.speech === "own_ai";
+      if (form.allow && !orView().stt.consent && (own || !form.consent)) throw "consent required before turning on cloud speech";
+      if (form.consent && !own) { or.stt.consent = true; or.stt.consent_at_ms = Date.now(); }
       or.stt = { ...or.stt, allow: form.allow, language: form.language, send_dictionary: form.send_dictionary, stt_path: form.stt_path };
       return orView();
     },
     dev_or_set_cleanup: ({ form }) => {
-      if (form.allow && !or.cleanup.consent && !form.consent) throw "consent required before turning on cloud cleanup";
+      // cleanup_cloud: the AI server's own yes counts while AI cleanup is on it.
+      if (form.allow && !or.cleanup.consent && !form.consent && !(fns.cleanup === "own_ai" && consentOk(or.cleanup.custom))) throw "consent required before turning on cloud cleanup";
       if (form.consent) { or.cleanup.consent = true; or.cleanup.consent_at_ms = Date.now(); }
       const { consent, order, ...rest } = form;
       // order: null/absent = keep (CleanupForm.order: Option); else completed, flags kept.

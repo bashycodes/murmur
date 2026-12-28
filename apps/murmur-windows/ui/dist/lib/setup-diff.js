@@ -5,8 +5,7 @@
 // Choices are compared as saved (paths, addresses),
 // never by their display names; names are only for the line. Pure, so
 // `npm test` runs it on the built dist without a page.
-import { cloudShortName } from "./provider-names.js";
-import { ENGINE_LABEL } from "./setup-engine.js";
+import { engineLabel } from "./engine-status.js";
 const WHAT = {
     engine: "Speech",
     host: "Server address",
@@ -34,7 +33,7 @@ const sameHebrew = (a, b) => (a.hebrew?.model ?? "") === (b.hebrew?.model ?? "")
 const languageKey = (c) => (c.language?.keyboard ? "keyboard" : (c.language?.codes ?? []).join(","));
 /** Each choice: whether two configs differ, and how one reads. */
 const CHOICES = {
-    engine: { same: (a, b) => a.engine === b.engine, label: (c, l) => (c.engine === "cloud" ? cloudShortName(l.provider) : c.engine ? ENGINE_LABEL[c.engine] : "Not set up") },
+    engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Not set up") },
     host: { same: (a, b) => a.host.trim() === b.host.trim(), label: (c) => c.host.trim() || "None" },
     token: { same: (a, b) => a.tokenSaves === b.tokenSaves, label: (c) => (c.tokenSaves ? "Replaced" : "As it was") },
     model: { same: (a, b) => sameModel(a.model, b.model), label: (c, l) => (c.model ? l.modelName(c.model) : "None") },
@@ -95,12 +94,14 @@ export const STEP_OF = {
     ptt: "try",
     mic: "try",
 };
-const ENGINE_OF = { client: "pc", server: "server", cloud: "cloud" };
-const CARD_OF = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
+/** Setup's card for each engine. */
+export const CARD_OF = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
 /** The engine speech is on (D177, D252), else the first the old lists would use: on, and (a server) with an address. */
 export function savedEngine(f) {
-    if (f.chosen)
-        return CARD_OF[f.chosen];
+    if (f.chosen !== undefined)
+        return f.chosen;
     const first = f.route_order.find((r) => r === "client" ? f.allow_client : r === "server" ? f.allow_server && !!f.host.trim() : f.cloudStt);
-    return first ? ENGINE_OF[first] : null;
+    if (first === "cloud")
+        return f.own ? "own_ai" : "openrouter";
+    return first === "client" ? "device" : first ?? null;
 }

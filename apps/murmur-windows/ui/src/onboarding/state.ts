@@ -55,6 +55,8 @@ export const st = {
   modelPicked: false,
   /** Step 3's "More languages" is open. */
   moreOpen: false,
+  /** The cloud card was the AI server when setup opened (engine.ts `cloudIsOwn`). */
+  cloudOwn: false,
   /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
   rerunSnapshot: null as Before | null,
   /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
@@ -155,6 +157,7 @@ export async function chooseFunction(fn: string, engine: FnEngine | null, consen
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
 export async function chosenFunctions(): Promise<Before["functions"]> {
   const tiles = await invoke<FunctionTile[]>("dev_functions_get").catch(() => [] as FunctionTile[]);
+  if (tiles.length) views.setFns(tiles);
   return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
 }
 
