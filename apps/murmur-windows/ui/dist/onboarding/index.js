@@ -10,6 +10,7 @@ import { hasServer, models, setDownloadSource } from "../features/models.js";
 import { $, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
+import { providerOf } from "../lib/provider-names.js";
 import { fileState, initialModel } from "../lib/setup-model.js";
 import { STEP_OF } from "../lib/setup-diff.js";
 import { pillLine } from "../lib/setup-try.js";
@@ -17,8 +18,8 @@ import { initialEngine, recommendedEngine } from "../lib/setup-engine.js";
 import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
 import { TEMPLATE } from "./templates.js";
-import { errText, firstCleanup, has, hasCleanup, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
-import { applyEngine, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
+import { errText, firstCleanup, has, hasCleanup, chosenFunctions, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
+import { applyEngine, cloudIsOwn, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
 import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
 import { orgStep } from "./org.js";
@@ -53,6 +54,7 @@ function rerender() {
 // ------------------------------------------------------------ navigation
 function show(s) {
     st.step = s;
+    st.keepFailed = "";
     for (const p of document.querySelectorAll("#onboarding [data-ob-step]"))
         p.hidden = p.dataset.obStep !== s;
     const scroller = panel(s).querySelector("[data-ob-scroll]");
@@ -176,6 +178,9 @@ function initialChoices() {
     const facts = { has, serverSaved: hasServer() };
     st.recEngine = recommendedEngine(facts);
     st.engine = initialEngine(savedSpeech(), !!p?.onboarded, facts);
+    st.cloudOwn = providerOf(or) === "custom";
+    // Speech's own engine wins over the view.
+    st.cloudOwn = cloudIsOwn();
     st.cleanup = firstCleanup();
     st.cleanupPicked = false;
     st.modelPick = initialModel(activeModel(), !!p?.onboarded, fileState(st.model), recRow());
@@ -186,7 +191,8 @@ function initialChoices() {
     $("ob_token_desc").textContent = dev?.token_saved
         ? "A Murmur key is saved. Paste a new one only to replace it."
         : "Shown when you set up the Murmur server.";
-    $("ob_stt_consent").checked = !!or?.stt.consent;
+    // On the AI server `stt.consent` is that server's, never a yes to OpenRouter.
+    $("ob_stt_consent").checked = !cloudIsOwn() && !!or?.stt.consent;
     $("ob_clean_consent").checked = cloudConsent();
     showKeyRows();
 }
@@ -379,6 +385,7 @@ export const onboarding = {
         catch (e) {
             console.error("setup: model status failed", e);
         }
+        await chosenFunctions();
         initialChoices();
         folder?.reset();
         // A re-run keeps the current setup and says before Finish what it changes (D95).
