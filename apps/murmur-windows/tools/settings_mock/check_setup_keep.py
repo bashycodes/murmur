@@ -100,6 +100,9 @@ RUN = r"""async (part) => {
     return [["own_ai", ai], ["server", server]].filter(([, f]) => f(was) !== f(now)).map(([e]) => e);
   };
 
+  // Step 2's card is the engine speech is on, or its Continue would move it.
+  const card = ({ fns }) => (fns.speech && st.engine !== CARD_OF[fns.speech] ? [`speech on ${fns.speech}, step 2's card is ${st.engine}`] : []);
+
   const rows = [];
   // `breaks`: what stops the way back; `reason`: what can't go back, which Keep has to say.
   const run = async (name, from, to, { edit, breaks, reason = "", other } = {}) => {
@@ -125,6 +128,7 @@ RUN = r"""async (part) => {
         for (const f of ["speech", "cleanup"]) if (now.fns[f] !== was.fns[f]) wrong.push(`${f} on ${now.fns[f]}`);
         if (said !== NOTHING) wrong.push(said);
       }
+      wrong.push(...card(now));
       if (reason === "") wrong.push(...servers(was, now).map((s) => `${s} isn't back`));
       // A yes ticked in this run stays given (each pick asks again); no other may appear, and none goes.
       for (const [k, i] of [["stt", 0], ["cleanup", 1]]) {
@@ -184,6 +188,7 @@ RUN = r"""async (part) => {
         if (writes.length <= n) break;
         if (!said.includes("the disk is full")) wrong.push(`no reason: ${said}`);
         const stale = servers(was, now);
+        wrong.push(...card(now));
         for (const [f, i, what] of [["speech", 0, "Speech to text"], ["cleanup", 1, "AI cleanup"]]) {
           const at = now.fns[f];
           if (at === was.fns[f] && !stale.includes(at)) continue;
@@ -235,9 +240,9 @@ RUN = r"""async (part) => {
     rows.push([`speech can't leave ${to}: the line`, wrong]);
   }
 
-  // Steps 2 and 4 gone through again: `speech` is the card picked, null = untouched.
+  // Steps 2 and 4 gone through again: `speech` is the card picked, null = the page's own card.
   const again = async (speech) => {
-    st.engine = speech ? PICK[speech] : CARD_OF[window.__mockState().fns.speech];
+    if (speech) st.engine = PICK[speech];
     if (speech === "openrouter") $("ob_stt_consent").checked = true;
     if (!(await applyEngine())) throw new Error(`step 2: ${$("ob_cloud_status").textContent}${$("ob_server_status").textContent}`);
     if (!st.cleanupPicked) st.cleanup = firstCleanup();
@@ -250,6 +255,7 @@ RUN = r"""async (part) => {
     if (!(await applyCleanup())) throw new Error(`AI server: ${$("ob_cleanup_status").textContent}`);
     if (window.__mockState().fns.speech !== "own_ai") throw new Error("the tick did nothing");
   };
+  const tickSpeech_ = async () => { await tickSpeech(); await again(null); };
   const steps = async (name, from, run_, want) => {
     const wrong = [];
     try {
@@ -290,6 +296,16 @@ RUN = r"""async (part) => {
     }, (f) => [f.speech, f.cleanup]);
   }
 
+  if (part === "again") for (const s of ENGINES) {
+    await steps("first run, speech ticked, both steps untouched", [s, "device", (st0) => { st0.prefs.onboarded = false; }], tickSpeech_, () => ["own_ai", "own_ai"]);
+    if (s !== "device") await steps("moved to This PC, its engine can't come back, both steps untouched", [s, "device"], async () => {
+      await move("device", "device");
+      window.__fails = (cmd, a) => (cmd === "dev_function_set" && a.engine === s ? "it is gone" : null);
+      await keepBefore();
+      window.__fails = null;
+      await again(null);
+    }, () => ["device", "device"]);
+  }
   if (part !== "rest") return rows;
 
   // Off by Keep is off in step 4 and in the line, and picking an engine there saves it.
@@ -342,6 +358,17 @@ RUN = r"""async (part) => {
     if (!$("ob_summary_keep").hidden) wrong.push("Keep is offered");
     if (!$("ob_summary_text").textContent.includes("the window was closed")) wrong.push($("ob_summary_text").textContent);
     rows.push(["the window closed with setup open", wrong]);
+  }
+
+  {
+    const wrong = [];
+    window.__fails = (cmd) => { if (cmd === "setup_server_snapshot") window.__emit("setup:forgotten", null); return null; };
+    await begin("device", "device");
+    window.__fails = null;
+    await move("server", "device");
+    renderSummary();
+    if (!$("ob_summary_keep").hidden) wrong.push("Keep is offered");
+    rows.push(["the window closed while setup opens", wrong]);
   }
 
   // What was there can't be read when setup opens: no Keep, and why.

@@ -28,6 +28,8 @@ import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rer
 /** The organization screen was opened from Settings, not from the first screen: Back closes it. */
 let orgFromSettings = false;
 let onDone = async () => { };
+/** The window was closed since setup started to open: the backend dropped the old servers. */
+let windowClosed = false;
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender() {
     if (st.step === "try")
@@ -159,6 +161,13 @@ async function finish() {
     $("onboarding").hidden = true;
     document.body.classList.remove("lw-ob-open");
     void onDone();
+}
+function noKeepOnceClosed() {
+    var _a;
+    if (!windowClosed || !st.rerunSnapshot)
+        return;
+    (_a = st.rerunSnapshot).lost || (_a.lost = "the window was closed.");
+    renderSummary();
 }
 function openOrg(go) {
     show("org");
@@ -336,13 +345,9 @@ export const onboarding = {
                 renderModel();
             recheckReady();
         });
-        // The window was closed with setup open: the backend dropped the old servers.
         void onEvent("setup:forgotten", () => {
-            var _a;
-            if (!st.rerunSnapshot)
-                return;
-            (_a = st.rerunSnapshot).lost || (_a.lost = "the window was closed.");
-            renderSummary();
+            windowClosed = true;
+            noKeepOnceClosed();
         });
         void onEvent("llm:status", (e) => {
             if (st.info)
@@ -399,7 +404,9 @@ export const onboarding = {
         // A re-run keeps the current setup and says before Finish what it changes (D95).
         st.tokenSaves = 0;
         st.aiKeySaves = 0;
+        windowClosed = false;
         st.rerunSnapshot = prefsStore.get()?.onboarded ? await snapshot() : null;
+        noKeepOnceClosed();
         st.pick = null;
         $("onboarding").hidden = false;
         document.body.classList.add("lw-ob-open");

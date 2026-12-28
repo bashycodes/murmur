@@ -6,7 +6,7 @@ import { invoke } from "../lib/ipc.js";
 import { sourceView, type ModelSource, type SourceView } from "../lib/model-source.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { setupSteps, type SetupStep, type SpeechRow } from "../lib/setup-model.js";
-import type { SetupConfig } from "../lib/setup-diff.js";
+import { CARD_OF, type SetupConfig } from "../lib/setup-diff.js";
 import type { TryLineSource } from "../lib/setup-try.js";
 import type { CleanupEngine, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
 import { initialCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
@@ -174,6 +174,8 @@ export async function chooseFunction(fn: string, engine: FnEngine | null, consen
     if (consented && msg.startsWith("Accept sending")) views.setFns(await set(msg));
     else throw e;
   }
+  // Step 2's card follows speech, or its Continue would move it back.
+  if (fn === "speech" && engine) st.engine = CARD_OF[engine];
   await refreshDev();
 }
 

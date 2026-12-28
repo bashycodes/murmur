@@ -207,7 +207,9 @@ export async function keepBefore(): Promise<void> {
   if (keys.has("ptt")) Object.assign(back, savedPrefs("shortcuts"));
   if (keys.has("mic")) Object.assign(back, savedPrefs("microphone"));
   if (Object.keys(back).length) await part(() => prefsStore.save(back));
-  if (b.cfg.engine) st.engine = CARD_OF[b.cfg.engine];
+  // The engine speech is on now (it may have stayed on This PC); off: the old one's card.
+  const card = savedSpeech() ?? (b.cfg.engine && CARD_OF[b.cfg.engine]);
+  if (card) st.engine = card;
   st.cleanup = savedCleanup();
   st.cleanupPicked = false;
   st.modelPick = activeModel();

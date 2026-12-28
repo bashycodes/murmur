@@ -66,7 +66,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when you run setup again and change your AI server, the last step names its new address, and "Keep my old setup" puts back the old address, key and models. When an address can't be put back, speech to text and AI cleanup don't stay on the new one: they are turned off, or stay on this PC, and setup says why.
 - Windows: "Keep my old setup" isn't offered when your old servers couldn't be read as setup opened, or after you closed the window during setup, and the last step says why.
 - Windows: setup's AI cleanup step saves a second change of mind, such as Murmur server, then Rules only, then Murmur server again, and shows cleanup as off when it is off in Functions.
-- Windows: setup's "Also use it for speech to text" moves speech when you tick it after Back, and only then: going through the step again leaves speech where you put it.
+- Windows: setup's "Also use it for speech to text" moves speech when you tick it, also after Back, and only then: going through setup's steps again leaves speech where you put it.
 - Windows, Meetings: with speaker labels, a quick reply of half a second or more no longer goes to the person who spoke before it.
 - Windows, Meetings: with speaker labels and the language on Automatic, parts of a call that came back without text are transcribed once more in the meeting's main language, unless that is English. It takes a little longer, and on OpenRouter these extra requests are billed.
 - Windows, Meetings: without headphones, a bit of what your PC plays that the microphone heard wrong shows up less often as something you said. When Murmur can't be sure that you were silent, such as over music, the line usually stays.

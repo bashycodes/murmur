@@ -5,6 +5,7 @@ import { invoke } from "../lib/ipc.js";
 import { sourceView } from "../lib/model-source.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { setupSteps } from "../lib/setup-model.js";
+import { CARD_OF } from "../lib/setup-diff.js";
 import { initialCleanup, serverOption, startCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -132,6 +133,9 @@ export async function chooseFunction(fn, engine, consented = false) {
         else
             throw e;
     }
+    // Step 2's card follows speech, or its Continue would move it back.
+    if (fn === "speech" && engine)
+        st.engine = CARD_OF[engine];
     await refreshDev();
 }
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */

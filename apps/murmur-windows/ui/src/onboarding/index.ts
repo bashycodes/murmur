@@ -33,6 +33,8 @@ import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rer
 /** The organization screen was opened from Settings, not from the first screen: Back closes it. */
 let orgFromSettings = false;
 let onDone: () => Promise<void> = async () => {};
+/** The window was closed since setup started to open: the backend dropped the old servers. */
+let windowClosed = false;
 
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender(): void {
@@ -145,6 +147,12 @@ async function finish(): Promise<void> {
   $<HTMLElement>("onboarding").hidden = true;
   document.body.classList.remove("lw-ob-open");
   void onDone();
+}
+
+function noKeepOnceClosed(): void {
+  if (!windowClosed || !st.rerunSnapshot) return;
+  st.rerunSnapshot.lost ||= "the window was closed.";
+  renderSummary();
 }
 
 function openOrg(go: boolean): void {
@@ -304,11 +312,9 @@ export const onboarding = {
       if (st.step === "model") renderModel();
       recheckReady();
     });
-    // The window was closed with setup open: the backend dropped the old servers.
     void onEvent<null>("setup:forgotten", () => {
-      if (!st.rerunSnapshot) return;
-      st.rerunSnapshot.lost ||= "the window was closed.";
-      renderSummary();
+      windowClosed = true;
+      noKeepOnceClosed();
     });
     void onEvent<LlmStatus>("llm:status", (e) => {
       if (st.info) st.info.llm = e.payload;
@@ -360,7 +366,9 @@ export const onboarding = {
     // A re-run keeps the current setup and says before Finish what it changes (D95).
     st.tokenSaves = 0;
     st.aiKeySaves = 0;
+    windowClosed = false;
     st.rerunSnapshot = prefsStore.get()?.onboarded ? await snapshot() : null;
+    noKeepOnceClosed();
     st.pick = null;
     $<HTMLElement>("onboarding").hidden = false;
     document.body.classList.add("lw-ob-open");
