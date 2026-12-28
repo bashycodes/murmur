@@ -4,6 +4,7 @@
 // after" that sets every cleanup engine's time limit, the Murmur server
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
+import { engineBadge } from "./engine-status.js";
 /** Windows paths compare without case and with either slash. */
 const samePath = (a, b) => a.replace(/\//g, "\\").toLowerCase() === b.replace(/\//g, "\\").toLowerCase();
 /** The catalogue model the This PC engine loads: `engine`'s entry at `path` (empty = `defaultPath`). */
@@ -114,12 +115,14 @@ export function serverKey(f) {
     return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
 }
 /**
- * The newest answer of the server in the form's fields ([fields], a [serverKey]): the router's for
- * the saved server (a probe, or a dictation that failed or worked again since), or a Test's.
+ * D254: everything the app shows about the Murmur server, from the router's one newest contact.
+ * Only a Test of a server that isn't saved is known here alone, and only while the fields name it.
  */
-export function currentAnswer(o) {
-    const at = (h) => h.checked_at_ms ?? 0;
-    const test = o.tested?.server === o.fields ? o.tested.health : null;
-    const known = o.fields === o.saved ? o.health : null;
-    return test && known ? (at(known) > at(test) ? known : test) : (test ?? known);
+export function serverState(o) {
+    const health = o.health ?? null;
+    const fields = serverKey(o.fields ?? o.saved);
+    const edited = fields !== serverKey(o.saved);
+    const answer = edited ? (o.tested?.server === fields ? o.tested.health : null) : health;
+    const up = health ? health.ok : null;
+    return { badge: engineBadge(!!o.saved.host, up, edited), up, name: serverSpeechModel(health), answer, inUse: serverInUse(answer) };
 }

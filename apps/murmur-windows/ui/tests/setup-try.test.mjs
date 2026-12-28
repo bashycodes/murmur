@@ -5,7 +5,7 @@
 // on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pillLine, readinessErrorLine, readinessLine } from "../dist/lib/setup-try.js";
+import { arrived, notHeard, pillLine, readinessErrorLine, readinessLine } from "../dist/lib/setup-try.js";
 
 test("ready: nothing to say before the user talks", () => {
   assert.equal(readinessLine({ state: "ready", engine: "local" }), null);
@@ -50,4 +50,19 @@ test("a start failure on the pill reaches the step, one full stop", () => {
 test("a notice (no speech) is shown; resting keeps the current line", () => {
   assert.match(pillLine({ state: "notice", message: "No speech heard" })?.text ?? "", /^No speech heard\. Hold the shortcut/);
   assert.equal(pillLine({ state: "resting" }), null);
+});
+
+test("a History change says it works only for a dictation that did, made since setup opened", () => {
+  assert.equal(arrived({ ts: 10 }, 5), true);
+  assert.equal(arrived({ ts: 10, error: null }, 10), true);
+  assert.equal(arrived({ ts: 10, error: "The Murmur server can't be reached." }, 5), false);
+  assert.equal(arrived({ ts: 4 }, 5), false);
+  assert.equal(arrived(undefined, 5), false);
+});
+
+test("a dictation without text says why, a start that failed too", () => {
+  const l = { status: "ERROR", notice: null, empty_reason: null };
+  assert.equal(notHeard({ ...l, error: "The Murmur server can't be reached." }), "That didn't work: The Murmur server can't be reached. Try again.");
+  assert.equal(notHeard({ ...l, status: "EMPTY", empty_reason: "no_speech" }), "That didn't work: no_speech. Try again.");
+  assert.equal(notHeard(l), "That didn't work: ERROR. Try again.");
 });

@@ -6,14 +6,13 @@ Probe (Playwright + its bundled Chromium):
 Each card's status badge: Not set up (own AI server, OpenRouter on a fresh
 mock), Not tested after a save, Connected after a good Test, Error after a
 failed one (a certificate failure, whose text names the host and never
-OpenRouter for another endpoint), a Test of unsaved server edits that
-says "Test failed" and keeps the saved result, and this PC's models. The old Murmur server page
+OpenRouter for another endpoint), the Murmur server's page and sidebar row
+following its newest contact (D254), and this PC's models. The old Murmur server page
 links to Engines. Writes engines-*.png to the shots dir (default
 shots/, gitignored).
 """
 import pathlib
 import sys
-import time
 
 from playwright.sync_api import sync_playwright
 
@@ -144,83 +143,105 @@ with sync_playwright() as p:
     check("server: the edit undone brings it back", in_use.is_visible())
     pg.evaluate("""() => { const s = document.getElementById("dev_connect_timeout_ms"); s.value = "3000"; s.dispatchEvent(new Event("change")); }""")
     check("server: a timeout edit keeps it", in_use.is_visible())
-    # The server dies: the route event of a dictation carries that failure (router State::server_failed).
-    card = lambda: (pg.locator("#eng_stt").inner_text(), pg.locator("#eng_stt_dot").get_attribute("style"))
-    box = lambda: pg.locator("#dev_test_text").inner_text()
-    event = """async (o) => { const r = await window.__TAURI__.core.invoke("dev_route_status"); if (o.health) o.health = { ...(o.health.ok ? r.health : {}), ...o.health, checked_at_ms: Date.now() + (o.health.ago ?? 0) }; window.__emit("dev:route", { ...r, ...o }); }"""
-    down = {"health": {"ok": False, "error": "connect_failed", "message": "refused"}}
+    # D254: one contact at a time in (a dictation, a Test), and the badge, the result box, the models and the sidebar all follow it.
+    def seen():
+        return {
+            "badge": badge(pg, "server"),
+            "box": pg.locator("#dev_test_text").inner_text() if pg.locator("#dev_test").is_visible() else "",
+            "model": pg.locator("#srv_speech").inner_text() if in_use.is_visible() else "",
+            "side": pg.locator("#eng_stt").inner_text(),
+            "dot": pg.locator("#eng_stt_dot").get_attribute("style"),
+        }
+
+    def contact(h):
+        pg.evaluate("h => window.__contact(h)", h)
+        pg.wait_for_timeout(50)
+
+    def test(answer=None):
+        pg.evaluate("a => { window.__testAnswer = a; }", answer)
+        pg.click("#dev_test_conn")
+        pg.wait_for_timeout(300)
+
+    def is_down(name):
+        s = seen()
+        check(name, s["badge"] == "Error" and "Connected." not in s["box"] and "Dictation" not in s["box"] and not s["model"] and "Parakeet" not in s["side"] and "destructive" in s["dot"], str(s))
+
+    def is_up(name, model="Parakeet unified"):
+        s = seen()
+        check(name, s["badge"] == "Connected" and "Connected." in s["box"] and model in s["model"] and model in s["side"] and "success" in s["dot"], str(s))
+
+    down = {"ok": False, "error": "connect_failed", "message": "refused"}
     pg.click("#dev_save")
     pg.wait_for_timeout(200)
-    pg.evaluate(event, down)
-    pg.wait_for_timeout(50)
-    check("server: no model once the server failed", not in_use.is_visible())
-    check("server: its badge and result say so", badge(pg, "server") == "Error" and "Connected." not in box(), f"{badge(pg, 'server')} {box()}")
-    check("sidebar: no model and a red dot once it failed", "Parakeet unified" not in card()[0] and "destructive" in card()[1], str(card()))
-    # A dictation works again: everything recovers with no Test.
-    pg.evaluate(event, {"health": {"ok": True}})
-    pg.wait_for_timeout(50)
-    check("server: a dictation that works brings all back", in_use.is_visible() and badge(pg, "server") == "Connected" and "Connected." in box(), box())
-    check("sidebar: recovers too", "Parakeet unified" in card()[0] and "success" in card()[1], str(card()))
-    test_ok = lambda h: pg.evaluate("""(h) => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (c, a) => (c === "dev_test_connection" ? { ...h, checked_at_ms: Date.now() } : inv(c, a)); }""", h)
-    test_ok({"ok": True, "asr_model": "whisper-new"})
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    check("server: a good Test names it again", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
-    # A Test's "Connected." goes too when a later dictation fails; an older failure doesn't hide a good Test.
-    pg.evaluate(event, {"health": {**down["health"], "ago": -5000}, "circuit": {"open": True}})
-    check("server: a failure before the good Test hides nothing", in_use.is_visible() and badge(pg, "server") == "Connected" and "Connected." in box(), box())
-    pg.wait_for_timeout(20)
-    pg.evaluate(event, down)
-    check("server: a failure after it does", not in_use.is_visible() and badge(pg, "server") == "Error" and "Connected." not in box(), box())
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    pg.evaluate(event, {"health": None})
-    check("server: no health yet keeps the Test's answer", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
-    test_ok({"ok": True, "llm": True, "models": {"cleanup": {"id": "gemma"}}})
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    check("server: only an AI model named", in_use.is_visible() and not pg.locator("#srv_speech_row").is_visible(), in_use.inner_text())
-    pg.fill("#dev_host", "otherbox")
-    stub(pg, "dev_test_connection", {"ok": True, "asr_model": "<b>whisper</b>", "llm": True, "models": {"cleanup": {"id": "gemma"}}})
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    check("server: an older server's model, escaped", pg.locator("#srv_speech").inner_text() == "<b>whisper</b>", in_use.inner_text())
-    check("server: its AI model", pg.locator("#srv_cleanup").inner_text() == "gemma")
-
-    # Murmur server: a failed Test of unsaved edits leaves the saved server's badge alone.
-    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "mybox's certificate has expired"})
+    contact(down)
+    is_down("server: a dictation that fails shows everywhere")
+    contact({"ok": True})
+    is_up("server: one that works brings all back")
+    contact({"ok": True, "models": {"speech": {"id": "other"}}})
+    is_up("server: another model without a failure in between", "other")
+    test()
+    is_up("server: a good Test")
+    contact(down)
+    is_down("server: a failure after it")
+    test()
+    is_up("server: a good Test again")
+    # "Test a dictation": its own result, until anything newer is known.
+    session = lambda ok: stub(pg, "dev_test_session", {"status": "EMPTY" if ok else "ERROR", "empty_reason": "no_speech" if ok else None, "error": None if ok else "the server is busy", "engine": "remote", "fallback": None if ok else "busy", "total_ms": 5})
+    session(False)
+    pg.click("#srv_test_dictation")
+    pg.wait_for_timeout(200)
+    s = seen()
+    check("server: a busy dictation test says so, the server is still up", "Dictation failed." in s["box"] and s["badge"] == "Connected", str(s))
+    contact({"ok": True})
+    is_up("server: it clears once a dictation works")
+    pg.click("#srv_test_dictation")
+    pg.wait_for_timeout(200)
+    pg.evaluate("window.__goPage('settings-engines')")
     sub(pg, "settings-server")
-    pg.fill("#dev_host", "https://mybox")
-    pg.wait_for_timeout(300)
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    check("server: failed test of unsaved edits says so, not Error", badge(pg, "server") == "Test failed", badge(pg, "server"))
-    pg.fill("#dev_host", "https://mybox2")
-    check("server: the saved settings' result is kept", badge(pg, "server") == "Saved settings: connected", badge(pg, "server"))
+    is_up("server: and when the page is opened again")
+
+    # Unsaved edits: the badge still follows the saved server.
+    pg.evaluate("""() => { const s = document.getElementById("dev_connect_timeout_ms"); s.value = "5000"; s.dispatchEvent(new Event("change")); }""")
+    test(down)
+    is_down("server: a failed Test with another timeout is about the saved server")
+    contact({"ok": True})
+    is_up("server: and clears when a dictation works")
+    pg.fill("#dev_host", "otherbox")
+    s = seen()
+    check("server: edited: the badge is the saved server's, the box says nothing", s["badge"] == "Saved settings: connected" and not s["box"] and not s["model"], str(s))
+    contact(down)
+    check("server: edited: its badge turns to Error", badge(pg, "server") == "Error", str(seen()))
+    contact({"ok": True})
+    check("server: edited: and back", badge(pg, "server") == "Saved settings: connected", str(seen()))
+
+    # A Test of the unsaved address is its own.
+    test({"ok": True, "asr_model": "<b>whisper</b>", "llm": True, "models": {"cleanup": {"id": "gemma"}}})
+    s = seen()
+    check("server: a Test of the new address names its models, escaped", s["model"] == "<b>whisper</b>" and pg.locator("#srv_cleanup").inner_text() == "gemma" and "Connected." in s["box"], str(s))
+    check("server: not the saved one's", s["badge"] == "Saved settings: connected" and "whisper" not in s["side"], str(s))
+    test({"ok": False, "error": "cert_untrusted", "message": "otherbox's certificate has expired"})
+    s = seen()
+    check("server: its failure too", "certificate" in s["box"] and s["badge"] == "Saved settings: connected" and "Parakeet" in s["side"], str(s))
+    pg.fill("#dev_host", "100.64.0.10")
+    is_up("server: typed back, the saved server's again")
+    test({"ok": True, "llm": True, "models": {"cleanup": {"id": "gemma"}}})
+    check("server: only an AI model named", in_use.is_visible() and not pg.locator("#srv_speech_row").is_visible(), in_use.inner_text())
     pg.close()
 
     # Murmur server: the saved settings fail their Test -> Error with the cause.
     pg = open_page(b)
-    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired", "checked_at_ms": time.time() * 1000})
+    in_use = pg.locator("#srv_in_use")
     sub(pg, "settings-server")
-    pg.click("#dev_test_conn")
-    pg.wait_for_timeout(300)
-    result = pg.locator("#dev_test_text").inner_text()
-    check("server: no model when unreachable", not pg.locator("#srv_in_use").is_visible())
-    check("server: test error", badge(pg, "server") == "Error", badge(pg, "server"))
-    check("server: error names the cause", "certificate" in result, result)
+    test({"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
+    is_down("server: a failed Test")
+    check("server: error names the cause", "certificate" in seen()["box"], str(seen()))
     shot(pg, "server-error", "server")
 
-    # A failed start's event still holding an older good answer doesn't undo the failed Test.
-    pg.evaluate("""async () => { const r = await window.__TAURI__.core.invoke("dev_route_status"); window.__emit("dev:route", r); }""")
-    check("server: an older good answer doesn't undo a failed Test", badge(pg, "server") == "Error" and "certificate" in pg.locator("#dev_test_text").inner_text(), badge(pg, "server"))
-
-    # Another key saved while a Test runs: the answer to the old one is dropped.
-    pg.evaluate("""() => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = (c, a) => {
-        if (c === "dev_test_connection") return new Promise((ok) => (window.__answerTest = () => ok({ ok: true, asr_model: "old-key", checked_at_ms: Date.now() })));
-        if (c === "dev_set") return inv(c, a).then((v) => ({ ...v, route: { ...v.route, health: null } }));
-        return inv(c, a);
-    }; }""")
+    # Edited and saved while a Test runs: its late answer is not shown as the new settings'.
+    pg.evaluate("""() => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = (c, a) =>
+        c === "dev_test_connection" ? new Promise((ok) => (window.__answerTest = () => ok({ ok: true, asr_model: "old-key", checked_at_ms: Date.now() }))) : inv(c, a); }""")
+    pg.fill("#dev_token", "a-key-0123456789")
+    pg.wait_for_timeout(250)
     pg.click("#dev_test_conn")
     pg.fill("#dev_token", "another-key-0123456789")
     pg.wait_for_timeout(250)
@@ -228,7 +249,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(200)
     pg.evaluate("window.__answerTest()")
     pg.wait_for_timeout(100)
-    check("server: a Test from before a save is dropped", not pg.locator("#srv_in_use").is_visible() and badge(pg, "server") == "Not tested" and not pg.locator("#dev_test").is_visible(), badge(pg, "server"))
+    check("server: a Test from before a save is dropped", "old-key" not in seen()["model"], str(seen()))
 
     # Its breadcrumb leads back to Engines.
     pg.evaluate("window.__goPage('settings-server')")

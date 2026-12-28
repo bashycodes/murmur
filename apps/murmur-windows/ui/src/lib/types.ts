@@ -88,6 +88,8 @@ export interface LastDictation {
   pre_asr_ms: number;
   status: string;
   empty_reason: string | null;
+  /** Why it failed (`status` ERROR), also when it never started. */
+  error?: string | null;
   /** D27: "AI cleaned" / "AI not needed (already clean)" / …; null = LLM off. */
   llm: string | null;
   /** D28: which engine cleaned the text (`local` / `cloud` / `server`), its model and cost. */
