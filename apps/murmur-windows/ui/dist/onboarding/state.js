@@ -5,6 +5,7 @@ import { invoke } from "../lib/ipc.js";
 import { sourceView } from "../lib/model-source.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { setupSteps } from "../lib/setup-model.js";
+import { CARD_OF } from "../lib/setup-diff.js";
 import { initialCleanup, serverOption, startCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -40,6 +41,8 @@ export const st = {
     keepFailed: "",
     /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
     tokenSaves: 0,
+    /** The same for the AI server's key (D253). */
+    aiKeySaves: 0,
     /** D121: the AI server the Murmur server named in this run's Test / Connect. */
     serverAiUrl: "",
 };
@@ -51,6 +54,23 @@ export const own = {
     /** The user edited the address field this session (a recommendation never replaces it, even cleared). */
     typed: false,
 };
+/** Nothing typed or ticked is left from an earlier run, or from before Keep:
+ *  what the fields show is what is saved (their pages fill them from it). */
+export function cleanForm() {
+    Object.assign(own, { tested: "", speech: [], typed: false });
+    st.serverAiUrl = "";
+    for (const id of ["ob_token", "ob_stt_key", "ob_ai_key"])
+        $(id).value = "";
+    $("ob_host").value = views.dev?.form.host ?? "";
+    // On the AI server `stt.consent` is that server's, never a yes to OpenRouter.
+    $("ob_stt_consent").checked = views.or?.stt.provider !== "custom" && !!views.or?.stt.consent;
+    $("ob_clean_consent").checked = !!views.or?.cleanup.consent;
+    $("ob_ai_stt").checked = false;
+    $("ob_ai_model").replaceChildren();
+    $("ob_ai_model_row").hidden = $("ob_ai_stt_row").hidden = true;
+    for (const id of ["ob_server_status", "ob_cloud_status", "ob_cleanup_status"])
+        status(id, "");
+}
 // ------------------------------------------------------------ capabilities
 export function has(e) {
     const caps = views.dev?.caps;
@@ -83,6 +103,8 @@ export function savedCleanup() {
         aiLevel: !!p && p.cleanup_level !== "none",
         llmEnabled: !!p?.llm_enabled,
         engines: cleanupEngines(),
+        // A first run has no choice yet: a server saved in step 2 counts.
+        chosen: p?.onboarded ? views.fns?.find((t) => t.function === "cleanup")?.engine : undefined,
     }, hasServer());
     return hasCleanup(c) ? c : "rules";
 }
@@ -111,11 +133,18 @@ export async function chooseFunction(fn, engine, consented = false) {
         else
             throw e;
     }
+    // Step 2's card follows speech, or its Continue would move it back.
+    if (fn === "speech" && engine)
+        st.engine = CARD_OF[engine];
     await refreshDev();
 }
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
-export async function chosenFunctions() {
-    const tiles = await invoke("dev_functions_get").catch(() => []);
+export function chosenFunctions() {
+    return readFunctions().catch(() => ({}));
+}
+/** The same, or why they can't be read. */
+export async function readFunctions() {
+    const tiles = await invoke("dev_functions_get");
     if (tiles.length)
         views.setFns(tiles);
     return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));

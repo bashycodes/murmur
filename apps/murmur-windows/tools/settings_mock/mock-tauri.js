@@ -421,6 +421,7 @@
   }
   // ?cleanup=server: AI cleanup runs on the Murmur server (first in the D36 order).
   if (new URLSearchParams(location.search).get("cleanup") === "server") {
+    fns.cleanup = "server";
     or.cleanup.engines = [{ route: "server", enabled: true }, { route: "local", enabled: true }, { route: "cloud", enabled: false }];
   }
   const hf = (repo, rev, name, size, sha256) => ({ name, url: `https://huggingface.co/${repo}/resolve/${rev}/${name}`, size, sha256 });
@@ -988,9 +989,24 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     dictionary_export_text: ({ entries }) => JSON.stringify(entries, null, 2),
     dev_get: devView,
     dev_validate: ({ form }) => devCheck(form),
-    // D95 setup re-run: the backend keeps the saved server (and token) for "Keep my old setup".
-    setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
-    setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer }; return devView(); },
+    // D95, D253 setup re-run: the backend keeps both saved servers (and their keys) for "Keep my old setup".
+    setup_server_snapshot: () => {
+      setupServer = {
+        dev: { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token },
+        ai: structuredClone({ custom: or.cleanup.custom, model: or.stt.custom_model, key: customKey }),
+      };
+      return null;
+    },
+    setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer.dev }; return devView(); },
+    setup_server_forget: () => { setupServer = null; return null; },
+    setup_ai_server_restore: () => {
+      if (!setupServer) throw "Nothing to put back";
+      const { custom, model, key } = structuredClone(setupServer.ai);
+      or.cleanup.custom = custom;
+      or.stt.custom_model = model;
+      customKey = key;
+      return orView();
+    },
     dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = { ...structuredClone(form), token: form.token || (form.token_saved ? dev.token : "") }; return devView(); },
     // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
     dev_test_connection: ({ form }) => {
@@ -1475,6 +1491,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   });
   window.__mockCalls = [];
   // The saved settings as a whole, to start check_setup_keep.py's rows from.
+  window.__setupServerKept = () => setupServer !== null;
   window.__mockState = () => structuredClone({ prefs, dev, or, fns, orKey, customKey });
   window.__mockRestore = (s) => {
     ({ prefs, dev, or, orKey, customKey } = structuredClone(s));
@@ -1485,6 +1502,9 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       invoke: async (cmd, args) => {
         window.__mockCalls.push([cmd, args]);
         if (!cmds[cmd]) throw new Error(`mock: unknown command ${cmd}`);
+        // window.__fails(cmd, args): what this command fails with, before it changes anything.
+        const fails = window.__fails?.(cmd, args || {});
+        if (fails) throw fails;
         return cmds[cmd](args || {});
       },
     },

@@ -12,7 +12,7 @@ import type { OrView } from "../lib/types.js";
 import { cloudMissingLine, enginesFor, levelWhenOn, recommendedCleanup, serverOption, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { chooseFunction, errText, hasCleanup, keySet, type LlmStatus, own, panel, serverFacts, srcView, st, status } from "./state.js";
+import { chooseFunction, errText, hasCleanup, keySet, type LlmStatus, own, panel, savedCleanup, serverFacts, srcView, st, status } from "./state.js";
 import { placeServerForm } from "./engine.js";
 import { renderProgress } from "./model.js";
 
@@ -279,15 +279,19 @@ async function applyOwn(level: string): Promise<boolean> {
     key: key.value.trim() || null,
   });
   if (key.value.trim()) {
+    st.aiKeySaves += 1;
     key.value = "";
     own.tested = "";
   }
+  own.typed = false;
   views.setOr(or);
   // AI cleanup (and, ticked, speech) on it, first in the old lists too.
   await chooseFunction("cleanup", "own_ai");
   if (stt) await chooseFunction("speech", "own_ai");
   views.setOr(await invoke<OrView>("dev_or_get"));
   await prefsStore.save({ cleanup_level: level, raw_mode: false });
+  // Done once: the next Continue must not move speech again.
+  $<HTMLInputElement>("ob_ai_stt").checked = false;
   return true;
 }
 
@@ -360,10 +364,14 @@ export async function applyCleanup(): Promise<boolean> {
 
 /** Step 4 on a re-run with the saved option still picked (and, on this PC, the same model file): Continue saves nothing. */
 function cleanupKept(): boolean {
-  const b = st.rerunSnapshot;
-  if (!b || st.cleanup !== b.cfg.cleanup) return false;
+  if (!st.rerunSnapshot || st.cleanup !== savedCleanup()) return false;
   if (st.cleanup === "pc") return ($<HTMLInputElement>("ob_llm_path").value.trim() || null) === (prefsStore.get()?.llm_model_path ?? null);
   if (st.cleanup === "cloud") return $<HTMLInputElement>("ob_clean_consent").checked;
-  if (st.cleanup === "own") return !own.typed && !$<HTMLInputElement>("ob_ai_key").value.trim() && $<HTMLSelectElement>("ob_ai_model").value === (views.or?.cleanup.custom.model ?? "");
+  if (st.cleanup === "own") {
+    // The model list is empty until the server is asked: nothing else was picked.
+    const saved = views.or?.cleanup.custom.model ?? "";
+    const model = $<HTMLSelectElement>("ob_ai_model").value || saved;
+    return !own.typed && !$<HTMLInputElement>("ob_ai_key").value.trim() && !$<HTMLInputElement>("ob_ai_stt").checked && !!saved && model === saved;
+  }
   return true;
 }

@@ -44,6 +44,25 @@ test("a new token: named, its value never shown", () => {
   assert.equal(changesLine(ch), "Finish changes Murmur key replaced.");
 });
 
+test("the AI server: its address, a new key and its models (D253)", () => {
+  const ai = { url: "https://a.example.lan/v1", models: ["chat-a", ""], consent: true, key: "0 ••••0001" };
+  const from = { ...cfg, ai };
+  const line = (to) => changesLine(setupChanges(from, { ...cfg, ai: { ...ai, ...to } }, L));
+  assert.equal(line({}), "Nothing changes. Finish keeps your setup as it was.");
+  assert.equal(line({ url: "http://b.example.lan:4000/v1", key: "1 ••••0002" }), "Finish changes AI server address: https://a.example.lan/v1 → http://b.example.lan:4000/v1; AI server key replaced.");
+  assert.equal(line({ models: ["chat-a", "whisper-1"] }), "Finish changes AI server models: chat-a → chat-a, whisper-1.");
+  assert.equal(changesLine(setupChanges(cfg, from, L)), "Finish changes AI server address: None → https://a.example.lan/v1; AI server key replaced; AI server models: None → chat-a.");
+});
+
+test("AI cleanup off, and an AI server that may not be used yet, show (D253)", () => {
+  assert.equal(changesLine(setupChanges(cfg, { ...cfg, cleanup: "rules", cleanupOff: true }, L)), "Finish changes Cleanup: On this PC → Off.");
+  const ai = { url: "https://a.example.lan/v1", models: ["chat-a"], consent: false, key: "0 " };
+  assert.equal(
+    changesLine(setupChanges({ ...cfg, ai }, { ...cfg, ai: { ...ai, consent: true } }, L)),
+    "Finish changes AI server address: https://a.example.lan/v1 (not in use) → https://a.example.lan/v1.",
+  );
+});
+
 test("the cleanup model file, changed while cleanup stays On this PC", () => {
   const ch = setupChanges(cfg, { ...cfg, llmPath: "D:\\other\\llama.gguf" }, L);
   assert.equal(changesLine(ch), "Finish changes Cleanup model: qwen.gguf → llama.gguf.");
@@ -85,7 +104,7 @@ test("several changes, in step order", () => {
 
 test("labels for the empty cases", () => {
   const none = { ...cfg, engine: null, model: null, ptt: "Ctrl+Shift+Space", mic: "" };
-  assert.equal(choiceLabel("engine", none, L), "Not set up");
+  assert.equal(choiceLabel("engine", none, L), "Off");
   assert.equal(choiceLabel("model", none, L), "None");
   assert.equal(choiceLabel("ptt", none, L), "Ctrl + Shift + Space");
   // An empty microphone is the system default, the same as null: no change.
@@ -117,6 +136,9 @@ test("Change goes to the step of the choice", () => {
     language: "model",
     source: "cleanup",
     cleanup: "cleanup",
+    aiHost: "cleanup",
+    aiKey: "cleanup",
+    aiModels: "cleanup",
     llmPath: "cleanup",
     ptt: "try",
     mic: "try",

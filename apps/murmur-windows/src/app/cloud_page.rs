@@ -578,7 +578,7 @@ pub(super) struct Running<'a> {
 
 impl<'a> Running<'a> {
     /// Saving as Settings › Engines does.
-    fn cloud(app: &'a AppHandle, state: &'a AppState) -> Self {
+    pub(super) fn cloud(app: &'a AppHandle, state: &'a AppState) -> Self {
         Self {
             app,
             state,
