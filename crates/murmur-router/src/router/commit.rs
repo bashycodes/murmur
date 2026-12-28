@@ -27,7 +27,7 @@ impl Router {
             } else {
                 if let Some(e) = a.relevant_failure(engine.session_failure()) {
                     let e = normalize_mid_session(e);
-                    self.note_failure(a.kind, &e);
+                    self.note_failure(&a.ident, None, &e, engine.server_hello());
                     self.begin_switch(a, e);
                     continue;
                 }
@@ -48,6 +48,7 @@ impl Router {
                 engine.cancel();
                 return cancelled_result(a);
             }
+            let n = self.state.lk().next_contact();
             let (e2, tx2) = (engine.clone(), tx.clone());
             std::thread::Builder::new()
                 .name("murmur-router-commit".into())
@@ -66,10 +67,10 @@ impl Router {
                 return finish(out, &a.route);
             }
             match out {
-                Ok(r) => return self.finish_remote(a, r),
+                Ok(r) => return self.finish_remote(a, n, r),
                 Err(e) => {
                     // `begin_switch` cancels the failed session.
-                    self.note_failure(a.kind, &e);
+                    self.note_failure(&a.ident, Some(n), &e, engine.server_hello());
                     self.begin_switch(a, e);
                 }
             }
@@ -122,8 +123,9 @@ impl Router {
 
     /// A remote/cloud backend produced the (final) result. D36: a server
     /// result is re-cleaned on the client when another engine comes first
-    /// in the cleanup order, or the server could not clean it.
-    pub(super) fn finish_remote(&self, a: &Active, mut r: CommitResult) -> CommitResult {
+    /// in the cleanup order, or the server could not clean it. `n`: when the
+    /// commit started.
+    pub(super) fn finish_remote(&self, a: &Active, n: u64, mut r: CommitResult) -> CommitResult {
         let mut engine = if a.kind == EngineKind::Remote {
             "server"
         } else {
@@ -167,11 +169,8 @@ impl Router {
                 }
             }
             _ => {
-                if !st.circuit.sticky {
-                    st.circuit = Circuit::new(false);
-                }
-                if a.ident.server.as_ref() == Some(&st.cfg.server) {
-                    st.server_answered(hello);
+                if let Some(server) = &a.ident.server {
+                    self.server_answered(&mut st, server, n, hello);
                 }
                 if let Some(rr) = rr {
                     route.rtt_ms = rr.rtt_ms.or(route.rtt_ms);

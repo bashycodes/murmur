@@ -213,8 +213,13 @@ impl Circuit {
     }
 
     fn back_off(&mut self, kind: Failure, now: Instant) {
-        self.open_until = Some(now + self.backoff);
+        let until = now + self.backoff;
         self.backoff = (self.backoff * 2).min(BACKOFF_MAX);
+        // A longer lockout (D112) still holds, whatever fails meanwhile.
+        if self.throttled_left(now).is_some() && self.open_until > Some(until) {
+            return;
+        }
+        self.open_until = Some(until);
         self.reason = Some(kind);
     }
 
@@ -244,6 +249,19 @@ impl Circuit {
     }
 }
 
+/// D254: the newest contact with the saved server, from every source: probe,
+/// pre-warm, dictation. Forgotten when the server or its key changes.
+#[derive(Default)]
+struct Contact {
+    /// What [`Router::route_status`] reports.
+    newest: Option<HealthReport>,
+    /// The last good answer: its models come back with the server, its RTT
+    /// sets the connect timeout.
+    good: Option<HealthReport>,
+    /// When `newest` started.
+    seq: u64,
+}
+
 struct State {
     cfg: RouterConfig,
     local: Option<Arc<dyn Backend>>,
@@ -259,11 +277,9 @@ struct State {
     last_diag: Option<RouteDiag>,
     circuit: Circuit,
     last_route: Option<RouteInfo>,
-    /// The last probe of the saved server; its RTT sets the connect timeout.
-    health: Option<HealthReport>,
-    /// What a dictation or pre-warm learned about the server since that
-    /// probe; `route_status` reports it instead.
-    contact: Option<HealthReport>,
+    contact: Contact,
+    /// Orders contacts by when they started ([`State::next_contact`]).
+    contacts: u64,
     /// Dictionary of the last session (`learn_edit`).
     last_dictionary: Dictionary,
     /// The OpenRouter key (memory only; never serialised). D28: one key,
@@ -466,7 +482,7 @@ struct SwitchDone {
     started: Option<Hop>,
     rest: VecDeque<Hop>,
     /// Hops that failed to start.
-    failures: Vec<(EngineKind, BackendError)>,
+    failures: Vec<(Ident, BackendError)>,
     dead: Option<String>,
     /// An on-demand local load that ran (D24).
     load: Option<LoadNote>,
@@ -740,8 +756,8 @@ impl Router {
                 last_diag: None,
                 circuit: Circuit::new(false),
                 last_route: None,
-                health: None,
-                contact: None,
+                contact: Contact::default(),
+                contacts: 0,
                 last_dictionary: Dictionary::default(),
                 cloud_key: None,
                 custom_key: None,
@@ -838,10 +854,11 @@ impl Router {
     /// dictation goes straight to the local route. Returns whether a warm
     /// connection exists afterwards.
     pub fn prewarm(&self) -> bool {
-        if self.session().is_some() {
+        // A commit in progress is already using the connection.
+        if self.session().is_some() || self.committing.lk().is_some() {
             return false;
         }
-        let (backend, server) = {
+        let (backend, server, n) = {
             let mut st = self.state.lk();
             // D36: also when the server only cleans (its first `clean`
             // would otherwise pay the handshake out of the LLM budget).
@@ -855,19 +872,25 @@ impl Router {
                 return false;
             }
             st.warming = true;
-            (self.remote_for(&mut st), st.cfg.server.clone())
+            let n = st.next_contact();
+            (self.remote_for(&mut st), st.cfg.server.clone(), n)
         };
         let r = backend.warm();
+        // The backend's own lock: taken before the router's.
+        let hello = backend.server_hello();
         let mut st = self.state.lk();
         st.warming = false;
-        if st.cfg.server != server {
+        if !st.cfg.server.same_server(&server) {
             return false;
         }
         match r {
-            Ok(()) => true,
+            Ok(()) => {
+                self.server_answered(&mut st, &server, n, hello);
+                true
+            }
             Err(e) => {
                 let now = Instant::now();
-                st.server_failed(&e, now);
+                self.server_failed(&mut st, &server, n, &e, hello);
                 // D36: the server cleanup hop skips it too, instead of
                 // spending the next dictation's LLM budget connecting.
                 self.server_clean
@@ -1012,6 +1035,14 @@ impl Router {
         self.session().as_ref()?.live_route()
     }
 
+    /// The route of a start that failed, with why (`fallback`): what a commit
+    /// would report, for a shell that shows the failure without one.
+    pub fn failed_route(&self) -> Option<RouteInfo> {
+        let g = self.session();
+        let a = g.as_ref().filter(|a| a.dead.is_some())?;
+        (!a.route.engine.is_empty()).then(|| a.route.clone())
+    }
+
     /// Never blocks on the network: a failover found here connects on a
     /// helper thread while the audio keeps being buffered.
     pub fn push_audio(&self, pcm: &[i16]) -> bool {
@@ -1044,7 +1075,7 @@ impl Router {
         });
         if let Some(e) = failure {
             let e = normalize_mid_session(e);
-            self.note_failure(a.kind, &e);
+            self.note_failure(&a.ident, None, &e, engine.server_hello());
             self.begin_switch(a, e);
         }
         true
