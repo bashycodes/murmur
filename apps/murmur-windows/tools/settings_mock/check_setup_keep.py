@@ -233,6 +233,36 @@ RUN = r"""async () => {
     window.__fails = null;
     rows.push([`${cmd} fails when setup opens`, wrong]);
   }
+
+  // Step 4 on the AI server again: Continue asks and saves only when something is new.
+  const step4 = async (name, change, want) => {
+    const wrong = [];
+    await begin("device", "own_ai");
+    own.typed = false;
+    $("ob_ai_stt").checked = false;
+    $("ob_ai_model").replaceChildren();
+    st.cleanup = "own";
+    renderCleanup();
+    await change();
+    window.__mockCalls.length = 0;
+    if (!(await applyCleanup())) wrong.push($("ob_cleanup_status").textContent);
+    const asked = window.__mockCalls.some(([cmd]) => cmd === "dev_or_custom_models");
+    const { fns } = window.__mockState();
+    const got = JSON.stringify([asked, fns.speech, fns.cleanup]);
+    if (got !== JSON.stringify(want)) wrong.push(got);
+    rows.push([`step 4 on the AI server, ${name}`, wrong]);
+  };
+  await step4("nothing new", () => {}, [false, "device", "own_ai"]);
+  await step4("speech ticked", () => { $("ob_ai_stt").checked = true; }, [true, "own_ai", "own_ai"]);
+  // A second change of mind in the same run is saved too.
+  await begin("device", "server");
+  for (const c of ["rules", "server"]) {
+    st.cleanup = c;
+    renderCleanup();
+    await applyCleanup();
+  }
+  const { cleanup_level } = window.__mockState().prefs;
+  rows.push(["step 4: Murmur server → rules → Murmur server", cleanup_level === "none" ? ["cleanup is still off"] : []]);
   return rows;
 }"""
 

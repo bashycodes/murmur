@@ -10,7 +10,7 @@ import { doesNotFit, fitText, fitWarning, machineLine } from "../lib/machine-fit
 import { cloudMissingLine, enginesFor, levelWhenOn, recommendedCleanup, serverOption } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { chooseFunction, errText, hasCleanup, keySet, own, panel, serverFacts, srcView, st, status } from "./state.js";
+import { chooseFunction, errText, hasCleanup, keySet, own, panel, savedCleanup, serverFacts, srcView, st, status } from "./state.js";
 import { placeServerForm } from "./engine.js";
 import { renderProgress } from "./model.js";
 const SAMPLE = {
@@ -360,14 +360,17 @@ export async function applyCleanup() {
 }
 /** Step 4 on a re-run with the saved option still picked (and, on this PC, the same model file): Continue saves nothing. */
 function cleanupKept() {
-    const b = st.rerunSnapshot;
-    if (!b || st.cleanup !== b.cfg.cleanup)
+    if (!st.rerunSnapshot || st.cleanup !== savedCleanup())
         return false;
     if (st.cleanup === "pc")
         return ($("ob_llm_path").value.trim() || null) === (prefsStore.get()?.llm_model_path ?? null);
     if (st.cleanup === "cloud")
         return $("ob_clean_consent").checked;
-    if (st.cleanup === "own")
-        return !own.typed && !$("ob_ai_key").value.trim() && $("ob_ai_model").value === (views.or?.cleanup.custom.model ?? "");
+    if (st.cleanup === "own") {
+        // The model list is empty until the server is asked: nothing else was picked.
+        const saved = views.or?.cleanup.custom.model ?? "";
+        const model = $("ob_ai_model").value || saved;
+        return !own.typed && !$("ob_ai_key").value.trim() && !$("ob_ai_stt").checked && !!saved && model === saved;
+    }
     return true;
 }
