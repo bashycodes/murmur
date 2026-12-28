@@ -22,7 +22,7 @@ import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
 import { TEMPLATE } from "./templates.js";
 import { type Engine, errText, firstCleanup, has, hasCleanup, type LlmStatus, type ModelInfo, nextBtn, own, panel, showCounter, showKeyRows, st, status, type Step, steps } from "./state.js";
-import { applyEngine, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
+import { applyEngine, cloudIsOwn, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
 import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
 import { orgStep } from "./org.js";
@@ -176,7 +176,8 @@ function initialChoices(): void {
   $<HTMLElement>("ob_token_desc").textContent = dev?.token_saved
     ? "A Murmur key is saved. Paste a new one only to replace it."
     : "Shown when you set up the Murmur server.";
-  $<HTMLInputElement>("ob_stt_consent").checked = !!or?.stt.consent;
+  // On the AI server `stt.consent` is that server's, never a yes to OpenRouter.
+  $<HTMLInputElement>("ob_stt_consent").checked = !cloudIsOwn() && !!or?.stt.consent;
   $<HTMLInputElement>("ob_clean_consent").checked = cloudConsent();
   showKeyRows();
 }

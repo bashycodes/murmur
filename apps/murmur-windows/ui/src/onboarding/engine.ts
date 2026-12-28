@@ -6,9 +6,13 @@ import { invoke } from "../lib/ipc.js";
 import type { DevForm, FieldError, Health, OrView, Route } from "../lib/types.js";
 import { providerOf, setupCloudCopy } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
+import { savedSpeech } from "./rerun.js";
 import { type Engine, chooseFunction, errText, has, refreshDev, saveKey, showCounter, srcView, st, status } from "./state.js";
 
 const ENGINE_ROUTE: Record<Engine, Route> = { pc: "client", server: "server", cloud: "cloud" };
+
+/** The cloud card is the AI server (D96), not OpenRouter. */
+export const cloudIsOwn = (): boolean => providerOf(views.or) === "custom";
 
 export function pickEngine(e: Engine): void {
   if (!has(e)) return;
@@ -35,7 +39,7 @@ export function renderEngine(): void {
     (card.querySelector(".lw-ob-facts") as HTMLElement).replaceChildren(...copy.sttFacts.map((f) => el("span", undefined, f)));
   }
   placeServerForm();
-  $<HTMLElement>("ob_cloud_detail").hidden = st.engine !== "cloud";
+  $<HTMLElement>("ob_cloud_detail").hidden = st.engine !== "cloud" || cloudIsOwn();
   $<HTMLElement>("ob_engine_hint").textContent = "";
   showCounter();
 }
@@ -113,6 +117,11 @@ export async function applyEngine(): Promise<boolean> {
     return speechOn("device");
   }
   if (st.engine === "server") return (await saveServer({ allow_server: true, route_order: order })) && speechOn("server");
+  // The AI server is set up in Settings → Engines and needs no yes (D121); a refusal shows by Continue.
+  if (cloudIsOwn()) {
+    await chooseFunction("speech", "own_ai");
+    return true;
+  }
   // OpenRouter speech: key + this use's consent (D18/D28), then cloud first.
   if (!(await saveKey("ob_stt_key", "ob_cloud_status"))) return false;
   if (!$<HTMLInputElement>("ob_stt_consent").checked) {
@@ -148,13 +157,12 @@ async function speechOn(engine: "device" | "server"): Promise<boolean> {
   }
 }
 
-/** Step 2 on a re-run with the saved engine still picked and nothing new typed: Continue saves nothing. */
+/** Step 2 on a re-run with the engine speech is on now picked and nothing new typed: Continue saves nothing. */
 function engineKept(): boolean {
-  const b = st.rerunSnapshot;
-  if (!b || st.engine !== b.cfg.engine) return false;
+  if (!st.rerunSnapshot || st.engine !== savedSpeech()) return false;
   if (st.engine === "server") {
     return $<HTMLInputElement>("ob_host").value.trim() === (views.dev?.form.host.trim() ?? "") && !$<HTMLInputElement>("ob_token").value.trim();
   }
-  if (st.engine === "cloud") return !$<HTMLInputElement>("ob_stt_key").value.trim() && $<HTMLInputElement>("ob_stt_consent").checked;
+  if (st.engine === "cloud") return cloudIsOwn() || !$<HTMLInputElement>("ob_stt_key").value.trim() && $<HTMLInputElement>("ob_stt_consent").checked;
   return true;
 }

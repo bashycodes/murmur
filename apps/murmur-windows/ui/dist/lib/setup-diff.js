@@ -96,8 +96,11 @@ export const STEP_OF = {
     mic: "try",
 };
 const ENGINE_OF = { client: "pc", server: "server", cloud: "cloud" };
-/** The first engine the saved settings would use: on, and (a server) with an address. */
+const CARD_OF = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
+/** The engine speech is on (D177, D252), else the first the old lists would use: on, and (a server) with an address. */
 export function savedEngine(f) {
+    if (f.chosen)
+        return CARD_OF[f.chosen];
     const first = f.route_order.find((r) => r === "client" ? f.allow_client : r === "server" ? f.allow_server && !!f.host.trim() : f.cloudStt);
     return first ? ENGINE_OF[first] : null;
 }

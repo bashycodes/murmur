@@ -14,12 +14,13 @@ import { chooseFunction, chosenFunctions, errText, has, savedCleanup, st } from 
 import { activeModel } from "./model.js";
 import { cleanupForm, cloudConsent } from "./cleanup.js";
 import { renderTry } from "./try.js";
-/** The engine the saved settings would use first (an address counts trimmed, as everywhere). */
+/** The card of the engine speech is on now (an address counts trimmed, as everywhere). */
 export function savedSpeech() {
     const dev = views.dev?.form;
     if (!dev)
         return null;
-    return savedEngine({ route_order: dev.route_order, allow_client: dev.allow_client, allow_server: dev.allow_server, host: dev.host, cloudStt: !!views.or?.stt.allow });
+    const chosen = views.fns?.find((t) => t.function === "speech")?.engine;
+    return savedEngine({ route_order: dev.route_order, allow_client: dev.allow_client, allow_server: dev.allow_server, host: dev.host, cloudStt: !!views.or?.stt.allow, chosen });
 }
 /** Names for the line only; choices are compared as saved. */
 const LABELS = {

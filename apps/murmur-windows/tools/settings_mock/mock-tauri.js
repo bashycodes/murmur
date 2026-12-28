@@ -291,6 +291,8 @@
   if (onboard) {
     prefs.onboarded = false;
     prefs.llm_enabled = false;
+    // functions::migrate: no server set up, so speech is on this PC.
+    if (fns.speech === "server") fns.speech = "device";
     dev = { ...dev, host: "", token: "", allow_server: true };
     or.notice = null;
     modelStatus = { state: "missing", path: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\ggml-base.bin" };

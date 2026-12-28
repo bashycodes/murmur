@@ -98,12 +98,12 @@ export function steps() {
 export async function chooseFunction(fn, engine, consented = false) {
     const set = (answered) => invoke("dev_function_set", { function: fn, engine, answered });
     try {
-        await set("");
+        views.setFns(await set(""));
     }
     catch (e) {
         const msg = String(e);
         if (consented && msg.startsWith("Accept sending"))
-            await set(msg);
+            views.setFns(await set(msg));
         else
             throw e;
     }

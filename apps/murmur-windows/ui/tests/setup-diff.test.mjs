@@ -137,6 +137,16 @@ test("savedEngine: the first route in the order that would be used", () => {
   assert.equal(savedEngine({ ...routes, allow_client: false, allow_server: false }), null);
 });
 
+test("savedEngine: the engine on Settings → Functions, whatever the old lists say (D252)", () => {
+  const lists = { ...routes, route_order: ["cloud", "server", "client"], cloudStt: true };
+  for (const [chosen, card] of [["device", "pc"], ["server", "server"], ["own_ai", "cloud"], ["openrouter", "cloud"]]) {
+    assert.equal(savedEngine({ ...lists, chosen }), card, chosen);
+  }
+  assert.equal(savedEngine({ ...routes, chosen: "own_ai" }), "cloud");
+  // Off, or not read: the lists.
+  assert.equal(savedEngine({ ...lists, chosen: null }), "cloud");
+});
+
 test("a folder import's Hebrew model, language-ID file and language are listed, and old configs compare equal", () => {
   const before = { ...cfg, hebrew: { model: "auto", dir: null }, lid: "C:\\m\\lid.bin", language: { codes: ["en"], keyboard: true } };
   const after = { ...cfg, hebrew: { model: "zipformer", dir: null }, lid: null, language: { codes: [], keyboard: false } };

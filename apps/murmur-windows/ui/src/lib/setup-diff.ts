@@ -9,7 +9,7 @@
 import type { SetupCleanup } from "./setup-cleanup.js";
 import { cloudShortName } from "./provider-names.js";
 import { ENGINE_LABEL, type SetupEngine } from "./setup-engine.js";
-import type { CloudProvider } from "./types.js";
+import type { CloudProvider, Engine } from "./types.js";
 
 /** The speech model on this PC, as the prefs save it. */
 export interface SpeechModel {
@@ -171,12 +171,16 @@ export interface RouteFacts {
   host: string;
   /** OpenRouter speech is on. */
   cloudStt: boolean;
+  /** Speech to text's engine on Settings → Functions (none: off, or not read). */
+  chosen?: Engine | null;
 }
 
 const ENGINE_OF = { client: "pc", server: "server", cloud: "cloud" } as const;
+const CARD_OF: Record<Engine, SetupEngine> = { device: "pc", server: "server", own_ai: "cloud", openrouter: "cloud" };
 
-/** The first engine the saved settings would use: on, and (a server) with an address. */
+/** The engine speech is on (D177, D252), else the first the old lists would use: on, and (a server) with an address. */
 export function savedEngine(f: RouteFacts): SetupEngine | null {
+  if (f.chosen) return CARD_OF[f.chosen];
   const first = f.route_order.find((r) =>
     r === "client" ? f.allow_client : r === "server" ? f.allow_server && !!f.host.trim() : f.cloudStt,
   );
