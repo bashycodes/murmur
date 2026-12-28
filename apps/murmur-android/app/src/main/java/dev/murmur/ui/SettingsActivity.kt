@@ -183,7 +183,7 @@ class SettingsActivity : Activity() {
         checking = true
         thread(name = "settings-health") {
             // probeSaved reaches the router's config: share it only while that is still the saved one.
-            app.serverHealth.check(e, runCatching { r.routeStatus().health }.getOrNull(), System::currentTimeMillis, r::probeSaved) {
+            app.serverHealth.check(e, app.routerHealth(), System::currentTimeMillis, r::probeSaved) {
                 app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), e)
             }
             runOnUiThread {

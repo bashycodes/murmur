@@ -155,6 +155,61 @@ class EnginesUiTest {
         assertEquals(null, info(a, model))
     }
 
+    /** D254: contacts of the router in, what each page says out. The app's own older probe never wins. */
+    @Test fun everyPageFollowsTheRoutersNewestContact() {
+        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
+        val real = app.routerHealth
+        var contact: HealthReport? = null
+        app.routerHealth = { contact }
+        try {
+            app.serverHealth.record(app.dev.load().effective(), answer, System.currentTimeMillis())
+            val c = controller()
+            val shown = {
+                c.pause().resume()
+                val badge = header(c.get(), EnginesActivity.SERVER).contentDescription.toString().removePrefix("Murmur server, ").takeWhile { it.isLetter() || it == ' ' }
+                Triple(badge, info(c.get(), "Speech model in use"), app.serverModels().speech?.name)
+            }
+            val name = "Parakeet 0.6B (English)"
+            assertEquals(Triple("Connected", "$name · Hebrew: Zipformer Hebrew", name), shown())
+            val down = HealthReport(ok = false, error = "connect_failed", checkedAtMs = 1)
+            val table = listOf(
+                down to Triple("Error", null, null),
+                answer to Triple("Connected", "$name · Hebrew: Zipformer Hebrew", name),
+                down.copy(error = "auth_failed") to Triple("Error", null, null),
+            )
+            for ((h, want) in table) { contact = h; assertEquals(want, shown()) }
+            assertEquals("Hebrew isn't known of a server that is down", null, app.functionsSetup().serverHebrew)
+        } finally { app.routerHealth = real }
+    }
+
+    @Test fun theTestLineFollowsTheBadge() {
+        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
+        val real = app.routerHealth
+        var contact: HealthReport? = null
+        app.routerHealth = { contact }
+        try {
+            val c = controller()
+            val line = { walk(c.get().window.decorView).filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE }.map { it.text.toString() } }
+            contact = answer
+            // The real button; its probe is native, so here it only fails and the router's word stays.
+            walk(c.get().window.decorView).first { (it as? TextView)?.text?.toString() == "Test connection" }.performClick()
+            assertTrue("Testing 100.64.0.10:${app.dev.load().port}…" in line())
+            val until = System.currentTimeMillis() + 10_000
+            while (line().any { it.startsWith("Testing ") } && System.currentTimeMillis() < until) { Thread.sleep(10); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            val good = dev.murmur.core.DevText.probe(answer)
+            assertTrue(good, good in line())
+            // A dictation fails: the line no longer says it works.
+            contact = HealthReport(ok = false, error = "connect_failed")
+            c.pause().resume()
+            assertFalse(good in line())
+            val bad = dev.murmur.core.DevText.probe(contact!!)
+            assertEquals("the saved server's row and the test line", 2, line().count { it == bad })
+            // Another address typed: nothing is known about it; the row stays the saved server's.
+            field(c.get(), "Host or IP").setText("100.64.0.11")
+            assertEquals(1, line().count { it == bad })
+        } finally { app.routerHealth = real }
+    }
+
     private fun drawServer(name: String) {
         app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
         app.serverHealth.record(app.dev.load().effective(), answer, System.currentTimeMillis())

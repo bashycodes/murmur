@@ -26,7 +26,8 @@ class QuietCheckTest {
         val calls = ArrayList<String>()
         override fun ready() = engineLoaded
         override fun savedServer() = saved
-        override fun routerHealth(): HealthReport? = null
+        var router: HealthReport? = null
+        override fun routerHealth() = router
         override fun server(d: DevSettings) = serverReply.also { calls += "server" }
         override fun ownUrl() = "http://10.0.0.5:4000"
         override fun ownSetup() = "http://10.0.0.5:4000|no key"
@@ -87,6 +88,22 @@ class QuietCheckTest {
         now += EngineStatus.CHECK_MAX_AGE_MS
         c.start {}
         assertEquals(listOf("server", "models", "key"), fake.calls)
+    }
+
+    @Test fun aFailedDictationDoesNotSkipTheCheckAndWaitingDoesNotRepeatIt() {
+        fake.orSetup = null
+        fake.router = HealthReport(ok = false, error = "connect_failed", checkedAtMs = now - 1)
+        val c = checks()
+        c.start {}
+        assertEquals(listOf("server", "models"), fake.calls)
+        // Polling for the engine doesn't ask a server that is down each second.
+        c.start(again = true) {}
+        assertEquals(listOf("server", "models"), fake.calls)
+        // A lockout: nothing asks (D112).
+        fake.calls.clear()
+        fake.router = fake.router!!.copy(error = "throttled", retryAfterS = 300)
+        c.start {}
+        assertEquals(emptyList<String>(), fake.calls)
     }
 
     @Test fun checkingShowsOnlyWhileNothingIsKnown() {
