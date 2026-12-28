@@ -23,9 +23,11 @@ data class CloudCapabilities(val cloud: Boolean = false, val adapters: List<Stri
 
 /** D98: one model a server runs (`hello_ok.models`); [name] is what a person reads. */
 data class ServerModelName(val id: String = "", val title: String = "") {
-    /** The friendly title, else the id. */
-    val name: String get() = title.ifEmpty { id }
+    /** The friendly title, else the id; the server's own words, so a very long one is cut. */
+    val name: String get() = title.ifEmpty { id }.cut(80)
 }
+
+internal fun String.cut(max: Int) = if (length > max) take(max) + "…" else this
 
 /** D98 `HealthReport.models`: all empty from an older server, which names none. */
 data class ServerModelNames(

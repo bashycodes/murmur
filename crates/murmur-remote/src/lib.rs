@@ -280,8 +280,8 @@ impl Backend for RemoteBackend {
                 Ok(r)
             }
             Err(e) => {
-                if e.kind == Failure::Timeout {
-                    // Free the server worker; the router falls back.
+                if matches!(e.kind, Failure::Timeout | Failure::Busy) {
+                    // Free the server worker (or leave its queue).
                     Self::send_ctl(&s.conn, &ClientMsg::Cancel { sid: s.sid });
                 }
                 Err(e)
@@ -337,34 +337,38 @@ impl Backend for RemoteBackend {
             h.server = Some(self.inner.cfg.addr());
             return h;
         }
+        let busy = conn.last_busy().unwrap_or(hello.busy);
         HealthReport {
-            ok: true,
-            engine: EngineKind::Remote,
             server: Some(self.inner.cfg.addr()),
             rtt_ms: Some(Rtt {
                 min: sorted[0],
                 median: sorted[sorted.len() / 2],
                 max: *sorted.last().unwrap(),
             }),
-            server_version: Some(hello.server.clone()),
-            server_core: Some(hello.core.clone()),
-            postprocess_match: Some(hello.postprocess_rev == murmur_core::POSTPROCESS_REV),
-            postprocess_rev: Some(hello.postprocess_rev),
-            proto: Some(hello.proto),
-            asr_backend: Some(hello.asr_backend),
-            asr_model: Some(hello.asr_model),
-            llm: Some(hello.llm),
-            workers: Some(hello.workers),
-            busy: Some(conn.last_busy().unwrap_or(hello.busy)),
-            models: *hello.models,
-            ai_server: Some(hello.ai_server).filter(|u| !u.is_empty()),
-            checked_at_ms: murmur_core::clock::now_unix_ms(),
-            ..Default::default()
+            busy: Some(busy),
+            ..HealthReport::from_hello(hello)
         }
     }
 
-    /// D24 pre-warm: open (or keep) the warm connection, no session.
+    /// D24 pre-warm: open (or keep) the warm connection, no session. A kept
+    /// one must answer a ping: a server that is gone leaves it looking open.
+    /// Under a dictation or a cleanup the ping says nothing (`Error`): they
+    /// find out themselves.
     fn warm(&self) -> Result<(), BackendError> {
+        let kept = self.inner.conn.lock().unwrap().clone();
+        if let Some(c) = kept.filter(|c| c.usable()) {
+            let sessions = c.sessions();
+            let n = self.inner.next_sid.fetch_add(1, Ordering::Relaxed);
+            let wait = Duration::from_millis(self.inner.cfg.connect_timeout_ms);
+            let answered = Self::send_ctl(&c, &ClientMsg::Ping { n })
+                && c.wait_pong(n, Instant::now() + wait).is_some();
+            if answered {
+                return Ok(());
+            }
+            if !c.close_unused(sessions) {
+                return Err(BackendError::new(Failure::Error, "connection in use"));
+            }
+        }
         self.connection().map(|_| ())
     }
 

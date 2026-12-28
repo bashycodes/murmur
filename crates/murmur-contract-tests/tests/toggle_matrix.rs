@@ -246,6 +246,47 @@ fn matrix_on_on_key_revoked_mid_dictation() {
     failed_naming(&k.asr, &r, "the Murmur server, which refused the key");
 }
 
+/// Nothing about these dictations says the server is down.
+fn still_up(k: &Rig, r: &CommitResult, why: &str) {
+    assert_eq!(r.status, CommitStatus::Error, "{r:?}");
+    assert!(r.error.as_deref().unwrap().contains(why), "{r:?}");
+    let st = k.router.route_status();
+    assert!(!st.circuit.open, "{st:?}");
+    assert!(st.health.as_ref().is_none_or(|h| h.ok), "{st:?}");
+}
+
+/// Every worker is busy until the deadline: the session only queued.
+#[test]
+fn a_queued_session_does_not_report_the_server_down() {
+    let k = rig(true, false);
+    assert!(k.router.probe_server().ok);
+    k.server.set_busy(true);
+    let (_, r) = dictate(&k.router);
+    assert_eq!(engine(&r).1.as_deref(), Some("busy"), "{r:?}");
+    still_up(&k, &r, "is busy");
+    k.server.set_busy(false);
+    remote_ok(&dictate(&k.router).1);
+}
+
+/// The server ends a dictation over its limits (`too_large`, not fatal).
+#[test]
+fn a_dictation_over_the_limit_does_not_report_the_server_down() {
+    let mut cfg = server_cfg(mock_model(TEXT));
+    cfg.max_session_s = 1;
+    let server = spawn_server(cfg);
+    let (asr, core) = local();
+    let router = hybrid_router(router_config(server.addr(), true, false), Some(core));
+    let k = Rig {
+        server,
+        asr,
+        router,
+    };
+    let (_, r) = dictate_with(&k.router, || {
+        std::thread::sleep(Duration::from_millis(1200))
+    });
+    still_up(&k, &r, "failed (");
+}
+
 #[test]
 fn matrix_on_on_prefer_client_uses_local() {
     let k = rig_cfg(true, true, |c| c.prefer = Prefer::Client);

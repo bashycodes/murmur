@@ -276,6 +276,13 @@ impl ServerConfig {
         !self.host.trim().is_empty()
     }
 
+    /// The same server reached with the same key: what is known about one
+    /// holds for the other (D254). Timeouts are not part of it.
+    pub fn same_server(&self, o: &ServerConfig) -> bool {
+        (&self.host, self.port, self.tls) == (&o.host, o.port, o.tls)
+            && (&self.tls_pin_sha256, &self.token) == (&o.tls_pin_sha256, &o.token)
+    }
+
     /// The §5 field rules. An empty host is valid (not configured).
     pub fn validate(&self) -> Result<(), String> {
         if self.is_configured() {
@@ -1010,6 +1017,28 @@ impl HealthReport {
             ..Default::default()
         }
     }
+
+    /// A server that answered now, as its hello describes it.
+    pub fn from_hello(hello: murmur_protocol::HelloOk) -> Self {
+        Self {
+            ok: true,
+            engine: EngineKind::Remote,
+            server_version: Some(hello.server),
+            server_core: Some(hello.core),
+            postprocess_match: Some(hello.postprocess_rev == murmur_core::POSTPROCESS_REV),
+            postprocess_rev: Some(hello.postprocess_rev),
+            proto: Some(hello.proto),
+            asr_backend: Some(hello.asr_backend),
+            asr_model: Some(hello.asr_model),
+            llm: Some(hello.llm),
+            workers: Some(hello.workers),
+            busy: Some(hello.busy),
+            models: *hello.models,
+            ai_server: Some(hello.ai_server).filter(|u| !u.is_empty()),
+            checked_at_ms: now_unix_ms(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Circuit-breaker state for the remote backend.
@@ -1041,7 +1070,9 @@ pub struct RouteStatus {
     /// Route of the last committed session.
     pub last: Option<RouteInfo>,
     pub circuit: CircuitStatus,
-    /// Last probe result (`probe_server`), if any.
+    /// The newest contact with the saved server (D254): a probe, a
+    /// pre-warm or a dictation, whichever started last. The only answer to
+    /// "is the server up, and with which models"; `None` before the first.
     pub health: Option<HealthReport>,
     /// Cloud route circuit (D18); present only in builds with cloud
     /// support. Auth/quota failures keep it open until the key or the
@@ -1078,7 +1109,8 @@ pub struct CleanupStatus {
     pub server_circuit: Option<CircuitStatus>,
     /// D98: the server's cleanup model as a person reads it
     /// (`hello_ok.models.cleanup` title, else its id); `None` = not known
-    /// yet, no server, or a server too old to say.
+    /// yet, no server, a server too old to say, or one whose newest contact
+    /// failed (D254).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_llm_model: Option<String>,
     /// D121: the AI server the configured server recommends

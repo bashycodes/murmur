@@ -380,9 +380,12 @@ pub(super) async fn dev_test_connection(
     let server = router_adapter::server_config(&dev, &token)?;
     let state = app.state::<AppState>();
     let router = state.router.get().cloned().ok_or("router not ready")?;
-    tauri::async_runtime::spawn_blocking(move || router.router().probe_config(&server))
+    let r = router.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || r.test_server(&server))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit_to(SETTINGS, "dev:route", router.route_view());
+    Ok(report)
 }
 
 #[tauri::command]

@@ -530,6 +530,27 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeProbeRouter(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeProbeRouterServer(
+    mut env: JNIEnv,
+    _c: JClass,
+    h: jlong,
+    cfg: JString,
+) -> jstring {
+    let j = guard(None, || jstr(&mut env, &cfg, "server config"));
+    let r = guard(
+        r#"{"ok":false,"engine":"remote","error":"error","message":"panic in probe"}"#.to_owned(),
+        || {
+            let j = j.as_deref().unwrap_or("");
+            match handle(h) {
+                Some(h) => json_api::probe_router_server(h, j),
+                None => json_api::probe_server(j),
+            }
+        },
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeRouteStatus(
     mut env: JNIEnv,
     _c: JClass,

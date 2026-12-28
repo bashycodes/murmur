@@ -128,8 +128,8 @@ impl Router {
             a.diag.local_load_ms = Some(n.ms);
             a.diag.local_load_error = n.error.clone();
         }
-        for (k, f, after) in &done.failures {
-            self.note_failure(*k, *f, *after);
+        for (id, e) in &done.failures {
+            self.note_failure(id, None, e, None);
         }
         a.fallbacks = done.rest;
         let Some(hop) = done.started else {
@@ -177,7 +177,7 @@ impl Router {
         a.ident = hop.ident;
         if !ok && a.kind != EngineKind::Local {
             let e = BackendError::new(Failure::Disconnected, "audio not accepted after failover");
-            self.note_failure(a.kind, e.kind, e.retry_after_s);
+            self.note_failure(&a.ident, None, &e, None);
             self.begin_switch(a, e);
         }
     }
@@ -269,7 +269,7 @@ fn run_switch(
                 );
             }
             Err(le) => {
-                failures.push((hop.kind, le.kind, le.retry_after_s));
+                failures.push((hop.ident, le));
                 continue;
             }
         }
@@ -282,7 +282,8 @@ fn run_switch(
         }
         if !replayed {
             hop.backend.cancel();
-            failures.push((hop.kind, Failure::Disconnected, None));
+            let e = BackendError::new(Failure::Disconnected, "audio not accepted after failover");
+            failures.push((hop.ident, e));
             continue;
         }
         if let Some(ctx) = ctx {

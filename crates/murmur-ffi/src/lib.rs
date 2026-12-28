@@ -417,8 +417,21 @@ pub mod json_api {
 
     /// Blocking probe of an unsaved server config (Developer "Test connection").
     pub fn probe_server(server_json: &str) -> String {
+        probe_config(&new_router(RouterConfig::default(), None), server_json)
+    }
+
+    /// [`probe_server`] through the open router, which knows its own server
+    /// (D254: that answer is then the newest contact with it).
+    pub fn probe_router_server(h: &MurmurHandle, server_json: &str) -> String {
+        match h.router() {
+            Some(r) => probe_config(r, server_json),
+            None => probe_server(server_json),
+        }
+    }
+
+    fn probe_config(r: &Router, server_json: &str) -> String {
         let report = match serde_json::from_str::<ServerConfig>(server_json) {
-            Ok(server) => new_router(RouterConfig::default(), None).probe_config(&server),
+            Ok(server) => r.probe_config(&server),
             Err(e) => murmur_router::HealthReport::failed(
                 murmur_router::EngineKind::Remote,
                 &murmur_router::BackendError::new(

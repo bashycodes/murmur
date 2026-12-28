@@ -126,7 +126,7 @@
   const cleanupStatus = () => ({
     supported: true, enabled: or.cleanup.allow && or.cleanup.consent && !!orKey, consent: or.cleanup.consent,
     blocked: or.cleanup.allow && !orKey ? "cloud_cleanup_not_configured" : null,
-    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
+    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: contact?.ok === false ? null : "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
     model: or.cleanup.model, timeout_ms: or.cleanup.timeout_ms,
     last: { engine: "cloud", model: or.cleanup.model, cost_usd: 0.0007, ttft_ms: 310, latency_ms: 640, generation_id: "gen-mock" },
     month_cost_usd: 0.014,
@@ -185,6 +185,18 @@
     ok: true, engine: "remote", error: null, message: null, server: "100.64.0.10:7313", rtt_ms: { min: 3, median: 4, max: 6 },
     server_version: "murmur-server 0.1.0+abc1234", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
     proto: 1, asr_backend: "parakeet", asr_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", llm: false, workers: 1, busy: 0,
+    models: { speech: { id: "parakeet-unified-en-0.6b-int8", title: "Parakeet unified 0.6B (English)" }, languages: { he: { id: "zipformer-he", title: "Zipformer Hebrew" } } },
+    checked_at_ms: Date.now(),
+  };
+  // The router's newest contact with the saved server (D254): a Test of it, or window.__contact(h), as a dictation would.
+  let contact = health;
+  let contacts = 0;
+  // ?router=0: the router is still loading, so no route yet.
+  const loading = new URLSearchParams(location.search).get("router") === "0";
+  const met = (h) => (contact = h && { ...h, checked_at_ms: Date.now() + ++contacts });
+  window.__contact = (h) => {
+    met(h?.ok ? { ...health, ...h } : h);
+    window.__emit("dev:route", route());
   };
   const route = () => ({
     last: { engine: "local", fallback: "connect_failed", server: "100.64.0.10:7313", rtt_ms: null, queue_ms: null,
@@ -192,16 +204,17 @@
             client_ms: 1650, wait_ms: 0, segments: 2, pre_asr_ms: 300, llm: "AI cleaned", llm_engine: "cloud",
             llm_model: "meta-llama/llama-3.3-70b-instruct", llm_cost_usd: 0.0007,
             llm_row: "AI cleaned · OpenRouter · meta-llama/llama-3.3-70b-instruct · $0.0007", row: null, notice: null },
-    circuit: { open: true, reason: "connect_failed", retry_in_ms: 4200, until_config_change: false },
-    health,
+    circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
+    health: contact,
     cloud_circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
   });
   const devView = () => ({
-    form: structuredClone(dev),
+    // S18: the saved token never comes back to the page.
+    form: { ...structuredClone(dev), token: "", token_saved: !!dev.token },
     // ?remote=0: a build without the server engine.
     caps: { local: true, remote: new URLSearchParams(location.search).get("remote") !== "0", cloud: true },
     capabilities: { local: true, remote: true, asr_engines: ["whisper", "parakeet"], llm: true, proto: 1, core_version: "0.1.0" },
-    version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: route(),
+    version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: loading ? null : route(),
     meetings: { routes: meetingOrder(), follows_dictation: meetingRoutes === null },
   });
   // D47: the meeting order; null = never edited = dictation's order and switches (live).
@@ -996,17 +1009,21 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       customKey = key;
       return orView();
     },
-    dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = { ...structuredClone(form), token: form.token || dev.token }; return devView(); },
+    dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = { ...structuredClone(form), token: form.token || (form.token_saved ? dev.token : "") }; return devView(); },
     // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
     dev_test_connection: ({ form }) => {
       const fail = new URLSearchParams(location.search).get("srvfail");
-      if (!fail) return health;
+      const saved = form.host === dev.host && form.port === dev.port && !form.token;
+      const answer = (h) => (saved ? met(h) : h);
+      if (loading) throw "router not ready";
+      if (window.__testAnswer) return answer(window.__testAnswer);
+      if (!fail) return answer(health);
       const dns = fail === "dns";
-      return { ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
-        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" };
+      return answer({ ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
+        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" });
     },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
-    dev_route_status: route,
+    dev_route_status: () => { if (loading) throw "router not ready"; return route(); },
     dev_cloud_set_key: ({ key }) => { orKey = key.trim(); return keyState(); },
     dev_cloud_clear_key: () => { orKey = ""; return keyState(); },
     dev_cloud_usage: usage,

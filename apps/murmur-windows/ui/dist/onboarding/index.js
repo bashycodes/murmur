@@ -13,7 +13,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { providerOf } from "../lib/provider-names.js";
 import { fileState, initialModel } from "../lib/setup-model.js";
 import { STEP_OF } from "../lib/setup-diff.js";
-import { pillLine } from "../lib/setup-try.js";
+import { arrived, pillLine } from "../lib/setup-try.js";
 import { initialEngine, recommendedEngine } from "../lib/setup-engine.js";
 import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
@@ -371,8 +371,9 @@ export const onboarding = {
             // Builds whose dictations bypass the router still say it arrived.
             // A route result just before or just after this one wins.
             const at = Date.now();
-            setTimeout(() => {
-                if (st.resultAt >= at - 2000 || !tryOpen())
+            setTimeout(async () => {
+                const [row] = await invoke("history_list", { query: "", limit: 1 }).catch(() => []);
+                if (st.resultAt >= at - 2000 || !tryOpen() || !arrived(row, st.openedAt))
                     return;
                 st.resultAt = Date.now();
                 pressLine({ text: "It works. Your dictation arrived.", bad: false });

@@ -8,6 +8,7 @@ import { fnCtx } from "./features/functions.js";
 import { $ } from "./lib/dom.js";
 import { engineLabel } from "./lib/engine-status.js";
 import { invoke, onEvent } from "./lib/ipc.js";
+import { serverState } from "./lib/model-pages.js";
 import { fnModel } from "./lib/privacy-rows.js";
 import { prefsStore } from "./lib/prefs-store.js";
 import { views } from "./lib/views.js";
@@ -44,16 +45,15 @@ function label(f: "speech" | "cleanup"): [string, string] {
   const t = views.fns?.find((x) => x.function === f);
   if (!t?.engine) return ["Off", DOT.failed];
   const c = fnCtx();
-  // The server's speech model is named in its last health answer only (else the engine alone).
-  const said = views.dev?.route.health?.models?.speech;
-  const name =
-    t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? said?.title || said?.id || "" : "");
-  const text = `${name ? `${name} · ` : ""}${engineLabel(t.engine)}`;
-  if (t.engine === "device") return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];
-  if (t.engine === "server") {
-    const h = views.dev?.route.health;
-    return [text, !h ? DOT.off : h.ok ? DOT.ready : DOT.failed];
+  const named = (name: string): string => `${name ? `${name} · ` : ""}${engineLabel(t.engine ?? "")}`;
+  if (t.engine === "server" && views.dev) {
+    const s = serverState({ health: views.dev.route?.health, saved: views.dev.form });
+    // The server names its speech model in its answers only; a server that is down runs none.
+    const name = f === "speech" ? s.name : s.up === false ? "" : fnModel(t, c);
+    return [named(name), s.up === null ? DOT.off : s.up ? DOT.ready : DOT.failed];
   }
+  const text = named(t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c));
+  if (t.engine === "device") return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];
   return [text, "var(--glow-300)"];
 }
 
@@ -72,6 +72,7 @@ function render(): void {
 export const enginesCard = {
   init(): void {
     views.onDev(render);
+    views.onRoute(render);
     views.onOr(render);
     views.onFns(render);
     prefsStore.subscribe(render);
@@ -83,7 +84,6 @@ export const enginesCard = {
       llm = e.payload;
       render();
     });
-    void onEvent<unknown>("dev:route", () => setTimeout(render, 0));
   },
   async load(): Promise<void> {
     const m = await invoke<ModelInfo>("get_model_status");

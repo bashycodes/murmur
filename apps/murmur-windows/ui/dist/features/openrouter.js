@@ -16,7 +16,7 @@ import { fnCtx } from "./functions.js";
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
 import { forgetTest, testResult } from "./engine-cards.js";
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
-import { invoke, onEvent } from "../lib/ipc.js";
+import { invoke } from "../lib/ipc.js";
 import { cloudTimeout } from "../lib/model-pages.js";
 import { Serial } from "../lib/serial.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -220,8 +220,6 @@ function usageRowText(r) {
     return `${r.label}: ${r.requests} ${what}${mins} · ${money(r.cost)}${now ? ` · Now used by: ${now}` : ""}`;
 }
 function showCleanupStatus(st) {
-    if (views.or)
-        views.or.cleanup.status = st;
     const e = $("or_cleanup_state");
     const blocked = cleanupBlockedLine(st, views.or);
     let text;
@@ -731,7 +729,9 @@ async function orTestCleanup() {
 }
 async function refreshCleanupStatus() {
     try {
-        showCleanupStatus(await invoke("dev_or_cleanup_status"));
+        const st = await invoke("dev_or_cleanup_status");
+        showCleanupStatus(st);
+        views.setCleanup(st);
     }
     catch {
         /* older backend */
@@ -749,6 +749,7 @@ async function orBudgetChanged() {
     if (r)
         showOr(r);
 }
+/** After a contact with the server or a dictation: its cleanup model, the usage. */
 async function refreshOrAfterDictation() {
     try {
         showOrUsage(await invoke("dev_cloud_usage"));
@@ -969,8 +970,8 @@ function wire() {
     for (const id of ["or_picker_close", "or_picker_cancel"]) {
         $(id).addEventListener("click", () => $("or_picker").close());
     }
-    void onEvent("dev:route", () => {
-        if (views.or?.supported)
+    views.onRoute(() => {
+        if (views.or)
             void refreshOrAfterDictation();
     });
 }

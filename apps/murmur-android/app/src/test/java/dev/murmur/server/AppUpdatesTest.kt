@@ -9,6 +9,7 @@ import dev.murmur.calls.CallJobs
 import dev.murmur.calls.CallRequest
 import dev.murmur.receiver.BootReceiver
 import dev.murmur.server.AppUpdates.View
+import dev.murmur.ui.UiTestKit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,6 +50,7 @@ class AppUpdatesTest {
     }
 
     @Before fun setUp() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() counts as a send, and an install waits for that
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         mobileData(app, false)

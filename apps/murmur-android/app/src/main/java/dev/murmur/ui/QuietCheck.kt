@@ -43,11 +43,14 @@ class QuietCheck(
         fun keyInfo(): CloudKeyInfo
     }
 
-    /** Starts the checks that are due; [changed] runs on a check's thread as it starts and ends. True: some wait for the engine. */
-    fun start(changed: () -> Unit): Boolean {
+    /**
+     * Starts the checks that are due; [changed] runs on a check's thread as it starts and ends. True: some wait
+     * for the engine; [again] = only those (a server that just failed is not asked again each time).
+     */
+    fun start(again: Boolean = false, changed: () -> Unit): Boolean {
         val now = nowMs()
         var waiting = false
-        probes.savedServer()?.let { d ->
+        if (!again) probes.savedServer()?.let { d ->
             if (ServerHealth.needsProbe(health.latest(d, probes.routerHealth()), now)) run(SERVER, changed) {
                 health.check(d, probes.routerHealth(), nowMs, { probes.server(d) }) { probes.savedServer()?.let { ServerHealth.sameServer(it, d) } == true }
             }

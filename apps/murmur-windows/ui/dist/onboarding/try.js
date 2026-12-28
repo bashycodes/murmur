@@ -4,7 +4,7 @@ import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { captureChord, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { readinessErrorLine, readinessLine, RECHECK_MS } from "../lib/setup-try.js";
+import { notHeard, readinessErrorLine, readinessLine, RECHECK_MS } from "../lib/setup-try.js";
 import { cloudWhere, providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { st } from "./state.js";
@@ -88,7 +88,7 @@ export function showResult(v) {
         bad: !good,
         text: good
             ? `It works. Heard ${where} in ${secs(last.asr_ms)}${last.total_ms > last.asr_ms ? `, ready in ${secs(last.total_ms)}` : ""}.`
-            : `That didn't work: ${last.notice ?? last.empty_reason ?? last.status}. Try again.`,
+            : notHeard(last),
     });
 }
 let recheckTimer;

@@ -48,6 +48,11 @@ struct Fake {
     warms: AtomicUsize,
     warm_fail: Mutex<Option<Failure>>,
     probe_rtt: Mutex<Option<u32>>,
+    probe_fail: Mutex<Option<Failure>>,
+    /// warm() waits while set.
+    block_warm: AtomicBool,
+    /// The speech model its hello names; `None` = no hello yet.
+    hello_model: Mutex<Option<String>>,
 }
 
 impl Fake {
@@ -72,6 +77,9 @@ impl Fake {
             warms: AtomicUsize::new(0),
             warm_fail: Mutex::new(None),
             probe_rtt: Mutex::new(None),
+            probe_fail: Mutex::new(None),
+            block_warm: AtomicBool::new(false),
+            hello_model: Mutex::new(None),
         })
     }
     fn slow_start(self: Arc<Self>, ms: u64) -> Arc<Self> {
@@ -213,6 +221,9 @@ impl Backend for Fake {
         self.active.store(false, Ordering::SeqCst);
     }
     fn probe(&self) -> HealthReport {
+        if let Some(f) = *self.probe_fail.lock().unwrap() {
+            return HealthReport::failed(self.kind, &BackendError::new(f, "fake probe failure"));
+        }
         HealthReport {
             ok: true,
             engine: self.kind,
@@ -221,16 +232,27 @@ impl Backend for Fake {
                 median: m,
                 max: m,
             }),
+            asr_model: self.hello_model.lock().unwrap().clone(),
             ..Default::default()
         }
     }
     fn warm(&self) -> Result<(), BackendError> {
         self.warms.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(*self.start_delay.lock().unwrap());
+        while self.block_warm.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
         match *self.warm_fail.lock().unwrap() {
             Some(f) => Err(BackendError::new(f, "fake warm failure")),
             None => Ok(()),
         }
+    }
+    fn server_hello(&self) -> Option<murmur_protocol::HelloOk> {
+        let m = self.hello_model.lock().unwrap().clone()?;
+        Some(murmur_protocol::HelloOk {
+            asr_model: m,
+            ..Default::default()
+        })
     }
     fn session_failure(&self) -> Option<BackendError> {
         self.dead()
@@ -814,6 +836,340 @@ fn probe_server_caches_health_and_closes_the_circuit() {
     let st = k.router.route_status();
     assert!(!st.circuit.open);
     assert!(st.health.unwrap().ok);
+}
+
+/// The status pages follow the dictations, with no probe in between.
+#[test]
+fn reported_health_follows_a_failed_and_a_recovered_dictation() {
+    let k = rig(true, false);
+    *k.remote.probe_rtt.lock().unwrap() = Some(400);
+    *k.remote.hello_model.lock().unwrap() = Some("after-restart".into());
+    let probed = k.router.probe_server();
+    let health = || k.router.route_status().health.unwrap();
+    // It works: what the probe measured stays.
+    k.router.start_session(SessionConfig::default()).unwrap();
+    dictate(&k.router);
+    assert_eq!(health().rtt_ms, probed.rtt_ms);
+    let built = k.factory_calls.load(Ordering::SeqCst);
+
+    *k.remote.start.lock().unwrap() = StartMode::Fail(Failure::ConnectFailed);
+    k.router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    let h = health();
+    assert_eq!((h.ok, h.error.as_deref()), (false, Some("connect_failed")));
+    assert!(h.checked_at_ms > 0);
+    // The time of the failure, however long the circuit stays open.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(health(), h);
+
+    *k.remote.start.lock().unwrap() = StartMode::Ok;
+    k.router.start_session(SessionConfig::default()).unwrap();
+    dictate(&k.router);
+    let h = health();
+    assert_eq!(
+        (h.ok, h.asr_model.as_deref()),
+        (true, Some("after-restart"))
+    );
+    assert_eq!(h.server.as_deref(), Some("100.64.0.10:7313"));
+    // The probe's RTT still sets the connect timeout: the same backend.
+    assert_eq!(k.factory_calls.load(Ordering::SeqCst), built);
+    // Another server: nothing is known about it.
+    let mut c = k.router.config();
+    c.server.host = "100.64.0.11".into();
+    k.router.update_config(c);
+    assert_eq!(k.router.route_status().health, None);
+}
+
+/// One contact with the server, or a change of what it would do.
+#[derive(Debug, Clone, Copy)]
+enum Contact {
+    Probe(Option<Failure>),
+    Prewarm(Option<Failure>),
+    /// A dictation that fails at its start.
+    Start(Failure),
+    /// A dictation that ends like this (`None`: works).
+    Commit(Option<Failure>),
+    /// The server restarted with this speech model.
+    Model(&'static str),
+}
+
+/// D254: contacts in, the status and its model name out. Whatever the source,
+/// the newest one is what every page shows.
+#[test]
+fn the_newest_contact_is_the_only_status() {
+    use Contact::*;
+    use Failure::*;
+    type Shown = Option<(Option<&'static str>, Option<&'static str>)>;
+    const A: Shown = Some((None, Some("a")));
+    const B: Shown = Some((None, Some("b")));
+    const fn down(e: &'static str) -> Shown {
+        Some((Some(e), None))
+    }
+    let table: &[(&[Contact], Shown)] = &[
+        (&[], None),
+        (&[Probe(None)], A),
+        (&[Commit(None)], A),
+        (&[Prewarm(None)], A),
+        (&[Probe(Some(Timeout))], down("timeout")),
+        (&[Prewarm(Some(AuthFailed))], down("auth_failed")),
+        (&[Start(ConnectFailed)], down("connect_failed")),
+        (&[Probe(None), Commit(Some(Timeout))], down("timeout")),
+        (&[Probe(None), Start(AuthFailed)], down("auth_failed")),
+        (&[Start(ConnectFailed), Commit(None)], A),
+        (&[Start(AuthFailed), Probe(None)], A),
+        (
+            &[Commit(Some(Disconnected)), Probe(Some(Timeout))],
+            down("timeout"),
+        ),
+        // News also without a failure in between.
+        (&[Probe(None), Model("b"), Commit(None)], B),
+        // Busy, or a session the server or user ended: not down.
+        (&[Probe(None), Commit(Some(Busy))], A),
+        (&[Start(ConnectFailed), Commit(Some(Busy))], A),
+        (&[Probe(None), Commit(Some(Error))], A),
+        (
+            &[Start(ConnectFailed), Commit(Some(Error))],
+            down("connect_failed"),
+        ),
+    ];
+    for (steps, want) in table {
+        let k = rig(true, false);
+        *k.remote.hello_model.lock().unwrap() = Some("a".into());
+        for s in *steps {
+            match *s {
+                Probe(f) => {
+                    *k.remote.probe_fail.lock().unwrap() = f;
+                    k.router.probe_server();
+                }
+                Prewarm(f) => {
+                    *k.remote.warm_fail.lock().unwrap() = f;
+                    assert_eq!(k.router.prewarm(), f.is_none());
+                }
+                Start(f) => {
+                    *k.remote.start.lock().unwrap() = StartMode::Fail(f);
+                    k.router
+                        .start_session(SessionConfig::default())
+                        .unwrap_err();
+                    *k.remote.start.lock().unwrap() = StartMode::Ok;
+                }
+                Commit(f) => {
+                    *k.remote.commit.lock().unwrap() = f.map_or(CommitMode::Ok, CommitMode::Fail);
+                    k.router.start_session(SessionConfig::default()).unwrap();
+                    dictate(&k.router);
+                }
+                Model(m) => *k.remote.hello_model.lock().unwrap() = Some(m.into()),
+            }
+        }
+        let h = k.router.route_status().health;
+        let shown = h
+            .as_ref()
+            .map(|h| (h.error.as_deref(), h.asr_model.as_deref()));
+        assert_eq!(shown, *want, "{steps:?}");
+    }
+}
+
+/// A pre-warm that hung while a dictation failed says nothing about now.
+#[test]
+fn a_slow_old_answer_does_not_beat_a_newer_one() {
+    let k = rig(true, false);
+    k.remote.block_warm.store(true, Ordering::SeqCst);
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| k.router.prewarm());
+        while k.remote.warms.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        *k.remote.start.lock().unwrap() = StartMode::Fail(Failure::ConnectFailed);
+        k.router
+            .start_session(SessionConfig::default())
+            .unwrap_err();
+        k.remote.block_warm.store(false, Ordering::SeqCst);
+        slow.join().unwrap();
+    });
+    let st = k.router.route_status();
+    assert!(!st.health.unwrap().ok);
+    assert!(st.circuit.open);
+}
+
+/// The address or key changed while a dictation ran: its failure is the old
+/// server's, and the new one is neither shown as failed nor refused.
+#[test]
+fn a_failure_of_the_old_server_is_not_the_new_ones() {
+    for (early, change) in [(false, "key"), (true, "key"), (false, "host")] {
+        let k = rig(true, false);
+        k.router.start_session(SessionConfig::default()).unwrap();
+        let mut c = k.router.config();
+        match change {
+            "key" => c.server.token = "fedcba9876543210".into(),
+            _ => c.server.host = "100.64.0.11".into(),
+        }
+        k.router.update_config(c);
+        if early {
+            *k.remote.die_after.lock().unwrap() = Some(1);
+        } else {
+            *k.remote.commit.lock().unwrap() = CommitMode::Fail(Failure::AuthFailed);
+        }
+        let r = dictate(&k.router);
+        assert_eq!(r.status, CommitStatus::Error);
+        let st = k.router.route_status();
+        assert_eq!(st.health, None, "{change}");
+        assert!(!st.circuit.open, "{change}: {st:?}");
+        *k.remote.die_after.lock().unwrap() = None;
+        *k.remote.commit.lock().unwrap() = CommitMode::Ok;
+        k.router.start_session(SessionConfig::default()).unwrap();
+        assert_eq!(dictate(&k.router).status, CommitStatus::RawTranscript);
+    }
+}
+
+/// D112: a Test that fails some other way does not shorten the lockout.
+#[test]
+fn a_failed_test_does_not_shorten_a_lockout() {
+    let k = rig(true, false);
+    *k.remote.start.lock().unwrap() = StartMode::Throttled(120);
+    k.router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    *k.remote.probe_fail.lock().unwrap() = Some(Failure::ConnectFailed);
+    k.router.probe_server();
+    let st = k.router.route_status();
+    assert!(st.circuit.retry_in_ms.unwrap() > 115_000, "{st:?}");
+    assert_eq!(st.circuit.reason.as_deref(), Some("throttled"));
+    // The page knows how long it still holds.
+    let h = st.health.unwrap();
+    assert_eq!(h.error.as_deref(), Some("connect_failed"));
+    assert!(h.retry_after_s.unwrap() > 115);
+    // The server let the key in: over.
+    *k.remote.probe_fail.lock().unwrap() = None;
+    k.router.probe_server();
+    assert!(!k.router.route_status().circuit.open);
+}
+
+/// A good Test reopens the server's cleanup too, not only its speech.
+#[test]
+fn a_good_test_reopens_a_refused_server_cleanup() {
+    let mut c = cfg(true, false);
+    c.cleanup_order = vec![CleanupRoute::Server];
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
+    *k.remote.warm_fail.lock().unwrap() = Some(Failure::AuthFailed);
+    assert!(!k.router.prewarm());
+    let cleanup = || k.router.cleanup_status().server_circuit.unwrap();
+    assert!(cleanup().until_config_change);
+    k.router.probe_server();
+    assert!(!cleanup().open, "{:?}", cleanup());
+}
+
+/// D254: a pre-warm that failed after a newer answer says nothing, for the
+/// server's cleanup too.
+#[test]
+fn an_old_failed_prewarm_does_not_stop_the_server_cleanup() {
+    let mut c = cfg(true, false);
+    c.cleanup_order = vec![CleanupRoute::Server];
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
+    *k.remote.warm_fail.lock().unwrap() = Some(Failure::ConnectFailed);
+    k.remote.block_warm.store(true, Ordering::SeqCst);
+    std::thread::scope(|s| {
+        let slow = s.spawn(|| k.router.prewarm());
+        while k.remote.warms.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        assert!(k.router.probe_server().ok);
+        k.remote.block_warm.store(false, Ordering::SeqCst);
+        assert!(!slow.join().unwrap());
+    });
+    let cleanup = || k.router.cleanup_status().server_circuit.unwrap();
+    assert!(!cleanup().open, "{:?}", cleanup());
+    // The newest one does.
+    assert!(!k.router.prewarm());
+    assert!(cleanup().open);
+}
+
+/// A refused key stays the reason, whatever a Test fails with afterwards.
+#[test]
+fn a_failed_test_keeps_a_refused_key_as_the_reason() {
+    let k = rig(true, false);
+    let start = |m| {
+        *k.remote.start.lock().unwrap() = m;
+        k.router
+            .start_session(SessionConfig::default())
+            .unwrap_err()
+    };
+    start(StartMode::Fail(Failure::AuthFailed));
+    *k.remote.probe_fail.lock().unwrap() = Some(Failure::ConnectFailed);
+    k.router.probe_server();
+    let st = k.router.route_status();
+    assert_eq!(st.circuit.reason.as_deref(), Some("auth_failed"));
+    assert!(st.circuit.until_config_change);
+    assert_eq!(
+        st.health.unwrap().error.as_deref(),
+        Some("connect_failed"),
+        "the newest contact is still the Test"
+    );
+    start(StartMode::Ok);
+    let last = k.router.failed_route().unwrap();
+    assert_eq!(last.fallback.as_deref(), Some("auth_failed"));
+}
+
+/// D254: a dictation that breaks off counts from when it started: a Test
+/// begun after that knows better.
+#[test]
+fn a_broken_off_dictation_counts_from_its_start() {
+    for at_commit in [false, true] {
+        let k = rig(true, false);
+        k.router.start_session(SessionConfig::default()).unwrap();
+        assert!(k.router.push_audio(&[100i16; N / 10]));
+        assert!(k.router.probe_server().ok);
+        *k.remote.die_after.lock().unwrap() = Some(1);
+        let r = if at_commit {
+            k.router.commit()
+        } else {
+            dictate(&k.router)
+        };
+        assert_eq!(r.status, CommitStatus::Error);
+        let st = k.router.route_status();
+        assert!(st.health.as_ref().unwrap().ok, "{at_commit}: {st:?}");
+        assert!(!st.circuit.open, "{at_commit}: {st:?}");
+    }
+}
+
+/// A Test with other timeouts still asks the saved server; one with another
+/// key doesn't.
+#[test]
+fn a_test_of_the_saved_server_counts_whatever_its_timeouts() {
+    let k = rig(true, false);
+    let mut c = k.router.config().server;
+    c.connect_timeout_ms = 9000;
+    assert!(k.router.probe_config(&c).ok);
+    assert!(k.router.route_status().health.unwrap().ok);
+    *k.remote.probe_fail.lock().unwrap() = Some(Failure::AuthFailed);
+    c.token = "fedcba9876543210".into();
+    assert!(!k.router.probe_config(&c).ok);
+    let st = k.router.route_status();
+    assert!(st.health.unwrap().ok);
+    assert!(!st.circuit.open);
+    // Saving other timeouts keeps what is known.
+    let mut saved = k.router.config();
+    saved.server.connect_timeout_ms = 9000;
+    k.router.update_config(saved);
+    assert!(k.router.route_status().health.is_some());
+}
+
+#[test]
+fn a_busy_server_is_not_reported_as_failed() {
+    let k = rig(true, false);
+    k.router.probe_server();
+    *k.remote.start.lock().unwrap() = StartMode::Fail(Failure::Busy);
+    k.router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert!(k.router.route_status().health.unwrap().ok);
 }
 
 #[test]

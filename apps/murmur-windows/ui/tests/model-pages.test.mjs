@@ -10,6 +10,10 @@ import {
   llmModelChip,
   pcModelChip,
   pcModelEntry,
+  serverInUse,
+  serverKey,
+  serverSpeechModel,
+  serverState,
   skippedWarning,
   timeoutNote,
 } from "../dist/lib/model-pages.js";
@@ -91,4 +95,88 @@ test("the note shows only while the cloud is on with its own, different limit", 
   // Clamped to the provider's maximum: already the same limit.
   assert.equal(timeoutNote(15000, "openrouter", 8000), "");
   assert.equal(timeoutNote(3000, "openrouter", 2500), "The cloud still waits 2.5 seconds; pick a time to use one for all.");
+});
+
+test("the server's models in use: by title, each language by name", () => {
+  const h = {
+    ok: true,
+    asr_model: "parakeet-en",
+    llm: false,
+    models: {
+      speech: { id: "parakeet-en", title: "Parakeet (English)" },
+      languages: { fr: { id: "whisper-fr" }, he: { id: "zipformer-he", title: "Zipformer" } },
+      cleanup: { id: "gemma", title: "Gemma" },
+    },
+  };
+  assert.deepEqual(serverInUse(h), { speech: "Parakeet (English) · French: whisper-fr · Hebrew: Zipformer", cleanup: "" });
+  assert.equal(serverInUse({ ...h, llm: true }).cleanup, "Gemma");
+  assert.equal(serverInUse({ ...h, llm: true, models: { speech: h.models.speech } }).cleanup, "");
+  // No default named, only a language's: the default is still `asr_model`.
+  assert.equal(serverInUse({ ...h, models: { languages: { he: { id: "z" } } } }).speech, "parakeet-en · Hebrew: z");
+});
+
+test("the server's models in use: an older server, none, unreachable, a very long title", () => {
+  const old = { ok: true, asr_model: "whisper-small", llm: true };
+  assert.deepEqual(serverInUse(old), { speech: "whisper-small", cleanup: "" });
+  assert.equal(serverInUse({ ...old, asr_model: null }).speech, "");
+  assert.deepEqual(serverInUse({ ...old, ok: false }), { speech: "", cleanup: "" });
+  assert.equal(serverInUse(null).speech, "");
+  assert.equal(serverInUse({ ...old, models: { speech: { id: "x", title: "x".repeat(5000) } } }).speech.length, 81);
+});
+
+test("a server with very many languages is cut", () => {
+  const languages = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`x${i}`, { id: `m${i}` }]));
+  assert.equal(serverInUse({ ok: true, asr_model: "a", llm: false, models: { languages } }).speech.length, 301);
+});
+
+test("the sidebar's name: the default model alone, by the same rules", () => {
+  assert.equal(serverSpeechModel({ ok: true, asr_model: "w", models: { speech: { id: "p", title: "P" }, languages: { he: { id: "z" } } } }), "P");
+  assert.equal(serverSpeechModel({ ok: true, asr_model: "w" }), "w");
+  assert.equal(serverSpeechModel({ ok: false, asr_model: "w" }), "");
+  assert.equal(serverSpeechModel(null), "");
+});
+
+const saved = { host: "a", port: 1, tls_pin_sha256: "", token: "", token_saved: true, connect_timeout_ms: 5 };
+const good = (id) => ({ ok: true, llm: true, models: { speech: { id }, cleanup: { id: `${id}-ai` } } });
+const down = { ok: false, error: "connect_failed" };
+/** Badge, sidebar name, result box, models in use. */
+const shown = (o) => {
+  const s = serverState({ saved, ...o });
+  return [s.badge[0], s.name, s.answer?.ok ?? null, s.inUse.speech, s.inUse.cleanup];
+};
+
+test("server state: everything follows the router's newest contact", () => {
+  assert.deepEqual(shown({ health: null }), ["Not tested", "", null, "", ""]);
+  assert.deepEqual(shown({ health: good("m") }), ["Connected", "m", true, "m", "m-ai"]);
+  assert.deepEqual(shown({ health: down }), ["Error", "", false, "", ""]);
+  assert.deepEqual(shown({ health: good("m"), saved: { ...saved, host: "" } })[0], "Not set up");
+  assert.deepEqual(
+    [null, good("m"), down].map((health) => serverState({ health, saved }).up),
+    [null, true, false],
+  );
+});
+
+test("server state: unsaved edits keep the saved server's live badge", () => {
+  const fields = { ...saved, host: "b" };
+  assert.deepEqual(shown({ fields, health: good("m") }), ["Saved settings: connected", "m", null, "", ""]);
+  assert.deepEqual(shown({ fields, health: down }), ["Error", "", null, "", ""]);
+  // Another timeout is not another server.
+  assert.deepEqual(shown({ fields: { ...saved, connect_timeout_ms: 9 }, health: down }), ["Error", "", false, "", ""]);
+});
+
+test("server state: a Test of a server not saved is its own, while the fields name it", () => {
+  const fields = { ...saved, host: "b" };
+  const tested = { server: serverKey(fields), health: good("t") };
+  assert.deepEqual(shown({ fields, tested, health: down }), ["Error", "", true, "t", "t-ai"]);
+  assert.deepEqual(shown({ fields, tested: { ...tested, health: down }, health: good("m") }), ["Saved settings: connected", "m", false, "", ""]);
+  // Typed back, or typed on.
+  assert.deepEqual(shown({ tested, health: down }), ["Error", "", false, "", ""]);
+  assert.equal(shown({ fields: { ...saved, host: "bc" }, tested, health: good("m") })[2], null);
+});
+
+test("server key: address, port, fingerprint and key; never the timeouts", () => {
+  const f = { host: "a", port: 1, tls_pin_sha256: "", token: "", token_saved: true, connect_timeout_ms: 5 };
+  assert.equal(serverKey(f), serverKey({ ...f, connect_timeout_ms: 9 }));
+  for (const other of [{ host: "b" }, { port: 2 }, { tls_pin_sha256: "x" }, { token: "k" }, { token_saved: false }])
+    assert.notEqual(serverKey(f), serverKey({ ...f, ...other }));
 });

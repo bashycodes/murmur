@@ -272,6 +272,17 @@ def walk(pg, scheme):
     pg.clock.run_for(100)
     check(tag + "result shown", "Heard on this PC in 0.9 s" in pg.inner_text("#ob_result_text"), pg.inner_text("#ob_result_text"))
     shot("5-try")
+    # Item of History that failed: never "It works"; one that has text: it does.
+    pg.evaluate("""() => { const inv = window.__TAURI__.core.invoke; window.__row = { ts: Date.now(), error: "The Murmur server can't be reached." };
+        window.__TAURI__.core.invoke = async (c, a) => (c === "history_list" ? [window.__row] : inv(c, a)); }""")
+    pg.wait_for_timeout(2100)  # the route result above no longer covers it
+    line = lambda: pg.inner_text("#ob_result_text")
+    pg.evaluate("""window.__emit('dictation:status', { state: 'error', message: "The Murmur server can't be reached." }); window.__emit('history:changed', null)""")
+    pg.wait_for_timeout(450)
+    check(tag + "a failed dictation in History is not 'It works'", "It works" not in line() and "reached" in line(), line())
+    pg.evaluate("window.__row = { ts: Date.now() }; window.__emit('history:changed', null)")
+    pg.wait_for_timeout(450)
+    check(tag + "one with text is", "It works" in line(), line())
     # Change records the keys through the hook (mock: __capture).
     pg.click("#ob_ptt_change")
     pg.clock.run_for(50)
