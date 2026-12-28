@@ -3,17 +3,18 @@ package dev.murmur.data
 import dev.murmur.core.HealthReport
 import dev.murmur.core.ServerModelName
 import dev.murmur.core.ServerModelNames
+import dev.murmur.core.cut
 
 /*
- * D98: how the models a server names read on its engine rows (Speech to text, AI cleanup, the
- * Settings hub and the drawer's Engines card). An older server names none, so every row keeps
- * its plain label.
+ * D98: how the models a server names read: on its engine rows (Speech to text, AI cleanup, the
+ * Settings hub and the drawer's Engines card), which keep their plain label when an older server
+ * names none, and on Engines' Murmur server page, which then shows its `asr_model`.
  */
 
-/** The speech models, the default then each per-language one by its language's name: "Parakeet · Hebrew: Zipformer"; null = none. */
+/** The speech models, the default then each per-language one by its language's name: "Parakeet · Hebrew: Zipformer"; cut when very long; null = none. */
 fun ServerModelNames.speechLabel(): String? =
-    (listOfNotNull(speech?.name) + languages.map { (code, m) -> "${HistoryPages.languageName(code).take(80)}: ${m.name}" })
-        .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    (listOfNotNull(speech?.name) + languages.map { (code, m) -> "${HistoryPages.languageName(code)}: ${m.name}" })
+        .takeIf { it.isNotEmpty() }?.joinToString(" · ")?.cut(300)
 
 /**
  * Engines' Murmur server page: the speech models of the server that gave this answer; an older server

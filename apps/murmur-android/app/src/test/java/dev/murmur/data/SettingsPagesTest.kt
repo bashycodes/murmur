@@ -252,6 +252,7 @@ class SettingsPagesTest {
         for (none in listOf(older.copy(asrModel = null), older.copy(asrModel = ""), newer.copy(ok = false), null)) assertNull(none.speechInUse())
         assertEquals("Qwen 2.5 1.5B (cleanup)", newer.copy(llm = true).cleanupInUse())
         for (none in listOf(newer.copy(llm = false), older.copy(llm = true), newer.copy(ok = false, llm = true))) assertNull(none.cleanupInUse())
+        assertEquals(301, ServerModelNames(languages = (1..500).associate { "x$it" to ServerModelName("m") }).speechLabel()!!.length)
         assertEquals(81, ServerModelName("id", "x".repeat(5000)).name.length)
         // Cleanup: the router's hello (cleanup_status) ahead of the probe's; none from an older server or a failed probe.
         assertEquals("Qwen 2.5 1.5B (cleanup)", models.cleanupLabel())
