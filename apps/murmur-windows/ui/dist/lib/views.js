@@ -43,6 +43,19 @@ export const views = {
         for (const l of orListeners)
             l(v, prev);
     },
+    /** The cleanup status was read again (a contact with the server, the poll): told on when what pages show changed. */
+    setCleanup(st) {
+        const v = views.or;
+        if (!v)
+            return;
+        const prev = v.cleanup.status;
+        if (prev.server_llm === st.server_llm &&
+            prev.server_llm_model === st.server_llm_model &&
+            !!prev.server_circuit?.open === !!st.server_circuit?.open)
+            v.cleanup.status = st;
+        else
+            views.setOr({ ...v, cleanup: { ...v.cleanup, status: st } });
+    },
     setFns(v) {
         views.fns = v;
         for (const l of fnListeners)

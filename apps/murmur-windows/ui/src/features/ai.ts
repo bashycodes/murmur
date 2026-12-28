@@ -182,15 +182,7 @@ export async function pollCleanupStatus(): Promise<void> {
   } catch {
     return; // older backend
   }
-  const prev = v.cleanup.status;
-  if (
-    prev.server_llm === st.server_llm &&
-    prev.server_llm_model === st.server_llm_model &&
-    !!prev.server_circuit?.open === !!st.server_circuit?.open
-  )
-    return;
-  if (views.or !== v) return; // a newer view arrived meanwhile
-  views.setOr({ ...v, cleanup: { ...v.cleanup, status: st } });
+  if (views.or === v) views.setCleanup(st); // else a newer view arrived meanwhile
 }
 
 export const ai: Feature = {

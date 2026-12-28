@@ -49,10 +49,10 @@ def stub(pg, cmd, value):
     )
 
 
-def open_page(b):
+def open_page(b, query="server=1"):
     pg = b.new_page(viewport={"width": 1040, "height": 900})
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
+    pg.goto(f"http://127.0.0.1:{port}/settings.html?{query}")
     pg.wait_for_timeout(600)
     pg.evaluate("window.__goPage('settings-engines')")
     pg.wait_for_timeout(200)
@@ -67,6 +67,12 @@ def shot(pg, name, eid):
 def sub(pg, page):
     """Open an engine's page under Engines (D194)."""
     pg.evaluate(f"window.__goPage('{page}')")
+    pg.wait_for_timeout(200)
+
+
+def cleanup_on_server(pg):
+    """AI cleanup on the server too: its model is on the sidebar's second row, on Functions and in Data and privacy."""
+    pg.evaluate("""() => { const s = document.querySelector("[data-function='cleanup']"); s.value = "server"; s.dispatchEvent(new Event("change")); }""")
     pg.wait_for_timeout(200)
 
 
@@ -144,6 +150,8 @@ with sync_playwright() as p:
     pg.evaluate("""() => { const s = document.getElementById("dev_connect_timeout_ms"); s.value = "3000"; s.dispatchEvent(new Event("change")); }""")
     check("server: a timeout edit keeps it", in_use.is_visible())
     # D254: one contact at a time in (a dictation, a Test), and the badge, the result box, the models and the sidebar all follow it.
+    cleanup_on_server(pg)
+
     def seen():
         return {
             "badge": badge(pg, "server"),
@@ -151,23 +159,31 @@ with sync_playwright() as p:
             "model": pg.locator("#srv_speech").inner_text() if in_use.is_visible() else "",
             "side": pg.locator("#eng_stt").inner_text(),
             "dot": pg.locator("#eng_stt_dot").get_attribute("style"),
+            "ai": pg.locator("#eng_ai").inner_text(),
+            "ai_dot": pg.locator("#eng_ai_dot").get_attribute("style"),
+            "fn": pg.locator("#fn_now_cleanup").text_content(),
+            "leaves": pg.locator("#leave_rows").text_content(),
         }
 
     def contact(h):
         pg.evaluate("h => window.__contact(h)", h)
-        pg.wait_for_timeout(50)
+        pg.wait_for_timeout(100)
 
     def test(answer=None):
         pg.evaluate("a => { window.__testAnswer = a; }", answer)
         pg.click("#dev_test_conn")
         pg.wait_for_timeout(300)
 
+    AI = "qwen2.5"
+
     def is_down(name):
         s = seen()
+        check(f"{name}: cleanup", not any(AI in s[k] for k in ("ai", "fn", "leaves")) and "Murmur server" in s["fn"] and "destructive" in s["ai_dot"], str(s))
         check(name, s["badge"] == "Error" and "Connected." not in s["box"] and "Dictation" not in s["box"] and not s["model"] and "Parakeet" not in s["side"] and "destructive" in s["dot"], str(s))
 
     def is_up(name, model="Parakeet unified"):
         s = seen()
+        check(f"{name}: cleanup", all(AI in s[k] for k in ("ai", "fn", "leaves")) and "success" in s["ai_dot"], str(s))
         check(name, s["badge"] == "Connected" and "Connected." in s["box"] and model in s["model"] and model in s["side"] and "success" in s["dot"], str(s))
 
     down = {"ok": False, "error": "connect_failed", "message": "refused"}
@@ -217,21 +233,31 @@ with sync_playwright() as p:
     # A Test of the unsaved address is its own.
     test({"ok": True, "asr_model": "<b>whisper</b>", "llm": True, "models": {"cleanup": {"id": "gemma"}}})
     s = seen()
-    check("server: a Test of the new address names its models, escaped", s["model"] == "<b>whisper</b>" and pg.locator("#srv_cleanup").inner_text() == "gemma" and "Connected." in s["box"], str(s))
+    check("server: a Test of the new address names its models, escaped", s["model"] == "<b>whisper</b>" and pg.locator("#srv_cleanup").inner_text() == "gemma" and "otherbox:7313: Connected." in s["box"], str(s))
     check("server: not the saved one's", s["badge"] == "Saved settings: connected" and "whisper" not in s["side"], str(s))
     test({"ok": False, "error": "cert_untrusted", "message": "otherbox's certificate has expired"})
     s = seen()
-    check("server: its failure too", "certificate" in s["box"] and s["badge"] == "Saved settings: connected" and "Parakeet" in s["side"], str(s))
+    check("server: its failure too", "certificate" in s["box"] and "otherbox:7313: Not connected." in s["box"] and s["badge"] == "Saved settings: connected" and "Parakeet" in s["side"], str(s))
     pg.fill("#dev_host", "100.64.0.10")
     is_up("server: typed back, the saved server's again")
     test({"ok": True, "llm": True, "models": {"cleanup": {"id": "gemma"}}})
     check("server: only an AI model named", in_use.is_visible() and not pg.locator("#srv_speech_row").is_visible(), in_use.inner_text())
     pg.close()
 
+    # The router is still loading: a Test says so.
+    pg = open_page(b, "server=1&router=0")
+    sub(pg, "settings-server")
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    box = pg.locator("#dev_test_text").text_content()
+    check("server: a Test before the router is loaded says so", pg.locator("#dev_test").is_visible() and "router not ready" in box, box)
+    pg.close()
+
     # Murmur server: the saved settings fail their Test -> Error with the cause.
     pg = open_page(b)
     in_use = pg.locator("#srv_in_use")
     sub(pg, "settings-server")
+    cleanup_on_server(pg)
     test({"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
     is_down("server: a failed Test")
     check("server: error names the cause", "certificate" in seen()["box"], str(seen()))

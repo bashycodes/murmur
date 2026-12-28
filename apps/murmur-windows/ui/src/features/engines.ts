@@ -219,14 +219,16 @@ function connectedLine(h: Health): string {
     .join(" · ");
 }
 
-/** `f`: the address and port the result is for (the fields tested, or the saved ones). */
-function showHealth(h: Health, f: Partial<Pick<DevForm, "host" | "port">> = {}): void {
-  if (h.ok) return showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
-  const fix = serverFix(h, f.host ?? "", f.port ?? "");
+/** `f`: the server the result is for (the fields tested, or the saved ones). */
+function showHealth(h: Health, f: DevForm): void {
+  // A server that isn't the saved one is named.
+  const at = serverKey(f) === serverKey(devStore.form()) ? "" : `${f.host}:${f.port}: `;
+  if (h.ok) return showResult(h.postprocess_match === false ? null : true, `${at}Connected.`, connectedLine(h));
+  const fix = serverFix(h, f.host, f.port);
   // The problem in bold, its fix after it.
   const [lead, ...then] = fix?.split(/(?<=\.) /) ?? [];
-  if (fix) showResult(false, lead, then.join(" "), healthText(h));
-  else showResult(false, "Not connected.", healthText(h));
+  if (fix) showResult(false, at + lead, then.join(" "), healthText(h));
+  else showResult(false, `${at}Not connected.`, healthText(h));
 }
 
 const contactAt = (): number => views.dev?.route?.health?.checked_at_ms ?? 0;
@@ -239,12 +241,12 @@ function setNote(n: Note): void {
 
 /** The badge, the result box and the models in use: all from [serverState]. */
 function showServer(): void {
-  // No route until the router is loaded.
   const v = views.dev;
-  if (!v?.route) return;
+  if (!v) return;
   const fields = devStore.form(readServer());
-  const { badge, answer, inUse } = serverState({ health: v.route.health, saved: devStore.form(), fields, tested });
-  showBadge("server", badge);
+  const { badge, answer, inUse } = serverState({ health: v.route?.health, saved: devStore.form(), fields, tested });
+  // No route until the router is loaded: a Test's note still shows.
+  if (v.route) showBadge("server", badge);
   if (note?.ok != null && note.since !== contactAt()) note = null;
   if (note) showResult(note.ok, note.lead, note.text);
   else if (answer) showHealth(answer, fields);

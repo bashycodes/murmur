@@ -126,7 +126,7 @@
   const cleanupStatus = () => ({
     supported: true, enabled: or.cleanup.allow && or.cleanup.consent && !!orKey, consent: or.cleanup.consent,
     blocked: or.cleanup.allow && !orKey ? "cloud_cleanup_not_configured" : null,
-    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
+    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: contact?.ok === false ? null : "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
     model: or.cleanup.model, timeout_ms: or.cleanup.timeout_ms,
     last: { engine: "cloud", model: or.cleanup.model, cost_usd: 0.0007, ttft_ms: 310, latency_ms: 640, generation_id: "gen-mock" },
     month_cost_usd: 0.014,
@@ -191,6 +191,8 @@
   // The router's newest contact with the saved server (D254): a Test of it, or window.__contact(h), as a dictation would.
   let contact = health;
   let contacts = 0;
+  // ?router=0: the router is still loading, so no route yet.
+  const loading = new URLSearchParams(location.search).get("router") === "0";
   const met = (h) => (contact = h && { ...h, checked_at_ms: Date.now() + ++contacts });
   window.__contact = (h) => {
     met(h?.ok ? { ...health, ...h } : h);
@@ -212,7 +214,7 @@
     // ?remote=0: a build without the server engine.
     caps: { local: true, remote: new URLSearchParams(location.search).get("remote") !== "0", cloud: true },
     capabilities: { local: true, remote: true, asr_engines: ["whisper", "parakeet"], llm: true, proto: 1, core_version: "0.1.0" },
-    version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: route(),
+    version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: loading ? null : route(),
     meetings: { routes: meetingOrder(), follows_dictation: meetingRoutes === null },
   });
   // D47: the meeting order; null = never edited = dictation's order and switches (live).
@@ -1013,6 +1015,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       const fail = new URLSearchParams(location.search).get("srvfail");
       const saved = form.host === dev.host && form.port === dev.port && !form.token;
       const answer = (h) => (saved ? met(h) : h);
+      if (loading) throw "router not ready";
       if (window.__testAnswer) return answer(window.__testAnswer);
       if (!fail) return answer(health);
       const dns = fail === "dns";
@@ -1020,7 +1023,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
         message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the Murmur key (HTTP 401)" });
     },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
-    dev_route_status: route,
+    dev_route_status: () => { if (loading) throw "router not ready"; return route(); },
     dev_cloud_set_key: ({ key }) => { orKey = key.trim(); return keyState(); },
     dev_cloud_clear_key: () => { orKey = ""; return keyState(); },
     dev_cloud_usage: usage,

@@ -192,17 +192,19 @@ function connectedLine(h) {
         .filter(Boolean)
         .join(" · ");
 }
-/** `f`: the address and port the result is for (the fields tested, or the saved ones). */
-function showHealth(h, f = {}) {
+/** `f`: the server the result is for (the fields tested, or the saved ones). */
+function showHealth(h, f) {
+    // A server that isn't the saved one is named.
+    const at = serverKey(f) === serverKey(devStore.form()) ? "" : `${f.host}:${f.port}: `;
     if (h.ok)
-        return showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
-    const fix = serverFix(h, f.host ?? "", f.port ?? "");
+        return showResult(h.postprocess_match === false ? null : true, `${at}Connected.`, connectedLine(h));
+    const fix = serverFix(h, f.host, f.port);
     // The problem in bold, its fix after it.
     const [lead, ...then] = fix?.split(/(?<=\.) /) ?? [];
     if (fix)
-        showResult(false, lead, then.join(" "), healthText(h));
+        showResult(false, at + lead, then.join(" "), healthText(h));
     else
-        showResult(false, "Not connected.", healthText(h));
+        showResult(false, `${at}Not connected.`, healthText(h));
 }
 const contactAt = () => views.dev?.route?.health?.checked_at_ms ?? 0;
 /** Put a Test button's note in the result box. */
@@ -212,13 +214,14 @@ function setNote(n) {
 }
 /** The badge, the result box and the models in use: all from [serverState]. */
 function showServer() {
-    // No route until the router is loaded.
     const v = views.dev;
-    if (!v?.route)
+    if (!v)
         return;
     const fields = devStore.form(readServer());
-    const { badge, answer, inUse } = serverState({ health: v.route.health, saved: devStore.form(), fields, tested });
-    showBadge("server", badge);
+    const { badge, answer, inUse } = serverState({ health: v.route?.health, saved: devStore.form(), fields, tested });
+    // No route until the router is loaded: a Test's note still shows.
+    if (v.route)
+        showBadge("server", badge);
     if (note?.ok != null && note.since !== contactAt())
         note = null;
     if (note)
