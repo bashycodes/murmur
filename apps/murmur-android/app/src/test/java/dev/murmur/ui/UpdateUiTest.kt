@@ -51,6 +51,7 @@ class UpdateUiTest {
     private val installer = FakeInstaller()
 
     @Before fun setUp() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() counts as a send, and an install waits for that
         UiTestKit.pastFirstRun()
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
         app.dev.setupCleanupDismissed = true
