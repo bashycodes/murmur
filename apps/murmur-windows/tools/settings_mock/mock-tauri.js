@@ -1460,6 +1460,12 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     },
   });
   window.__mockCalls = [];
+  // The saved settings as a whole, to start check_setup_keep.py's rows from.
+  window.__mockState = () => structuredClone({ prefs, dev, or, fns, orKey, customKey });
+  window.__mockRestore = (s) => {
+    ({ prefs, dev, or, orKey, customKey } = structuredClone(s));
+    Object.assign(fns, s.fns);
+  };
   window.__TAURI__ = {
     core: {
       invoke: async (cmd, args) => {

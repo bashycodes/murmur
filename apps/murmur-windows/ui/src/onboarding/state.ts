@@ -8,7 +8,7 @@ import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { setupSteps, type SetupStep, type SpeechRow } from "../lib/setup-model.js";
 import type { SetupConfig } from "../lib/setup-diff.js";
 import type { TryLineSource } from "../lib/setup-try.js";
-import type { CleanupEngine, DevForm, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
+import type { CleanupEngine, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
 import { initialCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -59,6 +59,8 @@ export const st = {
   cloudOwn: false,
   /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
   rerunSnapshot: null as Before | null,
+  /** What Keep couldn't put back, shown until the step changes. */
+  keepFailed: "",
   /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
   tokenSaves: 0,
   /** D121: the AI server the Murmur server named in this run's Test / Connect. */
@@ -82,7 +84,6 @@ export interface Before {
   cfg: SetupConfig;
   /** D177: Speech to text's and AI cleanup's chosen engines (`null` = off). */
   functions: Partial<Record<"speech" | "cleanup", FnEngine | null>>;
-  dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
   stt: OrView["stt"] | null;
   cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[] } | null;
   prefs: Partial<Prefs>;

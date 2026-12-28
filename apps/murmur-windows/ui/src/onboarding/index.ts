@@ -57,6 +57,7 @@ function rerender(): void {
 
 function show(s: Step): void {
   st.step = s;
+  st.keepFailed = "";
   for (const p of document.querySelectorAll<HTMLElement>("#onboarding [data-ob-step]")) p.hidden = p.dataset.obStep !== s;
   const scroller = panel(s).querySelector<HTMLElement>("[data-ob-scroll]");
   if (scroller) scroller.scrollTop = 0;

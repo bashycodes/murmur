@@ -54,6 +54,7 @@ function rerender() {
 // ------------------------------------------------------------ navigation
 function show(s) {
     st.step = s;
+    st.keepFailed = "";
     for (const p of document.querySelectorAll("#onboarding [data-ob-step]"))
         p.hidden = p.dataset.obStep !== s;
     const scroller = panel(s).querySelector("[data-ob-scroll]");
