@@ -123,6 +123,8 @@ impl Backend for LocalBackend {
 /// "Active engine (last dictation)" row: route + timings, in memory only.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LastDictation {
+    /// False: its start failed, so no engine got any audio.
+    pub started: bool,
     /// "local" | "remote" | "cloud"; `None` when no engine ran.
     pub engine: Option<String>,
     pub fallback: Option<String>,
@@ -214,6 +216,7 @@ impl LastDictation {
             cloud_fallback.as_deref(),
         );
         LastDictation {
+            started: true,
             llm_engine,
             llm_model,
             llm_cost_usd,
@@ -271,9 +274,10 @@ impl LastDictation {
     }
 
     /// The badge must show even without "show engine badge": every cloud
-    /// dictation, and every cloud failure, is visible (C7).
+    /// dictation, and every cloud failure, is visible (C7). Not a start that
+    /// failed: the pill says why, and "Sent to OpenRouter" would be untrue.
     pub fn always_badge(&self) -> bool {
-        self.engine.as_deref() == Some("cloud") || self.notice.is_some()
+        self.started && (self.engine.as_deref() == Some("cloud") || self.notice.is_some())
     }
 }
 
@@ -317,7 +321,7 @@ fn cloud_notice(r: &CommitResult, cfg: &RouterConfig) -> Option<String> {
 /// `dev_route_status`: the router's view plus the shell's last dictation.
 #[derive(Debug, Clone, Serialize)]
 pub struct RouteView {
-    /// `None` too after a start that failed: no older result passes for its own.
+    /// A start that failed counts: its engine and `error`, never an older result.
     pub last: Option<LastDictation>,
     pub circuit: murmur_router::CircuitStatus,
     pub health: Option<HealthReport>,
@@ -642,6 +646,26 @@ impl RouterAdapter {
             .then(|| format!("{name} is off: choose an engine for it under Settings → Functions"))
     }
 
+    /// Record the last dictation and tell the listener.
+    fn note_last(&self, last: LastDictation) {
+        *self.last.lock().unwrap() = Some(last.clone());
+        if let Some(f) = self.listener.lock().unwrap().as_ref() {
+            f(&last);
+        }
+    }
+
+    /// No commit follows a start that failed: record why here, with the
+    /// engine that refused it.
+    fn start_failed(&self, why: String, route: Option<murmur_router::RouteInfo>) -> String {
+        let mut r = CommitResult::failed(why.clone());
+        r.route = route;
+        self.note_last(LastDictation {
+            started: false,
+            ..LastDictation::of(&r, &self.router.config())
+        });
+        why
+    }
+
     pub fn last(&self) -> Option<LastDictation> {
         self.last.lock().unwrap().clone()
     }
@@ -864,7 +888,7 @@ impl CoreApi for RouterAdapter {
     fn start_session_info(&self, cfg: SessionConfig) -> Result<Option<SessionRoute>, String> {
         // D177: off never falls back to the route switches.
         if let Some(why) = self.off(murmur_router::Function::Speech) {
-            return Err(why);
+            return Err(self.start_failed(why, None));
         }
         // Keep the old "dictation during model load waits a moment" rule
         // when the local engine is the one that will run.
@@ -876,16 +900,7 @@ impl CoreApi for RouterAdapter {
         self.router
             .start_session_info(to_core_session(&cfg))
             .map(|info| info.route)
-            .map_err(|e| {
-                let e = self.start_error(e);
-                // No commit follows: Settings still learns that the engine failed.
-                *self.last.lock().unwrap() = None;
-                if let Some(f) = self.listener.lock().unwrap().as_ref() {
-                    let r = CommitResult::failed(e.clone());
-                    f(&LastDictation::of(&r, &self.router.config()));
-                }
-                e
-            })
+            .map_err(|e| self.start_failed(self.start_error(e), self.router.failed_route()))
     }
 
     fn push_audio(&self, pcm: &[i16]) {
@@ -971,11 +986,7 @@ impl CoreApi for RouterAdapter {
             }
         }
         if r.route.is_some() || r.error.as_deref() != Some("no active session") {
-            let last = LastDictation::of(&r, &cfg);
-            *self.last.lock().unwrap() = Some(last.clone());
-            if let Some(f) = self.listener.lock().unwrap().as_ref() {
-                f(&last);
-            }
+            self.note_last(LastDictation::of(&r, &cfg));
         }
         r
     }
@@ -1539,17 +1550,25 @@ mod tests {
         let (s, r) = (seen.clone(), Arc::downgrade(&router));
         router.on_route(move |last| {
             let v = r.upgrade().unwrap().route_view();
-            let ok = v.health.map(|h| h.ok);
-            s.lock().unwrap().push((last.badge(), ok, v.last.is_some()));
+            assert_eq!(v.last.as_ref(), Some(last));
+            s.lock()
+                .unwrap()
+                .push((v.health.map(|h| h.ok), last.clone()));
         });
-        router.start_session(session()).unwrap_err();
-        // The server failed, and the dictation before is not shown as this one's.
-        assert_eq!(*seen.lock().unwrap(), vec![(None, Some(false), false)]);
+        let why = router.start_session(session()).unwrap_err();
+        // The server failed; the last dictation is this one, with its reason.
+        let (ok, last) = seen.lock().unwrap()[0].clone();
+        assert_eq!((ok, last.status), (Some(false), CommitStatus::Error));
+        assert_eq!(last.engine.as_deref(), Some("remote"));
+        assert_eq!(last.fallback.as_deref(), Some("connect_failed"));
+        assert_eq!(last.error, Some(why));
+        assert!(!last.always_badge());
         // Back again: the next dictation says so.
         server.up.store(true, Ordering::SeqCst);
         dictate(&router).unwrap();
-        let (_, ok, last) = seen.lock().unwrap()[1].clone();
-        assert_eq!((ok, last), (Some(true), true));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!((seen[1].0, seen[1].1.error.as_deref()), (Some(true), None));
     }
 
     #[test]
