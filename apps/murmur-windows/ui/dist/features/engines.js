@@ -9,7 +9,7 @@ import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { serverInUse } from "../lib/model-pages.js";
+import { currentAnswer, serverDownAt, serverInUse, serverKey } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
 /** Switches that save at once (checkbox id = `dev_<field>`). */
 const DEV_SWITCHES = ["keep_local_warm"];
@@ -26,6 +26,7 @@ let tokenCleared = false;
 function setDirty(on) {
     serverDirty = on;
     setUnsaved("server", on);
+    showInUse();
 }
 const HINTS = {
     auth_failed: "Murmur key rejected — copy it again, or ask the server's admin",
@@ -202,20 +203,26 @@ function showHealth(h, f = {}) {
     else
         showResult(false, "Not connected.", healthText(h));
 }
-/** When the answer [showInUse] last used was given: an older one never replaces it. */
-let inUseAt = 0;
-/** The models the server in the fields runs; `null` = not known (edited, or not asked yet): hidden. */
-function showInUse(h) {
-    if (h) {
-        if ((h.checked_at_ms ?? 0) < inUseAt)
-            return;
-        inUseAt = h.checked_at_ms ?? 0;
-    }
-    const m = serverInUse(h);
-    $("srv_speech").textContent = m.speech;
-    $("srv_cleanup").textContent = m.cleanup;
-    $("srv_cleanup_row").hidden = !m.cleanup;
-    $("srv_in_use").hidden = !m.speech;
+/** The last Test connection's answer, and the server ([serverKey]) it is about. */
+let tested = null;
+let downAt = 0;
+/** The models the server in the fields runs; hidden while not known. */
+function showInUse() {
+    // No route until the router is loaded.
+    if (!views.dev?.route)
+        return;
+    const { speech, cleanup } = serverInUse(currentAnswer({
+        fields: serverKey(devStore.form(readServer())),
+        saved: serverKey(devStore.form()),
+        health: views.dev.route.health,
+        tested,
+        downAt,
+    }));
+    $("srv_speech").textContent = speech;
+    $("srv_speech_row").hidden = !speech;
+    $("srv_cleanup").textContent = cleanup;
+    $("srv_cleanup_row").hidden = !cleanup;
+    $("srv_in_use").hidden = !speech && !cleanup;
 }
 /** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
 function showPinRow() {
@@ -227,8 +234,10 @@ function showRoute(r) {
         testResult("server", r.health.ok);
     if (r.health && !testShown)
         showHealth(r.health, views.dev?.form);
-    if (!serverDirty)
-        showInUse(r.health);
+    if (views.dev)
+        views.dev.route = r;
+    downAt = Math.max(downAt, serverDownAt(r, Date.now()));
+    showInUse();
 }
 function showDev(v) {
     fillDev(v.form);
@@ -248,7 +257,12 @@ async function serverSave() {
         return;
     try {
         setDirty(false);
-        await devStore.save(readServer());
+        const typed = readServer();
+        await devStore.save(typed);
+        // Another key was saved: an answer to the old one says nothing.
+        if (typed.token)
+            tested = null;
+        showInUse();
         forgetTest("server");
         setStatus("dev_status", "Saved — applies to the next dictation", true);
     }
@@ -262,14 +276,15 @@ async function devTestConnection() {
         return;
     testShown = true;
     showResult(null, "", "Testing…");
+    let server = "";
     try {
         // A test of edits not saved yet says nothing about the saved settings.
         const saved = !serverDirty;
         const form = devStore.form(readServer());
+        server = serverKey(form);
         const h = await invoke("dev_test_connection", { form });
-        // Not when the fields changed meanwhile: the answer is another server's.
-        if (JSON.stringify(devStore.form(readServer())) === JSON.stringify(form))
-            showInUse(h);
+        tested = { server, health: h };
+        showInUse();
         if (saved)
             testResult("server", h.ok);
         else
@@ -281,7 +296,8 @@ async function devTestConnection() {
             testResult("server", false);
         else
             editsTested("server", false);
-        showInUse(null);
+        tested = { server, health: { ok: false, checked_at_ms: Date.now() } };
+        showInUse();
         showResult(false, "Not connected.", String(e));
     }
 }
@@ -318,7 +334,6 @@ export const engines = {
         for (const i of document.querySelectorAll("[data-dev-field]")) {
             const edited = () => {
                 setDirty(true);
-                showInUse(null);
                 showPinRow();
                 scheduleCheck();
             };
@@ -342,7 +357,6 @@ export const engines = {
                 .then((t) => {
                 $("dev_token").value = t.trim();
                 setDirty(true);
-                showInUse(null);
                 scheduleCheck();
             })
                 .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -351,15 +365,12 @@ export const engines = {
             $("dev_token").value = "";
             tokenCleared = true;
             setDirty(true);
-            showInUse(null);
             showTokenSaved(false);
             scheduleCheck();
         });
         views.onDev(showDev);
         void onEvent("dev:route", (e) => {
             showRoute(e.payload);
-            if (views.dev)
-                views.dev.route = e.payload;
         });
     },
     load: loadDev,

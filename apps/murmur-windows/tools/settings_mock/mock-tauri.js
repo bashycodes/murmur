@@ -177,6 +177,7 @@
     server_version: "murmur-server 0.1.0+abc1234", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
     proto: 1, asr_backend: "parakeet", asr_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", llm: false, workers: 1, busy: 0,
     models: { speech: { id: "parakeet-unified-en-0.6b-int8", title: "Parakeet unified 0.6B (English)" }, languages: { he: { id: "zipformer-he", title: "Zipformer Hebrew" } } },
+    checked_at_ms: Date.now(),
   };
   const route = () => ({
     last: { engine: "local", fallback: "connect_failed", server: "100.64.0.10:7313", rtt_ms: null, queue_ms: null,
@@ -184,12 +185,13 @@
             client_ms: 1650, wait_ms: 0, segments: 2, pre_asr_ms: 300, llm: "AI cleaned", llm_engine: "cloud",
             llm_model: "meta-llama/llama-3.3-70b-instruct", llm_cost_usd: 0.0007,
             llm_row: "AI cleaned · OpenRouter · meta-llama/llama-3.3-70b-instruct · $0.0007", row: null, notice: null },
-    circuit: { open: true, reason: "connect_failed", retry_in_ms: 4200, until_config_change: false },
+    circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
     health,
     cloud_circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
   });
   const devView = () => ({
-    form: structuredClone(dev),
+    // S18: the saved token never comes back to the page.
+    form: { ...structuredClone(dev), token: "", token_saved: !!dev.token },
     // ?remote=0: a build without the server engine.
     caps: { local: true, remote: new URLSearchParams(location.search).get("remote") !== "0", cloud: true },
     capabilities: { local: true, remote: true, asr_engines: ["whisper", "parakeet"], llm: true, proto: 1, core_version: "0.1.0" },
@@ -970,7 +972,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     // D95 setup re-run: the backend keeps the saved server (and token) for "Keep my old setup".
     setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
     setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer }; return devView(); },
-    dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = structuredClone(form); return devView(); },
+    dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = { ...structuredClone(form), token: form.token || (form.token_saved ? dev.token : "") }; return devView(); },
     // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
     dev_test_connection: ({ form }) => {
       const fail = new URLSearchParams(location.search).get("srvfail");

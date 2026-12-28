@@ -90,21 +90,49 @@ export function languageNames(codes) {
         return codes;
     }
 }
-/** Titles come from the server: a very long one is cut. */
-const cut = (s) => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
+/** The server's own words: very long ones are cut. */
+const cut = (s, max = 80) => (s.length > max ? `${s.slice(0, max)}…` : s);
+const modelName = (m) => cut(m?.title || m?.id || "");
+/** The server's default speech model by title; an older server names no `models`: its `asr_model`. */
+export function serverSpeechModel(h) {
+    return h?.ok ? modelName(h.models?.speech) || cut(h.asr_model ?? "") : "";
+}
 /**
- * The models the Murmur server runs, from its last health answer: "Parakeet · Hebrew: Zipformer"
- * and the AI cleanup model ("" = none, not named, or the server didn't answer). An older server
- * names no `models`: its `asr_model`.
+ * The models the Murmur server runs, from its health answer: "Parakeet · Hebrew: Zipformer" and
+ * the AI cleanup model ("" = none, not named, or the server didn't answer).
  */
 export function serverInUse(h) {
     if (!h?.ok)
         return { speech: "", cleanup: "" };
-    const name = (m) => cut(m?.title || m?.id || "");
-    const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => name(m));
-    const speech = [
-        name(h.models?.speech) || cut(h.asr_model ?? ""),
-        ...languages.map(([code, m]) => `${cut(languageNames([code])[0])}: ${name(m)}`),
-    ];
-    return { speech: speech.filter(Boolean).join(" · "), cleanup: h.llm ? name(h.models?.cleanup) : "" };
+    const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => modelName(m));
+    const names = languageNames(languages.map(([code]) => code));
+    const speech = [serverSpeechModel(h), ...languages.map(([, m], i) => `${names[i]}: ${modelName(m)}`)];
+    return { speech: cut(speech.filter(Boolean).join(" · "), 300), cleanup: h.llm ? modelName(h.models?.cleanup) : "" };
+}
+/** What makes it another server, or another key; an empty token with `token_saved` is the saved one. */
+export function serverKey(f) {
+    return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
+}
+/** Failures that say the server can't be used; not `busy`, which an answering server says. */
+const DOWN = ["connect_failed", "cert_untrusted", "timeout", "disconnected", "auth_failed", "proto_mismatch", "throttled"];
+/**
+ * When the saved server was last seen failing (Unix ms; 0 = not). The circuit alone isn't enough: it
+ * can close again after 5 s, before a longer dictation ends and reports.
+ */
+export function serverDownAt(r, nowMs) {
+    const l = r.last;
+    const failed = l?.engine === "remote" && l.status === "ERROR" && DOWN.includes(l.fallback ?? "");
+    return Math.max(r.circuit.open ? nowMs : 0, failed ? l.at_ms : 0);
+}
+/**
+ * The newest answer of the server in the form's fields ([fields], a [serverKey]): the router's for
+ * the saved server, or a Test's. None after the saved server failed ([downAt]) until it answers again.
+ */
+export function currentAnswer(o) {
+    const isSaved = o.fields === o.saved;
+    const at = (h) => h.checked_at_ms ?? 0;
+    const test = o.tested?.server === o.fields ? o.tested.health : null;
+    const known = isSaved ? o.health : null;
+    const h = test && known ? (at(known) > at(test) ? known : test) : (test ?? known);
+    return h && isSaved && at(h) <= o.downAt ? null : h;
 }

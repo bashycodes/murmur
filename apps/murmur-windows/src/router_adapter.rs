@@ -595,7 +595,7 @@ impl RouterAdapter {
         }
     }
 
-    /// Called after every commit (overlay badge, Developer page refresh).
+    /// Called after every commit and failed start (overlay badge, Settings' engine pages).
     pub fn on_route(&self, f: impl Fn(&LastDictation) + Send + Sync + 'static) {
         *self.listener.lock().unwrap() = Some(Box::new(f));
     }
@@ -865,7 +865,15 @@ impl CoreApi for RouterAdapter {
         self.router
             .start_session_info(to_core_session(&cfg))
             .map(|info| info.route)
-            .map_err(|e| self.start_error(e))
+            .map_err(|e| {
+                let e = self.start_error(e);
+                // No commit follows: Settings still learns that the engine failed.
+                if let Some(f) = self.listener.lock().unwrap().as_ref() {
+                    let r = CommitResult::failed(e.clone());
+                    f(&LastDictation::of(&r, &self.router.config()));
+                }
+                e
+            })
     }
 
     fn push_audio(&self, pcm: &[i16]) {
@@ -1505,6 +1513,26 @@ mod tests {
             r.push_audio(&[3000; 1600]);
         }
         Ok(r.commit())
+    }
+
+    /// The Murmur server page stops naming the server's model on this call.
+    #[test]
+    fn a_start_the_server_refuses_reaches_the_route_listener() {
+        let Rig { router, server, .. } = rig(&dev(true, false));
+        assert!(router.router().probe_server().ok);
+        server.up.store(false, Ordering::SeqCst);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (s, r) = (seen.clone(), Arc::downgrade(&router));
+        router.on_route(move |last| {
+            let v = r.upgrade().unwrap().route_view();
+            let healthy = v.health.is_some_and(|h| h.ok);
+            s.lock()
+                .unwrap()
+                .push((last.badge(), v.circuit.open, healthy));
+        });
+        router.start_session(session()).unwrap_err();
+        // The health is still the old good one: only the circuit tells.
+        assert_eq!(*seen.lock().unwrap(), vec![(None, true, true)]);
     }
 
     /// Echoes the command prompt's user message (proves the selection and

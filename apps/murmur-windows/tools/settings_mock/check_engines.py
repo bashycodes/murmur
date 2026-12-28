@@ -13,6 +13,7 @@ shots/, gitignored).
 """
 import pathlib
 import sys
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -134,6 +135,28 @@ with sync_playwright() as p:
         shot(pg, f"server-models-{scheme}", "server")
     pg.fill("#dev_host", "otherbox")
     check("server: no model for an edited address", not in_use.is_visible())
+    pg.fill("#dev_host", "100.64.0.10")
+    check("server: the edit undone brings it back", in_use.is_visible())
+    pg.evaluate("""() => { const s = document.getElementById("dev_connect_timeout_ms"); s.value = "3000"; s.dispatchEvent(new Event("change")); }""")
+    check("server: a timeout edit keeps it", in_use.is_visible())
+    # The server dies: a dictation's route event says so, with the old good health still in it.
+    event = """async (o) => { const r = await window.__TAURI__.core.invoke("dev_route_status"); window.__emit("dev:route", { ...r, ...o }); }"""
+    pg.evaluate(event, {"circuit": {"open": True}})
+    check("server: no model once the server failed", not in_use.is_visible())
+    pg.evaluate(event, {})
+    check("server: nor when the circuit closes by itself", not in_use.is_visible())
+    test_ok = lambda h: pg.evaluate("""(h) => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (c, a) => (c === "dev_test_connection" ? { ...h, checked_at_ms: Date.now() } : inv(c, a)); }""", h)
+    test_ok({"ok": True, "asr_model": "whisper-new"})
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    check("server: a good Test names it again", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
+    pg.evaluate(event, {"health": None})
+    check("server: no health yet keeps the Test's answer", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
+    test_ok({"ok": True, "llm": True, "models": {"cleanup": {"id": "gemma"}}})
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    check("server: only an AI model named", in_use.is_visible() and not pg.locator("#srv_speech_row").is_visible(), in_use.inner_text())
+    pg.fill("#dev_host", "otherbox")
     stub(pg, "dev_test_connection", {"ok": True, "asr_model": "<b>whisper</b>", "llm": True, "models": {"cleanup": {"id": "gemma"}}})
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)
@@ -152,7 +175,7 @@ with sync_playwright() as p:
 
     # Murmur server: the saved settings fail their Test -> Error with the cause.
     pg = open_page(b)
-    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
+    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired", "checked_at_ms": time.time() * 1000})
     sub(pg, "settings-server")
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)

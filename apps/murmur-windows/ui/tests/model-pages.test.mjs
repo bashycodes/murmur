@@ -7,10 +7,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   cloudTimeout,
+  currentAnswer,
   llmModelChip,
   pcModelChip,
   pcModelEntry,
+  serverDownAt,
   serverInUse,
+  serverKey,
+  serverSpeechModel,
   skippedWarning,
   timeoutNote,
 } from "../dist/lib/model-pages.js";
@@ -119,4 +123,58 @@ test("the server's models in use: an older server, none, unreachable, a very lon
   assert.deepEqual(serverInUse({ ...old, ok: false }), { speech: "", cleanup: "" });
   assert.equal(serverInUse(null).speech, "");
   assert.equal(serverInUse({ ...old, models: { speech: { id: "x", title: "x".repeat(5000) } } }).speech.length, 81);
+});
+
+test("a server with very many languages is cut", () => {
+  const languages = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`x${i}`, { id: `m${i}` }]));
+  assert.equal(serverInUse({ ok: true, asr_model: "a", llm: false, models: { languages } }).speech.length, 301);
+});
+
+test("the sidebar's name: the default model alone, by the same rules", () => {
+  assert.equal(serverSpeechModel({ ok: true, asr_model: "w", models: { speech: { id: "p", title: "P" }, languages: { he: { id: "z" } } } }), "P");
+  assert.equal(serverSpeechModel({ ok: true, asr_model: "w" }), "w");
+  assert.equal(serverSpeechModel({ ok: false, asr_model: "w" }), "");
+  assert.equal(serverSpeechModel(null), "");
+});
+
+const answer = (asr_model, checked_at_ms) => ({ ok: true, asr_model, checked_at_ms });
+const base = { fields: "A", saved: "A", health: null, tested: null, downAt: 0 };
+
+test("current answer: the newest of the router's and the Test's; no health keeps the Test's", () => {
+  const [old, late] = [answer("old", 1), answer("late", 2)];
+  assert.equal(currentAnswer({ ...base, health: old, tested: { server: "A", health: late } }), late);
+  assert.equal(currentAnswer({ ...base, health: late, tested: { server: "A", health: old } }), late);
+  assert.equal(currentAnswer({ ...base, tested: { server: "A", health: late } }), late);
+  assert.equal(currentAnswer(base), null);
+});
+
+test("current answer: only the server in the fields", () => {
+  const [a, b] = [answer("a", 1), answer("b", 2)];
+  assert.equal(currentAnswer({ ...base, fields: "B", health: a }), null);
+  // A Test that ends after the address was typed back.
+  assert.equal(currentAnswer({ ...base, health: a, tested: { server: "B", health: b } }), a);
+  assert.equal(currentAnswer({ ...base, fields: "B", health: a, tested: { server: "B", health: b } }), b);
+});
+
+test("current answer: none after the saved server failed, until a newer one", () => {
+  assert.equal(currentAnswer({ ...base, health: answer("a", 5), downAt: 9 }), null);
+  assert.equal(currentAnswer({ ...base, health: answer("a", 10), downAt: 9 })?.asr_model, "a");
+  // The saved server's failure says nothing about another one tested.
+  assert.equal(currentAnswer({ ...base, fields: "B", tested: { server: "B", health: answer("b", 5) }, downAt: 9 })?.asr_model, "b");
+});
+
+test("server down: an open circuit, or the last dictation's failure after it closed", () => {
+  const last = { engine: "remote", status: "ERROR", fallback: "disconnected", at_ms: 7 };
+  const closed = { open: false };
+  assert.equal(serverDownAt({ circuit: { open: true }, last: null }, 50), 50);
+  assert.equal(serverDownAt({ circuit: closed, last }, 50), 7);
+  for (const l of [null, { ...last, engine: "cloud" }, { ...last, status: "FORMATTED" }, { ...last, fallback: "busy" }, { ...last, fallback: null }])
+    assert.equal(serverDownAt({ circuit: closed, last: l }, 50), 0);
+});
+
+test("server key: address, port, fingerprint and key; never the timeouts", () => {
+  const f = { host: "a", port: 1, tls_pin_sha256: "", token: "", token_saved: true, connect_timeout_ms: 5 };
+  assert.equal(serverKey(f), serverKey({ ...f, connect_timeout_ms: 9 }));
+  for (const other of [{ host: "b" }, { port: 2 }, { tls_pin_sha256: "x" }, { token: "k" }, { token_saved: false }])
+    assert.notEqual(serverKey(f), serverKey({ ...f, ...other }));
 });

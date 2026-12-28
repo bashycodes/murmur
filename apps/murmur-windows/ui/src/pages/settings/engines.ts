@@ -87,7 +87,7 @@ ${card(
 </div>
 ${group(
   "",
-  row("Speech model in use", `<span id="srv_speech"></span>`, "") + row("AI cleanup model in use", `<span id="srv_cleanup"></span>`, "", `id="srv_cleanup_row" hidden`),
+  row("Speech model in use", `<span id="srv_speech"></span>`, "", `id="srv_speech_row" hidden`) + row("AI cleanup model in use", `<span id="srv_cleanup"></span>`, "", `id="srv_cleanup_row" hidden`),
   `id="srv_in_use" hidden`,
 )}
 ${advanced(

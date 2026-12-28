@@ -10,7 +10,7 @@ import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { serverInUse } from "../lib/model-pages.js";
+import { currentAnswer, serverDownAt, serverInUse, serverKey } from "../lib/model-pages.js";
 import type { Feature } from "../lib/router.js";
 import type { DevCheck, DevForm, DevView, FieldError, Health, RouteView } from "../lib/types.js";
 import { views } from "../lib/views.js";
@@ -41,6 +41,7 @@ let tokenCleared = false;
 function setDirty(on: boolean): void {
   serverDirty = on;
   setUnsaved("server", on);
+  showInUse();
 }
 
 const HINTS: Record<string, string> = {
@@ -218,20 +219,28 @@ function showHealth(h: Health, f: Partial<Pick<DevForm, "host" | "port">> = {}):
   else showResult(false, "Not connected.", healthText(h));
 }
 
-/** When the answer [showInUse] last used was given: an older one never replaces it. */
-let inUseAt = 0;
+/** The last Test connection's answer, and the server ([serverKey]) it is about. */
+let tested: { server: string; health: Health } | null = null;
+let downAt = 0;
 
-/** The models the server in the fields runs; `null` = not known (edited, or not asked yet): hidden. */
-function showInUse(h: Health | null): void {
-  if (h) {
-    if ((h.checked_at_ms ?? 0) < inUseAt) return;
-    inUseAt = h.checked_at_ms ?? 0;
-  }
-  const m = serverInUse(h);
-  $<HTMLElement>("srv_speech").textContent = m.speech;
-  $<HTMLElement>("srv_cleanup").textContent = m.cleanup;
-  $<HTMLElement>("srv_cleanup_row").hidden = !m.cleanup;
-  $<HTMLElement>("srv_in_use").hidden = !m.speech;
+/** The models the server in the fields runs; hidden while not known. */
+function showInUse(): void {
+  // No route until the router is loaded.
+  if (!views.dev?.route) return;
+  const { speech, cleanup } = serverInUse(
+    currentAnswer({
+      fields: serverKey(devStore.form(readServer())),
+      saved: serverKey(devStore.form()),
+      health: views.dev.route.health,
+      tested,
+      downAt,
+    }),
+  );
+  $<HTMLElement>("srv_speech").textContent = speech;
+  $<HTMLElement>("srv_speech_row").hidden = !speech;
+  $<HTMLElement>("srv_cleanup").textContent = cleanup;
+  $<HTMLElement>("srv_cleanup_row").hidden = !cleanup;
+  $<HTMLElement>("srv_in_use").hidden = !speech && !cleanup;
 }
 
 /** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
@@ -243,7 +252,9 @@ function showRoute(r: RouteView): void {
   // The backend's health is for the saved settings.
   if (r.health) testResult("server", r.health.ok);
   if (r.health && !testShown) showHealth(r.health, views.dev?.form);
-  if (!serverDirty) showInUse(r.health);
+  if (views.dev) views.dev.route = r;
+  downAt = Math.max(downAt, serverDownAt(r, Date.now()));
+  showInUse();
 }
 
 function showDev(v: DevView): void {
@@ -264,7 +275,11 @@ async function serverSave(): Promise<void> {
   if (!devValid) return;
   try {
     setDirty(false);
-    await devStore.save(readServer());
+    const typed = readServer();
+    await devStore.save(typed);
+    // Another key was saved: an answer to the old one says nothing.
+    if (typed.token) tested = null;
+    showInUse();
     forgetTest("server");
     setStatus("dev_status", "Saved — applies to the next dictation", true);
   } catch (e) {
@@ -277,20 +292,23 @@ async function devTestConnection(): Promise<void> {
   if (!devValid) return;
   testShown = true;
   showResult(null, "", "Testing…");
+  let server = "";
   try {
     // A test of edits not saved yet says nothing about the saved settings.
     const saved = !serverDirty;
     const form = devStore.form(readServer());
+    server = serverKey(form);
     const h = await invoke<Health>("dev_test_connection", { form });
-    // Not when the fields changed meanwhile: the answer is another server's.
-    if (JSON.stringify(devStore.form(readServer())) === JSON.stringify(form)) showInUse(h);
+    tested = { server, health: h };
+    showInUse();
     if (saved) testResult("server", h.ok);
     else editsTested("server", h.ok);
     showHealth(h, form);
   } catch (e) {
     if (!serverDirty) testResult("server", false);
     else editsTested("server", false);
-    showInUse(null);
+    tested = { server, health: { ok: false, checked_at_ms: Date.now() } as Health };
+    showInUse();
     showResult(false, "Not connected.", String(e));
   }
 }
@@ -331,7 +349,6 @@ export const engines: Feature = {
     for (const i of document.querySelectorAll<HTMLInputElement>("[data-dev-field]")) {
       const edited = (): void => {
         setDirty(true);
-        showInUse(null);
         showPinRow();
         scheduleCheck();
       };
@@ -355,7 +372,6 @@ export const engines: Feature = {
         .then((t) => {
           $<HTMLInputElement>("dev_token").value = t.trim();
           setDirty(true);
-          showInUse(null);
           scheduleCheck();
         })
         .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -364,14 +380,12 @@ export const engines: Feature = {
       $<HTMLInputElement>("dev_token").value = "";
       tokenCleared = true;
       setDirty(true);
-      showInUse(null);
       showTokenSaved(false);
       scheduleCheck();
     });
     views.onDev(showDev);
     void onEvent<RouteView>("dev:route", (e) => {
       showRoute(e.payload);
-      if (views.dev) views.dev.route = e.payload;
     });
   },
   load: loadDev,

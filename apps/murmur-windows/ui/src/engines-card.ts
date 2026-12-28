@@ -8,6 +8,7 @@ import { fnCtx } from "./features/functions.js";
 import { $ } from "./lib/dom.js";
 import { engineLabel } from "./lib/engine-status.js";
 import { invoke, onEvent } from "./lib/ipc.js";
+import { serverSpeechModel } from "./lib/model-pages.js";
 import { fnModel } from "./lib/privacy-rows.js";
 import { prefsStore } from "./lib/prefs-store.js";
 import { views } from "./lib/views.js";
@@ -45,9 +46,9 @@ function label(f: "speech" | "cleanup"): [string, string] {
   if (!t?.engine) return ["Off", DOT.failed];
   const c = fnCtx();
   // The server's speech model is named in its last health answer only (else the engine alone).
-  const said = views.dev?.route.health?.models?.speech;
+  const said = serverSpeechModel(views.dev?.route.health);
   const name =
-    t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? said?.title || said?.id || "" : "");
+    t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? said : "");
   const text = `${name ? `${name} · ` : ""}${engineLabel(t.engine)}`;
   if (t.engine === "device") return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];
   if (t.engine === "server") {

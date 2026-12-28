@@ -52,7 +52,7 @@ ${card("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP of
 <div id="dev_test" class="lw-result" role="status" hidden>
   <span class="lw-dot"></span><span class="lw-result-text" id="dev_test_text"></span>
 </div>
-${group("", row("Speech model in use", `<span id="srv_speech"></span>`, "") + row("AI cleanup model in use", `<span id="srv_cleanup"></span>`, "", `id="srv_cleanup_row" hidden`), `id="srv_in_use" hidden`)}
+${group("", row("Speech model in use", `<span id="srv_speech"></span>`, "", `id="srv_speech_row" hidden`) + row("AI cleanup model in use", `<span id="srv_cleanup"></span>`, "", `id="srv_cleanup_row" hidden`), `id="srv_in_use" hidden`)}
 ${advanced(row("Give up connecting after", `${err("connect_timeout_ms")}`, choice("connect_timeout_ms", "Give up connecting after", [
     [500, "0.5 seconds"],
     [800, "0.8 seconds"],
