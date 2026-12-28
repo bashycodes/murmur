@@ -275,6 +275,7 @@ async function applyOwn(level) {
         key.value = "";
         own.tested = "";
     }
+    own.typed = false;
     views.setOr(or);
     // AI cleanup (and, ticked, speech) on it, first in the old lists too.
     await chooseFunction("cleanup", "own_ai");
@@ -282,6 +283,8 @@ async function applyOwn(level) {
         await chooseFunction("speech", "own_ai");
     views.setOr(await invoke("dev_or_get"));
     await prefsStore.save({ cleanup_level: level, raw_mode: false });
+    // Done once: the next Continue must not move speech again.
+    $("ob_ai_stt").checked = false;
     return true;
 }
 export function cleanupForm(allow, consent) {

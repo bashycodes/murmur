@@ -9,7 +9,7 @@ use crate::core_adapter::{
 };
 use crate::credentials::{self, CredentialStore, KeyState};
 use crate::debug_log::{self, DebugLog};
-use crate::dev_settings::{BuildCaps, DevForm, DevSettings, FieldError, ServerSnapshot};
+use crate::dev_settings::{BuildCaps, DevForm, DevSettings, FieldError};
 use crate::dictation::{Input, OverlayState, Sound};
 use crate::ducking::win::Ducker;
 use crate::history::{self, History};
@@ -22,7 +22,7 @@ use crate::prefs::{LoadOutcome, Prefs};
 use crate::recent_apps::{self, RecentAppStore};
 use crate::router_adapter::{self, Readiness, RouteView, RouterAdapter, SessionTest};
 use crate::suggestions::{self as sugg, SuggestionStore};
-use crate::undo::AiServerSnapshot;
+use crate::undo::SetupServers;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -140,7 +140,7 @@ struct AppState {
     /// The local model slot; empty in server-only builds.
     core: OnceLock<Arc<MurmurCoreAdapter>>,
     /// Setup re-run (D95, D253): both servers as saved when setup opened.
-    setup_server: Mutex<Option<(ServerSnapshot, AiServerSnapshot)>>,
+    setup_server: SetupServers,
     /// Every dictation goes through this (D17, invariant I1).
     router: OnceLock<Arc<RouterAdapter>>,
     /// Controller's "dictation running" flag (Test session must not race it).
@@ -706,7 +706,7 @@ pub fn run() {
             appdata: appdata.clone(),
             hook: Mutex::new(None),
             core: OnceLock::new(),
-            setup_server: Mutex::new(None),
+            setup_server: SetupServers::default(),
             router: OnceLock::new(),
             dictating: OnceLock::new(),
             controller: OnceLock::new(),
@@ -749,6 +749,7 @@ pub fn run() {
             setup_server_snapshot,
             setup_server_restore,
             setup_ai_server_restore,
+            setup_server_forget,
             overlay_action,
             overlay_theme,
             history_list,
@@ -893,6 +894,9 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                    // An open setup stays, without Keep: its keys don't.
+                    window.state::<AppState>().setup_server.forget();
+                    let _ = window.emit("setup:forgotten", ());
                 }
             }
             // Save on close: the page sent its last edit already.

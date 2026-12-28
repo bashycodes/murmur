@@ -410,6 +410,7 @@
   }
   // ?cleanup=server: AI cleanup runs on the Murmur server (first in the D36 order).
   if (new URLSearchParams(location.search).get("cleanup") === "server") {
+    fns.cleanup = "server";
     or.cleanup.engines = [{ route: "server", enabled: true }, { route: "local", enabled: true }, { route: "cloud", enabled: false }];
   }
   const hf = (repo, rev, name, size, sha256) => ({ name, url: `https://huggingface.co/${repo}/resolve/${rev}/${name}`, size, sha256 });
@@ -986,6 +987,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       return null;
     },
     setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer.dev }; return devView(); },
+    setup_server_forget: () => { setupServer = null; return null; },
     setup_ai_server_restore: () => {
       if (!setupServer) throw "Nothing to put back";
       const { custom, model, key } = structuredClone(setupServer.ai);
@@ -1475,6 +1477,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
   });
   window.__mockCalls = [];
   // The saved settings as a whole, to start check_setup_keep.py's rows from.
+  window.__setupServerKept = () => setupServer !== null;
   window.__mockState = () => structuredClone({ prefs, dev, or, fns, orKey, customKey });
   window.__mockRestore = (s) => {
     ({ prefs, dev, or, orKey, customKey } = structuredClone(s));

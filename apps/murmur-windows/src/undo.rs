@@ -4,9 +4,10 @@
 
 use std::cell::Cell;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::credentials::{self, CredentialStore};
-use crate::dev_settings::DevSettings;
+use crate::dev_settings::{DevSettings, ServerSnapshot};
 use crate::openrouter::CustomCleanupForm;
 use crate::prefs::Prefs;
 use murmur_router::CustomCleanupConfig;
@@ -112,6 +113,32 @@ pub fn clear_ai_key(app: &dyn App, now_ms: u64) -> Result<(), NotSaved> {
             },
         )
     })
+}
+
+/// Setup re-run (D95, D253): both servers as saved when setup opened, only
+/// while it is open.
+#[derive(Default)]
+pub struct SetupServers(Mutex<Option<(ServerSnapshot, AiServerSnapshot)>>);
+
+impl SetupServers {
+    /// An error = nothing is remembered, an earlier run's servers neither.
+    pub fn remember(&self, app: &dyn App) -> Result<(), String> {
+        let mut kept = self.0.lock().unwrap();
+        *kept = None;
+        let ai = AiServerSnapshot::of(app)?;
+        *kept = Some((ServerSnapshot::of(&app.prefs().developer), ai));
+        Ok(())
+    }
+
+    /// Setup closed: the keys leave the memory.
+    pub fn forget(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    pub fn get(&self) -> Result<(ServerSnapshot, AiServerSnapshot), String> {
+        let kept = self.0.lock().unwrap().clone();
+        kept.ok_or("Your old servers are no longer remembered.".into())
+    }
 }
 
 /// Setup re-run (D253): the AI server when setup opened, for "Keep my old

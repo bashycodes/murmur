@@ -19,12 +19,12 @@ use murmur_remote::org_setup::OrgState;
 use murmur_server::keys::{read_list, KeyStore};
 use murmur_windows::core_api::CleanupLevel;
 use murmur_windows::credentials::{self, CredentialStore, MemoryStore};
-use murmur_windows::dev_settings::{BuildCaps, DevSettings};
+use murmur_windows::dev_settings::{BuildCaps, DevSettings, ServerSnapshot};
 use murmur_windows::functions;
 use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
-use murmur_windows::undo::{AiServerSnapshot, NotSaved};
+use murmur_windows::undo::{AiServerSnapshot, NotSaved, SetupServers};
 use serde_json::{json, Value};
 
 const ADMIN: &str = "test-admin-key-0123456789abcdef";
@@ -1716,6 +1716,26 @@ fn keep_can_put_back_no_ai_server() {
     snap.restore(&pc).unwrap();
     assert!(pc.prefs().developer.cloud.custom_cleanup == was);
     assert!(credentials::custom_key(&pc.creds).is_none());
+}
+
+/// The keys stay in memory only while setup is open: without them there is
+/// nothing to restore, and a new run that can't read them has no old ones.
+#[test]
+fn setup_forgets_the_servers_when_it_closes() {
+    let (_d, _, dir) = dirs();
+    let pc = set_up_before(dir);
+    let kept = SetupServers::default();
+    assert!(kept.get().is_err());
+    kept.remember(&pc).unwrap();
+    let (server, _) = kept.get().unwrap();
+    assert!(server == ServerSnapshot::of(&pc.prefs().developer));
+    kept.forget();
+    assert!(kept.get().is_err());
+
+    kept.remember(&pc).unwrap();
+    pc.creds.unreadable.store(true, Ordering::SeqCst);
+    assert!(kept.remember(&pc).is_err());
+    assert!(kept.get().is_err());
 }
 
 /// A key that can't be read couldn't be put back: there is no snapshot.

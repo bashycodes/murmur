@@ -96,6 +96,15 @@ test("selection when the step opens follows the saved settings", () => {
   assert.equal(initialCleanup({ ...base, cloudAllow: true, provider: "openrouter" }, true), "cloud");
 });
 
+test("on a re-run Functions' engine wins over the old lists (D253)", () => {
+  const old = { cloudAllow: true, aiLevel: true, llmEnabled: true, engines: D36 };
+  for (const [chosen, card] of [["server", "server"], ["own_ai", "own"], ["openrouter", "cloud"], ["device", "pc"], [null, "rules"]]) {
+    assert.equal(initialCleanup({ ...old, chosen }, true), card);
+    assert.equal(initialCleanup({ ...old, chosen, aiLevel: false }, true), "rules");
+  }
+  assert.equal(initialCleanup({ ...old, chosen: "device", llmEnabled: false }, true), "rules");
+});
+
 test("Cloud cleanup says what is missing before it can start", () => {
   const or = { provider: "openrouter", keySet: false, baseUrl: "", model: "" };
   assert.equal(cloudMissingLine(or), "Needs an OpenRouter key.");

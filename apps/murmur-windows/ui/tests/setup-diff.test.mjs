@@ -54,6 +54,15 @@ test("the AI server: its address, a new key and its models (D253)", () => {
   assert.equal(changesLine(setupChanges(cfg, from, L)), "Finish changes AI server address: None → https://a.example.lan/v1; AI server key replaced; AI server models: None → chat-a.");
 });
 
+test("AI cleanup off, and an AI server that may not be used yet, show (D253)", () => {
+  assert.equal(changesLine(setupChanges(cfg, { ...cfg, cleanup: "rules", cleanupOff: true }, L)), "Finish changes Cleanup: On this PC → Off.");
+  const ai = { url: "https://a.example.lan/v1", models: ["chat-a"], consent: false, key: "0 " };
+  assert.equal(
+    changesLine(setupChanges({ ...cfg, ai }, { ...cfg, ai: { ...ai, consent: true } }, L)),
+    "Finish changes AI server address: https://a.example.lan/v1 (not in use) → https://a.example.lan/v1.",
+  );
+});
+
 test("the cleanup model file, changed while cleanup stays On this PC", () => {
   const ch = setupChanges(cfg, { ...cfg, llmPath: "D:\\other\\llama.gguf" }, L);
   assert.equal(changesLine(ch), "Finish changes Cleanup model: qwen.gguf → llama.gguf.");

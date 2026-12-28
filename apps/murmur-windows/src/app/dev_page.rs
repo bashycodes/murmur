@@ -314,25 +314,19 @@ pub(super) fn dev_set(
 }
 
 /// Setup re-run (D95, D253): remember the saved Murmur server (address and
-/// token) and AI server (address, key, models). An error = nothing is
-/// remembered, an earlier run's servers neither.
+/// token) and AI server (address, key, models).
 #[tauri::command]
 pub(super) fn setup_server_snapshot(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
-    let mut kept = state.setup_server.lock().unwrap();
-    *kept = None;
-    let ai = AiServerSnapshot::of(&Running::cloud(&app, &state))?;
-    let server = ServerSnapshot::of(&state.prefs.read().unwrap().developer);
-    *kept = Some((server, ai));
-    Ok(())
+    state.setup_server.remember(&Running::cloud(&app, &state))
 }
 
-/// What [`setup_server_snapshot`] remembered.
-fn setup_servers(state: &AppState) -> Result<(ServerSnapshot, AiServerSnapshot), String> {
-    let kept = state.setup_server.lock().unwrap().clone();
-    kept.ok_or("Nothing to put back: setup was not opened again.".into())
+/// Setup closed: "Keep my old setup" is over.
+#[tauri::command]
+pub(super) fn setup_server_forget(state: tauri::State<'_, AppState>) {
+    state.setup_server.forget();
 }
 
 /// Setup re-run "Keep my old setup" (D253): the AI server remembered by
@@ -342,7 +336,7 @@ pub(super) fn setup_ai_server_restore(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::openrouter::OrView, String> {
-    let (_, ai) = setup_servers(&state)?;
+    let (_, ai) = state.setup_server.get()?;
     ai.restore(&Running::cloud(&app, &state))
         .map_err(|e| e.line)?;
     Ok(or_view(&state))
@@ -355,7 +349,7 @@ pub(super) fn setup_server_restore(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<DevView, String> {
-    let (snap, _) = setup_servers(&state)?;
+    let (snap, _) = state.setup_server.get()?;
     let dev = snap.restore(&state.prefs.read().unwrap().developer);
     save_dev(&app, &state, dev)?;
     Ok(dev_view(&state))

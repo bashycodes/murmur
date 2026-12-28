@@ -10,7 +10,7 @@ import { engineLabel } from "../lib/engine-status.js";
 import { providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { chooseFunction, chosenFunctions, errText, has, own, readFunctions, savedCleanup, st } from "./state.js";
+import { chooseFunction, chosenFunctions, cleanForm, errText, has, readFunctions, savedCleanup, st } from "./state.js";
 import { activeModel } from "./model.js";
 import { cleanupForm, cloudConsent } from "./cleanup.js";
 import { renderTry } from "./try.js";
@@ -44,6 +44,7 @@ function savedConfig() {
         model: has("pc") && p ? { asr_engine: p.asr_engine, model_path: p.model_path, parakeet_model_dir: p.parakeet_model_dir } : null,
         source: p?.model_source ?? "",
         cleanup: savedCleanup(),
+        cleanupOff: views.fns?.find((t) => t.function === "cleanup")?.engine === null,
         llmPath: p?.llm_model_path ?? null,
         ai: ai && { url: ai.base_url, models: [ai.model, views.or?.stt.custom_model ?? ""], consent: ai.consent, key: `${st.aiKeySaves} ${ai.key.masked}` },
         ptt: p?.shortcuts.ptt || "Right Alt",
@@ -110,6 +111,7 @@ export function renderSummary() {
     $("ob_summary_keep").hidden = !list.length || !!lost;
     $("ob_summary_change").hidden = !list.length;
 }
+const USES = { device: "This PC", server: "the Murmur server", own_ai: "the AI server", openrouter: "OpenRouter" };
 /** `e` as a sentence. */
 const sentence = (e) => errText(e).replace(/\.?$/, ".");
 /**
@@ -137,15 +139,12 @@ export async function keepBefore() {
         await address("server", async () => {
             views.setDev(await invoke("setup_server_restore"));
             st.tokenSaves = 0;
-            $("ob_host").value = views.dev?.form.host ?? "";
         });
     }
-    if (JSON.stringify(savedConfig().ai) !== JSON.stringify(b.cfg.ai)) {
+    if (keys.has("aiHost") || keys.has("aiKey") || keys.has("aiModels")) {
         await address("own_ai", async () => {
             const or = await invoke("setup_ai_server_restore");
             st.aiKeySaves = 0;
-            own.typed = false;
-            own.tested = "";
             views.setOr(or);
         });
     }
@@ -176,7 +175,7 @@ export async function keepBefore() {
             again("is off now");
         }
         catch (e) {
-            failed.push(`${name} can't be turned off: ${sentence(e)} It still uses ${at ? `the ${engineLabel(at)}` : "the new engine"} from this run.`);
+            failed.push(`${name} can't be turned off: ${sentence(e)} It still uses ${at ? USES[at] : "the engine"}${!at || wrong.has(at) ? " from this run" : ""}.`);
         }
     };
     await functionBack("speech", "Speech to text", !!b.stt?.consent && b.stt.provider !== "custom");
@@ -188,7 +187,8 @@ export async function keepBefore() {
         views.setOr(await invoke("dev_or_get"));
         if (!keys.has("cleanup") || !b.cleanup)
             return;
-        if (views.or.cleanup.allow !== b.cleanup.allow) {
+        // An old switch left on without a yes needs none: Functions decides (D177).
+        if (views.or.cleanup.allow !== b.cleanup.allow && (!b.cleanup.allow || b.cleanup.consent)) {
             views.setOr(await invoke("dev_or_set_cleanup", { form: cleanupForm(b.cleanup.allow, b.cleanup.consent) }));
         }
         views.setOr(await invoke("dev_cleanup_set_engines", { engines: b.cleanup.engines }));
@@ -214,10 +214,11 @@ export async function keepBefore() {
         await part(() => prefsStore.save(back));
     if (b.cfg.engine)
         st.engine = CARD_OF[b.cfg.engine];
-    st.cleanup = b.cfg.cleanup;
+    st.cleanup = savedCleanup();
     st.cleanupPicked = false;
     st.modelPick = activeModel();
     st.pick = null;
+    cleanForm();
     st.keepFailed = failed.join(" ");
     renderTry();
     renderSummary();

@@ -48,8 +48,16 @@ export function levelWhenOn(saved) {
  * AI server when the cloud cleaner is on, Rules when
  * the level has no AI, else whichever of this PC and the Murmur server comes first
  * in the cleanup order and is on (the server only when one is saved).
+ * An engine chosen on Functions wins over the old lists, off too (D253).
  */
 export function initialCleanup(saved, serverSaved) {
+    if (saved.chosen !== undefined) {
+        if (!saved.aiLevel || !saved.chosen)
+            return "rules";
+        if (saved.chosen === "device")
+            return saved.llmEnabled ? "pc" : "rules";
+        return { server: "server", own_ai: "own", openrouter: "cloud" }[saved.chosen];
+    }
     if (saved.cloudAllow)
         return saved.provider === "custom" ? "own" : "cloud";
     if (!saved.aiLevel)

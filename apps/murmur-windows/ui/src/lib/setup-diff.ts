@@ -23,6 +23,7 @@ export interface AiServerChoice {
   url: string;
   /** Its cleanup and speech models ("" = none). */
   models: string[];
+  /** It may be used: false while the saved key is for another address. */
   consent: boolean;
   /** Its key: how many were saved since setup opened, and the saved one masked (never the key). */
   key: string;
@@ -41,6 +42,8 @@ export interface SetupConfig {
   /** Where downloads come from (`model_source`). */
   source: string;
   cleanup: SetupCleanup;
+  /** AI cleanup is off on Settings → Functions, whatever its level. */
+  cleanupOff?: boolean;
   /** The cleanup model file on this PC (null: none / the default). */
   llmPath: string | null;
   /** The AI server (D253), as saved. */
@@ -108,6 +111,7 @@ const sameModel = (a: SpeechModel | null, b: SpeechModel | null): boolean =>
 const sameHebrew = (a: SetupConfig, b: SetupConfig): boolean =>
   (a.hebrew?.model ?? "") === (b.hebrew?.model ?? "") && (a.hebrew?.dir ?? null) === (b.hebrew?.dir ?? null);
 const aiModels = (c: SetupConfig): string => (c.ai?.models ?? []).filter(Boolean).join(", ");
+const aiHost = (c: SetupConfig): string => (c.ai?.url ? c.ai.url + (c.ai.consent ? "" : " (not in use)") : "None");
 const languageKey = (c: SetupConfig): string => (c.language?.keyboard ? "keyboard" : (c.language?.codes ?? []).join(","));
 
 /** Each choice: whether two configs differ, and how one reads. */
@@ -131,8 +135,8 @@ const CHOICES: Record<SetupKey, { same: (a: SetupConfig, b: SetupConfig) => bool
   },
   source: { same: (a, b) => a.source === b.source, label: (c) => SOURCE[c.source] ?? c.source },
   // D121: setup's Cloud option is OpenRouter; the own AI server is its own option.
-  cleanup: { same: (a, b) => a.cleanup === b.cleanup, label: (c) => CLEANUP[c.cleanup] },
-  aiHost: { same: (a, b) => (a.ai?.url ?? "") === (b.ai?.url ?? ""), label: (c) => c.ai?.url || "None" },
+  cleanup: { same: (a, b) => a.cleanup === b.cleanup && !!a.cleanupOff === !!b.cleanupOff, label: (c) => (c.cleanupOff ? "Off" : CLEANUP[c.cleanup]) },
+  aiHost: { same: (a, b) => aiHost(a) === aiHost(b), label: aiHost },
   aiKey: { same: (a, b) => (a.ai?.key ?? "") === (b.ai?.key ?? ""), label: () => "" },
   aiModels: { same: (a, b) => aiModels(a) === aiModels(b), label: (c) => aiModels(c) || "None" },
   llmPath: { same: (a, b) => (a.llmPath ?? "") === (b.llmPath ?? ""), label: (c) => (c.llmPath ? fileName(c.llmPath) : "None") },
