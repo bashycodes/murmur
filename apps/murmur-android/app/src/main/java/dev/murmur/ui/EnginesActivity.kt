@@ -36,7 +36,10 @@ import dev.murmur.data.HostRules
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.SettingsPages
+import dev.murmur.data.ServerHealth
 import dev.murmur.data.SettingsSummary
+import dev.murmur.data.cleanupInUse
+import dev.murmur.data.speechInUse
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -263,6 +266,8 @@ class EnginesActivity : Activity() {
     private var banner: DevUi.Result? = null
     private var probeResult: DevUi.Result? = null
     private var usersKeys: UsersKeysActivity.Entry? = null
+    private lateinit var speechInUse: TextView
+    private lateinit var cleanupInUse: TextView
     private val fieldRows = HashMap<Field, DevUi.FieldRow>()
 
     private fun LinearLayout.serverCard() = with(ui) {
@@ -280,10 +285,13 @@ class EnginesActivity : Activity() {
             pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
                 help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
             token = secretRow("Murmur key", s.token, TOKEN_HELP, "key", onEdit = edit)
+            speechInUse = infoRow("Speech model in use")
+            cleanupInUse = infoRow("AI cleanup model in use")
             refreshers += {
                 val d = app.dev.load()
                 val h = app.serverReport(d)
                 head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
+                showInUse(draft.result().settings)
             }
         }
         action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to the Murmur server"
@@ -339,10 +347,25 @@ class EnginesActivity : Activity() {
         pin.edit.isEnabled = typedTls
         pin.edit.alpha = if (typedTls) 1f else 0.5f
         chainAddress()
+        showInUse(r.settings)
         // Every server field is on this page; "no engine is on" is Speech to text's.
         val lines = DevPages.warningsFor(DevPages.Page.SERVER, r.warnings)
         if (lines.isEmpty()) banner?.show(NO_WARNINGS) else banner?.show(lines.joinToString("\n"), Tone.WARN)
         return r
+    }
+
+    /** The models of the server in the fields ([typed]; null = not valid): hidden until that server answered. */
+    private fun showInUse(typed: DevSettings?) {
+        val saved = DevSettingsForm.validate(draft.saved).settings
+        val h = when {
+            typed == null -> null
+            saved != null && ServerHealth.sameServer(typed.effective(), saved.effective()) -> app.serverReport(saved)
+            else -> app.serverHealth.latest(typed.effective(), null)?.report
+        }
+        for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
+            row.text = text.orEmpty()
+            (row.parent as View).visibility = if (text == null) View.GONE else View.VISIBLE
+        }
     }
 
     /**

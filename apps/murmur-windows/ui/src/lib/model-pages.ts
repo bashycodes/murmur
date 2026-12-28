@@ -5,7 +5,7 @@
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
 
-import type { CloudProvider } from "./types.js";
+import type { CloudProvider, Health, ServerModel } from "./types.js";
 
 /** A speech model in the catalogue, as far as the chip needs it. */
 export interface PcModelEntry {
@@ -117,3 +117,21 @@ export function languageNames(codes: string[]): string[] {
   }
 }
 
+/** Titles come from the server: a very long one is cut. */
+const cut = (s: string): string => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
+
+/**
+ * The models the Murmur server runs, from its last health answer: "Parakeet · Hebrew: Zipformer"
+ * and the AI cleanup model ("" = none, not named, or the server didn't answer). An older server
+ * names no `models`: its `asr_model`.
+ */
+export function serverInUse(h: Pick<Health, "ok" | "asr_model" | "llm" | "models"> | null | undefined): { speech: string; cleanup: string } {
+  if (!h?.ok) return { speech: "", cleanup: "" };
+  const name = (m?: ServerModel): string => cut(m?.title || m?.id || "");
+  const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => name(m));
+  const speech = [
+    name(h.models?.speech) || cut(h.asr_model ?? ""),
+    ...languages.map(([code, m]) => `${cut(languageNames([code])[0])}: ${name(m)}`),
+  ];
+  return { speech: speech.filter(Boolean).join(" · "), cleanup: h.llm ? name(h.models?.cleanup) : "" };
+}

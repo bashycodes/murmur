@@ -10,6 +10,7 @@ import {
   llmModelChip,
   pcModelChip,
   pcModelEntry,
+  serverInUse,
   skippedWarning,
   timeoutNote,
 } from "../dist/lib/model-pages.js";
@@ -91,4 +92,31 @@ test("the note shows only while the cloud is on with its own, different limit", 
   // Clamped to the provider's maximum: already the same limit.
   assert.equal(timeoutNote(15000, "openrouter", 8000), "");
   assert.equal(timeoutNote(3000, "openrouter", 2500), "The cloud still waits 2.5 seconds; pick a time to use one for all.");
+});
+
+test("the server's models in use: by title, each language by name", () => {
+  const h = {
+    ok: true,
+    asr_model: "parakeet-en",
+    llm: false,
+    models: {
+      speech: { id: "parakeet-en", title: "Parakeet (English)" },
+      languages: { fr: { id: "whisper-fr" }, he: { id: "zipformer-he", title: "Zipformer" } },
+      cleanup: { id: "gemma", title: "Gemma" },
+    },
+  };
+  assert.deepEqual(serverInUse(h), { speech: "Parakeet (English) · French: whisper-fr · Hebrew: Zipformer", cleanup: "" });
+  assert.equal(serverInUse({ ...h, llm: true }).cleanup, "Gemma");
+  assert.equal(serverInUse({ ...h, llm: true, models: { speech: h.models.speech } }).cleanup, "");
+  // No default named, only a language's: the default is still `asr_model`.
+  assert.equal(serverInUse({ ...h, models: { languages: { he: { id: "z" } } } }).speech, "parakeet-en · Hebrew: z");
+});
+
+test("the server's models in use: an older server, none, unreachable, a very long title", () => {
+  const old = { ok: true, asr_model: "whisper-small", llm: true };
+  assert.deepEqual(serverInUse(old), { speech: "whisper-small", cleanup: "" });
+  assert.equal(serverInUse({ ...old, asr_model: null }).speech, "");
+  assert.deepEqual(serverInUse({ ...old, ok: false }), { speech: "", cleanup: "" });
+  assert.equal(serverInUse(null).speech, "");
+  assert.equal(serverInUse({ ...old, models: { speech: { id: "x", title: "x".repeat(5000) } } }).speech.length, 81);
 });

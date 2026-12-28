@@ -117,6 +117,56 @@ class EnginesUiTest {
         assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Murmur server, Not tested"))
     }
 
+    /** The value under [label], null while its row is hidden. */
+    private fun info(a: android.app.Activity, label: String): String? {
+        val row = walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == label }.parent as android.view.ViewGroup
+        return (row.getChildAt(1) as TextView).text.toString().takeIf { row.visibility == View.VISIBLE }
+    }
+
+    private val answer = HealthReport(ok = true, llm = false, asrModel = "parakeet-en", models = dev.murmur.core.ServerModelNames(
+        speech = dev.murmur.core.ServerModelName("parakeet-en", "Parakeet 0.6B (English)"),
+        languages = mapOf("he" to dev.murmur.core.ServerModelName("zipformer-he", "Zipformer Hebrew")),
+    ))
+
+    @Test fun theServerPageNamesTheModelsOfTheServerInItsFields() {
+        val model = "Speech model in use"
+        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
+        val e = app.dev.load().effective()
+        assertEquals("not asked yet", null, info(launch(), model))
+        app.serverHealth.record(e, answer, System.currentTimeMillis())
+        val c = controller()
+        val a = c.get()
+        assertEquals("Parakeet 0.6B (English) · Hebrew: Zipformer Hebrew", info(a, model))
+        assertEquals("it runs no AI", null, info(a, "AI cleanup model in use"))
+        // Another address typed: not that server's model; typed back, it is again.
+        field(a, "Host or IP").setText("100.64.0.11")
+        assertEquals(null, info(a, model))
+        field(a, "Host or IP").setText("100.64.0.10")
+        assertEquals("Parakeet 0.6B (English) · Hebrew: Zipformer Hebrew", info(a, model))
+        // A Test of the typed address names that one's.
+        field(a, "Host or IP").setText("100.64.0.11")
+        app.serverHealth.record(e.copy(host = "100.64.0.11"), HealthReport(ok = true, asrModel = "whisper-small"), System.currentTimeMillis())
+        field(a, "Port").setText(field(a, "Port").text)
+        assertEquals("whisper-small", info(a, model))
+        // Unreachable now.
+        field(a, "Host or IP").setText("100.64.0.10")
+        app.serverHealth.record(e, HealthReport(ok = false, error = "connect_failed"), System.currentTimeMillis())
+        c.pause().resume()
+        assertEquals(null, info(a, model))
+    }
+
+    private fun drawServer(name: String) {
+        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
+        app.serverHealth.record(app.dev.load().effective(), answer, System.currentTimeMillis())
+        UiTestKit.shot(launch(), "engines-server-models", "$name.png")
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-notnight-xxhdpi") @Test fun drawServerLight() = drawServer("android-light")
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-night-xxhdpi") @Test fun drawServerDark() = drawServer("android-dark")
+
     @Test fun ownServerAndOpenRouterBadgesCountOnlyTheirSavedSetup() {
         val prev = LiteLLM.check
         dev.murmur.data.FakeCustomAddress.install()

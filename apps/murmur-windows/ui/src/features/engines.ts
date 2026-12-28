@@ -10,6 +10,7 @@ import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
+import { serverInUse } from "../lib/model-pages.js";
 import type { Feature } from "../lib/router.js";
 import type { DevCheck, DevForm, DevView, FieldError, Health, RouteView } from "../lib/types.js";
 import { views } from "../lib/views.js";
@@ -217,6 +218,22 @@ function showHealth(h: Health, f: Partial<Pick<DevForm, "host" | "port">> = {}):
   else showResult(false, "Not connected.", healthText(h));
 }
 
+/** When the answer [showInUse] last used was given: an older one never replaces it. */
+let inUseAt = 0;
+
+/** The models the server in the fields runs; `null` = not known (edited, or not asked yet): hidden. */
+function showInUse(h: Health | null): void {
+  if (h) {
+    if ((h.checked_at_ms ?? 0) < inUseAt) return;
+    inUseAt = h.checked_at_ms ?? 0;
+  }
+  const m = serverInUse(h);
+  $<HTMLElement>("srv_speech").textContent = m.speech;
+  $<HTMLElement>("srv_cleanup").textContent = m.cleanup;
+  $<HTMLElement>("srv_cleanup_row").hidden = !m.cleanup;
+  $<HTMLElement>("srv_in_use").hidden = !m.speech;
+}
+
 /** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
 function showPinRow(): void {
   $<HTMLElement>("dev_pin_row").hidden = !urlTls($<HTMLInputElement>("dev_host").value.trim());
@@ -226,6 +243,7 @@ function showRoute(r: RouteView): void {
   // The backend's health is for the saved settings.
   if (r.health) testResult("server", r.health.ok);
   if (r.health && !testShown) showHealth(r.health, views.dev?.form);
+  if (!serverDirty) showInUse(r.health);
 }
 
 function showDev(v: DevView): void {
@@ -264,12 +282,15 @@ async function devTestConnection(): Promise<void> {
     const saved = !serverDirty;
     const form = devStore.form(readServer());
     const h = await invoke<Health>("dev_test_connection", { form });
+    // Not when the fields changed meanwhile: the answer is another server's.
+    if (JSON.stringify(devStore.form(readServer())) === JSON.stringify(form)) showInUse(h);
     if (saved) testResult("server", h.ok);
     else editsTested("server", h.ok);
     showHealth(h, form);
   } catch (e) {
     if (!serverDirty) testResult("server", false);
     else editsTested("server", false);
+    showInUse(null);
     showResult(false, "Not connected.", String(e));
   }
 }
@@ -310,6 +331,7 @@ export const engines: Feature = {
     for (const i of document.querySelectorAll<HTMLInputElement>("[data-dev-field]")) {
       const edited = (): void => {
         setDirty(true);
+        showInUse(null);
         showPinRow();
         scheduleCheck();
       };
@@ -333,6 +355,7 @@ export const engines: Feature = {
         .then((t) => {
           $<HTMLInputElement>("dev_token").value = t.trim();
           setDirty(true);
+          showInUse(null);
           scheduleCheck();
         })
         .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -341,6 +364,7 @@ export const engines: Feature = {
       $<HTMLInputElement>("dev_token").value = "";
       tokenCleared = true;
       setDirty(true);
+      showInUse(null);
       showTokenSaved(false);
       scheduleCheck();
     });

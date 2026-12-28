@@ -90,3 +90,21 @@ export function languageNames(codes) {
         return codes;
     }
 }
+/** Titles come from the server: a very long one is cut. */
+const cut = (s) => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
+/**
+ * The models the Murmur server runs, from its last health answer: "Parakeet · Hebrew: Zipformer"
+ * and the AI cleanup model ("" = none, not named, or the server didn't answer). An older server
+ * names no `models`: its `asr_model`.
+ */
+export function serverInUse(h) {
+    if (!h?.ok)
+        return { speech: "", cleanup: "" };
+    const name = (m) => cut(m?.title || m?.id || "");
+    const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => name(m));
+    const speech = [
+        name(h.models?.speech) || cut(h.asr_model ?? ""),
+        ...languages.map(([code, m]) => `${cut(languageNames([code])[0])}: ${name(m)}`),
+    ];
+    return { speech: speech.filter(Boolean).join(" · "), cleanup: h.llm ? name(h.models?.cleanup) : "" };
+}

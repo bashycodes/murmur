@@ -9,6 +9,7 @@ import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
+import { serverInUse } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
 /** Switches that save at once (checkbox id = `dev_<field>`). */
 const DEV_SWITCHES = ["keep_local_warm"];
@@ -201,6 +202,21 @@ function showHealth(h, f = {}) {
     else
         showResult(false, "Not connected.", healthText(h));
 }
+/** When the answer [showInUse] last used was given: an older one never replaces it. */
+let inUseAt = 0;
+/** The models the server in the fields runs; `null` = not known (edited, or not asked yet): hidden. */
+function showInUse(h) {
+    if (h) {
+        if ((h.checked_at_ms ?? 0) < inUseAt)
+            return;
+        inUseAt = h.checked_at_ms ?? 0;
+    }
+    const m = serverInUse(h);
+    $("srv_speech").textContent = m.speech;
+    $("srv_cleanup").textContent = m.cleanup;
+    $("srv_cleanup_row").hidden = !m.cleanup;
+    $("srv_in_use").hidden = !m.speech;
+}
 /** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
 function showPinRow() {
     $("dev_pin_row").hidden = !urlTls($("dev_host").value.trim());
@@ -211,6 +227,8 @@ function showRoute(r) {
         testResult("server", r.health.ok);
     if (r.health && !testShown)
         showHealth(r.health, views.dev?.form);
+    if (!serverDirty)
+        showInUse(r.health);
 }
 function showDev(v) {
     fillDev(v.form);
@@ -249,6 +267,9 @@ async function devTestConnection() {
         const saved = !serverDirty;
         const form = devStore.form(readServer());
         const h = await invoke("dev_test_connection", { form });
+        // Not when the fields changed meanwhile: the answer is another server's.
+        if (JSON.stringify(devStore.form(readServer())) === JSON.stringify(form))
+            showInUse(h);
         if (saved)
             testResult("server", h.ok);
         else
@@ -260,6 +281,7 @@ async function devTestConnection() {
             testResult("server", false);
         else
             editsTested("server", false);
+        showInUse(null);
         showResult(false, "Not connected.", String(e));
     }
 }
@@ -296,6 +318,7 @@ export const engines = {
         for (const i of document.querySelectorAll("[data-dev-field]")) {
             const edited = () => {
                 setDirty(true);
+                showInUse(null);
                 showPinRow();
                 scheduleCheck();
             };
@@ -319,6 +342,7 @@ export const engines = {
                 .then((t) => {
                 $("dev_token").value = t.trim();
                 setDirty(true);
+                showInUse(null);
                 scheduleCheck();
             })
                 .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -327,6 +351,7 @@ export const engines = {
             $("dev_token").value = "";
             tokenCleared = true;
             setDirty(true);
+            showInUse(null);
             showTokenSaved(false);
             scheduleCheck();
         });

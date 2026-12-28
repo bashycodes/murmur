@@ -176,6 +176,7 @@
     ok: true, engine: "remote", error: null, message: null, server: "100.64.0.10:7313", rtt_ms: { min: 3, median: 4, max: 6 },
     server_version: "murmur-server 0.1.0+abc1234", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
     proto: 1, asr_backend: "parakeet", asr_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", llm: false, workers: 1, busy: 0,
+    models: { speech: { id: "parakeet-unified-en-0.6b-int8", title: "Parakeet unified 0.6B (English)" }, languages: { he: { id: "zipformer-he", title: "Zipformer Hebrew" } } },
   };
   const route = () => ({
     last: { engine: "local", fallback: "connect_failed", server: "100.64.0.10:7313", rtt_ms: null, queue_ms: null,

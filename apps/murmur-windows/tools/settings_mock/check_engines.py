@@ -123,6 +123,23 @@ with sync_playwright() as p:
     check("own AI server: error names its host, not OpenRouter", "10.0.0.5" in text and "OpenRouter" not in text, text)
     shot(pg, "own-ai-error", "own_ai")
 
+    # Murmur server: the models it runs, when the page opens; hidden once the address is edited; from a Test of the new one, as text.
+    in_use = pg.locator("#srv_in_use")
+    sub(pg, "settings-server")
+    check("server: model in use", pg.locator("#srv_speech").inner_text() == "Parakeet unified 0.6B (English) · Hebrew: Zipformer Hebrew", in_use.inner_text())
+    check("server: no AI model line without one", not pg.locator("#srv_cleanup_row").is_visible())
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        pg.wait_for_timeout(400)  # the colours fade
+        shot(pg, f"server-models-{scheme}", "server")
+    pg.fill("#dev_host", "otherbox")
+    check("server: no model for an edited address", not in_use.is_visible())
+    stub(pg, "dev_test_connection", {"ok": True, "asr_model": "<b>whisper</b>", "llm": True, "models": {"cleanup": {"id": "gemma"}}})
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    check("server: an older server's model, escaped", pg.locator("#srv_speech").inner_text() == "<b>whisper</b>", in_use.inner_text())
+    check("server: its AI model", pg.locator("#srv_cleanup").inner_text() == "gemma")
+
     # Murmur server: a failed Test of unsaved edits leaves the saved server's badge alone.
     stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "mybox's certificate has expired"})
     sub(pg, "settings-server")
@@ -140,6 +157,7 @@ with sync_playwright() as p:
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)
     result = pg.locator("#dev_test_text").inner_text()
+    check("server: no model when unreachable", not pg.locator("#srv_in_use").is_visible())
     check("server: test error", badge(pg, "server") == "Error", badge(pg, "server"))
     check("server: error names the cause", "certificate" in result, result)
     shot(pg, "server-error", "server")

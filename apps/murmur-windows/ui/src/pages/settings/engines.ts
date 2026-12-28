@@ -10,7 +10,7 @@
 // server and OpenRouter are separate engines). Markup only.
 
 import { ICON } from "../../lib/icons.js";
-import { advanced, crumbs, heading, linkRow, row } from "../../lib/markup.js";
+import { advanced, crumbs, group, heading, linkRow, row } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { extLink } from "../../features/models.js";
 import { OWN_AI_SERVER_FULL } from "../../lib/provider-names.js";
@@ -85,6 +85,11 @@ ${card(
 <div id="dev_test" class="lw-result" role="status" hidden>
   <span class="lw-dot"></span><span class="lw-result-text" id="dev_test_text"></span>
 </div>
+${group(
+  "",
+  row("Speech model in use", `<span id="srv_speech"></span>`, "") + row("AI cleanup model in use", `<span id="srv_cleanup"></span>`, "", `id="srv_cleanup_row" hidden`),
+  `id="srv_in_use" hidden`,
+)}
 ${advanced(
   row(
     "Give up connecting after",
