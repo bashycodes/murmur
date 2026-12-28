@@ -37,7 +37,7 @@ const aiModels = (c) => (c.ai?.models ?? []).filter(Boolean).join(", ");
 const languageKey = (c) => (c.language?.keyboard ? "keyboard" : (c.language?.codes ?? []).join(","));
 /** Each choice: whether two configs differ, and how one reads. */
 const CHOICES = {
-    engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Not set up") },
+    engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Off") },
     host: { same: (a, b) => a.host.trim() === b.host.trim(), label: (c) => c.host.trim() || "None" },
     token: { same: (a, b) => a.tokenSaves === b.tokenSaves, label: (c) => (c.tokenSaves ? "Replaced" : "As it was") },
     model: { same: (a, b) => sameModel(a.model, b.model), label: (c, l) => (c.model ? l.modelName(c.model) : "None") },

@@ -30,7 +30,7 @@ export interface AiServerChoice {
 
 /** Setup's choices as the saved settings have them. */
 export interface SetupConfig {
-  /** The engine speech is on (null: off or none set up). The AI server and OpenRouter share a card, never a value (D252). */
+  /** The engine speech is on (null: off). The AI server and OpenRouter share a card, never a value (D252). */
   engine: Engine | null;
   /** The Murmur server's address, trimmed ("" = none). */
   host: string;
@@ -112,7 +112,7 @@ const languageKey = (c: SetupConfig): string => (c.language?.keyboard ? "keyboar
 
 /** Each choice: whether two configs differ, and how one reads. */
 const CHOICES: Record<SetupKey, { same: (a: SetupConfig, b: SetupConfig) => boolean; label: (c: SetupConfig, l: Labels) => string }> = {
-  engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Not set up") },
+  engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Off") },
   host: { same: (a, b) => a.host.trim() === b.host.trim(), label: (c) => c.host.trim() || "None" },
   token: { same: (a, b) => a.tokenSaves === b.tokenSaves, label: (c) => (c.tokenSaves ? "Replaced" : "As it was") },
   model: { same: (a, b) => sameModel(a.model, b.model), label: (c, l) => (c.model ? l.modelName(c.model) : "None") },

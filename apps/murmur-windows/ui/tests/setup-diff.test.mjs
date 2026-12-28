@@ -95,7 +95,7 @@ test("several changes, in step order", () => {
 
 test("labels for the empty cases", () => {
   const none = { ...cfg, engine: null, model: null, ptt: "Ctrl+Shift+Space", mic: "" };
-  assert.equal(choiceLabel("engine", none, L), "Not set up");
+  assert.equal(choiceLabel("engine", none, L), "Off");
   assert.equal(choiceLabel("model", none, L), "None");
   assert.equal(choiceLabel("ptt", none, L), "Ctrl + Shift + Space");
   // An empty microphone is the system default, the same as null: no change.
