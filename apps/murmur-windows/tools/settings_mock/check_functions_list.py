@@ -53,6 +53,12 @@ def suggestions(pg, q):
     return got
 
 
+def saved(pg, f):
+    """The engine row's check, "Saved" for screen readers, and no error (W17)."""
+    row = pg.locator(f"#fn_engine_{f}").evaluate("e => !!e.closest('.fl-row')?.classList.contains('is-saved')")
+    return row and "Saved" in pg.locator("body > .lw-sr[role=status]").all_inner_texts() and pg.locator(f"#fn_msg_{f}").inner_text().strip() == ""
+
+
 def go(pg, page):
     pg.evaluate(f"window.__goPage('{page}')")
     pg.wait_for_timeout(250)
@@ -161,7 +167,7 @@ with sync_playwright() as p:
         pg.select_option("#fn_engine_speech", other)
         pg.wait_for_timeout(400)
         label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent").strip()
-        check("a pick shows Saved", pg.locator("#fn_msg_speech").inner_text().strip() == "Saved")
+        check("a pick shows Saved", saved(pg, "speech"))
         check("focus stays on the dropdown after a pick", focused(pg) == "fn_engine_speech", focused(pg))
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(250)
@@ -196,7 +202,7 @@ with sync_playwright() as p:
     pg.locator("#or_cleanup_consent_ok").click()
     pg.wait_for_timeout(500)
     msg = pg.locator("#fn_msg_cleanup").inner_text().strip()
-    check("after consent the page shows Saved", on(pg, "settings-cleanup") and msg == "Saved", msg)
+    check("after consent the page shows Saved", on(pg, "settings-cleanup") and saved(pg, "cleanup"), msg)
     pg.locator("#page_settings-cleanup .lw-crumb").click()
     pg.wait_for_timeout(250)
     check("breadcrumb Functions: focus on the row", on(pg, "settings-functions") and focused(pg) == "fn_row_cleanup", focused(pg))

@@ -45,6 +45,10 @@ def status(pg):
     return pg.inner_text("#llm_dl_status")
 
 
+def ai_badge(pg):
+    return pg.text_content("#engine_badge_device_ai").strip()
+
+
 def visible(pg, *ids):
     return [i for i in ids if pg.is_visible("#" + i)]
 
@@ -108,7 +112,8 @@ with sync_playwright() as p:
               after["llm_enabled"] and after["llm_model_path"].endswith("qwen2.5-0.5b-instruct-q4_k_m.gguf"), str((after["llm_enabled"], after["llm_model_path"])))
         check(tag + "speech model untouched", (after["asr_engine"], after["model_path"]) == (before["asr_engine"], before["model_path"]))
         check(tag + "model file field shows it", pg.input_value("#llm_model_path") == after["llm_model_path"])
-        check(tag + "This PC switch on", pg.is_checked("#llm_enabled"))
+        # D177: the switch is gone; Engines > This PC says whether the AI model is loaded.
+        check(tag + "This PC's AI model loaded", ai_badge(pg) == "Loaded", ai_badge(pg))
         check(tag + "installed + in use: Delete, no Download/Use",
               visible(pg, "llm_dl_start", "llm_dl_use", "llm_dl_delete", "llm_dl_stop") == ["llm_dl_delete"] and pg.inner_text("#llm_dl_chip") == "In use", status(pg))
         check(tag + "list marks it in use", "in use" in pg.eval_on_selector("#llm_dl_model option[value='%s']" % Q05, "o => o.textContent"))
@@ -152,7 +157,7 @@ with sync_playwright() as p:
         pg.click("#llm_del_ok")
         pg.wait_for_timeout(300)
         p2 = prefs(pg)
-        check(tag + "in-use delete turns local cleanup off", not p2["llm_enabled"] and p2["llm_model_path"] is None and not pg.is_checked("#llm_enabled"), str((p2["llm_enabled"], p2["llm_model_path"])))
+        check(tag + "in-use delete turns local cleanup off", not p2["llm_enabled"] and p2["llm_model_path"] is None and ai_badge(pg) == "Off", str((p2["llm_enabled"], p2["llm_model_path"], ai_badge(pg))))
         check(tag + "deleted -> Download again", pg.is_visible("#llm_dl_start") and not pg.is_visible("#llm_dl_delete"))
         pg.close()
     # A PC whose cleanup runs on a GPU: Llama 3.2 3B is the pick.

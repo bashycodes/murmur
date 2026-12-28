@@ -82,8 +82,9 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(100)
         pg.close()
 
-    # A narrower window: the status line wraps; then an error line.
-    pg = b.new_page(viewport={"width": 1040, "height": 880})
+    # A narrower window: the status line wraps; then an error line. Tall enough
+    # that both, with the "Use when" warning, leave the board its 420px minimum.
+    pg = b.new_page(viewport={"width": 1040, "height": 920})
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html?plugins=1")
     pg.wait_for_timeout(400)

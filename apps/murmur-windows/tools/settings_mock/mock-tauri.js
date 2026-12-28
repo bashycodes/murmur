@@ -19,7 +19,7 @@
     model_path: null, live_preview: true, llm_enabled: true, llm_model_path: null,
     llm_timeout_ms: 1500, learn_from_edits: true,
     asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server",
-    theme: "system", onboarded: true,
+    theme: "system", onboarded: true, summary_prompt: "",
   };
   let setupServer = null;
   // D177: Settings → Functions.
@@ -91,6 +91,12 @@
     });
     or.notice = null;
     fns.cleanup = "own_ai";
+    // &stt=own: speech on it too.
+    if (new URLSearchParams(location.search).get("stt") === "own") {
+      or.stt.custom_model = "whisper-1";
+      or.stt.allow = true;
+      fns.speech = "own_ai";
+    }
   }
   // ?cloud=both (D200): both cloud engines set up; AI cleanup on OpenRouter,
   // Commands and Translate on the AI server.
@@ -1098,6 +1104,12 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       if (prompt && prompt !== answered) throw prompt;
       if (engine === "openrouter") Object.assign(c, { consent: true, consent_at_ms: Date.now() });
       fns[f] = engine;
+      // functions::set keeps the old cleanup list in step: the picked engine's route first and on.
+      if (f === "cleanup") {
+        const r = { device: "local", server: "server" }[engine] ?? "cloud";
+        or.cleanup.engines = [{ route: r, enabled: true }, ...or.cleanup.engines.filter((e) => e.route !== r)];
+        or.cleanup.allow = or.cleanup.engines.some((e) => e.route === "cloud" && e.enabled);
+      }
       return fnTiles();
     },
     dev_or_set_budget: ({ budget }) => { or.budget = budget; return orView(); },
@@ -1163,6 +1175,18 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     // Where cleanup would run (core_adapter LlmBackendView). Checks set
     // window.__llmBackend before the page loads; default: a CPU-only PC.
     whisper_backend: () => whisperBackend(),
+    // machine_fit.rs (D117): a 16 GB PC with room on the disk; only the GPU probes decide.
+    machine_fit: () => {
+      const { gpu, device } = cmds.llm_backend();
+      const wgpu = whisperBackend().gpu;
+      const needs = { "llama-3.2-3b-instruct-q4_k_m": gpu, "ivrit-whisper-large-v3-turbo-q5_0": wgpu };
+      return {
+        total_ram: 16 * 2 ** 30, available_ram: 9 * 2 ** 30, free_disk: 120e9, gpu, ...(gpu ? { gpu_device: device } : {}), whisper_gpu: wgpu,
+        speech: "parakeet-tdt-0.6b-v2-int8", cleanup: gpu ? "llama-3.2-3b-instruct-q4_k_m" : "qwen2.5-1.5b-instruct-q4_k_m",
+        hebrew: wgpu ? "ivrit-whisper-large-v3-turbo-q5_0" : "zipformer-he-int8",
+        fit: Object.fromEntries(dlCatalog.filter((c) => c.engine !== "speakers").map(({ id }) => [id, needs[id] === false ? { fits: false, reasons: ["needs a graphics chip"] } : { fits: true, reasons: [] }])),
+      };
+    },
     llm_backend: () => window.__llmBackend || { gpu: false, backend: "CPU", device: "CPU", plugin: "C:\\Program Files\\Murmur\\murmur_llm.dll" },
     model_download_start: ({ id }) => {
       const c = dlCatalog.find((x) => x.id === id);

@@ -70,7 +70,7 @@ STATES = {
 FIX = {
     "fellback": ("Fix →", "settings-openrouter"),
     "error": ("Choose a model →", "settings-speech"),
-    "error-server": ("Fix →", "settings-engines"),
+    "error-server": ("Fix →", "settings-server"),
     "error-cleanup": ("Choose a model →", "settings-cleanup"),
 }
 
