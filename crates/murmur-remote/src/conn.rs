@@ -36,6 +36,8 @@ pub enum Outgoing {
 #[derive(Default)]
 struct State {
     sid: Option<u64>,
+    /// Sessions begun on this connection.
+    sessions: u64,
     started_at: Option<Instant>,
     /// `Some(queued)` once `started` arrived.
     started: Option<bool>,
@@ -316,9 +318,26 @@ impl Conn {
         !self.is_closed() && !self.idle_expired()
     }
 
-    /// A session or a `clean` is running on it.
-    pub fn in_use(&self) -> bool {
-        self.cleaning.load(Ordering::SeqCst) > 0 || self.st.lock().unwrap().sid.is_some()
+    /// Sessions begun on it so far.
+    pub fn sessions(&self) -> u64 {
+        self.st.lock().unwrap().sessions
+    }
+
+    /// Close it, unless a session or a `clean` runs on it or a session began
+    /// since `sessions` was read (false: it stays). One step under the lock
+    /// [`Self::begin_session`] takes: a session starts before it and keeps
+    /// the connection, or after it and finds it closed.
+    pub fn close_unused(&self, sessions: u64) -> bool {
+        let mut st = self.st.lock().unwrap();
+        if st.sid.is_some() || st.sessions != sessions || self.cleaning.load(Ordering::SeqCst) > 0 {
+            return false;
+        }
+        self.closed.store(true, Ordering::SeqCst);
+        st.close_reason.get_or_insert("closed by client".into());
+        drop(st);
+        let _ = self.tx.try_send(Outgoing::Close);
+        self.cv.notify_all();
+        true
     }
 
     pub fn try_send(&self, m: Outgoing) -> bool {
@@ -347,6 +366,7 @@ impl Conn {
         let error = st.error.take().filter(|e| e.fatal);
         *st = State {
             sid: Some(sid),
+            sessions: st.sessions + 1,
             started_at: Some(Instant::now()),
             pongs,
             close_reason,

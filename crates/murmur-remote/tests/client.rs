@@ -268,9 +268,36 @@ fn warm_replaces_a_connection_that_does_not_answer() {
     assert_eq!(srv.count("hello"), 2);
     // Not under a running session.
     b.start_session(&SessionConfig::default()).unwrap();
-    assert_eq!(b.warm().unwrap_err().kind, Failure::Timeout);
+    assert_eq!(b.warm().unwrap_err().kind, Failure::Error);
     assert!(b.push_audio(&[0i16; 160]), "the session goes on");
     assert_eq!(srv.count("hello"), 2);
+}
+
+/// A dictation that starts while the ping waits, also one already over: no
+/// answer says nothing about the server, and the connection stays.
+#[test]
+fn a_ping_under_a_new_dictation_says_nothing() {
+    for over in [false, true] {
+        let srv = SilentServer::start();
+        let mut c = server_cfg("127.0.0.1", srv.port);
+        c.connect_timeout_ms = 2000;
+        let b = RemoteBackend::new(c, "test");
+        b.warm().unwrap();
+        srv.mute.store(true, Ordering::SeqCst);
+        std::thread::scope(|s| {
+            let warm = s.spawn(|| b.warm());
+            while srv.count("ping") == 0 {
+                std::thread::yield_now();
+            }
+            b.start_session(&SessionConfig::default()).unwrap();
+            if over {
+                b.cancel();
+            }
+            let e = warm.join().unwrap().expect_err("no answer");
+            assert_eq!(e.kind, Failure::Error, "over: {over}");
+        });
+        assert_eq!(srv.count("hello"), 1, "over: {over}");
+    }
 }
 
 /// D98: the probe's report carries the models the server's hello names; an
