@@ -76,6 +76,7 @@
     "allow-setup-readiness",
     "allow-setup-server-snapshot",
     "allow-setup-server-restore",
+    "allow-setup-ai-server-restore",
     "allow-org-view",
     "allow-org-connect",
     "allow-org-apply",

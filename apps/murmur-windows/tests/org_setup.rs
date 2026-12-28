@@ -24,7 +24,7 @@ use murmur_windows::functions;
 use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
-use murmur_windows::undo::NotSaved;
+use murmur_windows::undo::{AiServerSnapshot, NotSaved};
 use serde_json::{json, Value};
 
 const ADMIN: &str = "test-admin-key-0123456789abcdef";
@@ -1637,6 +1637,94 @@ fn an_old_key_put_back_never_goes_to_the_new_server() {
             pc.start_app();
         }
     }
+}
+
+/// Setup's "Keep my old setup" after the AI server was changed (D253): its
+/// address, models, consents and key are back, or all still the run's. At no
+/// write does a key get an address it isn't for (D228).
+#[test]
+fn keep_puts_the_ai_server_back_whole_or_not_at_all() {
+    let (_d, _, dir) = dirs();
+    let old = "sk-LEAKCHECK-old";
+    // An old key with an address of its own, one from before D228, and none.
+    for had in ["bound", "unbound", "no key"] {
+        for stays_full in [false, true] {
+            for n in 0.. {
+                let at = format!("write {n}, {had}, stays full: {stays_full}");
+                let pc = set_up_before(dir.join(at.replace([',', ':', ' '], "-")));
+                pc.engines.store(true, Ordering::SeqCst);
+                pc.edit(|p| {
+                    p.developer
+                        .functions
+                        .0
+                        .insert(Function::Speech, Engine::OwnAi);
+                });
+                match had {
+                    "unbound" => pc.creds.set(credentials::CUSTOM, old).unwrap(),
+                    "no key" => pc.creds.delete(credentials::CUSTOM).unwrap(),
+                    _ => {}
+                }
+                let was = saved(&pc);
+                let snap = AiServerSnapshot::of(&pc).unwrap();
+                typed_in_setup(&pc).unwrap();
+                let run = saved(&pc);
+
+                pc.creds.stays_full.store(stays_full, Ordering::SeqCst);
+                pc.creds.left.store(n, Ordering::SeqCst);
+                let r = snap.restore(&pc);
+                pc.creds.left.store(usize::MAX, Ordering::SeqCst);
+                for when in ["now", "after a restart"] {
+                    let cc = pc.prefs().developer.cloud.custom_cleanup;
+                    let goes = |to| credentials::custom_key_to(&pc.creds, &cc, to);
+                    assert!(goes(NEW_AT).as_deref() != Some(old), "{at}, {when}");
+                    assert!(goes(OLD_AT).as_deref() != Some(AI_KEY), "{at}, {when}");
+                    let now = saved(&pc);
+                    match &r {
+                        Ok(()) => {
+                            assert!(now == was, "{at}, {when}");
+                            let key = (had != "no key").then_some(old);
+                            assert!(goes(OLD_AT).as_deref() == key, "{at}, {when}");
+                        }
+                        Err(e) if !e.half => assert!(now == run, "{at}, {when}"),
+                        Err(_) => assert!(stays_full && n > 0, "{at}, {when}"),
+                    }
+                    pc.start_app();
+                }
+                if r.is_ok() {
+                    assert_eq!(n, 2, "the settings, then the key");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// There was no AI server, and speech is on the run's one when Keep is pressed.
+#[test]
+fn keep_can_put_back_no_ai_server() {
+    let (_d, _, dir) = dirs();
+    let pc = Pc::new(dir);
+    let was = pc.prefs().developer.cloud.custom_cleanup;
+    let snap = AiServerSnapshot::of(&pc).unwrap();
+    typed_in_setup(&pc).unwrap();
+    pc.edit(|p| {
+        p.developer
+            .functions
+            .0
+            .insert(Function::Speech, Engine::OwnAi);
+    });
+    snap.restore(&pc).unwrap();
+    assert!(pc.prefs().developer.cloud.custom_cleanup == was);
+    assert!(credentials::custom_key(&pc.creds).is_none());
+}
+
+/// A key that can't be read couldn't be put back: there is no snapshot.
+#[test]
+fn an_unreadable_ai_key_gives_no_snapshot() {
+    let (_d, _, dir) = dirs();
+    let pc = set_up_before(dir);
+    pc.creds.unreadable.store(true, Ordering::SeqCst);
+    assert!(AiServerSnapshot::of(&pc).is_err());
 }
 
 /// The server's admin sets up their own PC with their imported key.

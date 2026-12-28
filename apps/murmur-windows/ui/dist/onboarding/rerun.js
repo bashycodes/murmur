@@ -6,10 +6,11 @@ import { languageNames } from "../lib/model-pages.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { PARAKEET_TITLE, whisperRow } from "../lib/setup-model.js";
 import { CARD_OF, changesLine, savedEngine, setupChanges } from "../lib/setup-diff.js";
+import { engineLabel } from "../lib/engine-status.js";
 import { providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { chooseFunction, chosenFunctions, errText, has, savedCleanup, st } from "./state.js";
+import { chooseFunction, chosenFunctions, errText, has, own, readFunctions, savedCleanup, st } from "./state.js";
 import { activeModel } from "./model.js";
 import { cleanupForm, cloudConsent } from "./cleanup.js";
 import { renderTry } from "./try.js";
@@ -35,6 +36,7 @@ const LABELS = {
 /** Setup's choices as the saved settings have them now. */
 function savedConfig() {
     const p = prefsStore.get();
+    const ai = views.or?.supported ? views.or.cleanup.custom : undefined;
     return {
         engine: speechEngine(),
         host: views.dev?.form.host.trim() ?? "",
@@ -43,6 +45,7 @@ function savedConfig() {
         source: p?.model_source ?? "",
         cleanup: savedCleanup(),
         llmPath: p?.llm_model_path ?? null,
+        ai: ai && { url: ai.base_url, models: [ai.model, views.or?.stt.custom_model ?? ""], consent: ai.consent, key: `${st.aiKeySaves} ${ai.key.masked}` },
         ptt: p?.shortcuts.ptt || "Right Alt",
         mic: p?.microphone ?? null,
         // Setup's folder import (features/model-folder.ts) sets these too.
@@ -54,12 +57,18 @@ function savedConfig() {
 export async function snapshot() {
     const or = views.or;
     const p = prefsStore.get();
-    // The saved server (address and token) is kept by the backend, so Keep can put it back without the token ever reaching this page.
-    if (has("server"))
-        await invoke("setup_server_snapshot").catch((e) => console.error("setup_server_snapshot", e));
+    // Both saved servers with their keys are kept by the backend, so Keep can put them back without a key ever reaching this page.
+    let lost = "";
+    const functions = await invoke("setup_server_snapshot")
+        .then(readFunctions)
+        .catch((e) => {
+        lost = errText(e);
+        return {};
+    });
     return {
+        lost,
         cfg: savedConfig(),
-        functions: await chosenFunctions(),
+        functions,
         stt: or?.supported ? { ...or.stt } : null,
         cleanup: or?.supported
             ? { allow: or.cleanup.allow, consent: cloudConsent(), engines: cleanupEngines().map((e) => ({ ...e })) }
@@ -95,48 +104,83 @@ export function renderSummary() {
     if (!st.rerunSnapshot)
         return;
     const list = changes();
-    $("ob_summary_text").textContent = st.keepFailed || changesLine(list);
-    $("ob_summary_keep").hidden = !list.length;
+    const { lost } = st.rerunSnapshot;
+    const noKeep = lost && list.length ? ` Your old setup can't be put back: ${sentence(lost)}` : "";
+    $("ob_summary_text").textContent = st.keepFailed || changesLine(list) + noKeep;
+    $("ob_summary_keep").hidden = !list.length || !!lost;
     $("ob_summary_change").hidden = !list.length;
 }
+/** `e` as a sentence. */
+const sentence = (e) => errText(e).replace(/\.?$/, ".");
 /**
  * Keep: put back what each changed choice had when setup opened. Every part is
  * tried whatever became of the others; what can't go back is said in the
- * summary. Speech comes before all but the server it may need, and when it can't
- * go back it stays on this PC, or is off: audio never goes on to an engine being undone (D252).
+ * summary. Speech comes before all but the servers it may need. Speech or AI
+ * cleanup that can't go back, or whose server can't, stays on this PC or is off:
+ * audio and text never go on to an engine or address being undone (D252, D253).
  */
 export async function keepBefore() {
     const b = st.rerunSnapshot;
-    if (!b)
+    if (!b || b.lost)
         return;
     const keys = new Set(changes().map((c) => c.key));
     const savedPrefs = (...ks) => Object.fromEntries(ks.filter((k) => k in b.prefs).map((k) => [k, b.prefs[k]]));
     const failed = [];
     const part = (run) => run().catch((e) => failed.push(errText(e)));
-    const again = (what, e) => failed.push(`${what}: ${errText(e)} Choose it again under Settings → Functions.`);
+    // The servers that still have this run's address or key.
+    const wrong = new Set();
+    const address = (engine, run) => run().catch((e) => {
+        wrong.add(engine);
+        failed.push(`The ${engineLabel(engine)} isn't back: ${sentence(e)}`);
+    });
     if (keys.has("host") || keys.has("token")) {
-        await part(async () => {
+        await address("server", async () => {
             views.setDev(await invoke("setup_server_restore"));
             st.tokenSaves = 0;
             $("ob_host").value = views.dev?.form.host ?? "";
         });
     }
+    if (JSON.stringify(savedConfig().ai) !== JSON.stringify(b.cfg.ai)) {
+        await address("own_ai", async () => {
+            const or = await invoke("setup_ai_server_restore");
+            st.aiKeySaves = 0;
+            own.typed = false;
+            own.tested = "";
+            views.setOr(or);
+        });
+    }
     // D177: the functions as they were, `null` = off. A yes to OpenRouter that was
     // there is given again; the AI server's audio consent is never one (D252).
     const now = await chosenFunctions();
-    const { speech, cleanup } = b.functions;
-    if (speech !== undefined && now.speech !== speech) {
-        const yes = !!b.stt?.consent && b.stt.provider !== "custom";
-        await chooseFunction("speech", speech, yes).catch(async (e) => {
-            if (now.speech === "device")
-                return again("Speech to text stays on This PC", e);
-            const off = await chooseFunction("speech", null).then(() => true, () => false);
-            again(off ? "Speech to text is off now" : "Speech to text isn't back", e);
-        });
-    }
-    if (cleanup !== undefined && now.cleanup !== cleanup) {
-        await chooseFunction("cleanup", cleanup, !!b.cleanup?.consent).catch((e) => again("AI cleanup isn't back", e));
-    }
+    const functionBack = async (fn, name, consented) => {
+        const was = b.functions[fn];
+        const at = now[fn];
+        const gone = !!was && wrong.has(was);
+        if (was === undefined || (at === was && !gone))
+            return;
+        let why = "";
+        if (!gone) {
+            try {
+                return await chooseFunction(fn, was, consented);
+            }
+            catch (e) {
+                why = `: ${sentence(e)}`;
+            }
+        }
+        const again = (left) => failed.push(`${name} ${left}${why || "."} Choose it again under Settings → Functions.`);
+        if (at === "device")
+            return void again("stays on This PC");
+        try {
+            if (at !== null)
+                await chooseFunction(fn, null);
+            again("is off now");
+        }
+        catch (e) {
+            failed.push(`${name} can't be turned off: ${sentence(e)} It still uses ${at ? `the ${engineLabel(at)}` : "the new engine"} from this run.`);
+        }
+    };
+    await functionBack("speech", "Speech to text", !!b.stt?.consent && b.stt.provider !== "custom");
+    await functionBack("cleanup", "AI cleanup", !!b.cleanup?.consent);
     // After the functions: whose consent the old list needs follows AI cleanup's engine.
     await part(async () => {
         if (!views.or?.supported)

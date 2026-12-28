@@ -9,6 +9,7 @@ use crate::credentials::{self, CredentialStore};
 use crate::dev_settings::DevSettings;
 use crate::openrouter::CustomCleanupForm;
 use crate::prefs::Prefs;
+use murmur_router::CustomCleanupConfig;
 
 /// The running app, for what saves more than one thing.
 pub trait App {
@@ -111,6 +112,50 @@ pub fn clear_ai_key(app: &dyn App, now_ms: u64) -> Result<(), NotSaved> {
             },
         )
     })
+}
+
+/// Setup re-run (D253): the AI server when setup opened, for "Keep my old
+/// setup": its address, models, consents and key. No `Debug`: it holds a key.
+#[derive(Clone)]
+pub struct AiServerSnapshot {
+    custom: CustomCleanupConfig,
+    /// As it is stored.
+    key: Option<String>,
+}
+
+impl AiServerSnapshot {
+    /// An error = the key can't be read, so it couldn't be put back.
+    pub fn of(app: &dyn App) -> Result<Self, String> {
+        Ok(Self {
+            custom: app.prefs().developer.cloud.custom_cleanup,
+            key: app.creds().get(credentials::CUSTOM)?,
+        })
+    }
+
+    /// All of it again, or none. The settings first: the run's key was saved
+    /// with its address and goes to no other, but the old one may have none and
+    /// goes where the settings allow (D228).
+    pub fn restore(&self, app: &dyn App) -> Result<(), NotSaved> {
+        let stored = app
+            .creds()
+            .get(credentials::CUSTOM)
+            .map_err(|line| NotSaved { line, half: false })?;
+        or_undo(app, |key_replaced| {
+            let mut p = app.prefs();
+            p.developer.cloud.custom_cleanup = self.custom.clone();
+            app.save(p)?;
+            if stored == self.key {
+                return Ok(());
+            }
+            match &self.key {
+                Some(raw) => app.creds().set(credentials::CUSTOM, raw)?,
+                None => app.creds().delete(credentials::CUSTOM)?,
+            }
+            key_replaced.set(true);
+            app.keys_changed();
+            Ok(())
+        })
+    }
 }
 
 /// [`save_ai_key`] in the settings `p`, for [`or_undo`].

@@ -6,6 +6,8 @@ Probe (Playwright + its bundled Chromium):
 For each engine speech and AI cleanup start on and each pair they are moved to
 through setup's own steps, Keep ends with the engines, consents and prefs of the
 start, or with a reason on screen and speech on this PC if it was moved there, else off.
+The same with other server addresses and keys in the run, and with each save on
+the way back failing: what can't go back never stays on the run's address (D253).
 Runs the page's modules in the page, without clicking through the steps.
 """
 import sys
@@ -19,13 +21,14 @@ RUN = r"""async () => {
   const { views } = await import("/lib/views.js");
   const { prefsStore } = await import("/lib/prefs-store.js");
   const { onboarding } = await import("/onboarding/index.js");
-  const { st, chooseFunction } = await import("/onboarding/state.js");
-  const { applyEngine, cloudIsOwn } = await import("/onboarding/engine.js");
+  const { st, own, chooseFunction } = await import("/onboarding/state.js");
+  const { applyEngine, cloudIsOwn, connectServer } = await import("/onboarding/engine.js");
   const { applyCleanup, renderCleanup } = await import("/onboarding/cleanup.js");
-  const { keepBefore } = await import("/onboarding/rerun.js");
+  const { keepBefore, renderSummary } = await import("/onboarding/rerun.js");
   const $ = (id) => document.getElementById(id);
   const NOTHING = "Nothing changes. Finish keeps your setup as it was.";
   const PICK = { device: "pc", server: "server", openrouter: "cloud", own_ai: "own" };
+  const AI_A = "https://a.example.lan/v1", AI_B = "http://b.example.lan:4000/v1", HOST_B = "100.64.0.20";
   const fresh = window.__mockState();
   const views_ = async () => { views.setDev(await invoke("dev_get")); views.setOr(await invoke("dev_or_get")); };
 
@@ -45,6 +48,9 @@ RUN = r"""async () => {
     s.or.cleanup.engines = [list, ...["local", "server", "cloud"].filter((r) => r !== list)].map((route) => ({ route, enabled: route !== "cloud" || list === "cloud" }));
     s.prefs.llm_enabled = cleanup === "device";
     s.prefs.cleanup_level = "medium";
+    Object.assign(s.dev, { host: "100.64.0.10", token: "synthetic-token-0123456789" });
+    Object.assign(s.or.cleanup.custom, { base_url: AI_A, model: "chat-a", consent_host: "a.example.lan", consent_at_ms: 1 });
+    s.customKey = "sk-synthetic-a-0001";
     edit?.(s);
     window.__mockRestore(s);
     await prefsStore.load();
@@ -53,7 +59,14 @@ RUN = r"""async () => {
     return window.__mockState();
   };
 
-  const move = async (speech, cleanup) => {
+  // `other`: the servers get another address and key in this run.
+  const move = async (speech, cleanup, other = "") => {
+    if (/server/.test(other)) {
+      $("ob_host").value = HOST_B;
+      $("ob_token").value = "synthetic-run-token-0123456789";
+      await connectServer();
+      if (window.__mockState().dev.host !== HOST_B) throw new Error("the Murmur server's address isn't saved");
+    }
     if (speech === "own_ai" || (speech === "openrouter" && cloudIsOwn())) {
       // Step 4's tick (or no way in setup): the write is the same.
       await chooseFunction("speech", speech, true);
@@ -66,17 +79,29 @@ RUN = r"""async () => {
     renderCleanup();
     $("ob_clean_consent").checked = true;
     $("ob_ai_stt").checked = false;
+    if (/ai/.test(other)) {
+      own.typed = true;
+      $("ob_ai_url").value = AI_B;
+      $("ob_ai_key").value = "sk-synthetic-b-0002";
+    }
     if (!(await applyCleanup())) throw new Error(`cleanup → ${cleanup}: ${$("ob_cleanup_status").textContent}`);
     await prefsStore.save({ microphone: "USB Mic" });
   };
 
+  // The servers with another address, key, model or consent than before.
+  const servers = (was, now) => {
+    const ai = (s) => JSON.stringify([s.or.cleanup.custom, s.or.stt.custom_model, s.customKey]);
+    const server = (s) => JSON.stringify([s.dev.host, s.dev.port, s.dev.token]);
+    return [["own_ai", ai], ["server", server]].filter(([, f]) => f(was) !== f(now)).map(([e]) => e);
+  };
+
   const rows = [];
   // `breaks`: what stops the way back; `reason`: what can't go back, which Keep has to say.
-  const run = async (name, from, to, { edit, breaks, reason = "" } = {}) => {
+  const run = async (name, from, to, { edit, breaks, reason = "", other } = {}) => {
     const wrong = [];
     try {
       const was = await begin(...from, edit);
-      await move(...to);
+      await move(...to, other);
       if (breaks) {
         const s = window.__mockState();
         breaks(s);
@@ -95,6 +120,7 @@ RUN = r"""async () => {
         for (const f of ["speech", "cleanup"]) if (now.fns[f] !== was.fns[f]) wrong.push(`${f} on ${now.fns[f]}`);
         if (said !== NOTHING) wrong.push(said);
       }
+      if (reason === "") wrong.push(...servers(was, now).map((s) => `${s} isn't back`));
       // A yes ticked in this run stays given (each pick asks again); no other may appear, and none goes.
       for (const [k, i] of [["stt", 0], ["cleanup", 1]]) {
         const want = was.or[k].consent || to[i] === "openrouter";
@@ -119,11 +145,94 @@ RUN = r"""async () => {
     await run(`speech openrouter without its yes → ${to}`, ["openrouter", "device"], [to, "server"], { edit: (s) => { s.or.stt.consent = false; }, reason: "speech" });
   }
   for (const to of ["device", "server", "openrouter"]) {
-    await run(`speech own_ai → ${to}, the AI server gone`, ["own_ai", "device"], [to, "server"], { breaks: (s) => { s.or.cleanup.custom.base_url = ""; }, reason: "speech" });
+    await run(`speech own_ai → ${to}, the AI server gone`, ["own_ai", "device"], [to, "server"], { breaks: (s) => { s.or.cleanup.custom.base_url = ""; } });
   }
   // The old switch was on without a yes to OpenRouter: Keep needs nothing of it.
   await run("speech device → server, cloud speech left on in the old lists", ["device", "device"], ["server", "server"], {
     edit: (s) => { s.or.stt.allow = true; }, breaks: (s) => { s.or.stt.allow = false; } });
+
+  // Another address and key in the run (D253). Then each save on the way back
+  // fails, alone or with all after it (a full disk).
+  const WRITES = /^(setup_\w*_restore|dev_function_set|dev_or_set_\w+|dev_cleanup_set_engines|set_prefs)$/;
+  const moved = async (name, from, to, other) => {
+    await run(name, from, to, { other });
+    for (const full of [false, true]) for (let n = 0; n < 12; n++) {
+      const wrong = [];
+      let writes = [];
+      try {
+        const was = await begin(...from);
+        await move(...to, other);
+        const changed = window.__mockState();
+        const named = $("ob_summary_text");
+        renderSummary();
+        for (const at of [...(/ai/.test(other) ? [AI_B] : []), ...(/server/.test(other) ? [HOST_B] : [])]) if (!named.textContent.includes(at)) wrong.push(`not named: ${at}`);
+        window.__fails = (cmd, args) => {
+          if (!WRITES.test(cmd)) return null;
+          writes.push(cmd === "dev_function_set" ? args.function : cmd);
+          const i = writes.length - 1;
+          return i === n || (full && i > n) ? "the disk is full" : null;
+        };
+        await keepBefore();
+        window.__fails = null;
+        const now = window.__mockState();
+        const said = named.textContent;
+        if (writes.length <= n) break;
+        if (!said.includes("the disk is full")) wrong.push(`no reason: ${said}`);
+        const stale = servers(was, now);
+        for (const [f, i, what] of [["speech", 0, "Speech to text"], ["cleanup", 1, "AI cleanup"]]) {
+          const at = now.fns[f];
+          if (at === was.fns[f] && !stale.includes(at)) continue;
+          if (at === null && said.includes(`${what} is off now`)) continue;
+          if (at === "device" && changed.fns[f] === "device" && said.includes(`${what} stays on This PC`)) continue;
+          if (full && at === changed.fns[f] && said.includes(`${what} can't be turned off`)) continue;
+          wrong.push(`${f} on ${at}, not back: ${stale.join(", ") || "none"}: ${said}`);
+        }
+        // Speech goes first of all but the servers: a disk that fills up costs it last.
+        const first = writes.find((w) => !/_restore$/.test(w));
+        const stays = changed.fns.speech === "device" && stale.includes(was.fns.speech);
+        if (changed.fns.speech !== was.fns.speech && !stays && first !== "speech") wrong.push(`${first} before speech`);
+        // With the disk fine again a second Keep brings it all back.
+        await keepBefore();
+        const end = window.__mockState();
+        for (const f of ["speech", "cleanup"]) if (end.fns[f] !== was.fns[f]) wrong.push(`Keep again: ${f} on ${end.fns[f]}`);
+        wrong.push(...servers(was, end).map((s) => `Keep again: ${s} isn't back`));
+        if (named.textContent !== NOTHING) wrong.push(`Keep again: ${named.textContent}`);
+      } catch (e) {
+        wrong.push(`stopped: ${e.message ?? JSON.stringify(e)}`);
+      }
+      window.__fails = null;
+      rows.push([`${name}; save ${n + 1}${full ? " and all after it" : ""} fails`, wrong]);
+    }
+  };
+  for (const s of ENGINES) for (const c of ["own_ai", "server", "device"]) {
+    // Step 4 on the AI server is where its address changes.
+    for (const s2 of new Set([s, "device", "own_ai"])) await moved(`speech ${s} → ${s2}, cleanup ${c} → own_ai, AI server A → B`, [s, c], [s2, "own_ai"], "ai");
+  }
+  for (const s of ["server", "own_ai", "device"]) for (const c of ["server", "own_ai"]) {
+    for (const s2 of new Set([s, "server", "device"])) {
+      await moved(`speech ${s} → ${s2}, cleanup ${c} → server, Murmur server A → B`, [s, c], [s2, "server"], "server");
+      await moved(`speech ${s} → ${s2}, cleanup ${c} → own_ai, both servers A → B`, [s, c], [s2, "own_ai"], "ai, server");
+    }
+  }
+
+  // What was there can't be read when setup opens: no Keep, and why.
+  for (const cmd of ["setup_server_snapshot", "dev_functions_get"]) {
+    const wrong = [];
+    let opened = false;
+    window.__fails = (c) => (c === cmd && !opened ? "it can't be read" : null);
+    await begin("own_ai", "device");
+    opened = true;
+    await move("own_ai", "own_ai", "ai");
+    renderSummary();
+    const was = window.__mockState();
+    if (!$("ob_summary_keep").hidden) wrong.push("Keep is offered");
+    if ($("ob_summary_change").hidden) wrong.push("Change isn't");
+    if (!$("ob_summary_text").textContent.includes("it can't be read")) wrong.push(`no reason: ${$("ob_summary_text").textContent}`);
+    await keepBefore();
+    if (JSON.stringify(window.__mockState()) !== JSON.stringify(was)) wrong.push("Keep changed something");
+    window.__fails = null;
+    rows.push([`${cmd} fails when setup opens`, wrong]);
+  }
   return rows;
 }"""
 

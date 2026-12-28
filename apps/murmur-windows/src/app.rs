@@ -9,7 +9,7 @@ use crate::core_adapter::{
 };
 use crate::credentials::{self, CredentialStore, KeyState};
 use crate::debug_log::{self, DebugLog};
-use crate::dev_settings::{BuildCaps, DevForm, DevSettings, FieldError};
+use crate::dev_settings::{BuildCaps, DevForm, DevSettings, FieldError, ServerSnapshot};
 use crate::dictation::{Input, OverlayState, Sound};
 use crate::ducking::win::Ducker;
 use crate::history::{self, History};
@@ -22,6 +22,7 @@ use crate::prefs::{LoadOutcome, Prefs};
 use crate::recent_apps::{self, RecentAppStore};
 use crate::router_adapter::{self, Readiness, RouteView, RouterAdapter, SessionTest};
 use crate::suggestions::{self as sugg, SuggestionStore};
+use crate::undo::AiServerSnapshot;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -138,8 +139,8 @@ struct AppState {
     hook: Mutex<Option<HookHandle>>,
     /// The local model slot; empty in server-only builds.
     core: OnceLock<Arc<MurmurCoreAdapter>>,
-    /// Setup re-run (D95): the server as saved when setup opened.
-    setup_server: Mutex<Option<crate::dev_settings::ServerSnapshot>>,
+    /// Setup re-run (D95, D253): both servers as saved when setup opened.
+    setup_server: Mutex<Option<(ServerSnapshot, AiServerSnapshot)>>,
     /// Every dictation goes through this (D17, invariant I1).
     router: OnceLock<Arc<RouterAdapter>>,
     /// Controller's "dictation running" flag (Test session must not race it).
@@ -747,6 +748,7 @@ pub fn run() {
             get_model_status,
             setup_server_snapshot,
             setup_server_restore,
+            setup_ai_server_restore,
             overlay_action,
             overlay_theme,
             history_list,

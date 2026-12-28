@@ -390,6 +390,7 @@ export const onboarding = {
         folder?.reset();
         // A re-run keeps the current setup and says before Finish what it changes (D95).
         st.tokenSaves = 0;
+        st.aiKeySaves = 0;
         st.rerunSnapshot = prefsStore.get()?.onboarded ? await snapshot() : null;
         st.pick = null;
         $("onboarding").hidden = false;

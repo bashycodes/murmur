@@ -40,6 +40,8 @@ export const st = {
     keepFailed: "",
     /** Server tokens saved on this run (D95 says "Murmur key replaced"; it is never read back). */
     tokenSaves: 0,
+    /** The same for the AI server's key (D253). */
+    aiKeySaves: 0,
     /** D121: the AI server the Murmur server named in this run's Test / Connect. */
     serverAiUrl: "",
 };
@@ -114,8 +116,12 @@ export async function chooseFunction(fn, engine, consented = false) {
     await refreshDev();
 }
 /** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
-export async function chosenFunctions() {
-    const tiles = await invoke("dev_functions_get").catch(() => []);
+export function chosenFunctions() {
+    return readFunctions().catch(() => ({}));
+}
+/** The same, or why they can't be read. */
+export async function readFunctions() {
+    const tiles = await invoke("dev_functions_get");
     if (tiles.length)
         views.setFns(tiles);
     return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));

@@ -313,11 +313,39 @@ pub(super) fn dev_set(
     Ok(dev_view(&state))
 }
 
-/// Setup re-run (D95): remember the saved server (address and token).
+/// Setup re-run (D95, D253): remember the saved Murmur server (address and
+/// token) and AI server (address, key, models). An error = nothing is
+/// remembered, an earlier run's servers neither.
 #[tauri::command]
-pub(super) fn setup_server_snapshot(state: tauri::State<'_, AppState>) {
-    let snap = crate::dev_settings::ServerSnapshot::of(&state.prefs.read().unwrap().developer);
-    *state.setup_server.lock().unwrap() = Some(snap);
+pub(super) fn setup_server_snapshot(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let mut kept = state.setup_server.lock().unwrap();
+    *kept = None;
+    let ai = AiServerSnapshot::of(&Running::cloud(&app, &state))?;
+    let server = ServerSnapshot::of(&state.prefs.read().unwrap().developer);
+    *kept = Some((server, ai));
+    Ok(())
+}
+
+/// What [`setup_server_snapshot`] remembered.
+fn setup_servers(state: &AppState) -> Result<(ServerSnapshot, AiServerSnapshot), String> {
+    let kept = state.setup_server.lock().unwrap().clone();
+    kept.ok_or("Nothing to put back: setup was not opened again.".into())
+}
+
+/// Setup re-run "Keep my old setup" (D253): the AI server remembered by
+/// [`setup_server_snapshot`], all of it or none. The key never goes to the page.
+#[tauri::command]
+pub(super) fn setup_ai_server_restore(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<crate::openrouter::OrView, String> {
+    let (_, ai) = setup_servers(&state)?;
+    ai.restore(&Running::cloud(&app, &state))
+        .map_err(|e| e.line)?;
+    Ok(or_view(&state))
 }
 
 /// Setup re-run "Keep my old setup" (D95): save the server remembered by
@@ -327,12 +355,7 @@ pub(super) fn setup_server_restore(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<DevView, String> {
-    let snap = state
-        .setup_server
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("Nothing to put back: setup was not opened again.")?;
+    let (snap, _) = setup_servers(&state)?;
     let dev = snap.restore(&state.prefs.read().unwrap().developer);
     save_dev(&app, &state, dev)?;
     Ok(dev_view(&state))

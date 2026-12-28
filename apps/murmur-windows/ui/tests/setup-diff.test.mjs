@@ -44,6 +44,16 @@ test("a new token: named, its value never shown", () => {
   assert.equal(changesLine(ch), "Finish changes Murmur key replaced.");
 });
 
+test("the AI server: its address, a new key and its models (D253)", () => {
+  const ai = { url: "https://a.example.lan/v1", models: ["chat-a", ""], consent: true, key: "0 ••••0001" };
+  const from = { ...cfg, ai };
+  const line = (to) => changesLine(setupChanges(from, { ...cfg, ai: { ...ai, ...to } }, L));
+  assert.equal(line({}), "Nothing changes. Finish keeps your setup as it was.");
+  assert.equal(line({ url: "http://b.example.lan:4000/v1", key: "1 ••••0002" }), "Finish changes AI server address: https://a.example.lan/v1 → http://b.example.lan:4000/v1; AI server key replaced.");
+  assert.equal(line({ models: ["chat-a", "whisper-1"] }), "Finish changes AI server models: chat-a → chat-a, whisper-1.");
+  assert.equal(changesLine(setupChanges(cfg, from, L)), "Finish changes AI server address: None → https://a.example.lan/v1; AI server key replaced; AI server models: None → chat-a.");
+});
+
 test("the cleanup model file, changed while cleanup stays On this PC", () => {
   const ch = setupChanges(cfg, { ...cfg, llmPath: "D:\\other\\llama.gguf" }, L);
   assert.equal(changesLine(ch), "Finish changes Cleanup model: qwen.gguf → llama.gguf.");
@@ -117,6 +127,9 @@ test("Change goes to the step of the choice", () => {
     language: "model",
     source: "cleanup",
     cleanup: "cleanup",
+    aiHost: "cleanup",
+    aiKey: "cleanup",
+    aiModels: "cleanup",
     llmPath: "cleanup",
     ptt: "try",
     mic: "try",

@@ -279,6 +279,7 @@ async function applyOwn(level: string): Promise<boolean> {
     key: key.value.trim() || null,
   });
   if (key.value.trim()) {
+    st.aiKeySaves += 1;
     key.value = "";
     own.tested = "";
   }
