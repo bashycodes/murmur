@@ -91,11 +91,12 @@
     });
     or.notice = null;
     fns.cleanup = "own_ai";
-    // &stt=own: speech on it too.
+    // &stt=own: speech on it too, as functions::set leaves it.
     if (new URLSearchParams(location.search).get("stt") === "own") {
       or.stt.custom_model = "whisper-1";
       or.stt.allow = true;
       fns.speech = "own_ai";
+      dev.route_order = ["cloud", "server", "client"];
     }
   }
   // ?cloud=both (D200): both cloud engines set up; AI cleanup on OpenRouter,
@@ -156,7 +157,9 @@
     return { ...c, host: hostOf(c.base_url), consent: consentOk(c), plain_http: c.base_url.startsWith("http:"), key: customKeyState() };
   };
   const orView = () => ({
-    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: fns.speech !== "own_ai" || !!or.stt.custom_model, provider: fns.speech === "own_ai" ? "custom" : "openrouter" },
+    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: fns.speech !== "own_ai" || !!or.stt.custom_model, provider: fns.speech === "own_ai" ? "custom" : "openrouter",
+      // stt_consent_ok: the AI server's own yes, implied by its address (imply_own_server_consent).
+      consent: fns.speech === "own_ai" ? consentOk(or.cleanup.custom) : or.stt.consent },
     cleanup: { ...or.cleanup, provider: fns.cleanup === "own_ai" ? "custom" : "openrouter", status: cleanupStatus(), custom: customView() }, budget: or.budget, usage: usage(), catalog: { ...catStatus },
     notice: or.notice,
     warnings: [!orKey && (or.stt.allow || or.cleanup.allow) ? "OpenRouter is on but no key is saved." : "", or.privacy.zdr ? "" : "Zero retention is off: providers may keep your audio/text."].filter(Boolean),

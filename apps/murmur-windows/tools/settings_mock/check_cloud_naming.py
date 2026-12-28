@@ -63,7 +63,8 @@ with sync_playwright() as p:
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"
-    for q, own in [("onboard=1&cloud=custom&stt=own", True), ("onboard=1", False)]:
+    # Speech and cleanup on the AI server, only cleanup, neither.
+    for q, stt_own, own in [("onboard=1&cloud=custom&stt=own", True, True), ("onboard=1&cloud=custom", False, True), ("onboard=1", False, False)]:
         pg.goto(f"http://127.0.0.1:{port}/settings.html?{q}")
         pg.wait_for_timeout(700)
         pg.click("#onboarding [data-ob-step]:not([hidden]) [data-ob=next]")
@@ -79,12 +80,16 @@ with sync_playwright() as p:
         pg.click("#onboarding [data-ob-step]:not([hidden]) [data-ob=next]")
         pg.wait_for_timeout(300)
         opt = pg.evaluate("window.__obCleanupText()")
-        print(f"  setup ({'own' if own else 'openrouter'}): card: {card}  ||  cleanup: {opt}")
-        pg.screenshot(path=str(out / f"{label}-naming-setup-{'own' if own else 'or'}.png"), full_page=True)
-        if check_mode and own:
+        kind = "own" if stt_own else "own-cleanup" if own else "or"
+        print(f"  setup ({kind}): card: {card}  ||  cleanup: {opt}")
+        pg.screenshot(path=str(out / f"{label}-naming-setup-{kind}.png"), full_page=True)
+        if check_mode and stt_own:
             check("setup card not 'Cloud'/'online' for own server", "AI server" in card and "online" not in card and "Cloud" not in card, card)
+        if check_mode and own and not stt_own:
+            check("only cleanup on the AI server: the speech card is OpenRouter", "OpenRouter" in card, card)
+        if check_mode and own:
             own_opt = pg.eval_on_selector("[data-ob-cleanup=own] [data-ob-title]", flat)
-            check("setup has an AI server cleanup option", own_opt.startswith("AI server"), own_opt)
+            check(f"setup has an AI server cleanup option ({kind})", own_opt.startswith("AI server"), own_opt)
         if check_mode and not own:
             check("setup names OpenRouter", "OpenRouter" in card and opt.startswith("OpenRouter"), f"{card} / {opt}")
     b.close()
