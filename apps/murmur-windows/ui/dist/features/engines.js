@@ -9,15 +9,17 @@ import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { currentAnswer, serverDownAt, serverInUse, serverKey } from "../lib/model-pages.js";
+import { currentAnswer, serverInUse, serverKey } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
 /** Switches that save at once (checkbox id = `dev_<field>`). */
 const DEV_SWITCHES = ["keep_local_warm"];
 /** The server form (Engines page), saved with its Save button. */
 const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"];
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"];
-/** A Test button's result is on screen: the last known health must not replace it. */
-let testShown = false;
+/** When a Test button's result came on screen (Infinity while it runs, 0 = none): only newer health replaces it. */
+let shownAt = 0;
+/** Counts saves of the server form: a Test that began before one says nothing about what is saved now. */
+let saves = 0;
 let devValid = true;
 /** The server form has edits that are not saved yet (a switch's save must not overwrite them). */
 let serverDirty = false;
@@ -205,19 +207,21 @@ function showHealth(h, f = {}) {
 }
 /** The last Test connection's answer, and the server ([serverKey]) it is about. */
 let tested = null;
-let downAt = 0;
-/** The models the server in the fields runs; hidden while not known. */
-function showInUse() {
+/** The newest answer of the server [f] names (default: the saved one). */
+function answerOf(f = {}) {
     // No route until the router is loaded.
     if (!views.dev?.route)
-        return;
-    const { speech, cleanup } = serverInUse(currentAnswer({
-        fields: serverKey(devStore.form(readServer())),
+        return null;
+    return currentAnswer({
+        fields: serverKey(devStore.form(f)),
         saved: serverKey(devStore.form()),
         health: views.dev.route.health,
         tested,
-        downAt,
-    }));
+    });
+}
+/** The models the server in the fields runs; hidden while not known. */
+function showInUse() {
+    const { speech, cleanup } = serverInUse(answerOf(readServer()));
     $("srv_speech").textContent = speech;
     $("srv_speech_row").hidden = !speech;
     $("srv_cleanup").textContent = cleanup;
@@ -229,14 +233,17 @@ function showPinRow() {
     $("dev_pin_row").hidden = !urlTls($("dev_host").value.trim());
 }
 function showRoute(r) {
-    // The backend's health is for the saved settings.
-    if (r.health)
-        testResult("server", r.health.ok);
-    if (r.health && !testShown)
-        showHealth(r.health, views.dev?.form);
     if (views.dev)
         views.dev.route = r;
-    downAt = Math.max(downAt, serverDownAt(r, Date.now()));
+    // The backend's health is for the saved settings.
+    const h = r.health;
+    const newest = answerOf() ?? h;
+    if (newest)
+        testResult("server", newest.ok);
+    // A Test's result stays until something newer is known about that server.
+    const same = !views.dev || serverKey(devStore.form(readServer())) === serverKey(devStore.form());
+    if (h && (!shownAt || ((h.checked_at_ms ?? 0) > shownAt && same)))
+        showHealth(h, views.dev?.form);
     showInUse();
 }
 function showDev(v) {
@@ -259,6 +266,7 @@ async function serverSave() {
         setDirty(false);
         const typed = readServer();
         await devStore.save(typed);
+        saves++;
         // Another key was saved: an answer to the old one says nothing.
         if (typed.token)
             tested = null;
@@ -271,18 +279,29 @@ async function serverSave() {
         setStatus("dev_status", errorText(e), false);
     }
 }
+/** The settings were saved while a Test ran: show what is known about the saved ones instead. */
+function dropTest() {
+    shownAt = 0;
+    $("dev_test").hidden = true;
+    if (views.dev?.route)
+        showRoute(views.dev.route);
+}
 async function devTestConnection() {
     if (!devValid)
         return;
-    testShown = true;
+    shownAt = Infinity;
     showResult(null, "", "Testing…");
     let server = "";
+    const began = saves;
     try {
         // A test of edits not saved yet says nothing about the saved settings.
         const saved = !serverDirty;
         const form = devStore.form(readServer());
         server = serverKey(form);
         const h = await invoke("dev_test_connection", { form });
+        if (saves !== began)
+            return dropTest();
+        shownAt = Date.now();
         tested = { server, health: h };
         showInUse();
         if (saved)
@@ -292,6 +311,9 @@ async function devTestConnection() {
         showHealth(h, form);
     }
     catch (e) {
+        if (saves !== began)
+            return dropTest();
+        shownAt = Date.now();
         if (!serverDirty)
             testResult("server", false);
         else
@@ -343,8 +365,10 @@ export const engines = {
         $("dev_save").addEventListener("click", () => void serverSave());
         $("dev_test_conn").addEventListener("click", () => void devTestConnection());
         $("srv_test_dictation").addEventListener("click", () => {
-            testShown = true;
-            void devTestSession((ok, text) => showResult(ok, ok ? "Dictation works." : ok === false ? "Dictation failed." : "", text));
+            void devTestSession((ok, text) => {
+                shownAt = ok === null ? Infinity : Date.now();
+                showResult(ok, ok ? "Dictation works." : ok === false ? "Dictation failed." : "", text);
+            });
         });
         $("dev_token_show").addEventListener("click", () => {
             const t = $("dev_token");

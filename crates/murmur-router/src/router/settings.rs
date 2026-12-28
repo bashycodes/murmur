@@ -24,6 +24,7 @@ impl Router {
             st.remote = None;
             st.circuit = Circuit::new(false);
             st.health = None;
+            st.contact = None;
             self.server_clean.reset_circuit();
         }
         if stt_view(&st.cfg) != stt_view(&cfg) {

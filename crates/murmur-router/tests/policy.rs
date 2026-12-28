@@ -48,6 +48,8 @@ struct Fake {
     warms: AtomicUsize,
     warm_fail: Mutex<Option<Failure>>,
     probe_rtt: Mutex<Option<u32>>,
+    /// The speech model its hello names; `None` = no hello yet.
+    hello_model: Mutex<Option<String>>,
 }
 
 impl Fake {
@@ -72,6 +74,7 @@ impl Fake {
             warms: AtomicUsize::new(0),
             warm_fail: Mutex::new(None),
             probe_rtt: Mutex::new(None),
+            hello_model: Mutex::new(None),
         })
     }
     fn slow_start(self: Arc<Self>, ms: u64) -> Arc<Self> {
@@ -231,6 +234,13 @@ impl Backend for Fake {
             Some(f) => Err(BackendError::new(f, "fake warm failure")),
             None => Ok(()),
         }
+    }
+    fn server_hello(&self) -> Option<murmur_protocol::HelloOk> {
+        let m = self.hello_model.lock().unwrap().clone()?;
+        Some(murmur_protocol::HelloOk {
+            asr_model: m,
+            ..Default::default()
+        })
     }
     fn session_failure(&self) -> Option<BackendError> {
         self.dead()
@@ -814,6 +824,60 @@ fn probe_server_caches_health_and_closes_the_circuit() {
     let st = k.router.route_status();
     assert!(!st.circuit.open);
     assert!(st.health.unwrap().ok);
+}
+
+/// The status pages follow the dictations, with no probe in between.
+#[test]
+fn reported_health_follows_a_failed_and_a_recovered_dictation() {
+    let k = rig(true, false);
+    *k.remote.probe_rtt.lock().unwrap() = Some(400);
+    *k.remote.hello_model.lock().unwrap() = Some("after-restart".into());
+    let probed = k.router.probe_server();
+    let health = || k.router.route_status().health.unwrap();
+    // It works: the probe stays, with all it measured.
+    k.router.start_session(SessionConfig::default()).unwrap();
+    dictate(&k.router);
+    assert_eq!(health(), probed);
+    let built = k.factory_calls.load(Ordering::SeqCst);
+
+    *k.remote.start.lock().unwrap() = StartMode::Fail(Failure::ConnectFailed);
+    k.router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    let h = health();
+    assert_eq!((h.ok, h.error.as_deref()), (false, Some("connect_failed")));
+    assert!(h.checked_at_ms > 0);
+    // The time of the failure, however long the circuit stays open.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(health(), h);
+
+    *k.remote.start.lock().unwrap() = StartMode::Ok;
+    k.router.start_session(SessionConfig::default()).unwrap();
+    dictate(&k.router);
+    let h = health();
+    assert_eq!(
+        (h.ok, h.asr_model.as_deref()),
+        (true, Some("after-restart"))
+    );
+    assert_eq!(h.server.as_deref(), Some("100.64.0.10:7313"));
+    // The probe's RTT still sets the connect timeout: the same backend.
+    assert_eq!(k.factory_calls.load(Ordering::SeqCst), built);
+    // Another server: nothing is known about it.
+    let mut c = k.router.config();
+    c.server.host = "100.64.0.11".into();
+    k.router.update_config(c);
+    assert_eq!(k.router.route_status().health, None);
+}
+
+#[test]
+fn a_busy_server_is_not_reported_as_failed() {
+    let k = rig(true, false);
+    k.router.probe_server();
+    *k.remote.start.lock().unwrap() = StartMode::Fail(Failure::Busy);
+    k.router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert!(k.router.route_status().health.unwrap().ok);
 }
 
 #[test]

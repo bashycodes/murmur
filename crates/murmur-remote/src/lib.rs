@@ -337,29 +337,16 @@ impl Backend for RemoteBackend {
             h.server = Some(self.inner.cfg.addr());
             return h;
         }
+        let busy = conn.last_busy().unwrap_or(hello.busy);
         HealthReport {
-            ok: true,
-            engine: EngineKind::Remote,
             server: Some(self.inner.cfg.addr()),
             rtt_ms: Some(Rtt {
                 min: sorted[0],
                 median: sorted[sorted.len() / 2],
                 max: *sorted.last().unwrap(),
             }),
-            server_version: Some(hello.server.clone()),
-            server_core: Some(hello.core.clone()),
-            postprocess_match: Some(hello.postprocess_rev == murmur_core::POSTPROCESS_REV),
-            postprocess_rev: Some(hello.postprocess_rev),
-            proto: Some(hello.proto),
-            asr_backend: Some(hello.asr_backend),
-            asr_model: Some(hello.asr_model),
-            llm: Some(hello.llm),
-            workers: Some(hello.workers),
-            busy: Some(conn.last_busy().unwrap_or(hello.busy)),
-            models: *hello.models,
-            ai_server: Some(hello.ai_server).filter(|u| !u.is_empty()),
-            checked_at_ms: murmur_core::clock::now_unix_ms(),
-            ..Default::default()
+            busy: Some(busy),
+            ..HealthReport::from_hello(hello)
         }
     }
 

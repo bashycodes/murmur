@@ -27,7 +27,7 @@ impl Router {
             } else {
                 if let Some(e) = a.relevant_failure(engine.session_failure()) {
                     let e = normalize_mid_session(e);
-                    self.note_failure(a.kind, e.kind, e.retry_after_s);
+                    self.note_failure(a.kind, &e);
                     self.begin_switch(a, e);
                     continue;
                 }
@@ -69,7 +69,7 @@ impl Router {
                 Ok(r) => return self.finish_remote(a, r),
                 Err(e) => {
                     // `begin_switch` cancels the failed session.
-                    self.note_failure(a.kind, e.kind, e.retry_after_s);
+                    self.note_failure(a.kind, &e);
                     self.begin_switch(a, e);
                 }
             }
@@ -137,6 +137,8 @@ impl Router {
                 engine = "local";
             }
         }
+        // The backend's own lock: taken before the router's.
+        let hello = a.engine.as_ref().and_then(|b| b.server_hello());
         let mut st = self.state.lk();
         let mut route = a.route.clone();
         let rr = r.route.take();
@@ -167,6 +169,9 @@ impl Router {
             _ => {
                 if !st.circuit.sticky {
                     st.circuit = Circuit::new(false);
+                }
+                if a.ident.server.as_ref() == Some(&st.cfg.server) {
+                    st.server_answered(hello);
                 }
                 if let Some(rr) = rr {
                     route.rtt_ms = rr.rtt_ms.or(route.rtt_ms);

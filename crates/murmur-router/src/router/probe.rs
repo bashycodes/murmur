@@ -2,6 +2,30 @@
 
 use super::*;
 
+impl State {
+    /// The server failed a dictation or pre-warm: opens the circuit and is
+    /// the newest thing known about the server.
+    pub(super) fn server_failed(&mut self, e: &BackendError, now: Instant) {
+        if self.circuit.record(e.kind, e.retry_after_s, now) {
+            let mut h = HealthReport::failed(EngineKind::Remote, e);
+            h.server = Some(self.cfg.server.addr());
+            self.contact = Some(h);
+        }
+    }
+
+    /// The server finished a dictation. After a failure this is news, and it
+    /// may have come back with other models: its `hello` says which.
+    pub(super) fn server_answered(&mut self, hello: Option<murmur_protocol::HelloOk>) {
+        if self.contact.is_none() && self.health.as_ref().is_none_or(|h| h.ok) {
+            return;
+        }
+        self.contact = hello.map(|h| HealthReport {
+            server: Some(self.cfg.server.addr()),
+            ..HealthReport::from_hello(h)
+        });
+    }
+}
+
 impl Router {
     /// Blocking health probe of the configured server (Developer "Test
     /// connection"). Never panics; failures come back in the report.
@@ -36,6 +60,7 @@ impl Router {
                 st.circuit.record(k, h.retry_after_s, Instant::now());
             }
             st.health = Some(h.clone());
+            st.contact = None;
         }
         h
     }
@@ -219,7 +244,7 @@ impl Router {
         RouteStatus {
             last: st.last_route.clone(),
             circuit: st.circuit.status(now),
-            health: st.health.clone(),
+            health: st.contact.clone().or_else(|| st.health.clone()),
             last_diag: st.last_diag.clone(),
             cloud_circuit: self
                 .cloud_factory

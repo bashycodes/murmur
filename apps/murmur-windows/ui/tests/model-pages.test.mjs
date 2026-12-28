@@ -11,7 +11,6 @@ import {
   llmModelChip,
   pcModelChip,
   pcModelEntry,
-  serverDownAt,
   serverInUse,
   serverKey,
   serverSpeechModel,
@@ -138,7 +137,7 @@ test("the sidebar's name: the default model alone, by the same rules", () => {
 });
 
 const answer = (asr_model, checked_at_ms) => ({ ok: true, asr_model, checked_at_ms });
-const base = { fields: "A", saved: "A", health: null, tested: null, downAt: 0 };
+const base = { fields: "A", saved: "A", health: null, tested: null };
 
 test("current answer: the newest of the router's and the Test's; no health keeps the Test's", () => {
   const [old, late] = [answer("old", 1), answer("late", 2)];
@@ -156,20 +155,12 @@ test("current answer: only the server in the fields", () => {
   assert.equal(currentAnswer({ ...base, fields: "B", health: a, tested: { server: "B", health: b } }), b);
 });
 
-test("current answer: none after the saved server failed, until a newer one", () => {
-  assert.equal(currentAnswer({ ...base, health: answer("a", 5), downAt: 9 }), null);
-  assert.equal(currentAnswer({ ...base, health: answer("a", 10), downAt: 9 })?.asr_model, "a");
-  // The saved server's failure says nothing about another one tested.
-  assert.equal(currentAnswer({ ...base, fields: "B", tested: { server: "B", health: answer("b", 5) }, downAt: 9 })?.asr_model, "b");
-});
-
-test("server down: an open circuit, or the last dictation's failure after it closed", () => {
-  const last = { engine: "remote", status: "ERROR", fallback: "disconnected", at_ms: 7 };
-  const closed = { open: false };
-  assert.equal(serverDownAt({ circuit: { open: true }, last: null }, 50), 50);
-  assert.equal(serverDownAt({ circuit: closed, last }, 50), 7);
-  for (const l of [null, { ...last, engine: "cloud" }, { ...last, status: "FORMATTED" }, { ...last, fallback: "busy" }, { ...last, fallback: null }])
-    assert.equal(serverDownAt({ circuit: closed, last: l }, 50), 0);
+test("current answer: a failure is as old as when it happened", () => {
+  const failed = { ok: false, error: "connect_failed", checked_at_ms: 5 };
+  const [before, after] = [answer("a", 4), answer("b", 6)];
+  assert.equal(currentAnswer({ ...base, health: failed, tested: { server: "A", health: before } }), failed);
+  // A good Test since: the failure doesn't hide it, though the circuit may still be open.
+  assert.equal(currentAnswer({ ...base, health: failed, tested: { server: "A", health: after } }), after);
 });
 
 test("server key: address, port, fingerprint and key; never the timeouts", () => {

@@ -317,6 +317,7 @@ fn cloud_notice(r: &CommitResult, cfg: &RouterConfig) -> Option<String> {
 /// `dev_route_status`: the router's view plus the shell's last dictation.
 #[derive(Debug, Clone, Serialize)]
 pub struct RouteView {
+    /// `None` too after a start that failed: no older result passes for its own.
     pub last: Option<LastDictation>,
     pub circuit: murmur_router::CircuitStatus,
     pub health: Option<HealthReport>,
@@ -660,6 +661,16 @@ impl RouterAdapter {
         }
     }
 
+    /// "Test connection": a test of the saved server is also the newest thing
+    /// known about it, for every page; one of unsaved values changes nothing.
+    pub fn test_server(&self, server: &ServerConfig) -> HealthReport {
+        if self.router.config().server == *server {
+            self.router.probe_server()
+        } else {
+            self.router.probe_config(server)
+        }
+    }
+
     /// 1 s of silence through the full router path with the saved toggles;
     /// a healthy setup answers EMPTY `no_speech` (§5 "Test session").
     pub fn test_session(&self, cfg: SessionConfig) -> SessionTest {
@@ -868,6 +879,7 @@ impl CoreApi for RouterAdapter {
             .map_err(|e| {
                 let e = self.start_error(e);
                 // No commit follows: Settings still learns that the engine failed.
+                *self.last.lock().unwrap() = None;
                 if let Some(f) = self.listener.lock().unwrap().as_ref() {
                     let r = CommitResult::failed(e.clone());
                     f(&LastDictation::of(&r, &self.router.config()));
@@ -1515,24 +1527,47 @@ mod tests {
         Ok(r.commit())
     }
 
-    /// The Murmur server page stops naming the server's model on this call.
+    /// Settings and setup's try step go by this event.
     #[test]
     fn a_start_the_server_refuses_reaches_the_route_listener() {
         let Rig { router, server, .. } = rig(&dev(true, false));
         assert!(router.router().probe_server().ok);
+        dictate(&router).unwrap();
+        assert!(router.route_view().last.is_some());
         server.up.store(false, Ordering::SeqCst);
         let seen = Arc::new(Mutex::new(Vec::new()));
         let (s, r) = (seen.clone(), Arc::downgrade(&router));
         router.on_route(move |last| {
             let v = r.upgrade().unwrap().route_view();
-            let healthy = v.health.is_some_and(|h| h.ok);
-            s.lock()
-                .unwrap()
-                .push((last.badge(), v.circuit.open, healthy));
+            let ok = v.health.map(|h| h.ok);
+            s.lock().unwrap().push((last.badge(), ok, v.last.is_some()));
         });
         router.start_session(session()).unwrap_err();
-        // The health is still the old good one: only the circuit tells.
-        assert_eq!(*seen.lock().unwrap(), vec![(None, true, true)]);
+        // The server failed, and the dictation before is not shown as this one's.
+        assert_eq!(*seen.lock().unwrap(), vec![(None, Some(false), false)]);
+        // Back again: the next dictation says so.
+        server.up.store(true, Ordering::SeqCst);
+        dictate(&router).unwrap();
+        let (_, ok, last) = seen.lock().unwrap()[1].clone();
+        assert_eq!((ok, last), (Some(true), true));
+    }
+
+    #[test]
+    fn a_test_of_the_saved_server_is_its_newest_state() {
+        let Rig { router, server, .. } = rig(&dev(true, false));
+        let ok = || router.route_view().health.map(|h| h.ok);
+        let saved = router.router().config().server;
+        let mut other = saved.clone();
+        other.host = "100.64.0.11".into();
+        assert!(router.test_server(&other).ok);
+        assert_eq!(ok(), None);
+        server.up.store(false, Ordering::SeqCst);
+        router.start_session(session()).unwrap_err();
+        assert_eq!(ok(), Some(false));
+        server.up.store(true, Ordering::SeqCst);
+        assert!(router.test_server(&saved).ok);
+        assert_eq!(ok(), Some(true));
+        assert!(!router.route_view().circuit.open);
     }
 
     /// Echoes the command prompt's user message (proves the selection and

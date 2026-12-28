@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- Windows and Android: Settings › Engines › Murmur server shows which speech model the server uses, for each language, and its AI cleanup model when it runs one.
+- Windows and Android: Settings › Engines › Murmur server shows which speech model the server uses, for each language, and its AI cleanup model when it runs one. Its status follows your dictations: one that fails or works again shows without a new Test.
 - Android: the Murmur server's speech models are named with the language's name for every language (French, not fr), also in Settings › Functions.
 - Windows: back up your settings, dictionary, snippets, plugins, notes, History, meetings and Insights to a file, and restore them from it, also on another PC (Settings › Data and privacy › Back up & restore). Keys, speech models, audio and plugins' scripts aren't in the file; after a restore Murmur says which keys to type again and which plugins it switched off.
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model. When the server says that the key is your AI server's key too, that server is set up with it, and Murmur says when it doesn't work. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".

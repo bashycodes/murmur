@@ -1010,6 +1010,28 @@ impl HealthReport {
             ..Default::default()
         }
     }
+
+    /// A server that answered now, as its hello describes it.
+    pub fn from_hello(hello: murmur_protocol::HelloOk) -> Self {
+        Self {
+            ok: true,
+            engine: EngineKind::Remote,
+            server_version: Some(hello.server),
+            server_core: Some(hello.core),
+            postprocess_match: Some(hello.postprocess_rev == murmur_core::POSTPROCESS_REV),
+            postprocess_rev: Some(hello.postprocess_rev),
+            proto: Some(hello.proto),
+            asr_backend: Some(hello.asr_backend),
+            asr_model: Some(hello.asr_model),
+            llm: Some(hello.llm),
+            workers: Some(hello.workers),
+            busy: Some(hello.busy),
+            models: *hello.models,
+            ai_server: Some(hello.ai_server).filter(|u| !u.is_empty()),
+            checked_at_ms: now_unix_ms(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Circuit-breaker state for the remote backend.
@@ -1041,7 +1063,8 @@ pub struct RouteStatus {
     /// Route of the last committed session.
     pub last: Option<RouteInfo>,
     pub circuit: CircuitStatus,
-    /// Last probe result (`probe_server`), if any.
+    /// The newest known state of the server: the last probe
+    /// (`probe_server`), or a later dictation that failed or worked again.
     pub health: Option<HealthReport>,
     /// Cloud route circuit (D18); present only in builds with cloud
     /// support. Auth/quota failures keep it open until the key or the

@@ -144,17 +144,36 @@ with sync_playwright() as p:
     check("server: the edit undone brings it back", in_use.is_visible())
     pg.evaluate("""() => { const s = document.getElementById("dev_connect_timeout_ms"); s.value = "3000"; s.dispatchEvent(new Event("change")); }""")
     check("server: a timeout edit keeps it", in_use.is_visible())
-    # The server dies: a dictation's route event says so, with the old good health still in it.
-    event = """async (o) => { const r = await window.__TAURI__.core.invoke("dev_route_status"); window.__emit("dev:route", { ...r, ...o }); }"""
-    pg.evaluate(event, {"circuit": {"open": True}})
+    # The server dies: the route event of a dictation carries that failure (router State::server_failed).
+    card = lambda: (pg.locator("#eng_stt").inner_text(), pg.locator("#eng_stt_dot").get_attribute("style"))
+    box = lambda: pg.locator("#dev_test_text").inner_text()
+    event = """async (o) => { const r = await window.__TAURI__.core.invoke("dev_route_status"); if (o.health) o.health = { ...(o.health.ok ? r.health : {}), ...o.health, checked_at_ms: Date.now() + (o.health.ago ?? 0) }; window.__emit("dev:route", { ...r, ...o }); }"""
+    down = {"health": {"ok": False, "error": "connect_failed", "message": "refused"}}
+    pg.click("#dev_save")
+    pg.wait_for_timeout(200)
+    pg.evaluate(event, down)
+    pg.wait_for_timeout(50)
     check("server: no model once the server failed", not in_use.is_visible())
-    pg.evaluate(event, {})
-    check("server: nor when the circuit closes by itself", not in_use.is_visible())
+    check("server: its badge and result say so", badge(pg, "server") == "Error" and "Connected." not in box(), f"{badge(pg, 'server')} {box()}")
+    check("sidebar: no model and a red dot once it failed", "Parakeet unified" not in card()[0] and "destructive" in card()[1], str(card()))
+    # A dictation works again: everything recovers with no Test.
+    pg.evaluate(event, {"health": {"ok": True}})
+    pg.wait_for_timeout(50)
+    check("server: a dictation that works brings all back", in_use.is_visible() and badge(pg, "server") == "Connected" and "Connected." in box(), box())
+    check("sidebar: recovers too", "Parakeet unified" in card()[0] and "success" in card()[1], str(card()))
     test_ok = lambda h: pg.evaluate("""(h) => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (c, a) => (c === "dev_test_connection" ? { ...h, checked_at_ms: Date.now() } : inv(c, a)); }""", h)
     test_ok({"ok": True, "asr_model": "whisper-new"})
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)
     check("server: a good Test names it again", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
+    # A Test's "Connected." goes too when a later dictation fails; an older failure doesn't hide a good Test.
+    pg.evaluate(event, {"health": {**down["health"], "ago": -5000}, "circuit": {"open": True}})
+    check("server: a failure before the good Test hides nothing", in_use.is_visible() and badge(pg, "server") == "Connected" and "Connected." in box(), box())
+    pg.wait_for_timeout(20)
+    pg.evaluate(event, down)
+    check("server: a failure after it does", not in_use.is_visible() and badge(pg, "server") == "Error" and "Connected." not in box(), box())
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
     pg.evaluate(event, {"health": None})
     check("server: no health yet keeps the Test's answer", pg.locator("#srv_speech").inner_text() == "whisper-new", in_use.inner_text())
     test_ok({"ok": True, "llm": True, "models": {"cleanup": {"id": "gemma"}}})
@@ -191,6 +210,25 @@ with sync_playwright() as p:
     check("server: test error", badge(pg, "server") == "Error", badge(pg, "server"))
     check("server: error names the cause", "certificate" in result, result)
     shot(pg, "server-error", "server")
+
+    # A failed start's event still holding an older good answer doesn't undo the failed Test.
+    pg.evaluate("""async () => { const r = await window.__TAURI__.core.invoke("dev_route_status"); window.__emit("dev:route", r); }""")
+    check("server: an older good answer doesn't undo a failed Test", badge(pg, "server") == "Error" and "certificate" in pg.locator("#dev_test_text").inner_text(), badge(pg, "server"))
+
+    # Another key saved while a Test runs: the answer to the old one is dropped.
+    pg.evaluate("""() => { const inv = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = (c, a) => {
+        if (c === "dev_test_connection") return new Promise((ok) => (window.__answerTest = () => ok({ ok: true, asr_model: "old-key", checked_at_ms: Date.now() })));
+        if (c === "dev_set") return inv(c, a).then((v) => ({ ...v, route: { ...v.route, health: null } }));
+        return inv(c, a);
+    }; }""")
+    pg.click("#dev_test_conn")
+    pg.fill("#dev_token", "another-key-0123456789")
+    pg.wait_for_timeout(250)
+    pg.click("#dev_save")
+    pg.wait_for_timeout(200)
+    pg.evaluate("window.__answerTest()")
+    pg.wait_for_timeout(100)
+    check("server: a Test from before a save is dropped", not pg.locator("#srv_in_use").is_visible() and badge(pg, "server") == "Not tested" and not pg.locator("#dev_test").is_visible(), badge(pg, "server"))
 
     # Its breadcrumb leads back to Engines.
     pg.evaluate("window.__goPage('settings-server')")

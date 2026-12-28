@@ -113,26 +113,13 @@ export function serverInUse(h) {
 export function serverKey(f) {
     return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
 }
-/** Failures that say the server can't be used; not `busy`, which an answering server says. */
-const DOWN = ["connect_failed", "cert_untrusted", "timeout", "disconnected", "auth_failed", "proto_mismatch", "throttled"];
-/**
- * When the saved server was last seen failing (Unix ms; 0 = not). The circuit alone isn't enough: it
- * can close again after 5 s, before a longer dictation ends and reports.
- */
-export function serverDownAt(r, nowMs) {
-    const l = r.last;
-    const failed = l?.engine === "remote" && l.status === "ERROR" && DOWN.includes(l.fallback ?? "");
-    return Math.max(r.circuit.open ? nowMs : 0, failed ? l.at_ms : 0);
-}
 /**
  * The newest answer of the server in the form's fields ([fields], a [serverKey]): the router's for
- * the saved server, or a Test's. None after the saved server failed ([downAt]) until it answers again.
+ * the saved server (a probe, or a dictation that failed or worked again since), or a Test's.
  */
 export function currentAnswer(o) {
-    const isSaved = o.fields === o.saved;
     const at = (h) => h.checked_at_ms ?? 0;
     const test = o.tested?.server === o.fields ? o.tested.health : null;
-    const known = isSaved ? o.health : null;
-    const h = test && known ? (at(known) > at(test) ? known : test) : (test ?? known);
-    return h && isSaved && at(h) <= o.downAt ? null : h;
+    const known = o.fields === o.saved ? o.health : null;
+    return test && known ? (at(known) > at(test) ? known : test) : (test ?? known);
 }

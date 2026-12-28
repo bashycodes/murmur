@@ -203,7 +203,9 @@ impl ServerClean {
                     st.circuit = Circuit::new(false);
                 }
             }
-            Some((f, after)) => st.circuit.record(f, after, Instant::now()),
+            Some((f, after)) => {
+                st.circuit.record(f, after, Instant::now());
+            }
         }
     }
 }

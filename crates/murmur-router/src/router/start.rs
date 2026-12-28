@@ -60,12 +60,14 @@ impl Router {
         b
     }
 
-    pub(super) fn note_failure(&self, kind: EngineKind, f: Failure, retry_after_s: Option<u64>) {
+    pub(super) fn note_failure(&self, kind: EngineKind, e: &BackendError) {
         let mut st = self.state.lk();
         let now = Instant::now();
         match kind {
-            EngineKind::Remote => st.circuit.record(f, retry_after_s, now),
-            EngineKind::Cloud => st.cloud_circuit.record(f, retry_after_s, now),
+            EngineKind::Remote => st.server_failed(e, now),
+            EngineKind::Cloud => {
+                st.cloud_circuit.record(e.kind, e.retry_after_s, now);
+            }
             _ => {}
         }
     }
@@ -427,7 +429,7 @@ impl Router {
         match started {
             Ok(i) => Try::Started(remote, i.queued),
             Err(e) => {
-                st.circuit.record(e.kind, e.retry_after_s, Instant::now());
+                st.server_failed(&e, Instant::now());
                 Try::Skip(e)
             }
         }

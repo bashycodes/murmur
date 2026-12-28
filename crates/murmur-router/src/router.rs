@@ -162,14 +162,20 @@ impl Circuit {
     }
 
     pub(crate) fn record_failure(&mut self, kind: Failure, now: Instant) {
-        self.record(kind, None, now)
+        self.record(kind, None, now);
     }
 
     /// [`Self::record_failure`] with the server's `Retry-After` of a
     /// [`Failure::Throttled`] (D112): the circuit stays open at least that
     /// long, so no start, pre-warm or cleanup reconnects inside the
     /// lockout. Without it a throttle backs off like a lost connection.
-    pub(crate) fn record(&mut self, kind: Failure, retry_after_s: Option<u64>, now: Instant) {
+    /// Whether `kind` counts: the server or provider can't be used.
+    pub(crate) fn record(
+        &mut self,
+        kind: Failure,
+        retry_after_s: Option<u64>,
+        now: Instant,
+    ) -> bool {
         match kind {
             Failure::Throttled => match retry_after_s {
                 Some(n) => {
@@ -201,8 +207,9 @@ impl Circuit {
                 self.reason = Some(kind);
             }
             // The server is up (busy) or there is nothing to retry.
-            _ => {}
+            _ => return false,
         }
+        true
     }
 
     fn back_off(&mut self, kind: Failure, now: Instant) {
@@ -252,7 +259,11 @@ struct State {
     last_diag: Option<RouteDiag>,
     circuit: Circuit,
     last_route: Option<RouteInfo>,
+    /// The last probe of the saved server; its RTT sets the connect timeout.
     health: Option<HealthReport>,
+    /// What a dictation or pre-warm learned about the server since that
+    /// probe; `route_status` reports it instead.
+    contact: Option<HealthReport>,
     /// Dictionary of the last session (`learn_edit`).
     last_dictionary: Dictionary,
     /// The OpenRouter key (memory only; never serialised). D28: one key,
@@ -454,8 +465,8 @@ struct Switch {
 struct SwitchDone {
     started: Option<Hop>,
     rest: VecDeque<Hop>,
-    /// Hops that failed to start: route, kind, the throttle's `Retry-After`.
-    failures: Vec<(EngineKind, Failure, Option<u64>)>,
+    /// Hops that failed to start.
+    failures: Vec<(EngineKind, BackendError)>,
     dead: Option<String>,
     /// An on-demand local load that ran (D24).
     load: Option<LoadNote>,
@@ -730,6 +741,7 @@ impl Router {
                 circuit: Circuit::new(false),
                 last_route: None,
                 health: None,
+                contact: None,
                 last_dictionary: Dictionary::default(),
                 cloud_key: None,
                 custom_key: None,
@@ -855,7 +867,7 @@ impl Router {
             Ok(()) => true,
             Err(e) => {
                 let now = Instant::now();
-                st.circuit.record(e.kind, e.retry_after_s, now);
+                st.server_failed(&e, now);
                 // D36: the server cleanup hop skips it too, instead of
                 // spending the next dictation's LLM budget connecting.
                 self.server_clean
@@ -1032,7 +1044,7 @@ impl Router {
         });
         if let Some(e) = failure {
             let e = normalize_mid_session(e);
-            self.note_failure(a.kind, e.kind, e.retry_after_s);
+            self.note_failure(a.kind, &e);
             self.begin_switch(a, e);
         }
         true
