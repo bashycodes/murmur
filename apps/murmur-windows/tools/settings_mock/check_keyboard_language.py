@@ -3,11 +3,12 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_keyboard_language.py [port]
-Settings -> Dictation -> Languages: Keyboard language is the first entry and
-the default; the line says what the layout is now (English / Hebrew /
-unknown) and re-reads it when the window gets the focus; a Hebrew layout
-without a Hebrew model shows the download hint; picking another entry saves
-keyboard_language off and back on. Writes shots/kbl-*.png (gitignored).
+Settings -> Dictation -> Languages: Automatic is the first entry (D113),
+Keyboard language the second and picked when saved; the line says what the
+layout is now (English / Hebrew / unknown) and re-reads it when the window
+gets the focus; a Hebrew layout without a Hebrew model shows the download
+hint; picking another entry saves keyboard_language off and back on. Writes
+shots/kbl-*.png (gitignored).
 """
 import pathlib
 import sys
@@ -50,8 +51,8 @@ with sync_playwright() as p:
         tag = f"[{scheme}] "
         pg = open_general(b, scheme, "default")
         opts = pg.eval_on_selector_all("#language_pick option", "os => os.map(o => [o.value, o.textContent])")
-        check(tag + "Keyboard language is the first entry", opts[0] == ["keyboard", "Keyboard language"], str(opts))
-        check(tag + "and the default", pg.input_value("#language_pick") == "keyboard" and prefs(pg)["keyboard_language"])
+        check(tag + "Automatic first, then Keyboard language", opts[:2] == [["", "Automatic"], ["keyboard", "Keyboard language"]], str(opts))
+        check(tag + "a saved Keyboard language is picked", pg.input_value("#language_pick") == "keyboard" and prefs(pg)["keyboard_language"])
         desc = pg.inner_text("#languages_desc")
         check(tag + "says the layout now", "Keyboard language · now: English" in desc, desc)
         check(tag + "English layout: no Hebrew hint", not pg.is_visible("#languages_hebrew"))
@@ -69,8 +70,8 @@ with sync_playwright() as p:
         pg.select_option("#language_pick", "")
         pg.wait_for_timeout(200)
         p1 = prefs(pg)
-        check(tag + "Detect automatically turns it off", not p1["keyboard_language"] and p1["languages"] == [], str(p1["keyboard_language"]))
-        check(tag + "detect line", "Detected automatically" in pg.inner_text("#languages_desc"))
+        check(tag + "Automatic turns it off", not p1["keyboard_language"] and p1["languages"] == [], str(p1["keyboard_language"]))
+        check(tag + "Automatic line", "language is detected from your speech" in pg.inner_text("#languages_desc"))
         pg.select_option("#language_pick", "en")
         pg.wait_for_timeout(200)
         check(tag + "English: fixed", prefs(pg)["languages"] == ["en"] and not prefs(pg)["keyboard_language"])

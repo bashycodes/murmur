@@ -62,7 +62,8 @@ with sync_playwright() as p:
     check("Ctrl+Win saved", shortcuts()["ptt"] == "Ctrl+Win", shortcuts()["ptt"])
     check("keycaps show it", keys("ptt") == ["Ctrl", "Win"], keys("ptt"))
     check("back to Change", pg.inner_text(f"{box('ptt')} .lw-edit-btn") == "Change" and pg.is_hidden(f"{box('ptt')} .lw-edit-type"))
-    check("saved status", "Saved" in pg.inner_text("#status"), pg.inner_text("#status"))
+    check("its row shows the saved check", pg.eval_on_selector("#ptt", "e => e.closest('.fl-row').classList.contains('is-saved')"))
+    check("Saved for screen readers", "Saved" in pg.locator("body > .lw-sr[role=status]").all_inner_texts() and pg.inner_text("#status") == "", pg.inner_text("#status"))
 
     # Esc (cancelled) keeps the old one.
     pg.click(f"{box('hands_free')} .lw-edit-btn")

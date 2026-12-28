@@ -7,7 +7,7 @@ Each card's status badge: Not set up (own AI server, OpenRouter on a fresh
 mock), Not tested after a save, Connected after a good Test, Error after a
 failed one (a certificate failure, whose text names the host and never
 OpenRouter for another endpoint), a Test of unsaved server edits that
-leaves the badge alone, and this PC's models. The old Murmur server page
+says "Test failed" and keeps the saved result, and this PC's models. The old Murmur server page
 links to Engines. Writes engines-*.png to the shots dir (default
 shots/, gitignored).
 """
@@ -107,6 +107,11 @@ with sync_playwright() as p:
 
     # Own AI server: save an address -> Not tested; Test -> Connected; certificate -> Error, never "OpenRouter".
     sub(pg, "settings-own-ai")
+    # With no model yet a saved address is tested at once, which picks one (D121).
+    pg.fill("#cu_base_url", "http://10.0.0.6:4000")
+    pg.locator("#cu_base_url").dispatch_event("change")
+    pg.wait_for_timeout(300)
+    check("own AI server: first address is tested when saved", badge(pg, "own_ai") == "Connected" and pg.input_value("#cu_model") != "", badge(pg, "own_ai"))
     pg.fill("#cu_base_url", "http://10.0.0.5:4000")
     pg.locator("#cu_base_url").dispatch_event("change")
     pg.wait_for_timeout(300)
@@ -130,7 +135,9 @@ with sync_playwright() as p:
     pg.wait_for_timeout(300)
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)
-    check("server: test of unsaved edits keeps the badge", badge(pg, "server") == "Connected", badge(pg, "server"))
+    check("server: failed test of unsaved edits says so, not Error", badge(pg, "server") == "Test failed", badge(pg, "server"))
+    pg.fill("#dev_host", "https://mybox2")
+    check("server: the saved settings' result is kept", badge(pg, "server") == "Saved settings: connected", badge(pg, "server"))
     pg.close()
 
     # Murmur server: the saved settings fail their Test -> Error with the cause.
