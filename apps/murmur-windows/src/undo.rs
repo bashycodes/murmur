@@ -4,11 +4,13 @@
 
 use std::cell::Cell;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::credentials::{self, CredentialStore};
-use crate::dev_settings::DevSettings;
+use crate::dev_settings::{DevSettings, ServerSnapshot};
 use crate::openrouter::CustomCleanupForm;
 use crate::prefs::Prefs;
+use murmur_router::CustomCleanupConfig;
 
 /// The running app, for what saves more than one thing.
 pub trait App {
@@ -111,6 +113,76 @@ pub fn clear_ai_key(app: &dyn App, now_ms: u64) -> Result<(), NotSaved> {
             },
         )
     })
+}
+
+/// Setup re-run (D95, D253): both servers as saved when setup opened, only
+/// while it is open.
+#[derive(Default)]
+pub struct SetupServers(Mutex<Option<(ServerSnapshot, AiServerSnapshot)>>);
+
+impl SetupServers {
+    /// An error = nothing is remembered, an earlier run's servers neither.
+    pub fn remember(&self, app: &dyn App) -> Result<(), String> {
+        let mut kept = self.0.lock().unwrap();
+        *kept = None;
+        let ai = AiServerSnapshot::of(app)?;
+        *kept = Some((ServerSnapshot::of(&app.prefs().developer), ai));
+        Ok(())
+    }
+
+    /// Setup closed: the keys leave the memory.
+    pub fn forget(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    pub fn get(&self) -> Result<(ServerSnapshot, AiServerSnapshot), String> {
+        let kept = self.0.lock().unwrap().clone();
+        kept.ok_or("Your old servers are no longer remembered.".into())
+    }
+}
+
+/// Setup re-run (D253): the AI server when setup opened, for "Keep my old
+/// setup": its address, models, consents and key. No `Debug`: it holds a key.
+#[derive(Clone)]
+pub struct AiServerSnapshot {
+    custom: CustomCleanupConfig,
+    /// As it is stored.
+    key: Option<String>,
+}
+
+impl AiServerSnapshot {
+    /// An error = the key can't be read, so it couldn't be put back.
+    pub fn of(app: &dyn App) -> Result<Self, String> {
+        Ok(Self {
+            custom: app.prefs().developer.cloud.custom_cleanup,
+            key: app.creds().get(credentials::CUSTOM)?,
+        })
+    }
+
+    /// All of it again, or none. The settings first: the run's key was saved
+    /// with its address and goes to no other, but the old one may have none and
+    /// goes where the settings allow (D228).
+    pub fn restore(&self, app: &dyn App) -> Result<(), NotSaved> {
+        let stored = app
+            .creds()
+            .get(credentials::CUSTOM)
+            .map_err(|line| NotSaved { line, half: false })?;
+        or_undo(app, |key_replaced| {
+            let mut p = app.prefs();
+            p.developer.cloud.custom_cleanup = self.custom.clone();
+            app.save(p)?;
+            if stored == self.key {
+                return Ok(());
+            }
+            match &self.key {
+                Some(raw) => app.creds().set(credentials::CUSTOM, raw)?,
+                None => app.creds().delete(credentials::CUSTOM)?,
+            }
+            key_replaced.set(true);
+            app.keys_changed();
+            Ok(())
+        })
+    }
 }
 
 /// [`save_ai_key`] in the settings `p`, for [`or_undo`].

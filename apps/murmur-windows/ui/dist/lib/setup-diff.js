@@ -16,6 +16,9 @@ const WHAT = {
     language: "Language",
     source: "Download from",
     cleanup: "Cleanup",
+    aiHost: "AI server address",
+    aiKey: "AI server key",
+    aiModels: "AI server models",
     llmPath: "Cleanup model",
     ptt: "Shortcut",
     mic: "Microphone",
@@ -30,10 +33,12 @@ const sameModel = (a, b) => a === b ||
         // Only the engine's own file matters: Parakeet keeps a Whisper path set, and the other way round.
         (a.asr_engine === "parakeet" ? (a.parakeet_model_dir ?? "") === (b.parakeet_model_dir ?? "") : (a.model_path ?? "") === (b.model_path ?? "")));
 const sameHebrew = (a, b) => (a.hebrew?.model ?? "") === (b.hebrew?.model ?? "") && (a.hebrew?.dir ?? null) === (b.hebrew?.dir ?? null);
+const aiModels = (c) => (c.ai?.models ?? []).filter(Boolean).join(", ");
+const aiHost = (c) => (c.ai?.url ? c.ai.url + (c.ai.consent ? "" : " (not in use)") : "None");
 const languageKey = (c) => (c.language?.keyboard ? "keyboard" : (c.language?.codes ?? []).join(","));
 /** Each choice: whether two configs differ, and how one reads. */
 const CHOICES = {
-    engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Not set up") },
+    engine: { same: (a, b) => a.engine === b.engine, label: (c) => (c.engine ? engineLabel(c.engine) : "Off") },
     host: { same: (a, b) => a.host.trim() === b.host.trim(), label: (c) => c.host.trim() || "None" },
     token: { same: (a, b) => a.tokenSaves === b.tokenSaves, label: (c) => (c.tokenSaves ? "Replaced" : "As it was") },
     model: { same: (a, b) => sameModel(a.model, b.model), label: (c, l) => (c.model ? l.modelName(c.model) : "None") },
@@ -53,12 +58,15 @@ const CHOICES = {
     },
     source: { same: (a, b) => a.source === b.source, label: (c) => SOURCE[c.source] ?? c.source },
     // D121: setup's Cloud option is OpenRouter; the own AI server is its own option.
-    cleanup: { same: (a, b) => a.cleanup === b.cleanup, label: (c) => CLEANUP[c.cleanup] },
+    cleanup: { same: (a, b) => a.cleanup === b.cleanup && !!a.cleanupOff === !!b.cleanupOff, label: (c) => (c.cleanupOff ? "Off" : CLEANUP[c.cleanup]) },
+    aiHost: { same: (a, b) => aiHost(a) === aiHost(b), label: aiHost },
+    aiKey: { same: (a, b) => (a.ai?.key ?? "") === (b.ai?.key ?? ""), label: () => "" },
+    aiModels: { same: (a, b) => aiModels(a) === aiModels(b), label: (c) => aiModels(c) || "None" },
     llmPath: { same: (a, b) => (a.llmPath ?? "") === (b.llmPath ?? ""), label: (c) => (c.llmPath ? fileName(c.llmPath) : "None") },
     ptt: { same: (a, b) => a.ptt === b.ptt, label: (c) => c.ptt.replace(/\+/g, " + ") },
     mic: { same: (a, b) => (a.mic || "") === (b.mic || ""), label: (c) => c.mic || "System default" },
 };
-const ORDER = ["engine", "host", "token", "model", "hebrew", "lid", "language", "source", "cleanup", "llmPath", "ptt", "mic"];
+const ORDER = ["engine", "host", "token", "model", "hebrew", "lid", "language", "source", "cleanup", "aiHost", "aiKey", "aiModels", "llmPath", "ptt", "mic"];
 /** A choice in setup's own words. */
 export function choiceLabel(key, c, l) {
     return CHOICES[key].label(c, l);
@@ -76,7 +84,7 @@ export function setupChanges(before, after, l) {
 export function changesLine(changes) {
     if (!changes.length)
         return "Nothing changes. Finish keeps your setup as it was.";
-    const part = (c) => (c.key === "token" ? "Murmur key replaced" : `${c.what}: ${c.from} → ${c.to}`);
+    const part = (c) => (c.key === "token" || c.key === "aiKey" ? `${c.what} replaced` : `${c.what}: ${c.from} → ${c.to}`);
     return `Finish changes ${changes.map(part).join("; ")}.`;
 }
 /** The step where a choice is made (Change goes there). "Download from" is on step 4. */
@@ -90,6 +98,9 @@ export const STEP_OF = {
     language: "model",
     source: "cleanup",
     cleanup: "cleanup",
+    aiHost: "cleanup",
+    aiKey: "cleanup",
+    aiModels: "cleanup",
     llmPath: "cleanup",
     ptt: "try",
     mic: "try",

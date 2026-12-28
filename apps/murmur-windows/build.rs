@@ -142,6 +142,8 @@ fn main() {
             "setup_readiness",
             "setup_server_snapshot",
             "setup_server_restore",
+            "setup_ai_server_restore",
+            "setup_server_forget",
             "org_view",
             "org_connect",
             "org_apply",

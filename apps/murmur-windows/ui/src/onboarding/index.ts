@@ -22,10 +22,10 @@ import type { SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
 import { TEMPLATE } from "./templates.js";
-import { type Engine, errText, firstCleanup, has, hasCleanup, type LlmStatus, type ModelInfo, chosenFunctions, nextBtn, own, panel, showCounter, showKeyRows, st, status, type Step, steps } from "./state.js";
+import { type Engine, errText, firstCleanup, has, hasCleanup, type LlmStatus, type ModelInfo, chosenFunctions, cleanForm, nextBtn, own, panel, showCounter, showKeyRows, st, status, type Step, steps } from "./state.js";
 import { applyEngine, cloudIsOwn, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
-import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
+import { applyCleanup, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
 import { orgStep } from "./org.js";
 import { checkReady, pressLine, recheckReady, recordPtt, renderTry, showResult, tryOpen, typePtt } from "./try.js";
 import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rerun.js";
@@ -33,6 +33,8 @@ import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rer
 /** The organization screen was opened from Settings, not from the first screen: Back closes it. */
 let orgFromSettings = false;
 let onDone: () => Promise<void> = async () => {};
+/** The window was closed since setup started to open: the backend dropped the old servers. */
+let windowClosed = false;
 
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender(): void {
@@ -140,9 +142,17 @@ async function finish(): Promise<void> {
   } catch (e) {
     console.error("onboarded save failed", e);
   }
+  if (st.rerunSnapshot) void invoke("setup_server_forget").catch((e) => console.error("setup_server_forget", e));
+  st.rerunSnapshot = null;
   $<HTMLElement>("onboarding").hidden = true;
   document.body.classList.remove("lw-ob-open");
   void onDone();
+}
+
+function noKeepOnceClosed(): void {
+  if (!windowClosed || !st.rerunSnapshot) return;
+  st.rerunSnapshot.lost ||= "the window was closed.";
+  renderSummary();
 }
 
 function openOrg(go: boolean): void {
@@ -176,14 +186,11 @@ function initialChoices(): void {
   st.modelPick = initialModel(activeModel(), !!p?.onboarded, fileState(st.model), recRow());
   st.modelPicked = false;
   st.moreOpen = false;
-  $<HTMLInputElement>("ob_host").value = dev?.host ?? "";
+  cleanForm();
   $<HTMLInputElement>("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the key";
   $<HTMLElement>("ob_token_desc").textContent = dev?.token_saved
     ? "A Murmur key is saved. Paste a new one only to replace it."
     : "Shown when you set up the Murmur server.";
-  // On the AI server `stt.consent` is that server's, never a yes to OpenRouter.
-  $<HTMLInputElement>("ob_stt_consent").checked = !cloudIsOwn() && !!or?.stt.consent;
-  $<HTMLInputElement>("ob_clean_consent").checked = cloudConsent();
   showKeyRows();
 }
 
@@ -305,6 +312,10 @@ export const onboarding = {
       if (st.step === "model") renderModel();
       recheckReady();
     });
+    void onEvent<null>("setup:forgotten", () => {
+      windowClosed = true;
+      noKeepOnceClosed();
+    });
     void onEvent<LlmStatus>("llm:status", (e) => {
       if (st.info) st.info.llm = e.payload;
       if (st.step === "cleanup") $<HTMLElement>("ob_llm_status").textContent = llmLine(e.payload);
@@ -354,7 +365,10 @@ export const onboarding = {
     folder?.reset();
     // A re-run keeps the current setup and says before Finish what it changes (D95).
     st.tokenSaves = 0;
+    st.aiKeySaves = 0;
+    windowClosed = false;
     st.rerunSnapshot = prefsStore.get()?.onboarded ? await snapshot() : null;
+    noKeepOnceClosed();
     st.pick = null;
     $<HTMLElement>("onboarding").hidden = false;
     document.body.classList.add("lw-ob-open");

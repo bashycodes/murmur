@@ -3,7 +3,7 @@
 // and the cleanup order a choice saves. Pure, so `npm test` runs it on the
 // built dist without a page.
 
-import type { CleanupEngine, CloudProvider } from "./types.js";
+import type { CleanupEngine, CloudProvider, Engine } from "./types.js";
 
 /** `cloud` is OpenRouter; `own` the user's own AI server (D121). */
 export type SetupCleanup = "rules" | "pc" | "server" | "cloud" | "own";
@@ -77,6 +77,8 @@ export interface SavedCleanup {
   llmEnabled: boolean;
   /** The D36 cleanup order. */
   engines: CleanupEngine[];
+  /** AI cleanup's engine on Settings → Functions (null: off; undefined: the old lists decide). */
+  chosen?: Engine | null;
 }
 
 /**
@@ -84,8 +86,14 @@ export interface SavedCleanup {
  * AI server when the cloud cleaner is on, Rules when
  * the level has no AI, else whichever of this PC and the Murmur server comes first
  * in the cleanup order and is on (the server only when one is saved).
+ * An engine chosen on Functions wins over the old lists, off too (D253).
  */
 export function initialCleanup(saved: SavedCleanup, serverSaved: boolean): SetupCleanup {
+  if (saved.chosen !== undefined) {
+    if (!saved.aiLevel || !saved.chosen) return "rules";
+    if (saved.chosen === "device") return saved.llmEnabled ? "pc" : "rules";
+    return ({ server: "server", own_ai: "own", openrouter: "cloud" } as const)[saved.chosen];
+  }
   if (saved.cloudAllow) return saved.provider === "custom" ? "own" : "cloud";
   if (!saved.aiLevel) return "rules";
   for (const e of saved.engines) {

@@ -18,16 +18,18 @@ import { initialEngine, recommendedEngine } from "../lib/setup-engine.js";
 import { views } from "../lib/views.js";
 import { pollCleanupStatus } from "../features/ai.js";
 import { TEMPLATE } from "./templates.js";
-import { errText, firstCleanup, has, hasCleanup, chosenFunctions, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
+import { errText, firstCleanup, has, hasCleanup, chosenFunctions, cleanForm, nextBtn, own, panel, showCounter, showKeyRows, st, status, steps } from "./state.js";
 import { applyEngine, cloudIsOwn, connectServer, pickEngine, placeServerForm, renderEngine, testServer } from "./engine.js";
 import { activeModel, applyModel, folder, initModelStep, pickModelRow, recRow, renderModel, rowEntry } from "./model.js";
-import { applyCleanup, cloudConsent, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
+import { applyCleanup, llmEntry, llmLine, pickCleanup, pickLlm, renderCleanup, renderCleanupOptions, renderCloudConsent, renderLlmModel, renderOwn, testOwn } from "./cleanup.js";
 import { orgStep } from "./org.js";
 import { checkReady, pressLine, recheckReady, recordPtt, renderTry, showResult, tryOpen, typePtt } from "./try.js";
 import { changes, keepBefore, renderSummary, savedSpeech, snapshot } from "./rerun.js";
 /** The organization screen was opened from Settings, not from the first screen: Back closes it. */
 let orgFromSettings = false;
 let onDone = async () => { };
+/** The window was closed since setup started to open: the backend dropped the old servers. */
+let windowClosed = false;
 /** Re-draw the open step after the server, the catalogue or a download changed. */
 function rerender() {
     if (st.step === "try")
@@ -153,9 +155,19 @@ async function finish() {
     catch (e) {
         console.error("onboarded save failed", e);
     }
+    if (st.rerunSnapshot)
+        void invoke("setup_server_forget").catch((e) => console.error("setup_server_forget", e));
+    st.rerunSnapshot = null;
     $("onboarding").hidden = true;
     document.body.classList.remove("lw-ob-open");
     void onDone();
+}
+function noKeepOnceClosed() {
+    var _a;
+    if (!windowClosed || !st.rerunSnapshot)
+        return;
+    (_a = st.rerunSnapshot).lost || (_a.lost = "the window was closed.");
+    renderSummary();
 }
 function openOrg(go) {
     show("org");
@@ -186,14 +198,11 @@ function initialChoices() {
     st.modelPick = initialModel(activeModel(), !!p?.onboarded, fileState(st.model), recRow());
     st.modelPicked = false;
     st.moreOpen = false;
-    $("ob_host").value = dev?.host ?? "";
+    cleanForm();
     $("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the key";
     $("ob_token_desc").textContent = dev?.token_saved
         ? "A Murmur key is saved. Paste a new one only to replace it."
         : "Shown when you set up the Murmur server.";
-    // On the AI server `stt.consent` is that server's, never a yes to OpenRouter.
-    $("ob_stt_consent").checked = !cloudIsOwn() && !!or?.stt.consent;
-    $("ob_clean_consent").checked = cloudConsent();
     showKeyRows();
 }
 // ------------------------------------------------------------ public
@@ -336,6 +345,10 @@ export const onboarding = {
                 renderModel();
             recheckReady();
         });
+        void onEvent("setup:forgotten", () => {
+            windowClosed = true;
+            noKeepOnceClosed();
+        });
         void onEvent("llm:status", (e) => {
             if (st.info)
                 st.info.llm = e.payload;
@@ -390,7 +403,10 @@ export const onboarding = {
         folder?.reset();
         // A re-run keeps the current setup and says before Finish what it changes (D95).
         st.tokenSaves = 0;
+        st.aiKeySaves = 0;
+        windowClosed = false;
         st.rerunSnapshot = prefsStore.get()?.onboarded ? await snapshot() : null;
+        noKeepOnceClosed();
         st.pick = null;
         $("onboarding").hidden = false;
         document.body.classList.add("lw-ob-open");
