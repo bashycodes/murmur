@@ -13,6 +13,8 @@ import sys
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else pathlib.Path(__file__).resolve().parent / "shots"
 out.mkdir(parents=True, exist_ok=True)
@@ -46,7 +48,7 @@ def step(pg):
 
 def press(pg, what):
     pg.click(f"#onboarding [data-ob-step]:not([hidden]) [data-ob={what}]")
-    pg.wait_for_timeout(250)
+    pg.clock.run_for(250)
 
 
 def card(pg):
@@ -63,7 +65,7 @@ def said(pg):
 
 def load(pg, query=""):
     pg.goto(f"http://127.0.0.1:{port}/settings.html{query}")
-    pg.wait_for_timeout(500)
+    pg.clock.run_for(500)
 
 
 def reload(pg):
@@ -74,15 +76,15 @@ def reload(pg):
       views.setDev(await invoke("dev_get"));
       views.setOr(await invoke("dev_or_get"));
     }""")
-    pg.wait_for_timeout(100)
+    pg.clock.run_for(100)
 
 
 def step2(pg):
     """Settings → Run setup, to the speech step."""
     pg.evaluate("window.__goPage('settings-app')")
-    pg.wait_for_timeout(200)
+    pg.clock.run_for(200)
     pg.click("#run_setup")
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     press(pg, "next")
 
 
@@ -223,7 +225,7 @@ def to_try(pg):
 
 def keep(pg):
     pg.click("#ob_summary_keep")
-    pg.wait_for_timeout(400)
+    pg.clock.run_for(400)
 
 
 def summary(pg):
@@ -268,7 +270,7 @@ def put_back(pg):
     pg.click("[data-ob-cleanup=own]")
     # The test of the address lists its speech models.
     pg.dispatch_event("#ob_ai_url", "change")
-    pg.wait_for_timeout(300)
+    pg.clock.run_for(300)
     pg.check("#ob_ai_stt")
     to_try(pg)
     check(tag + "step 4 moved speech", speech(pg) == "own_ai", speech(pg))
@@ -314,6 +316,7 @@ def first_run(pg):
 def shoot(b):
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 675}, color_scheme=scheme)
+        hold(pg)
         load(pg, OWN)
         step2(pg)
         pg.screenshot(path=str(out / f"setup-ai-server-{scheme}.png"))
@@ -325,9 +328,8 @@ with sync_playwright() as p:
     errors = []
     for part in (kept, picked, put_back, off, first_run):
         pg = b.new_page(viewport={"width": 1040, "height": 675})
+        hold(pg)
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(30000)
         try:
             part(pg)
         except PlaywrightTimeout as e:

@@ -39,6 +39,8 @@ def notetaker_on_js():
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # keeps connections: a page is about 90 files
+
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(DIST), **k)
 
@@ -99,9 +101,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
 
-if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+class Server(http.server.ThreadingHTTPServer):
+    # The default queue of 5 drops connections when several checks load a page at once.
+    request_queue_size = 128
+
+
+def make_server(port, handler=Handler):
     notetaker_js = notetaker_on_js()  # exits non-zero with the reason if the line moved
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = Server(("127.0.0.1", port), handler)
     server.notetaker_on_js = notetaker_js
-    server.serve_forever()
+    return server
+
+
+if __name__ == "__main__":
+    make_server(int(sys.argv[1]) if len(sys.argv) > 1 else 8765).serve_forever()

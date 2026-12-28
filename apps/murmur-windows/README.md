@@ -479,7 +479,7 @@ before the paste.
 | `tools/ci/` | CI helpers: Parakeet DLL bundle overlay, installer collection (`.github/workflows/windows-build.yml`) |
 | `ui/` | Plain TypeScript → `ui/dist/*.js` (committed). No bundler, no CDN, no web fonts; the CSP is `'self'` only. Settings tabs: General, AI cleanup, History, Insights, Dictionary, Developer; `scratchpad.html` (`?note=<id>`, default `scratchpad`; `?view=notes` = Notes list) |
 | `tauri.llm.conf.json` | Config overlay that bundles `murmur_llm.dll` next to the exe (`cargo tauri build --config tauri.llm.conf.json`) |
-| `tools/settings_mock/` | Serves `ui/dist` with a fake `__TAURI__` for checking the settings page (and `scratchpad.html`: `check_scratchpad.py`, `check_notes.py`) in a plain/headless browser |
+| `tools/settings_mock/` | Serves `ui/dist` with a fake `__TAURI__` for checking the settings page (and `scratchpad.html`: `check_scratchpad.py`, `check_notes.py`) in a plain/headless browser. `run_checks.py` runs all its checks (`--help`); CI does too (`windows-ui-checks`) |
 
 ## Develop on Linux (what CI/agents can run)
 
@@ -503,6 +503,7 @@ for f in app,local-engine,remote,cloud,download,webhook,local-api app,local-engi
     cargo clippy --all-targets --target x86_64-pc-windows-msvc --no-default-features --features $f -- -D warnings
 done
 npm --prefix ui ci && npm --prefix ui run build    # after editing ui/src/*.ts
+python3 tools/settings_mock/run_checks.py          # then the browser checks (Playwright; --help)
 python3 tools/gen_icons.py                          # after editing the icon
 ```
 

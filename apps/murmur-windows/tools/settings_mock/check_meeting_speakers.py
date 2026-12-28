@@ -18,6 +18,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "shots"
 out.mkdir(parents=True, exist_ok=True)
@@ -37,14 +39,13 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 860}, color_scheme=scheme)
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(20000)
+        hold(pg)
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&meetings=speakers")
-        pg.wait_for_timeout(500)
+        pg.clock.run_for(500)
         pg.evaluate("window.__goPage('meetings')")
         pg.click('#mt_list [data-id="m6"] .lw-mt-open')
-        pg.wait_for_timeout(200)
+        pg.clock.run_for(200)
         box, found = pg.locator(".lw-mt-name"), pg.locator("#mt_found")
         labels = pg.locator("#mt_turns .lw-mt-who")
         speaker = lambda name, n=0: pg.get_by_role("button", name=name, exact=True).nth(n)
@@ -53,7 +54,7 @@ with sync_playwright() as p:
             return labels.all_inner_texts()
 
         def settle():
-            pg.wait_for_timeout(120)
+            pg.clock.run_for(120)
 
         def progress():
             # And its end: the line on top of the page goes away again.
@@ -215,17 +216,17 @@ with sync_playwright() as p:
 
         # The search: a name is found and marked, a number is not.
         pg.fill("#mt_query", "דנה")
-        pg.wait_for_timeout(350)
+        pg.clock.run_for(350)
         check("a name is marked", found.inner_text() == "1 of 2" and pg.locator("#mt_turns .lw-mt-who mark").count() == 2, found.inner_text())
         pg.fill("#mt_query", "speaker 2")
-        pg.wait_for_timeout(350)
+        pg.clock.run_for(350)
         check("a number only where the summary says it", pg.locator("#mt_turns mark").count() == 0 and found.inner_text() == "1 of 1", found.inner_text())
         pg.click("#mt_back")
         pg.fill("#mt_query", "דנה")
-        pg.wait_for_timeout(350)
+        pg.clock.run_for(350)
         check("the list finds it", pg.eval_on_selector_all("#mt_list .lw-mt-row", "els => els.map(e => e.dataset.id)") == ["m6"])
         pg.fill("#mt_query", "")
-        pg.wait_for_timeout(350)
+        pg.clock.run_for(350)
         pg.click('#mt_list [data-id="m6"] .lw-mt-open')
         settle()
 
@@ -246,7 +247,7 @@ with sync_playwright() as p:
         pg.click("#mt_again_ok")
         settle()
         check("no renaming meanwhile", speaker("Dana").count() == 0 and who() == named, who())
-        pg.wait_for_timeout(1000)
+        pg.clock.run_for(1000)
         check("fresh labels", who() == NUMBERS, who())
         pg.select_option("#mt_lang", "en")
         settle()

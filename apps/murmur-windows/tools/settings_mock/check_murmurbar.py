@@ -18,6 +18,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 shots = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
 url = f"http://127.0.0.1:{port}/overlay.html"
@@ -87,10 +89,21 @@ def link_rects(pg):
     return [a["args"]["rect"] for a in actions(pg) if a["cmd"] == "overlay_action" and a["args"]["action"] == "link_rect"]
 
 
+def settle(pg, ms):
+    """`ms` of page time, for CSS transitions too. The page's ResizeObservers
+    run first, on a real frame: they ask for the frame that sends the link box."""
+    pg.evaluate("""async (ms) => {
+      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.currentTime += ms;
+      await new Promise((done) => new ResizeObserver((_, o) => { o.disconnect(); done(); }).observe(document.body));
+    }""", ms)
+    pg.clock.run_for(ms)
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         ctx = b.new_context(viewport={"width": 512, "height": 614}, color_scheme=scheme)
+        hold(ctx)
         for name, events in STATES.items():
             pg = ctx.new_page()
             errors = []
@@ -99,7 +112,7 @@ with sync_playwright() as p:
             pg.add_style_tag(content="html{background:%s}" % ("#f5f4f0" if scheme == "light" else "#202020"))
             for ev, payload in events:
                 pg.evaluate("([e, p]) => window.__emit(e, p)", [ev, payload])
-            pg.wait_for_timeout(450)
+            settle(pg, 450)
             check(not errors, f"{scheme} {name}: no page errors {errors}")
             if name == "handsfree":
                 box = pg.locator("#pill").bounding_box()
@@ -122,7 +135,7 @@ with sync_playwright() as p:
                 check(not chip.is_visible(), f"{scheme} api: a later dictation has no chip")
                 for ev, payload in events:  # back to the state for the shot
                     pg.evaluate("([e, p]) => window.__emit(e, p)", [ev, payload])
-                pg.wait_for_timeout(450)
+                settle(pg, 450)
             if name.startswith("done-") or name == "fellback":
                 check(pg.locator("#pill[data-done] #engine-badge").is_visible(), f"{scheme} {name}: done pill shows letter")
             if name == "fellback":
@@ -145,7 +158,7 @@ with sync_playwright() as p:
                 check(acts[-1:] == [{"cmd": "overlay_action", "args": {"action": "open_settings", "page": page}}], f"{scheme} {name}: opens {page}")
                 # Bubble goes (next dictation / resting) -> click-through again.
                 pg.evaluate("([e, p]) => window.__emit(e, p)", ["dictation:status", {"state": "active_ptt"}])
-                pg.wait_for_timeout(100)
+                settle(pg, 100)
                 check(link_rects(pg)[-1:] == [None], f"{scheme} {name}: link box cleared when the bubble hides")
             if name in ("notice", "hold-preview"):
                 check(not pg.locator("#preview-fix").is_visible(), f"{scheme} {name}: no link")
@@ -160,7 +173,7 @@ with sync_playwright() as p:
                 pg2 = ctx.new_page()
                 pg2.add_init_script("window.__theme = '%s'" % other)
                 pg2.goto(url)
-                pg2.wait_for_timeout(100)
+                settle(pg2, 100)
                 dark = pg2.evaluate("document.documentElement.classList.contains('lw-dark')")
                 check(dark == (other == "dark"), f"{scheme} overlay_theme {other} at load overrides the OS")
                 pg2.close()

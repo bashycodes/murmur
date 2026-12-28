@@ -16,6 +16,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from page_clock import hold
+
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
 out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "shots"
 out.mkdir(parents=True, exist_ok=True)
@@ -37,11 +39,10 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 860}, color_scheme=scheme)
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(20000)
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        hold(pg)  # an answer takes the mock 800 ms
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&meetings=speakers")
-        pg.wait_for_timeout(500)
+        pg.clock.run_for(500)
         pg.evaluate("window.__goPage('meetings')")
         pg.evaluate("a => { window.__answers = a; }", {HALL: HALL_A, HEB: HEB_A})
         box, button, cancel = pg.locator("#mt_question"), pg.locator("#mt_ask"), pg.locator("#mt_ask_cancel")
@@ -51,7 +52,7 @@ with sync_playwright() as p:
         answers = lambda: pg.locator("#mt_answers p").all_inner_texts()
 
         def settle(ms=120):
-            pg.wait_for_timeout(ms)
+            pg.clock.run_for(ms)
 
         def open_(id):
             pg.click(f'#mt_list [data-id="{id}"] .lw-mt-open')

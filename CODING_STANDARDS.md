@@ -3,8 +3,9 @@
 Read at review time by the reviewer (`/mattpocock-skills:code-review` on a
 `feat/` branch against `origin/main`), not by implementers. Only
 judgement calls live here; anything a script can decide is a check in CI
-(`tools/checks/`, `tools/check-*.sh`, clippy `-D warnings`), and the reviewer
-skips it.
+(`tools/checks/`, `tools/check-*.sh`, clippy `-D warnings`, the Windows UI's
+browser checks in `apps/murmur-windows/tools/settings_mock/run_checks.py`), and
+the reviewer skips it.
 
 Each rule comes from a problem a review caught before merge.
 
@@ -65,6 +66,9 @@ Each rule comes from a problem a review caught before merge.
 
 ## Tests
 
+- **Browser checks measure time on the page's clock** (D255,
+  `settings_mock/page_clock.py`), not the machine's: a page that is late
+  fails, a slow machine doesn't.
 - **A fix carries a regression test** that fails on the old code, or the
   report says why one isn't possible (device-only behaviour).
 - **Benchmarks measure what the change is about.** A punctuation or
