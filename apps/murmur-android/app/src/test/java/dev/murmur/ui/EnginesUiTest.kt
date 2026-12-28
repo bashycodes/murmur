@@ -207,6 +207,12 @@ class EnginesUiTest {
             // Another address typed: nothing is known about it; the row stays the saved server's.
             field(c.get(), "Host or IP").setText("100.64.0.11")
             assertEquals(1, line().count { it == bad })
+            // Its own Test names it.
+            val other = app.dev.load().copy(host = "100.64.0.11")
+            app.serverHealth.record(other.effective(), answer, System.currentTimeMillis())
+            field(c.get(), "Host or IP").setText("100.64.0.10")
+            field(c.get(), "Host or IP").setText("100.64.0.11")
+            assertTrue("100.64.0.11:${other.port}: $good" in line())
         } finally { app.routerHealth = real }
     }
 

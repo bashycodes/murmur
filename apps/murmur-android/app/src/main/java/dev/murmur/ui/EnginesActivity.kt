@@ -362,8 +362,12 @@ class EnginesActivity : Activity() {
      * answered, and the result line of a Test. Both follow [dev.murmur.MurmurApp.serverReport], like the badge.
      */
     private fun showServer(typed: DevSettings?) {
-        val h = typed?.let(app::serverReport)
-        val said = h?.takeIf { probeAsked }?.let(DevText::probe)
+        // The page's own copy: loading the stored key again for each letter typed is slow.
+        val saved = DevSettingsForm.validate(draft.saved).settings
+        val h = typed?.let { app.serverReport(it, saved) }
+        // A server that isn't the saved one is named.
+        val at = if (typed != null && (saved == null || !ServerHealth.sameServer(typed, saved))) "${typed.host}:${typed.port}: " else ""
+        val said = h?.takeIf { probeAsked }?.let { at + DevText.probe(it) }
         probeResult?.show(probing ?: said.orEmpty(), if (probing != null || h == null) Tone.NEUTRAL else if (h.ok) Tone.OK else Tone.BAD)
         for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
             row.text = text.orEmpty()

@@ -429,11 +429,11 @@ class MurmurApp : Application() {
 
     /**
      * D254: the one answer to "is the server [d] names up, and with which models", for every page: the
-     * router's newest contact for the saved one, its last Test for another.
+     * router's newest contact for the [saved] one (null = none), its last Test for another.
      */
-    fun serverReport(d: DevSettings = dev.load()): HealthReport? {
+    fun serverReport(d: DevSettings = dev.load(), saved: DevSettings? = d): HealthReport? {
         val e = d.effective()
-        val router = if (ServerHealth.sameServer(e, dev.load().effective())) routerHealth() else null
+        val router = if (saved != null && ServerHealth.sameServer(e, saved.effective())) routerHealth() else null
         return serverHealth.latest(e, router)?.report
     }
 
