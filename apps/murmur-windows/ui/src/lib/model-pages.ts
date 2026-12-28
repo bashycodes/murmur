@@ -5,7 +5,8 @@
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
 
-import type { CloudProvider } from "./types.js";
+import { engineBadge, type Badge } from "./engine-status.js";
+import type { CloudProvider, DevForm, Health, ServerModel } from "./types.js";
 
 /** A speech model in the catalogue, as far as the chip needs it. */
 export interface PcModelEntry {
@@ -117,3 +118,65 @@ export function languageNames(codes: string[]): string[] {
   }
 }
 
+/** The server's own words: very long ones are cut. */
+const cut = (s: string, max = 80): string => (s.length > max ? `${s.slice(0, max)}…` : s);
+const modelName = (m?: ServerModel): string => cut(m?.title || m?.id || "");
+
+type Answer = Pick<Health, "ok" | "asr_model" | "llm" | "models"> | null | undefined;
+
+/** The server's default speech model by title; an older server names no `models`: its `asr_model`. */
+export function serverSpeechModel(h: Answer): string {
+  return h?.ok ? modelName(h.models?.speech) || cut(h.asr_model ?? "") : "";
+}
+
+/**
+ * The models the Murmur server runs, from its health answer: "Parakeet · Hebrew: Zipformer" and
+ * the AI cleanup model ("" = none, not named, or the server didn't answer).
+ */
+export function serverInUse(h: Answer): { speech: string; cleanup: string } {
+  if (!h?.ok) return { speech: "", cleanup: "" };
+  const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => modelName(m));
+  const names = languageNames(languages.map(([code]) => code));
+  const speech = [serverSpeechModel(h), ...languages.map(([, m], i) => `${names[i]}: ${modelName(m)}`)];
+  return { speech: cut(speech.filter(Boolean).join(" · "), 300), cleanup: h.llm ? modelName(h.models?.cleanup) : "" };
+}
+
+/** What makes it another server, or another key; an empty token with `token_saved` is the saved one. */
+export function serverKey(f: Pick<DevForm, "host" | "port" | "tls_pin_sha256" | "token" | "token_saved">): string {
+  return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
+}
+
+/** The router's word on the saved server, and the form as saved and as typed. */
+interface ServerKnown {
+  /** The router's newest contact with the saved server (`dev:route`). */
+  health: Health | null | undefined;
+  saved: DevForm;
+  /** The form's fields (default: nothing typed). */
+  fields?: DevForm;
+  /** The last Test of fields other than the saved ones, and their [serverKey]. */
+  tested?: { server: string; health: Health } | null;
+}
+
+export interface ServerState {
+  badge: Badge;
+  /** The saved server's newest contact worked; null = none yet. */
+  up: boolean | null;
+  /** The saved server's default speech model ("" = not known, or it is down). */
+  name: string;
+  /** What is known about the server in the fields: the result box and "in use". */
+  answer: Health | null;
+  inUse: { speech: string; cleanup: string };
+}
+
+/**
+ * D254: everything the app shows about the Murmur server, from the router's one newest contact.
+ * Only a Test of a server that isn't saved is known here alone, and only while the fields name it.
+ */
+export function serverState(o: ServerKnown): ServerState {
+  const health = o.health ?? null;
+  const fields = serverKey(o.fields ?? o.saved);
+  const edited = fields !== serverKey(o.saved);
+  const answer = edited ? (o.tested?.server === fields ? o.tested.health : null) : health;
+  const up = health ? health.ok : null;
+  return { badge: engineBadge(!!o.saved.host, up, edited), up, name: serverSpeechModel(health), answer, inUse: serverInUse(answer) };
+}

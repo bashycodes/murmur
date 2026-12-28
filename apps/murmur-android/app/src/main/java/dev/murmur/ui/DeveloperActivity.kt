@@ -373,7 +373,7 @@ class DeveloperActivity : Activity() {
                 val lc = rs?.cleanupCircuit
                 cleanupCircuit?.text = if (lc == null) "Not loaded" else DevText.circuit(lc, System.currentTimeMillis(), "the key or cleanup settings change") { DateFormat.getTimeInstance().format(Date(it)) }
                 cleanup?.text = app.engine.router()?.let { DevText.cleanupStatus(it.cleanupStatus()) } ?: "Not loaded"
-                info.text = DevText.serverInfo(app.serverHealth.latest(app.dev.load().effective(), rs?.health)?.report)
+                info.text = DevText.serverInfo(app.serverReport())
             }
         }
     }

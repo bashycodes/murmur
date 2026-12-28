@@ -414,19 +414,34 @@ class MurmurApp : Application() {
 
     /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
     /**
-     * D98: the Murmur server's models from this process's last probe of it (in memory, no network call) and
-     * the router's hello (cleanup_status); none when no server is set up. The drawer, Settings and
+     * D98: the Murmur server's models from [serverReport] (in memory, no network call) and
+     * the router's hello (cleanup_status); none when no server is set up or it is down. The drawer, Settings and
      * Server & diagnostics name the same models.
      */
     fun serverModels(d: DevSettings = dev.load()): ServerModelNames {
         if (!d.serverConfigured) return ServerModelNames()
         val st = engine.router()?.cleanupStatus()
-        return serverHealth.latest(d.effective(), null)?.report.serverModelNames(st?.serverLlmModel)
+        return serverReport(d).serverModelNames(st?.serverLlmModel)
     }
 
-    /** The newest probe of the saved server: a Test of other values never counts for it. */
-    fun serverReport(d: DevSettings): HealthReport? =
-        serverHealth.latest(d.effective(), engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
+    /** The router's newest contact with the saved server; null = none yet, or not loaded. Replaced in tests. */
+    var routerHealth: () -> HealthReport? = { engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() } }
+
+    /**
+     * D254: the one answer to "is the server [d] names up, and with which models", for every page: the
+     * router's newest contact for the [saved] one (null = none), its last Test for another.
+     */
+    fun serverReport(d: DevSettings = dev.load(), saved: DevSettings? = d): HealthReport? {
+        val e = d.effective()
+        val router = if (saved != null && ServerHealth.sameServer(e, saved.effective())) routerHealth() else null
+        return serverHealth.latest(e, router)?.report
+    }
+
+    /** Blocking: Test connection's probe; works before the engine loads and for a server nothing uses yet. */
+    fun probeServer(d: DevSettings): HealthReport {
+        val json = d.toServerConfigJson().toString()
+        return engine.router()?.probeServer(json) ?: NativeMurmurCore.probeServer(json)
+    }
 
     /** What can be seen of the AI server's saved setup (a masked key at most): a Test counts for it ([engineTests]). */
     fun ownAiSetup(d: DevSettings) = d.cloud.customCleanup.baseUrl + "|" + cloudKeys.masked(LiteLLM.ID)
@@ -434,7 +449,7 @@ class MurmurApp : Application() {
     fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
         openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
         hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,
-        serverHebrew = Functions.serverHebrew(serverHealth.latest(dev.load().effective(), null)?.report),
+        serverHebrew = Functions.serverHebrew(serverReport()),
         ownAiKey = cloudKeys.has(LiteLLM.ID),
     )
 

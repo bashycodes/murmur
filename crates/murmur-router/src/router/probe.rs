@@ -2,11 +2,95 @@
 
 use super::*;
 
+impl State {
+    /// The order number of a contact starting now.
+    pub(super) fn next_contact(&mut self) -> u64 {
+        self.contacts += 1;
+        self.contacts
+    }
+}
+
+impl Router {
+    /// D254: every contact with a server ends up here. `n` = when it started
+    /// ([`State::next_contact`]): an answer to an older question changes
+    /// nothing, nor does one from a server (or key) no longer saved (false).
+    fn contact(&self, st: &mut State, server: &ServerConfig, n: u64, mut h: HealthReport) -> bool {
+        if !st.cfg.server.same_server(server) || n < st.contact.seq {
+            return false;
+        }
+        h.server.get_or_insert_with(|| server.addr());
+        if h.ok {
+            st.circuit = Circuit::new(false);
+            self.server_clean.server_answered();
+            if h.rtt_ms.is_none() {
+                h.rtt_ms = st.contact.good.as_ref().and_then(|g| g.rtt_ms);
+            }
+            st.contact.good = Some(h.clone());
+        } else {
+            let now = Instant::now();
+            if let Some(k) = h.error.as_deref().and_then(failure_from_str) {
+                st.circuit.record(k, h.retry_after_s, now);
+            }
+            // The server's lockout (D112) outlasts another failure.
+            h.retry_after_s = st.circuit.throttled_left(now).or(h.retry_after_s);
+        }
+        st.contact.newest = Some(h);
+        st.contact.seq = n;
+        true
+    }
+
+    /// The server answered a dictation or pre-warm; `hello`: what it said
+    /// about itself (else its last good answer still describes it).
+    pub(super) fn server_answered(
+        &self,
+        st: &mut State,
+        server: &ServerConfig,
+        n: u64,
+        hello: Option<murmur_protocol::HelloOk>,
+    ) {
+        let h = match (hello, &st.contact.good) {
+            (Some(h), _) => HealthReport::from_hello(h),
+            (None, Some(g)) => HealthReport {
+                checked_at_ms: now_unix_ms(),
+                ..g.clone()
+            },
+            (None, None) => HealthReport {
+                ok: true,
+                engine: EngineKind::Remote,
+                checked_at_ms: now_unix_ms(),
+                ..Default::default()
+            },
+        };
+        self.contact(st, server, n, h);
+    }
+
+    /// A dictation or pre-warm failed. A busy server is up; a cancelled
+    /// dictation or one the server refused for itself says nothing about it.
+    /// True: it is the newest thing known, and a failure of the server.
+    pub(super) fn server_failed(
+        &self,
+        st: &mut State,
+        server: &ServerConfig,
+        n: u64,
+        e: &BackendError,
+        hello: Option<murmur_protocol::HelloOk>,
+    ) -> bool {
+        match e.kind {
+            Failure::Busy => {
+                self.server_answered(st, server, n, hello);
+                false
+            }
+            Failure::Error => false,
+            _ => self.contact(st, server, n, HealthReport::failed(EngineKind::Remote, e)),
+        }
+    }
+}
+
 impl Router {
     /// Blocking health probe of the configured server (Developer "Test
     /// connection"). Never panics; failures come back in the report.
     pub fn probe_server(&self) -> HealthReport {
-        let (server, backend) = {
+        let (server, backend, n) = {
             let mut st = self.state.lk();
             let server = st.cfg.server.clone();
             if self.remote_factory.is_none() {
@@ -24,24 +108,18 @@ impl Router {
                     &BackendError::new(Failure::ServerNotConfigured, "no server host set"),
                 );
             }
-            (server, self.remote_for(&mut st))
+            let n = st.next_contact();
+            (server, self.remote_for(&mut st), n)
         };
         let mut h = backend.probe();
         h.server.get_or_insert_with(|| server.addr());
-        let mut st = self.state.lk();
-        if st.cfg.server == server {
-            if h.ok {
-                st.circuit = Circuit::new(false);
-            } else if let Some(k) = h.error.as_deref().and_then(failure_from_str) {
-                st.circuit.record(k, h.retry_after_s, Instant::now());
-            }
-            st.health = Some(h.clone());
-        }
+        self.contact(&mut self.state.lk(), &server, n, h.clone());
         h
     }
 
     /// Blocking probe of an arbitrary (unsaved) server config, e.g. the
-    /// Developer form before Save. Does not touch router state.
+    /// Developer form before Save. A contact with the saved server (D254)
+    /// only when it is that one, reached with other timeouts.
     pub fn probe_config(&self, server: &ServerConfig) -> HealthReport {
         match &self.remote_factory {
             None => HealthReport::failed(
@@ -56,8 +134,10 @@ impl Router {
                 &BackendError::new(Failure::ServerNotConfigured, "no server host set"),
             ),
             Some(f) => {
+                let n = self.state.lk().next_contact();
                 let mut h = f(server).probe();
                 h.server.get_or_insert_with(|| server.addr());
+                self.contact(&mut self.state.lk(), server, n, h.clone());
                 h
             }
         }
@@ -190,7 +270,7 @@ impl Router {
                             Some(BackendError::throttled(Some(left)))
                         } else if st.circuit.sticky {
                             Some(BackendError::new(
-                                st.circuit.reason.unwrap_or(Failure::CircuitOpen),
+                                st.circuit.why(now).unwrap_or(Failure::CircuitOpen),
                                 "paused after recent failures",
                             ))
                         } else {
@@ -219,7 +299,7 @@ impl Router {
         RouteStatus {
             last: st.last_route.clone(),
             circuit: st.circuit.status(now),
-            health: st.health.clone(),
+            health: st.contact.newest.clone(),
             last_diag: st.last_diag.clone(),
             cloud_circuit: self
                 .cloud_factory

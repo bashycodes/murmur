@@ -134,6 +134,17 @@ fn jvm_round_trip() {
     let tr: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     assert_eq!(tr["ok"], false, "{tr}");
     assert_eq!(tr["kind"], "no_llm", "{tr}");
+    // D254: only the Test of the router's own server is its newest contact.
+    if cfg!(feature = "remote") {
+        let mut next =
+            || -> serde_json::Value { serde_json::from_str(lines.next().unwrap()).unwrap() };
+        let other = next();
+        assert_eq!(other["health"]["ok"], true, "{other}");
+        let probe = next();
+        assert_eq!(probe["ok"], true, "{probe}");
+        let own = next();
+        assert_eq!(own["health"]["rtt_ms"], probe["rtt_ms"], "{own}");
+    }
     assert_eq!(lines.next().unwrap(), "KIND no_engine_enabled");
     let caps: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     assert_eq!(caps["remote"], cfg!(feature = "remote"), "{caps}");
@@ -217,8 +228,9 @@ fn contract_symbols_exported() {
     // timings / keep LLM / release it; D55: +1 local-only start; D90: +1 translate;
     // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins;
     // D155: +3 plugins file; D156: +1 plugin AI step; D162: +1 trusted roots;
-    // D170: +1 Auto's pick; D213: +1 dictionary use count; D233: +3 app updates.
-    assert_eq!(want.len(), 75, "{want:?}");
+    // D170: +1 Auto's pick; D213: +1 dictionary use count; D233: +3 app updates;
+    // D254: +1 Test through the router.
+    assert_eq!(want.len(), 76, "{want:?}");
     let src = include_str!("../src/jni_api.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')

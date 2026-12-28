@@ -18,7 +18,7 @@ import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } f
 
 import { forgetTest, testResult } from "./engine-cards.js";
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
-import { invoke, onEvent } from "../lib/ipc.js";
+import { invoke } from "../lib/ipc.js";
 import { cloudTimeout } from "../lib/model-pages.js";
 import { Serial } from "../lib/serial.js";
 import type {
@@ -289,7 +289,6 @@ function usageRowText(r: UsageRow): string {
 }
 
 function showCleanupStatus(st: CleanupStatus): void {
-  if (views.or) views.or.cleanup.status = st;
   const e = $<HTMLElement>("or_cleanup_state");
   const blocked = cleanupBlockedLine(st, views.or);
   let text: string;
@@ -814,7 +813,9 @@ async function orTestCleanup(): Promise<void> {
 
 async function refreshCleanupStatus(): Promise<void> {
   try {
-    showCleanupStatus(await invoke<CleanupStatus>("dev_or_cleanup_status"));
+    const st = await invoke<CleanupStatus>("dev_or_cleanup_status");
+    showCleanupStatus(st);
+    views.setCleanup(st);
   } catch {
     /* older backend */
   }
@@ -833,6 +834,7 @@ async function orBudgetChanged(): Promise<void> {
   if (r) showOr(r);
 }
 
+/** After a contact with the server or a dictation: its cleanup model, the usage. */
 async function refreshOrAfterDictation(): Promise<void> {
   try {
     showOrUsage(await invoke<UsageView>("dev_cloud_usage"));
@@ -1066,8 +1068,8 @@ function wire(): void {
   for (const id of ["or_picker_close", "or_picker_cancel"]) {
     $<HTMLButtonElement>(id).addEventListener("click", () => $<HTMLDialogElement>("or_picker").close());
   }
-  void onEvent<unknown>("dev:route", () => {
-    if (views.or?.supported) void refreshOrAfterDictation();
+  views.onRoute(() => {
+    if (views.or) void refreshOrAfterDictation();
   });
 }
 

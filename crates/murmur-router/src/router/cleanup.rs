@@ -142,13 +142,14 @@ impl Router {
     /// why a call would be refused now, the circuit, model, timeout, the
     /// last call's usage and this month's cleanup cost.
     pub fn cleanup_status(&self) -> CleanupStatus {
-        let (cfg, spent) = {
+        let (cfg, spent, server_down) = {
             let st = self.state.lk();
             let mut u = st.cloud_usage.lk();
             u.roll(&month_of(now_unix_ms()));
             (
                 st.cfg.clone(),
                 (u.cost_for(crate::cloud::PURPOSE_CLEANUP), u.custom_cost()),
+                st.contact.newest.as_ref().is_some_and(|h| !h.ok),
             )
         };
         let p = cfg.text_provider(Function::Cleanup);
@@ -164,7 +165,9 @@ impl Router {
             order: cfg.effective_cleanup_order(),
             server_llm: self.server_clean.server_llm(),
             server_circuit: self.server_clean.circuit_status(),
-            server_llm_model: self.server_clean.server_llm_model(),
+            server_llm_model: (!server_down)
+                .then(|| self.server_clean.server_llm_model())
+                .flatten(),
             server_ai_url: self.server_clean.server_ai_url(),
             consent: c.cleanup_consent_ok(),
             blocked: supported

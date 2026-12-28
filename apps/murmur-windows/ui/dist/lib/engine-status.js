@@ -1,19 +1,14 @@
 // Settings → Engines: the badge each engine card shows. Pure, so `npm test`
 // checks it on the built dist.
-/** A connection engine (own AI server, OpenRouter): not set up wins, then
- *  the last Test (`null` = not tested since it was set up or changed). */
-export function engineBadge(setUp, test, edits) {
+/** A connection engine: not set up wins, then what is known about the saved
+ *  settings (`null` = nothing since they were set up or changed). `edited`:
+ *  the fields name another one, so a good answer says whose it is. */
+export function engineBadge(setUp, test, edited = false) {
     if (!setUp)
         return ["Not set up", "light"];
-    // `edits`: unsaved edits, their Test result (null = not tested yet).
-    if (edits === false)
-        return ["Test failed", "destructive"];
-    if (edits === true)
-        return ["Test passed", "success"];
     if (test === null)
         return ["Not tested", "light"];
-    // Edited, not tested: the result is the saved settings', not the fields'.
-    if (test && edits === null)
+    if (test && edited)
         return ["Saved settings: connected", "success"];
     return test ? ["Connected", "success"] : ["Error", "destructive"];
 }

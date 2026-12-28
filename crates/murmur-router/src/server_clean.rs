@@ -189,6 +189,15 @@ impl ServerClean {
         self.st.lk().circuit = Circuit::new(false);
     }
 
+    /// The server let this key in (D254): a refused key or a lockout no
+    /// longer holds. A back-off stays: it is about the cleanup itself.
+    pub fn server_answered(&self) {
+        let mut st = self.st.lk();
+        if st.circuit.sticky || st.circuit.reason == Some(Failure::Throttled) {
+            st.circuit = Circuit::new(false);
+        }
+    }
+
     fn settle(&self, epoch: u64, f: Option<(Failure, Option<u64>)>) {
         let mut st = self.st.lk();
         if st.epoch != epoch {
@@ -203,7 +212,9 @@ impl ServerClean {
                     st.circuit = Circuit::new(false);
                 }
             }
-            Some((f, after)) => st.circuit.record(f, after, Instant::now()),
+            Some((f, after)) => {
+                st.circuit.record(f, after, Instant::now());
+            }
         }
     }
 }

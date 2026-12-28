@@ -56,6 +56,13 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         return if (!isRouter) none() else lease.use(none) { h -> RouterJson.decodeHealth(guardLink { nativeProbeRouter(h) }) }
     }
 
+    /** [Companion.probeServer] through the router (D254): a probe of its own server is then its newest contact. */
+    fun probeServer(serverConfigJson: String): HealthReport {
+        BlockingCalls.check("nativeProbeRouterServer")
+        val alone = { Companion.probeServer(serverConfigJson) }
+        return if (!isRouter) alone() else lease.use(alone) { h -> RouterJson.decodeHealth(guardLink { nativeProbeRouterServer(h, serverConfigJson) }) }
+    }
+
     /** D24: `nativeSetLocalLoader` with the model configs as a JSON array; false on an old library. */
     override fun setLocalLoader(configs: List<ModelConfig>): Boolean = isRouter && lease.use({ false }) { h ->
         val json = org.json.JSONArray().apply { configs.forEach { put(org.json.JSONObject(CoreJson.encode(it))) } }.toString()
@@ -561,6 +568,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeRouteStatus(handle: Long): String
         @JvmStatic external fun nativeResetCircuit(handle: Long)
         @JvmStatic external fun nativeProbeRouter(handle: Long): String
+        @JvmStatic external fun nativeProbeRouterServer(handle: Long, serverConfigJson: String): String
 
         // ---- D24 never-fail fallback (JNI_CONTRACT.md "On-demand local engine") ----
         @JvmStatic external fun nativeSetLocalLoader(handle: Long, modelConfigsJson: String): Boolean

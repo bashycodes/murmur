@@ -4,6 +4,7 @@
 // after" that sets every cleanup engine's time limit, the Murmur server
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
+import { engineBadge } from "./engine-status.js";
 /** Windows paths compare without case and with either slash. */
 const samePath = (a, b) => a.replace(/\//g, "\\").toLowerCase() === b.replace(/\//g, "\\").toLowerCase();
 /** The catalogue model the This PC engine loads: `engine`'s entry at `path` (empty = `defaultPath`). */
@@ -89,4 +90,39 @@ export function languageNames(codes) {
     catch {
         return codes;
     }
+}
+/** The server's own words: very long ones are cut. */
+const cut = (s, max = 80) => (s.length > max ? `${s.slice(0, max)}…` : s);
+const modelName = (m) => cut(m?.title || m?.id || "");
+/** The server's default speech model by title; an older server names no `models`: its `asr_model`. */
+export function serverSpeechModel(h) {
+    return h?.ok ? modelName(h.models?.speech) || cut(h.asr_model ?? "") : "";
+}
+/**
+ * The models the Murmur server runs, from its health answer: "Parakeet · Hebrew: Zipformer" and
+ * the AI cleanup model ("" = none, not named, or the server didn't answer).
+ */
+export function serverInUse(h) {
+    if (!h?.ok)
+        return { speech: "", cleanup: "" };
+    const languages = Object.entries(h.models?.languages ?? {}).filter(([, m]) => modelName(m));
+    const names = languageNames(languages.map(([code]) => code));
+    const speech = [serverSpeechModel(h), ...languages.map(([, m], i) => `${names[i]}: ${modelName(m)}`)];
+    return { speech: cut(speech.filter(Boolean).join(" · "), 300), cleanup: h.llm ? modelName(h.models?.cleanup) : "" };
+}
+/** What makes it another server, or another key; an empty token with `token_saved` is the saved one. */
+export function serverKey(f) {
+    return JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token, !f.token && !!f.token_saved]);
+}
+/**
+ * D254: everything the app shows about the Murmur server, from the router's one newest contact.
+ * Only a Test of a server that isn't saved is known here alone, and only while the fields name it.
+ */
+export function serverState(o) {
+    const health = o.health ?? null;
+    const fields = serverKey(o.fields ?? o.saved);
+    const edited = fields !== serverKey(o.saved);
+    const answer = edited ? (o.tested?.server === fields ? o.tested.health : null) : health;
+    const up = health ? health.ok : null;
+    return { badge: engineBadge(!!o.saved.host, up, edited), up, name: serverSpeechModel(health), answer, inUse: serverInUse(answer) };
 }

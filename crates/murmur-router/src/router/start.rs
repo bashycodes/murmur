@@ -7,12 +7,8 @@ impl Router {
     /// adaptive connect timeout (D24): the configured value, raised to
     /// `rtt × 6` (1.5-10 s) after a probe of this server measured its RTT.
     pub(super) fn remote_for(&self, st: &mut State) -> Arc<dyn Backend> {
-        let rtt = st
-            .health
-            .as_ref()
-            .filter(|h| h.ok && h.server.as_deref() == Some(st.cfg.server.addr().as_str()))
-            .and_then(|h| h.rtt_ms)
-            .map(|r| r.median);
+        let good = st.contact.good.as_ref();
+        let rtt = good.and_then(|h| h.rtt_ms).map(|r| r.median);
         let timeout = effective_connect_timeout_ms(st.cfg.server.connect_timeout_ms, rtt);
         if let Some((c, t, b)) = &st.remote {
             if *c == st.cfg.server && *t == timeout {
@@ -60,12 +56,25 @@ impl Router {
         b
     }
 
-    pub(super) fn note_failure(&self, kind: EngineKind, f: Failure, retry_after_s: Option<u64>) {
+    /// The engine `id` failed a dictation. `n`: when that exchange started;
+    /// `None` = noticed just now. `hello`: the server's own.
+    pub(super) fn note_failure(
+        &self,
+        id: &Ident,
+        n: Option<u64>,
+        e: &BackendError,
+        hello: Option<murmur_protocol::HelloOk>,
+    ) {
         let mut st = self.state.lk();
-        let now = Instant::now();
-        match kind {
-            EngineKind::Remote => st.circuit.record(f, retry_after_s, now),
-            EngineKind::Cloud => st.cloud_circuit.record(f, retry_after_s, now),
+        match (id.route, &id.server) {
+            (Route::Server, Some(server)) => {
+                let n = n.unwrap_or_else(|| st.next_contact());
+                self.server_failed(&mut st, server, n, e, hello);
+            }
+            (Route::Cloud, _) => {
+                st.cloud_circuit
+                    .record(e.kind, e.retry_after_s, Instant::now());
+            }
             _ => {}
         }
     }
@@ -320,6 +329,8 @@ impl Router {
                     };
                     let mut a = Active::live(cfg, backend, kind, route);
                     a.ident = ident;
+                    // `try_server` drew the last number, under this lock.
+                    a.contact = st.contacts;
                     a.remote_cfg = rcfg;
                     a.server_cleans = server_cleans;
                     return (a, Ok(queued));
@@ -414,12 +425,16 @@ impl Router {
         // Auth/proto failures are not retried until the config changes,
         // even without a fallback.
         if st.circuit.sticky {
-            let kind = st.circuit.reason.unwrap_or(Failure::AuthFailed);
+            let kind = st
+                .circuit
+                .why(Instant::now())
+                .unwrap_or(Failure::AuthFailed);
             return Try::Skip(BackendError::new(
                 kind,
                 "not retried until the server settings change",
             ));
         }
+        let n = st.next_contact();
         let remote = self.remote_for(st);
         let t0 = Instant::now();
         let started = remote.start_session(cfg);
@@ -427,7 +442,8 @@ impl Router {
         match started {
             Ok(i) => Try::Started(remote, i.queued),
             Err(e) => {
-                st.circuit.record(e.kind, e.retry_after_s, Instant::now());
+                let server = st.cfg.server.clone();
+                self.server_failed(st, &server, n, &e, None);
                 Try::Skip(e)
             }
         }
@@ -447,7 +463,10 @@ impl Router {
         route.provider = Some(view.provider_id().into());
         route.model = Some(view.model());
         if st.cloud_circuit.sticky {
-            let kind = st.cloud_circuit.reason.unwrap_or(Failure::AuthFailed);
+            let kind = st
+                .cloud_circuit
+                .why(Instant::now())
+                .unwrap_or(Failure::AuthFailed);
             return Try::Skip(BackendError::new(
                 kind,
                 "not retried until the cloud key or provider changes",
