@@ -58,12 +58,12 @@ with sync_playwright() as p:
     if check_mode:
         check("own AI server named", "AI server" in seen["own ai row"], seen["own ai row"])
         check("cleanup card title names own AI server", "AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
-        check("engines card: model, then the Murmur server", seen["engines card ai"].endswith("Murmur server"), seen["engines card ai"])
+        check("engines card: model, then the AI server", seen["engines card ai"] == "gpt-4o-mini · AI server", seen["engines card ai"])
         check("Text to the Murmur server row shown", "Text to the Murmur server" in seen["leave rows"], seen["leave rows"])
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"
-    for q, own in [("onboard=1&cloud=custom", True), ("onboard=1", False)]:
+    for q, own in [("onboard=1&cloud=custom&stt=own", True), ("onboard=1", False)]:
         pg.goto(f"http://127.0.0.1:{port}/settings.html?{q}")
         pg.wait_for_timeout(700)
         pg.click("#onboarding [data-ob-step]:not([hidden]) [data-ob=next]")

@@ -161,7 +161,8 @@ def walk(pg, scheme):
     check(tag + "whisper folded", not pg.is_visible("[data-ob-model=whisper]") and pg.get_attribute("#ob_model_more", "aria-expanded") == "false")
     check(tag + "chip: not installed", chip("parakeet") == "Not installed")
     # Paths, the drop zone and "Download from" live in Settings → Speech to text.
-    n_inputs = pg.eval_on_selector_all(f"{model} input:not([type=radio])", "is => is.length")
+    # The models-folder checklist (hidden until a folder is scanned) has ticks, not paths.
+    n_inputs = pg.eval_on_selector_all(f"{model} input:not([type=radio]):not([type=checkbox])", "is => is.length")
     check(tag + "no path fields", n_inputs == 0, str(n_inputs))
     check(tag + "no drop zone, no source switch", not pg.query_selector(f"{model} [data-ob-drop]") and not pg.query_selector(f"{model} [data-ob-src]"))
     jargon = [w for w in ("SHA-256", "Hugging Face", "Parakeet TDT", "Empty =", "ggml", "sherpa") if w in pg.inner_text(model)]
