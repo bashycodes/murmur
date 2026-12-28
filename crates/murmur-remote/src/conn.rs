@@ -42,6 +42,9 @@ struct State {
     partial: Option<String>,
     result: Option<(CommitResult, ServerTimings)>,
     error: Option<ErrorMsg>,
+    /// The server said this session is over its limits (`too_large`): it may
+    /// have ended it, but nothing is wrong with the server.
+    refused: Option<String>,
     close_reason: Option<String>,
     pongs: Vec<u64>,
     last_busy: Option<u32>,
@@ -313,6 +316,11 @@ impl Conn {
         !self.is_closed() && !self.idle_expired()
     }
 
+    /// A session or a `clean` is running on it.
+    pub fn in_use(&self) -> bool {
+        self.cleaning.load(Ordering::SeqCst) > 0 || self.st.lock().unwrap().sid.is_some()
+    }
+
     pub fn try_send(&self, m: Outgoing) -> bool {
         !self.is_closed() && self.tx.try_send(m).is_ok()
     }
@@ -373,6 +381,8 @@ impl Conn {
                 if e.fatal {
                     st.close_reason
                         .get_or_insert(format!("{}: {}", e.code, e.message));
+                } else if e.code == code::TOO_LARGE {
+                    st.refused = Some(e.message.clone());
                 }
                 st.error = Some(e);
             }
@@ -407,11 +417,20 @@ impl Conn {
         BackendError::new(Failure::Disconnected, why)
     }
 
+    /// The server is up but over this session's limits ([`State::refused`]):
+    /// not a failure of the server.
+    fn refused(st: &State) -> Option<BackendError> {
+        let why = st.refused.as_deref()?;
+        Some(BackendError::new(Failure::Error, why))
+    }
+
     /// Errors that end the current session.
     fn session_error(st: &State) -> Option<BackendError> {
         let e = st.error.as_ref()?;
         match e.code.as_str() {
             code::BUSY => Some(BackendError::new(Failure::Busy, e.message.clone())),
+            // It ended the session earlier and said why.
+            code::NO_SESSION if st.refused.is_some() => Self::refused(st),
             code::NO_SESSION | code::STALE_SID | code::SERVER_ERROR => Some(BackendError::new(
                 Failure::Disconnected,
                 format!("{}: {}", e.code, e.message),
@@ -447,7 +466,11 @@ impl Conn {
             None => st
                 .started_at
                 .filter(|t| t.elapsed() > started_within)
-                .map(|_| BackendError::new(Failure::Disconnected, "no `started` from the server")),
+                .map(|_| {
+                    Self::refused(&st).unwrap_or_else(|| {
+                        BackendError::new(Failure::Disconnected, "no `started` from the server")
+                    })
+                }),
         }
     }
 
@@ -472,10 +495,12 @@ impl Conn {
             }
             let now = Instant::now();
             if now >= deadline {
-                return Err(BackendError::new(
-                    Failure::Timeout,
-                    "no result before the deadline",
-                ));
+                // Still queued: every worker is busy, the server is fine.
+                let e = match st.started {
+                    Some(true) => BackendError::new(Failure::Busy, "server queued the session"),
+                    _ => BackendError::new(Failure::Timeout, "no result before the deadline"),
+                };
+                return Err(Self::refused(&st).unwrap_or(e));
             }
             st = self.cv.wait_timeout(st, deadline - now).unwrap().0;
         }
@@ -526,7 +551,8 @@ impl Conn {
     pub fn wait_pong(&self, n: u64, deadline: Instant) -> Option<()> {
         let mut st = self.st.lock().unwrap();
         loop {
-            if st.pongs.contains(&n) {
+            if let Some(i) = st.pongs.iter().position(|p| *p == n) {
+                st.pongs.swap_remove(i);
                 return Some(());
             }
             let now = Instant::now();

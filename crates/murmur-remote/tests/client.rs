@@ -22,6 +22,8 @@ use tokio_tungstenite::tungstenite::Message;
 /// got. A `context` makes it refuse the key and close, like a revoke (D227).
 struct SilentServer {
     port: u16,
+    /// Pings are not answered: the connection looks open, nobody is there.
+    mute: Arc<AtomicBool>,
     got: Arc<Mutex<Vec<String>>>,
     _rt: tokio::runtime::Runtime,
 }
@@ -49,9 +51,12 @@ impl SilentServer {
             .unwrap();
         let port = l.local_addr().unwrap().port();
         let g2 = got.clone();
+        let mute = Arc::new(AtomicBool::new(false));
+        let m2 = mute.clone();
         rt.spawn(async move {
             while let Ok((tcp, _)) = l.accept().await {
                 let g3 = g2.clone();
+                let mute = m2.clone();
                 let models = models.clone();
                 tokio::spawn(async move {
                     let cb = |_: &Request, mut resp: Response| {
@@ -76,6 +81,7 @@ impl SilentServer {
                                 models: Box::new(models.clone()),
                                 ..Default::default()
                             })),
+                            ClientMsg::Ping { .. } if mute.load(Ordering::SeqCst) => None,
                             ClientMsg::Ping { n } => Some(ServerMsg::Pong { n: *n, busy: 0 }),
                             ClientMsg::Start { sid, .. } => Some(ServerMsg::Started {
                                 sid: *sid,
@@ -100,7 +106,12 @@ impl SilentServer {
                 });
             }
         });
-        Self { port, got, _rt: rt }
+        Self {
+            port,
+            got,
+            mute,
+            _rt: rt,
+        }
     }
 
     fn count(&self, kind: &str) -> usize {
@@ -241,6 +252,25 @@ fn warm_opens_the_connection_the_next_session_reuses() {
     c.connect_timeout_ms = 300;
     let e = RemoteBackend::new(c, "test").warm().unwrap_err();
     assert_eq!(e.kind, Failure::ConnectFailed);
+}
+
+/// A kept connection nobody answers on is no proof the server is there: the
+/// pre-warm connects again.
+#[test]
+fn warm_replaces_a_connection_that_does_not_answer() {
+    let srv = SilentServer::start();
+    let mut c = server_cfg("127.0.0.1", srv.port);
+    c.connect_timeout_ms = 2000;
+    let b = RemoteBackend::new(c, "test");
+    b.warm().unwrap();
+    srv.mute.store(true, Ordering::SeqCst);
+    b.warm().expect("a new connection");
+    assert_eq!(srv.count("hello"), 2);
+    // Not under a running session.
+    b.start_session(&SessionConfig::default()).unwrap();
+    assert_eq!(b.warm().unwrap_err().kind, Failure::Timeout);
+    assert!(b.push_audio(&[0i16; 160]), "the session goes on");
+    assert_eq!(srv.count("hello"), 2);
 }
 
 /// D98: the probe's report carries the models the server's hello names; an

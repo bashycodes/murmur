@@ -280,8 +280,8 @@ impl Backend for RemoteBackend {
                 Ok(r)
             }
             Err(e) => {
-                if e.kind == Failure::Timeout {
-                    // Free the server worker; the router falls back.
+                if matches!(e.kind, Failure::Timeout | Failure::Busy) {
+                    // Free the server worker (or leave its queue).
                     Self::send_ctl(&s.conn, &ClientMsg::Cancel { sid: s.sid });
                 }
                 Err(e)
@@ -350,8 +350,26 @@ impl Backend for RemoteBackend {
         }
     }
 
-    /// D24 pre-warm: open (or keep) the warm connection, no session.
+    /// D24 pre-warm: open (or keep) the warm connection, no session. A kept
+    /// one must answer a ping: a server that is gone leaves it looking open.
     fn warm(&self) -> Result<(), BackendError> {
+        let kept = self.inner.conn.lock().unwrap().clone();
+        if let Some(c) = kept.filter(|c| c.usable()) {
+            let n = self.inner.next_sid.fetch_add(1, Ordering::Relaxed);
+            let wait = Duration::from_millis(self.inner.cfg.connect_timeout_ms);
+            let answered = Self::send_ctl(&c, &ClientMsg::Ping { n })
+                && c.wait_pong(n, Instant::now() + wait).is_some();
+            if answered {
+                return Ok(());
+            }
+            if c.in_use() {
+                return Err(BackendError::new(
+                    Failure::Timeout,
+                    "no pong from the server",
+                ));
+            }
+            c.close();
+        }
         self.connection().map(|_| ())
     }
 

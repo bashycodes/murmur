@@ -276,6 +276,13 @@ impl ServerConfig {
         !self.host.trim().is_empty()
     }
 
+    /// The same server reached with the same key: what is known about one
+    /// holds for the other (D254). Timeouts are not part of it.
+    pub fn same_server(&self, o: &ServerConfig) -> bool {
+        (&self.host, self.port, self.tls) == (&o.host, o.port, o.tls)
+            && (&self.tls_pin_sha256, &self.token) == (&o.tls_pin_sha256, &o.token)
+    }
+
     /// The §5 field rules. An empty host is valid (not configured).
     pub fn validate(&self) -> Result<(), String> {
         if self.is_configured() {
@@ -1063,8 +1070,9 @@ pub struct RouteStatus {
     /// Route of the last committed session.
     pub last: Option<RouteInfo>,
     pub circuit: CircuitStatus,
-    /// The newest known state of the server: the last probe
-    /// (`probe_server`), or a later dictation that failed or worked again.
+    /// The newest contact with the saved server (D254): a probe, a
+    /// pre-warm or a dictation, whichever started last. The only answer to
+    /// "is the server up, and with which models"; `None` before the first.
     pub health: Option<HealthReport>,
     /// Cloud route circuit (D18); present only in builds with cloud
     /// support. Auth/quota failures keep it open until the key or the
@@ -1101,7 +1109,8 @@ pub struct CleanupStatus {
     pub server_circuit: Option<CircuitStatus>,
     /// D98: the server's cleanup model as a person reads it
     /// (`hello_ok.models.cleanup` title, else its id); `None` = not known
-    /// yet, no server, or a server too old to say.
+    /// yet, no server, a server too old to say, or one whose newest contact
+    /// failed (D254).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_llm_model: Option<String>,
     /// D121: the AI server the configured server recommends

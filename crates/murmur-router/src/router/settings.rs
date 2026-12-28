@@ -7,7 +7,8 @@ impl Router {
     /// live session's fallback hops that the new config no longer allows
     /// are dropped, and a live cloud session that is no longer allowed
     /// switches to the next allowed route at once. A changed server config
-    /// drops the cached remote backend and resets the circuit; changed STT
+    /// drops the cached remote backend, and another server or key resets the
+    /// circuit and what is known about it (D254); changed STT
     /// settings do the same for the cloud route, changed cleanup settings
     /// for the cleanup circuit.
     ///
@@ -22,9 +23,10 @@ impl Router {
         self.note_migration(&mut st, &rep);
         if st.cfg.server != cfg.server {
             st.remote = None;
+        }
+        if !st.cfg.server.same_server(&cfg.server) {
             st.circuit = Circuit::new(false);
-            st.health = None;
-            st.contact = None;
+            st.contact = Contact::default();
             self.server_clean.reset_circuit();
         }
         if stt_view(&st.cfg) != stt_view(&cfg) {
@@ -232,7 +234,7 @@ impl Router {
 
     /// D137: the Read aloud voices the configured server offers, the
     /// default first: from the warm connection's last hello, else the last
-    /// successful probe of that server; empty = none known (no server, not
+    /// good answer of that server; empty = none known (no server, not
     /// reached yet, or no voice model).
     pub fn server_tts_voices(&self) -> ServerVoices {
         let (backend, probed) = {
@@ -240,17 +242,13 @@ impl Router {
             if !st.cfg.server.is_configured() {
                 return ServerVoices::default();
             }
-            let addr = st.cfg.server.addr();
             let backend = st
                 .remote
                 .as_ref()
                 .filter(|(c, _, _)| *c == st.cfg.server)
                 .map(|(_, _, b)| b.clone());
-            let probed = st
-                .health
-                .as_ref()
-                .filter(|h| h.ok && h.server.as_deref() == Some(addr.as_str()))
-                .map(|h| ServerVoices::of(&h.models));
+            let good = st.contact.good.as_ref();
+            let probed = good.map(|h| ServerVoices::of(&h.models));
             (backend, probed)
         };
         // The backend's own lock: taken after ours is released.
