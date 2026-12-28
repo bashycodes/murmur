@@ -326,8 +326,6 @@ with sync_playwright() as p:
     for part in (kept, picked, put_back, off, first_run):
         pg = b.new_page(viewport={"width": 1040, "height": 675})
         pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(30000)
         try:
             part(pg)
         except PlaywrightTimeout as e:

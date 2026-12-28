@@ -36,7 +36,6 @@ def check(name, cond, extra=""):
 with sync_playwright() as p:
     b = p.chromium.launch()
     pg = b.new_page(viewport={"width": 1040, "height": 760})
-    pg.set_default_timeout(5000)
     pg.on("pageerror", lambda e: errors.append(str(e)))
 
     def open_meeting(id="m2", meetings=""):

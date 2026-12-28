@@ -128,15 +128,15 @@ with sync_playwright() as p:
         # --- Cancel.
         row(pg, "tiny-lid").locator("button").click()
         pg.wait_for_timeout(100)
-        pg.evaluate("window.__dlTickMs = 200")
+        # Too slow to finish before Cancel; each tick redraws the row, and its button.
+        pg.evaluate("window.__dlSteps = 1000; window.__dlTickMs = 500")
         pg.click("#dl_ok")
-        pg.wait_for_timeout(80)
         row(pg, "tiny-lid").locator("button", has_text="Cancel").click()
-        pg.wait_for_timeout(500)
+        row(pg, "tiny-lid").get_by_text("cancelled").wait_for()
         txt = row(pg, "tiny-lid").inner_text()
         check(tag + "cancel: nothing kept, Download again", "cancelled" in txt and "Download" in row(pg, "tiny-lid").locator("button").inner_text(), txt)
         check(tag + "cancel: prefs untouched", not prefs(pg).get("lid_model_path"))
-        pg.evaluate("window.__dlTickMs = 30")
+        pg.evaluate("window.__dlSteps = 3; window.__dlTickMs = 30")
 
         # --- A custom Hebrew model.
         row(pg, "zipformer-he-v2").locator("button").click()

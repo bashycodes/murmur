@@ -12,6 +12,7 @@ Writes meeting-ask-{empty,answering,answered,not-covered,error}-{light,dark}.png
 to the shots dir (default shots/, gitignored). Exits non-zero on a failed check.
 """
 import sys
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -37,11 +38,12 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 860}, color_scheme=scheme)
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(20000)
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        # The page's time stands still but for settle(), so an answer (800 ms in
+        # the mock) comes neither early nor late on a busy machine.
+        pg.clock.install()
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&meetings=speakers")
-        pg.wait_for_timeout(500)
+        pg.clock.pause_at(time.time() + 3600)
         pg.evaluate("window.__goPage('meetings')")
         pg.evaluate("a => { window.__answers = a; }", {HALL: HALL_A, HEB: HEB_A})
         box, button, cancel = pg.locator("#mt_question"), pg.locator("#mt_ask"), pg.locator("#mt_ask_cancel")
@@ -51,7 +53,7 @@ with sync_playwright() as p:
         answers = lambda: pg.locator("#mt_answers p").all_inner_texts()
 
         def settle(ms=120):
-            pg.wait_for_timeout(ms)
+            pg.clock.run_for(ms)
 
         def open_(id):
             pg.click(f'#mt_list [data-id="{id}"] .lw-mt-open')

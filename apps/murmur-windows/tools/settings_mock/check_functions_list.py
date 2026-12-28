@@ -113,7 +113,7 @@ with sync_playwright() as p:
     go(pg, "settings-server")
     got = suggestions(pg, "Admin")
     check("search: Users & keys with an admin key", any("Users & keys" in g for g in got), got)
-    pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible", timeout=5000)
+    pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible")
     pg.click("#srv_keys button[data-go='settings-keys']")
     pg.wait_for_timeout(300)
     check("Users & keys: Engines › Murmur server › Users & keys", "Murmur server" in pg.locator("#page_settings-keys h2").inner_text() and marked(pg) == "settings-engines")

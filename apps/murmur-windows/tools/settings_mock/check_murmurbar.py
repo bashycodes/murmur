@@ -87,6 +87,15 @@ def link_rects(pg):
     return [a["args"]["rect"] for a in actions(pg) if a["cmd"] == "overlay_action" and a["args"]["action"] == "link_rect"]
 
 
+# The box is reported on a frame of its own, after the bubble has moved.
+LINK_BOX_SENT = """() => {
+  const rect = window.__actions.filter((a) => a.args?.action === "link_rect").at(-1)?.args.rect;
+  const fix = document.querySelector("#preview-fix").getBoundingClientRect();
+  return rect && ["left", "top", "right", "bottom"].every((k) => Math.abs(rect[k] - fix[k]) < 0.5);
+}"""
+LINK_BOX_GONE = """() => window.__actions.filter((a) => a.args?.action === "link_rect").at(-1)?.args.rect === null"""
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
@@ -131,6 +140,7 @@ with sync_playwright() as p:
                 label, page = FIX[name]
                 fix = pg.locator("#preview-fix")
                 check(fix.is_visible() and fix.inner_text() == label, f"{scheme} {name}: link {label!r}")
+                pg.wait_for_function(LINK_BOX_SENT)
                 bb = fix.bounding_box()
                 rects = link_rects(pg)
                 got = rects[-1] if rects else None
@@ -145,7 +155,7 @@ with sync_playwright() as p:
                 check(acts[-1:] == [{"cmd": "overlay_action", "args": {"action": "open_settings", "page": page}}], f"{scheme} {name}: opens {page}")
                 # Bubble goes (next dictation / resting) -> click-through again.
                 pg.evaluate("([e, p]) => window.__emit(e, p)", ["dictation:status", {"state": "active_ptt"}])
-                pg.wait_for_timeout(100)
+                pg.wait_for_function(LINK_BOX_GONE)
                 check(link_rects(pg)[-1:] == [None], f"{scheme} {name}: link box cleared when the bubble hides")
             if name in ("notice", "hold-preview"):
                 check(not pg.locator("#preview-fix").is_visible(), f"{scheme} {name}: no link")
@@ -160,7 +170,7 @@ with sync_playwright() as p:
                 pg2 = ctx.new_page()
                 pg2.add_init_script("window.__theme = '%s'" % other)
                 pg2.goto(url)
-                pg2.wait_for_timeout(100)
+                pg2.wait_for_function("d => document.documentElement.classList.contains('lw-dark') === d", arg=other == "dark")
                 dark = pg2.evaluate("document.documentElement.classList.contains('lw-dark')")
                 check(dark == (other == "dark"), f"{scheme} overlay_theme {other} at load overrides the OS")
                 pg2.close()

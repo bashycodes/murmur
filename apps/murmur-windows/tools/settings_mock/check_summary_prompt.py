@@ -33,8 +33,6 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     for scheme in ("light", "dark"):
         pg = b.new_page(viewport={"width": 1040, "height": 900}, color_scheme=scheme)
-        pg.set_default_timeout(5000)
-        pg.set_default_navigation_timeout(20000)
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
         pg.wait_for_timeout(600)
