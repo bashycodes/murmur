@@ -5,7 +5,7 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/check_setup_keep.py [port]
 For each engine speech and AI cleanup start on and each pair they are moved to
 through setup's own steps, Keep ends with the engines, consents and prefs of the
-start, or with a reason on screen and speech not on the engine being undone.
+start, or with a reason on screen and speech on this PC if it was moved there, else off.
 Runs the page's modules in the page, without clicking through the steps.
 """
 import sys
@@ -71,8 +71,8 @@ RUN = r"""async () => {
   };
 
   const rows = [];
-  // `breaks`: what stops the way back; `reason`: Keep has to say something.
-  const run = async (name, from, to, { edit, breaks, reason = false } = {}) => {
+  // `breaks`: what stops the way back; `reason`: what can't go back, which Keep has to say.
+  const run = async (name, from, to, { edit, breaks, reason = "" } = {}) => {
     const wrong = [];
     try {
       const was = await begin(...from, edit);
@@ -88,7 +88,9 @@ RUN = r"""async () => {
       const said = $("ob_summary_text").textContent;
       if (reason) {
         if (/^(Nothing|Finish) changes/.test(said)) wrong.push(`no reason: ${said}`);
-        if (now.fns.speech !== from[0] && now.fns.speech !== null) wrong.push(`speech on ${now.fns.speech}`);
+        const left = reason === "speech" ? (to[0] === "device" ? "device" : null) : from[0];
+        if (now.fns.speech !== left) wrong.push(`speech on ${now.fns.speech}`);
+        if (reason === "speech" && !said.startsWith(left ? "Speech to text stays on This PC" : "Speech to text is off now")) wrong.push(said);
       } else {
         for (const f of ["speech", "cleanup"]) if (now.fns[f] !== was.fns[f]) wrong.push(`${f} on ${now.fns[f]}`);
         if (said !== NOTHING) wrong.push(said);
@@ -112,12 +114,12 @@ RUN = r"""async () => {
   }
   for (const to of ["device", "server", "own_ai"]) {
     const gone = (s) => { s.orKey = ""; };
-    await run(`speech openrouter → ${to}, its key gone`, ["openrouter", "device"], [to, "server"], { breaks: gone, reason: true });
-    await run(`cleanup openrouter → ${to}, its key gone`, ["device", "openrouter"], ["server", to], { breaks: gone, reason: true });
-    await run(`speech openrouter without its yes → ${to}`, ["openrouter", "device"], [to, "server"], { edit: (s) => { s.or.stt.consent = false; }, reason: true });
+    await run(`speech openrouter → ${to}, its key gone`, ["openrouter", "device"], [to, "server"], { breaks: gone, reason: "speech" });
+    await run(`cleanup openrouter → ${to}, its key gone`, ["device", "openrouter"], ["server", to], { breaks: gone, reason: "cleanup" });
+    await run(`speech openrouter without its yes → ${to}`, ["openrouter", "device"], [to, "server"], { edit: (s) => { s.or.stt.consent = false; }, reason: "speech" });
   }
   for (const to of ["device", "server", "openrouter"]) {
-    await run(`speech own_ai → ${to}, the AI server gone`, ["own_ai", "device"], [to, "server"], { breaks: (s) => { s.or.cleanup.custom.base_url = ""; }, reason: true });
+    await run(`speech own_ai → ${to}, the AI server gone`, ["own_ai", "device"], [to, "server"], { breaks: (s) => { s.or.cleanup.custom.base_url = ""; }, reason: "speech" });
   }
   // The old switch was on without a yes to OpenRouter: Keep needs nothing of it.
   await run("speech device → server, cloud speech left on in the old lists", ["device", "device"], ["server", "server"], {

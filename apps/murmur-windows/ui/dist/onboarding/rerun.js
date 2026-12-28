@@ -103,7 +103,7 @@ export function renderSummary() {
  * Keep: put back what each changed choice had when setup opened. Every part is
  * tried whatever became of the others; what can't go back is said in the
  * summary. Speech comes before all but the server it may need, and when it can't
- * go back it is off: never on the engine being undone (D252).
+ * go back it stays on this PC, or is off: audio never goes on to an engine being undone (D252).
  */
 export async function keepBefore() {
     const b = st.rerunSnapshot;
@@ -128,6 +128,8 @@ export async function keepBefore() {
     if (speech !== undefined && now.speech !== speech) {
         const yes = !!b.stt?.consent && b.stt.provider !== "custom";
         await chooseFunction("speech", speech, yes).catch(async (e) => {
+            if (now.speech === "device")
+                return again("Speech to text stays on This PC", e);
             const off = await chooseFunction("speech", null).then(() => true, () => false);
             again(off ? "Speech to text is off now" : "Speech to text isn't back", e);
         });
