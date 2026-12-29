@@ -12,12 +12,14 @@
 //! The webview only ever sees [`KeyState`] (set / not set + `••••` and the
 //! last 4 characters), never the key after it was entered.
 
+use murmur_core::actions::VoiceActions;
 use murmur_router::cloud::{custom_server_address, key_may_go, CustomCleanupConfig};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// Credential Manager target name of a provider's key; a plugin secret's
-/// id (`plugin/<VAR>`, [`plugin_secret_id`]) is `murmur/plugin/<VAR>`.
+/// id (`plugin/<VAR>`, [`plugin_secret_id`]) is `murmur/plugin/<VAR>`, a
+/// webhook key's (D256) `murmur/plugin/webhook/<plugin id>`.
 pub fn target_name(provider_id: &str) -> String {
     if provider_id.starts_with("plugin/") {
         return format!("murmur/{provider_id}");
@@ -89,6 +91,76 @@ pub fn plugin_secrets(store: &dyn CredentialStore) -> Vec<String> {
         .iter()
         .filter_map(|(_, v)| plugin_secret(store, v))
         .collect()
+}
+
+/// D256: the store id of the key plugin `id`'s webhook sends in a header.
+fn webhook_key_id(id: &str) -> String {
+    format!("plugin/webhook/{id}")
+}
+
+/// Plugin `id`'s webhook key and the address it was entered for (D228).
+pub fn webhook_key(store: &dyn CredentialStore, id: &str) -> Option<(String, String)> {
+    let k = decode(&store.get(&webhook_key_id(id)).ok().flatten()?);
+    Some((k.key, k.bound?.0))
+}
+
+/// What the page may know about plugin `id`'s key: set only for `url`.
+pub fn webhook_key_state(store: &dyn CredentialStore, id: &str, url: &str) -> KeyState {
+    let key = webhook_key(store, id).filter(|(_, at)| at == url.trim());
+    let masked = key.map(|(k, _)| mask(&k)).unwrap_or_default();
+    KeyState {
+        set: !masked.is_empty(),
+        masked,
+    }
+}
+
+/// Save plugin `id`'s webhook key for the address `url`, in one value.
+pub fn set_webhook_key(
+    store: &dyn CredentialStore,
+    id: &str,
+    url: &str,
+    key: &str,
+) -> Result<KeyState, String> {
+    crate::webhook::check_url_with_key(url, "key")?;
+    let key = crate::webhook::clean_key(key)?;
+    let bound = (url.trim().to_string(), "webhook".to_string());
+    store.set(&webhook_key_id(id), &encode(&key, &bound))?;
+    Ok(webhook_key_state(store, id, url))
+}
+
+/// The names of the plugins whose webhook has no key for its address, off
+/// ones too.
+pub fn missing_webhook_keys(store: &dyn CredentialStore, va: &VoiceActions) -> Vec<String> {
+    let needs = |a: &&murmur_core::actions::Action| {
+        a.webhook_key()
+            .is_some_and(|(url, _)| !webhook_key_state(store, &a.id, url).set)
+    };
+    let missing = va.items.iter().filter(needs);
+    missing.map(|a| a.name.trim().to_string()).collect()
+}
+
+/// A key typed in the plugin editor and not saved, for its Test run; `Debug`
+/// doesn't show it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedKey(pub String);
+
+impl std::fmt::Debug for TypedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TypedKey")
+    }
+}
+
+/// After a save: a plugin that is gone or sends no key any more loses its key.
+pub fn forget_webhook_keys(store: &dyn CredentialStore, old: &VoiceActions, new: &VoiceActions) {
+    let keeps = |id: &str| {
+        let now = new.items.iter().find(|a| a.id == id);
+        now.is_some_and(|a| a.webhook_key().is_some())
+    };
+    for a in old.items.iter().filter(|a| a.webhook_key().is_some()) {
+        if !keeps(&a.id) {
+            let _ = store.delete(&webhook_key_id(&a.id));
+        }
+    }
 }
 
 /// Secure storage for provider keys, keyed by provider id.
@@ -509,6 +581,40 @@ mod tests {
         );
         assert_eq!(template_secrets("notes").count(), 0);
         assert!(is_plugin_secret("TICKTICK_TOKEN") && !is_plugin_secret("PATH"));
+    }
+
+    fn hook(id: &str, key_header: &str) -> VoiceActions {
+        serde_json::from_value(serde_json::json!({"items": [{
+            "id": id, "name": "Hook", "trigger": {"kind": "hold"}, "entry": ["s"],
+            "steps": [{"id": "s", "kind": "webhook", "url": "https://hooks.example.com/in", "key_header": key_header}],
+        }]}))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_webhook_key_stays_with_its_address_and_goes_with_its_plugin() {
+        let s = MemoryStore::new();
+        let url = "https://hooks.example.com/in";
+        let k = set_webhook_key(&*s, "va_1", &format!(" {url} "), " s3cret-k3y-9876 ").unwrap();
+        assert_eq!(k.masked, "••••9876");
+        assert_eq!(s.targets(), ["murmur/plugin/webhook/va_1"]);
+        assert_eq!(
+            webhook_key(&*s, "va_1"),
+            Some(("s3cret-k3y-9876".into(), url.into()))
+        );
+        assert!(webhook_key_state(&*s, "va_1", url).set);
+        assert!(!webhook_key_state(&*s, "va_1", "https://hooks.example.com/other").set);
+        assert!(set_webhook_key(&*s, "va_1", "http://hooks.example.com/in", "k").is_err());
+        assert!(set_webhook_key(&*s, "va_1", url, "two\nlines").is_err());
+
+        let with = hook("va_1", "X-Api-Key");
+        forget_webhook_keys(&*s, &with, &with);
+        assert!(webhook_key(&*s, "va_1").is_some());
+        forget_webhook_keys(&*s, &with, &hook("va_1", ""));
+        assert_eq!(webhook_key(&*s, "va_1"), None);
+        set_webhook_key(&*s, "va_1", url, "s3cret-k3y-9876").unwrap();
+        forget_webhook_keys(&*s, &with, &hook("va_2", "X-Api-Key"));
+        assert!(s.targets().is_empty());
     }
 
     #[test]

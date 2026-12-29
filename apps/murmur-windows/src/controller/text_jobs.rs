@@ -503,6 +503,7 @@ impl Controller {
         text: &str,
         dry_run: bool,
         step: Option<&str>,
+        key: Option<&crate::credentials::TypedKey>,
     ) {
         use crate::voice_actions::StepResult;
         let id = action.id.as_str();
@@ -533,6 +534,13 @@ impl Controller {
         if let Err(e) = crate::voice_actions::validate(&one) {
             return refuse(&e);
         }
+        let mut creds = self.creds.clone();
+        if let (Some(k), Some((url, _))) = (key, action.webhook_key()) {
+            creds = crate::credentials::MemoryStore::new();
+            if let Err(e) = crate::credentials::set_webhook_key(&*creds, id, url, &k.0) {
+                return refuse(&e);
+            }
+        }
         let action = action.clone();
         if self.machine.is_active() {
             return refuse(TEST_BUSY);
@@ -548,6 +556,7 @@ impl Controller {
         // Builder get D189's rewrite prompt, as when tapped).
         let runner = Runner {
             selection: !meeting,
+            creds,
             ..self.action_runner(self.shared.test_cancel.clone())
         };
         let (platform, shared) = (self.platform.clone(), self.shared.clone());

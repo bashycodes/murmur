@@ -125,7 +125,10 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
                 }
                 continue;
             }
-            let StepKind::Webhook { url, .. } = &s.kind else {
+            let StepKind::Webhook {
+                url, key_header, ..
+            } = &s.kind
+            else {
                 continue;
             };
             if url.trim().is_empty() {
@@ -139,7 +142,8 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
                     "plugin \"{name}\": this build cannot send to a webhook"
                 ));
             }
-            crate::webhook::check_url(url).map_err(|e| format!("plugin \"{name}\": {e}"))?;
+            crate::webhook::check_url_with_key(url, key_header)
+                .map_err(|e| format!("plugin \"{name}\": {e}"))?;
         }
     }
     Ok(())
@@ -224,6 +228,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
             kind: StepKind::Webhook {
                 url: url.into(),
                 body: String::new(),
+                key_header: String::new(),
             },
             next: Vec::new(),
             extra: Default::default(),
@@ -500,6 +505,7 @@ mod tests {
         StepKind::Webhook {
             url: "https://hooks.example.com/in".into(),
             body: String::new(),
+            key_header: String::new(),
         }
     }
 
@@ -561,6 +567,7 @@ mod tests {
         let empty = StepKind::Webhook {
             url: " ".into(),
             body: String::new(),
+            key_header: String::new(),
         };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))
@@ -576,6 +583,7 @@ mod tests {
         let bad = StepKind::Webhook {
             url: "ftp://hooks.example.com/in?token=s3cret".into(),
             body: String::new(),
+            key_header: String::new(),
         };
         let e = check(linear("a", "Ctrl+Alt+W", &[bad])).unwrap_err();
         assert!(!e.contains("s3cret"), "{e}");
@@ -583,6 +591,21 @@ mod tests {
             check(linear("a", "Ctrl+Alt+W", &[hook()])).is_ok(),
             crate::webhook::CAN_WEBHOOK
         );
+        // D256: a key goes to https:// only, in a legal header.
+        let keyed = |url: &str, key_header: &str| {
+            let kind = StepKind::Webhook {
+                url: url.into(),
+                body: String::new(),
+                key_header: key_header.into(),
+            };
+            check(linear("a", "Ctrl+Alt+W", &[kind]))
+        };
+        let e = keyed("http://127.0.0.1:9/in", "X-Api-Key").unwrap_err();
+        assert!(
+            e.contains("https://") || !crate::webhook::CAN_WEBHOOK,
+            "{e}"
+        );
+        assert!(keyed("https://hooks.example.com/in", "X Api").is_err());
         // D133: one output per plugin.
         assert!(check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste]))
             .unwrap_err()

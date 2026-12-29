@@ -140,9 +140,14 @@ ${PICKER}
         <label class="lw-tf-field"><span>Webhook URL</span>
           <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
         <p class="lw-tf-hint" id="va_hook_hint"></p>
+        <label class="lw-tf-field"><span>Header name (optional)</span>
+          <input class="fl-input lw-mono-input" id="va_key_header" spellcheck="false" placeholder="X-Api-Key" /></label>
+        <label class="lw-tf-field"><span>Key</span>
+          <input class="fl-input lw-mono-input" id="va_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="va_key_hint" /></label>
+        <p class="lw-tf-hint" id="va_key_hint">Kept in Windows Credential Manager, for this URL only</p>
         <label class="lw-tf-field" id="va_body_row"><span>Body (JSON, optional)</span>
           <textarea class="fl-input lw-mono-input" id="va_body" rows="4" spellcheck="false" placeholder='{"title": "{{fields.meeting.title}}"}'></textarea></label>
-        <p class="lw-tf-hint" id="va_body_hint">{{fields.meeting.title}}, or .summary, .action_items, .transcript, .start</p>
+        <p class="lw-tf-hint" id="va_body_hint"></p>
       </div>
       <div id="va_script_card" class="lw-pge-sect">
         <div class="lw-tf-field"><label for="va_path">Script</label>
@@ -215,6 +220,11 @@ function say(text, ok = true) {
     clearTimeout(statusTimer);
     if (ok)
         statusTimer = setTimeout(() => (s.textContent = ""), 3000);
+}
+/** `text`, and which plugins still need their webhook key (D256): that stays. */
+async function sayWithKeys(text) {
+    const names = await invoke("webhook_keys_missing");
+    say(names.length ? `${text}. Add the key for ${names.join(", ")}` : text, !names.length);
 }
 /** The page's saves, one at a time (layout moves, switches, the editor). */
 const writes = new Serial();
@@ -569,7 +579,7 @@ async function importPlugins() {
         if (!(await previewImport(rows, chosen, "Import plugins", "Import", () => importCounts(rows, chosen))))
             return;
         prefsStore.adopt(await writes.run(() => invoke("plugins_import", { path, choices: chosen })));
-        say(`Imported: ${importCounts(rows, chosen)}`);
+        await sayWithKeys(`Imported: ${importCounts(rows, chosen)}`);
     }
     catch (e) {
         say(String(e), false);
@@ -628,7 +638,7 @@ async function addFromServer(r) {
         if (!(await previewImport([row], chosen, update ? "Update plugin" : "Add plugin", update ? "Update" : "Add", () => "")))
             return;
         prefsStore.adopt(await writes.run(() => invoke("server_plugin_add", { plugin: r.plugin, choice: chosen[r.id] ?? r.choice })));
-        say(`${update ? "Updated" : "Added"} ${r.name}`);
+        await sayWithKeys(`${update ? "Updated" : "Added"} ${r.name}`);
         await loadServer(false);
     }
     catch (e) {
@@ -810,7 +820,12 @@ function showInspector(openOutput = false) {
     if (s?.body)
         hadBody.add(sel);
     $("va_body_row").hidden = !afterMeeting(draft) && !hadBody.has(sel);
-    $("va_body_hint").hidden = !afterMeeting(draft);
+    $("va_body_hint").hidden = $("va_body_row").hidden;
+    $("va_body_hint").textContent =
+        `${afterMeeting(draft) ? "{{fields.meeting.title}}, or .summary, .action_items, .transcript, .start; " : ""}{{text}}, {{raw}}, {{app}}, {{time}}, {{timezone}}, {{id}}, {{source}}`;
+    $("va_key_header").value = s?.key_header ?? "";
+    $("va_key").value = typedKey;
+    void showKeyState();
     $("va_path").value = s?.path ?? "";
     showSetup(kind === "script" ? setupFor(draft.template) : []);
     const label = (id) => {
@@ -922,6 +937,34 @@ function add(kind) {
 function edit(patch) {
     draft = editStep(draft, sel, patch);
     drawGraph();
+}
+/** D256: the webhook key typed and not saved yet ("" = none). Save stores it
+ *  for the URL; a Test run only uses it. */
+let typedKey = "";
+function webhookOf(a) {
+    return a.steps.find((s) => s.kind === "webhook");
+}
+/** The typed key when `a` has a webhook to send it. */
+function keyTyped(a) {
+    return webhookOf(a) && typedKey.trim() ? typedKey.trim() : null;
+}
+function keyProblem(a) {
+    return keyTyped(a) !== null && !webhookOf(a)?.key_header ? "Enter the header name for the key." : null;
+}
+/** The Key field's placeholder: whether the selected webhook's URL has a key. */
+async function showKeyState() {
+    const s = selStep();
+    if (s?.kind !== "webhook")
+        return;
+    const at = { id: draft.id, url: (s.url ?? "").trim() };
+    try {
+        const k = await invoke("webhook_key_state", at);
+        if (draft.id === at.id && (selStep()?.url ?? "").trim() === at.url)
+            $("va_key").placeholder = k.set ? `${k.masked} saved` : "Paste key";
+    }
+    catch (e) {
+        flashSaved(String(e));
+    }
 }
 /** "Browse": the picked file is the script (stored with its full path). */
 async function pickScript() {
@@ -1051,6 +1094,7 @@ function open(id, start = blankAction) {
     showUseWhen();
     $("va_test_text").value = sampleFor(draft.template);
     heldTrigger = null;
+    typedKey = "";
     showTrigger();
     $("va_enabled").checked = draft.enabled;
     $("va_off_note").textContent = "";
@@ -1083,9 +1127,12 @@ function showEditor(on) {
         $("va_new").focus();
     }
 }
+function changed() {
+    return !sameJson(pristine, draft) || typedKey !== "";
+}
 /** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor() {
-    if (!sameJson(pristine, draft) && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
+    if (changed() && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
         return;
     showEditor(false);
 }
@@ -1095,9 +1142,9 @@ function switchKind(kind) {
     const s = selStep();
     if (!s)
         return;
-    const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url, body: s.body } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
+    const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url, body: s.body, key_header: s.key_header } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
     kindStash.set(sel, kept);
-    edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "", ...(kept.body ? { body: kept.body } : {}) } : kind === "script" ? { path: kept.path ?? "" } : {}) });
+    edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "", ...(kept.body ? { body: kept.body } : {}), ...(kept.key_header ? { key_header: kept.key_header } : {}) } : kind === "script" ? { path: kept.path ?? "" } : {}) });
     showInspector();
 }
 /** "Preview": the fields the selected AI step reads out of the sample text. */
@@ -1153,7 +1200,8 @@ async function saveEditor() {
     if (!draft.name.trim())
         return askName();
     const { action: a, note } = forSave(ensureLayout(tidyAction(draft)));
-    const broken = draftProblem(a);
+    const key = keyTyped(a);
+    const broken = draftProblem(a) ?? keyProblem(a);
     if (broken) {
         refuse(broken);
         return;
@@ -1169,6 +1217,19 @@ async function saveEditor() {
         refuse(problem);
         return;
     }
+    // After the plugin: a save that fails leaves the old key.
+    let noKey = "";
+    if (key !== null) {
+        try {
+            await invoke("webhook_key_set", { id: a.id, url: webhookOf(a)?.url ?? "", value: key });
+        }
+        catch (e) {
+            noKey = `Saved without the key: ${String(e)}`;
+        }
+    }
+    if (!noKey)
+        typedKey = "";
+    $("va_key").value = typedKey;
     editing = a.id;
     openedAs = JSON.stringify(a);
     draft = structuredClone(a);
@@ -1178,9 +1239,11 @@ async function saveEditor() {
     $("va_delete").hidden = false;
     $("va_enabled").checked = a.enabled;
     $("va_off_note").textContent = note;
-    refuse();
-    flashSaved();
+    refuse(noKey);
+    if (!noKey)
+        flashSaved();
     drawGraph();
+    void showKeyState();
 }
 async function deleteEditing() {
     const gone = current().items.find((x) => x.id === editing);
@@ -1277,6 +1340,10 @@ async function runTest(step) {
     const text = step ? retryInput(shown, step) : $("va_test_text").value;
     if (text === null)
         return;
+    const action = ensureLayout(tidyAction(draft));
+    const problem = keyProblem(action);
+    if (problem)
+        return announce(problem, true);
     announce(step ? `Retrying ${stepName(step)}…` : "Testing…");
     if (!step) {
         shown = [];
@@ -1285,8 +1352,7 @@ async function runTest(step) {
     }
     setTesting(true);
     try {
-        const action = ensureLayout(tidyAction(draft));
-        await invoke("voice_action_test", { action, text, dryRun: $("va_test_dry").checked, step });
+        await invoke("voice_action_test", { action, text, dryRun: $("va_test_dry").checked, step, key: keyTyped(action) });
     }
     catch (e) {
         setTesting(false);
@@ -1451,7 +1517,7 @@ export const pluginsPage = {
                 return;
             router.go("plugins");
             // An open draft with changes stays: opening another plugin would lose them.
-            if ($("va_editor").hidden || sameJson(pristine, draft))
+            if ($("va_editor").hidden || !changed())
                 open(id);
             else if (id !== draft.id)
                 flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
@@ -1533,6 +1599,15 @@ export const pluginsPage = {
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
         listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, keptFields.get(sel)) }));
         listen("va_url", "input", (t) => edit({ url: t.value }));
+        listen("va_key_header", "input", (t) => {
+            // Not saved when empty, as the backend writes it.
+            const { key_header: _, ...rest } = selStep();
+            const s = t.value.trim() ? { ...rest, key_header: t.value.trim() } : rest;
+            draft = { ...draft, steps: draft.steps.map((x) => (x.id === sel ? s : x)) };
+            drawGraph();
+        });
+        listen("va_key", "input", (t) => (typedKey = t.value));
+        listen("va_url", "change", () => void showKeyState());
         listen("va_body", "input", (t) => {
             // Not saved when empty, as the backend writes it.
             const { body: _, ...rest } = selStep();

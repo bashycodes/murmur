@@ -388,7 +388,14 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
         s.data.pending.len()
     };
     let _ = app.emit_to(OVERLAY, "overlay:theme", prefs.theme);
+    let old = state.prefs.read().unwrap().voice_actions.clone();
+    let plugins = prefs.voice_actions.clone();
     put_prefs(state, prefs);
+    if old != plugins {
+        credentials::forget_webhook_keys(&*state.creds, &old, &plugins);
+        let dev = state.prefs.read().unwrap().developer.clone();
+        refresh_debug_secrets(state, &dev);
+    }
     show_suggestion_count(app, pending);
     Ok(())
 }
@@ -803,6 +810,9 @@ pub fn run() {
             plugins_export,
             plugin_secret_state,
             plugin_secret_set,
+            webhook_key_state,
+            webhook_key_set,
+            webhook_keys_missing,
             plugins_import_preview,
             plugins_import,
             server_plugins,

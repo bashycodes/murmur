@@ -110,6 +110,29 @@ pub fn script_env(
     out
 }
 
+/// What webhook step `s` works from: the envelope, for a body template also
+/// with the capture's id, time zone and source (D256). They stay in the step's
+/// input, so "Retry this step" sends the same ones.
+fn capture(s: &Step, envelope: String) -> String {
+    match &s.kind {
+        StepKind::Webhook { body, .. } => {
+            let zone = iana_time_zone::get_timezone().unwrap_or_default();
+            murmur_core::actions::with_capture(body, envelope, &uuid_v4(), &zone, "windows")
+        }
+        _ => envelope,
+    }
+}
+
+/// A random UUID (version 4).
+fn uuid_v4() -> String {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).expect("the OS has randomness");
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    [&h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]].join("-")
+}
+
 /// The dictation a run starts from (a typed test: its text, both ways), or
 /// a meeting (`meetings::plugins::dictated`, D217).
 #[derive(Default)]
@@ -206,6 +229,7 @@ impl Runner {
         let Some((kind, s)) = a.sink().and_then(|s| Some((Sink::of(&s.kind)?, s))) else {
             return (Report::default(), steps);
         };
+        let body = capture(s, body);
         if dry_run {
             steps.push(dry(a, s, &body));
             return (Report::default(), steps);
@@ -248,8 +272,13 @@ impl Runner {
                 self.interpret(id, prompt, fields, input, self.selection && rewrites(a))
                     .1
             }
-            Some((s, k)) if Sink::of(k).is_some() && dry_run => dry(a, s, input),
-            Some((s, k)) if Sink::of(k).is_some() => self.sink(a, s, input, None).1,
+            Some((s, k)) if Sink::of(k).is_some() => {
+                let input = capture(s, input.into());
+                match dry_run {
+                    true => dry(a, s, &input),
+                    false => self.sink(a, s, &input, None).1,
+                }
+            }
             _ => StepResult {
                 id: id.into(),
                 ok: false,
@@ -424,9 +453,20 @@ impl Runner {
             {
                 Outcome::Cancelled
             }
-            StepKind::Webhook { url, body: tmpl } => {
+            StepKind::Webhook {
+                url,
+                body: tmpl,
+                key_header,
+            } => {
                 let body = murmur_core::actions::render_body(tmpl, body);
-                let o = crate::webhook::outcome((self.send)(url.trim(), &body));
+                let saved = (!key_header.is_empty())
+                    .then(|| crate::credentials::webhook_key(&*self.creds, &a.id))
+                    .flatten();
+                let saved = saved.as_ref().map(|(k, at)| (k.as_str(), at.as_str()));
+                let o = match crate::webhook::key_to_send(&a.name, url, key_header, saved) {
+                    Ok(key) => crate::webhook::outcome((self.send)(url.trim(), &body, key)),
+                    Err(why) => Outcome::Failed(why),
+                };
                 if let (Some(d), Outcome::Failed(m)) = (&self.debug, &o) {
                     // Never the full URL: its query may hold a token.
                     d.event("webhook", &format!("{m} ({})", crate::webhook::redact(url)));
@@ -559,5 +599,134 @@ mod tests {
         assert!(script_env(&a, &a.steps[0], &*store)
             .iter()
             .all(|(k, _)| k != "TICKTICK_TOKEN"));
+    }
+
+    const URL: &str = "https://hooks.example.com/in";
+    const KEY: &str = "sk-LEAKCHECK-hook-key";
+    const FIVE: &str = r#"{"captureId":"{{id}}","text":"{{text}}","capturedAt":"{{time}}","timezone":"{{timezone}}","source":"{{source}}"}"#;
+
+    fn hook(body: &str) -> Action {
+        serde_json::from_value(serde_json::json!({
+            "id": "va_h", "name": "Notes", "enabled": true,
+            "trigger": {"kind": "hold", "chord": ""}, "entry": ["s"],
+            "steps": [{"id": "s", "kind": "webhook", "url": URL, "body": body, "key_header": "X-Api-Key"}],
+        }))
+        .unwrap()
+    }
+
+    /// Every POST: body and key header.
+    type Sent = Arc<std::sync::Mutex<Vec<(String, Option<(String, String)>)>>>;
+
+    /// A runner whose sends are kept and answered with HTTP 500.
+    fn runner(creds: Arc<MemoryStore>, debug: Option<Arc<DebugLog>>) -> (Runner, Sent) {
+        let sent = Sent::default();
+        let s = sent.clone();
+        let send: WebhookSend = Arc::new(move |_: &str, body: &str, key: Option<(&str, &str)>| {
+            let key = key.map(|(h, k)| (h.to_string(), k.to_string()));
+            s.lock().unwrap().push((body.into(), key));
+            Err(crate::webhook::Failure::Status(500))
+        });
+        let r = Runner {
+            core: Arc::new(crate::core_api::StubCore::new()),
+            send,
+            script: Arc::new(|_: &std::path::Path, _: &str, _: &[(&str, &str)]| Err("no".into())),
+            popup: Arc::new(|_: &str| {}),
+            cancelled: Arc::default(),
+            debug,
+            selection: false,
+            creds,
+            yield_to: None,
+            sending: None,
+        };
+        (r, sent)
+    }
+
+    fn said() -> Dictated {
+        Dictated {
+            text: "לקנות \"חלב\"\nand bread".into(),
+            now_ms: 1_793_096_130_123,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_webhook_with_a_key_sends_the_five_fields_and_the_header() {
+        let creds = MemoryStore::new();
+        crate::credentials::set_webhook_key(&*creds, "va_h", URL, KEY).unwrap();
+        #[derive(Clone, Default)]
+        struct Lines(Arc<std::sync::Mutex<Vec<String>>>);
+        impl crate::debug_log::Sink for Lines {
+            fn append(&mut self, line: &str) -> std::io::Result<()> {
+                self.0.lock().unwrap().push(line.into());
+                Ok(())
+            }
+            fn count(&mut self) -> std::io::Result<usize> {
+                Ok(self.0.lock().unwrap().len())
+            }
+            fn clear(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let lines = Lines::default();
+        let log = Arc::new(DebugLog::new(Box::new(lines.clone()), true, false));
+        let (r, sent) = runner(creds, Some(log.clone()));
+        let a = hook(FIVE);
+        let (_, steps) = r.run(&a, &said(), None, false, None);
+        // "Retry this step" replays the step's input: the same capture.
+        r.retry(&a, "s", &steps[0].input, false);
+        // Another run is another capture.
+        r.run(&a, &said(), None, false, None);
+
+        let sent = sent.lock().unwrap();
+        let v: Value = serde_json::from_str(&sent[0].0).unwrap();
+        let id = v["captureId"].as_str().unwrap();
+        assert_eq!((id.len(), &id[14..15]), (36, "4"), "{id}");
+        assert!("89ab".contains(&id[19..20]), "{id}");
+        assert!(!v["timezone"].as_str().unwrap().is_empty());
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "captureId": id, "text": said().text, "capturedAt": "2026-10-27T10:15:30.123Z",
+                "timezone": v["timezone"], "source": "windows",
+            })
+        );
+        assert_eq!(sent[0].1, Some(("X-Api-Key".into(), KEY.into())));
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[1], sent[0]);
+        let again: Value = serde_json::from_str(&sent[2].0).unwrap();
+        assert_ne!(again["captureId"], v["captureId"]);
+        assert_eq!(again["text"], v["text"]);
+
+        assert!(log.flush(Duration::from_secs(2)));
+        let lines = lines.0.lock().unwrap();
+        assert!(!lines.is_empty(), "the failure is logged");
+        assert!(!lines.iter().any(|l| l.contains(KEY)), "{lines:?}");
+        assert!(
+            !format!("{steps:?}").contains(KEY),
+            "nor in the test's steps"
+        );
+    }
+
+    #[test]
+    fn a_webhook_without_its_key_sends_nothing() {
+        let creds = MemoryStore::new();
+        let (r, sent) = runner(creds.clone(), None);
+        let need = "Add the key for Notes";
+        let mut a = hook("");
+        let (_, steps) = r.run(&a, &said(), None, false, None);
+        assert_eq!(steps[0].error.as_deref(), Some(need));
+        // The key of another address is not this one's.
+        let other = "https://hooks.example.com/other";
+        crate::credentials::set_webhook_key(&*creds, "va_h", other, KEY).unwrap();
+        let (_, steps) = r.run(&a, &said(), None, false, None);
+        assert_eq!(steps[0].error.as_deref(), Some(need));
+        // Nor does a key go over http, saved or not.
+        if let StepKind::Webhook { url, .. } = &mut a.steps[0].kind {
+            *url = "http://127.0.0.1:9/in".into();
+        }
+        let (_, steps) = r.run(&a, &said(), None, false, None);
+        let e = steps[0].error.clone().unwrap();
+        assert!(e.contains("https://"), "{e}");
+        assert!(sent.lock().unwrap().is_empty());
     }
 }

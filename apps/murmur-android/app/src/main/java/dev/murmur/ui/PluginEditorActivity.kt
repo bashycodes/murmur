@@ -46,9 +46,14 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private lateinit var name: DevUi.FieldRow
     private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
-    private var url: DevUi.FieldRow? = null
+    internal var url: DevUi.FieldRow? = null
     /** D210: the webhook's JSON body template ("" = the usual body). */
     internal var body: DevUi.FieldRow? = null
+    /** D256: the header the webhook's key goes in, and the key (typed only; what is saved shows as its placeholder). */
+    internal var keyHeader: DevUi.FieldRow? = null
+    internal var key: DevUi.FieldRow? = null
+    /** The saved key masked, and the address it is for. */
+    private var savedKey: Pair<String, String>? = null
     /** D210: ask before sending; not for a paste. */
     internal var ask: DevUi.ToggleRow? = null
     private var askBox: View? = null
@@ -151,9 +156,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     setOnFocusChangeListener { v, has -> (v as android.widget.EditText).transformationMethod = if (has) null else QueryMask }
                 }
                 sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
+                keyHeader = fieldRow("Header name (optional)", r?.keyHeader.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = "X-Api-Key") { keyHeader?.setError(null) }
+                key = secretRow("Key", "", KEY_HELP, "key", onEdit = { key?.setError(null) }, onClear = ::clearKey)
+                loadKey(r)
                 body = fieldRow("Body (optional)", r?.body.orEmpty(),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null) }
+                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null); showSent() }
                 body!!.edit.typeface = android.graphics.Typeface.MONOSPACE
             }
             // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
@@ -204,7 +213,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             if (!readOnly) action("Test run") { test() }
             runStatus = result()
             if (readOnly) {
-                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false; body?.edit?.isEnabled = false
+                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false; body?.edit?.isEnabled = false; keyHeader?.edit?.isEnabled = false; key?.edit?.isEnabled = false
                 aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false; aiContact.edit.isEnabled = false
             }
         }
@@ -229,7 +238,15 @@ class PluginEditorActivity : Activity(), DictationScreen {
         aiTry.visibility = aiBox.visibility
         if (!aiOn.isChecked) aiOut.show("")
         aiFields.help.text = if (sink != "paste") AI_HINT else AI_PASTE_NOTE
-        (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
+        showSent()
+    }
+
+    private fun showSent() {
+        (whatIsSent as? android.widget.TextView)?.text = when {
+            !body?.text.isNullOrBlank() -> "What is sent: the Body, filled in."
+            aiOn.isChecked -> "$WHAT_IS_SENT_START, the time and the AI's fields."
+            else -> "$WHAT_IS_SENT_START and the time."
+        }
     }
 
     /** D211: the names typed in the Contact field box. */
@@ -280,6 +297,24 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun skipUi() = system == "alarm" && quiet?.isChecked == true
 
+    private fun loadKey(r: PluginRow?) {
+        savedKey = r?.takeIf { it.keyHeader.isNotEmpty() }?.let { app.cloudKeys.saved(Plugins.keyId(it.id)) }?.let { dev.murmur.data.CloudText.mask(it.key) to it.address }
+        showKey()
+    }
+
+    /** Clear: what was typed, else the saved key. */
+    private fun clearKey(f: DevUi.FieldRow) {
+        if (f.text.isNotEmpty()) return f.edit.setText("")
+        val r = row?.takeIf { f.edit.isEnabled } ?: return
+        forgetKey(r.id); loadKey(r)
+    }
+
+    /** The Key field's placeholder: the saved key only for the address it was entered for. */
+    private fun showKey() {
+        val k = key ?: return
+        ui.hint(k.edit, savedKey?.takeIf { it.second == url?.text?.trim() }?.let { "${it.first} saved" } ?: "Paste key")
+    }
+
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
     private fun showSendsTo() {
         val u = url?.text?.trim().orEmpty()
@@ -290,6 +325,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             else -> "Sends to: $host"
         }
         sendsTo?.visibility = if (sendsTo?.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        showKey()
     }
 
     /** Where [u] sends, for the hint only (Rust checks the address on save). */
@@ -307,13 +343,17 @@ class PluginEditorActivity : Activity(), DictationScreen {
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         if (aiOn.isChecked) contactNames().firstOrNull { c -> Plugins.parseFields(aiFields.text).none { it.name == c } }?.let { aiContact.setError("No field named $it"); return }
         val s = app.settings
+        val typed = key?.text?.trim().orEmpty().takeIf { sink == "webhook" }.orEmpty()
+        if (typed.isNotEmpty() && keyHeader?.text.isNullOrBlank()) { keyHeader?.setError("Name the header the key goes in"); return }
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(),
-            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true)
+            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true, keyHeader = keyHeader?.text?.trim().orEmpty(), key = typed)
         if (icon != openedIcon || PluginIconPicker.valid(icon)) edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
-                sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null -> url?.setError(m)
+                typed.isNotEmpty() && m.startsWith("The key must") -> key?.setError(m)
+                sink == "webhook" && (hostOf(url?.text?.trim().orEmpty()) == null || "https://" in m) -> url?.setError(m)
+                sink == "webhook" && "header" in m -> keyHeader?.setError(m)
                 sink == "webhook" && m.contains("body template", ignoreCase = true) -> body?.setError(m)
                 aiOn.isChecked && "field" in m -> aiFields.setError(m)
                 else -> status?.show(m, Tone.BAD)
@@ -321,7 +361,16 @@ class PluginEditorActivity : Activity(), DictationScreen {
             return
         }
         val saved = Plugins.rows(json).getOrNull()?.firstOrNull { it.id == id } ?: return
-        fun commit() { s.voiceActions = json; row = saved; template = null; then(saved) }
+        // Sealed before anything is saved: sealing can fail.
+        val keep = runCatching { typed.takeIf { it.isNotEmpty() }?.let { app.cloudKeys.sealed(Plugins.keyId(id), it, saved.url) } }
+            .getOrElse { key?.setError("The key couldn't be saved on this phone"); return }
+        fun commit() {
+            if (saved.keyHeader.isEmpty()) forgetKey(id)
+            keep?.invoke()
+            s.voiceActions = json; row = saved; template = null
+            key?.text = ""; loadKey(saved)
+            then(saved)
+        }
         if (saved.sink == "webhook" && saved.host.isNotEmpty() && !s.pluginHostAccepted(saved.host)) {
             privacySheet(this, ui, saved.host, saved.hasAi) { s.acceptPluginHost(saved.host); commit() }
         } else commit()
@@ -359,9 +408,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
         ui.announce("Copied")
     }
 
+    private fun forgetKey(id: String) { if (app.cloudKeys.has(Plugins.keyId(id))) app.cloudKeys.remove(Plugins.keyId(id)) }
+
     private fun delete(r: PluginRow) {
         Plugins.save(app.settings.voiceActions, Plugins.delete(r.id))
-            .onSuccess { app.settings.voiceActions = it.first; finish() }
+            .onSuccess { app.settings.voiceActions = it.first; forgetKey(r.id); finish() }
             .onFailure { runStatus.show(it.message.orEmpty(), Tone.BAD) }
     }
 
@@ -386,10 +437,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val MORE = "More options"
         const val QUIET = "Set without opening Clock"
         const val HINT = "From n8n, Make, Zapier or Home Assistant"
-        const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
+        const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name"
         const val ASK = "Ask before sending"
         const val BODY_HINT = "{\"text\":\"{{text}}\"}"
-        const val BODY_HELP = "JSON. Use {{text}}, {{raw}}, {{app}}, {{time}} or {{fields.name}} inside quotes."
+        const val BODY_HELP = "Values: text, raw, app, time, timezone, id, source, fields.name"
+        const val KEY_HELP = "Kept on this phone, for this address only"
         const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
         const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."
         const val USE_WHEN_HELP = "One line for Auto, which picks the plugin that fits what you say."

@@ -62,7 +62,7 @@ internal class BackupRestore(private val a: Activity, private val request: Int, 
         Toast.makeText(a, "Restoring…", Toast.LENGTH_SHORT).show()
         app.backupRunning = true
         thread(name = "backup-restore") {
-            val r = runCatching { BackupIo(app).run { restore(d); missingKeys() } }
+            val r = runCatching { BackupIo(app).run { restore(d); allMissingKeys() } }
             app.backupRunning = false
             a.runOnUiThread {
                 if (r.isSuccess) {

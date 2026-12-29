@@ -110,9 +110,13 @@ class PluginImportActivity : Activity() {
         val s = app.settings
         Plugins.importApply(s.voiceActions, file, chosen, server != null)
             .onSuccess { (json, n) ->
+                Plugins.forgetKeys(app.cloudKeys, s.voiceActions, json)
                 s.voiceActions = json
                 val did = if (server == null) "Imported" else if (chosen.containsValue("replace")) "Updated" else "Added"
-                Toast.makeText(this, if (n == 1) "$did 1 plugin" else "$did $n plugins", Toast.LENGTH_SHORT).show()
+                val done = if (n == 1) "$did 1 plugin" else "$did $n plugins"
+                val keys = Plugins.missingKeys(app.cloudKeys, json)
+                if (keys.isEmpty()) Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "$done. Add the key for ${dev.murmur.data.Prose.list(keys)}.", Toast.LENGTH_LONG).show()
                 finish()
             }
             .onFailure { ui.announce(it.message.orEmpty()); Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }

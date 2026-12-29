@@ -55,7 +55,7 @@ fn ai_hook(id: &str, path: &str) -> Action {
 
 /// `/fail` answers 500 quoting what it got, `/panic` panics, others 200.
 fn send(sent: Sent) -> crate::controller::WebhookSend {
-    Arc::new(move |url: &str, body: &str| {
+    Arc::new(move |url: &str, body: &str, _: Option<(&str, &str)>| {
         sent.lock().unwrap().push((url.into(), body.into()));
         match url.rsplit('/').next() {
             Some("fail") => Err(Failure::Other(format!("could not take {body}"))),
@@ -893,6 +893,7 @@ fn a_body_template_escapes_every_meeting_value() {
     a.steps[0].kind = murmur_core::actions::StepKind::Webhook {
         url: "https://hooks.example.com/t".into(),
         body: template.clone(),
+        key_header: String::new(),
     };
     let sent = Sent::default();
     let d = dictated(&m, 1_790_000_600_000);
@@ -936,6 +937,7 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
         a.steps[0].kind = StepKind::Webhook {
             url: url.clone(),
             body: body.into(),
+            key_header: String::new(),
         };
         let (_, steps) = runner(sent.clone(), None).run(&a, &d, None, dry, None);
         let sent = sent.lock().unwrap().first().map(|s| s.1.clone());
@@ -1003,6 +1005,7 @@ fn no_plugin_gets_the_meetings_context() {
     a.steps[0].kind = murmur_core::actions::StepKind::Webhook {
         url: "https://hooks.example.com/t".into(),
         body: r#"{"c": "{{fields.meeting.context}}"}"#.into(),
+        key_header: String::new(),
     };
     let sent = Sent::default();
     runner(sent.clone(), None).run(&a, &d, None, false, None);

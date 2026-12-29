@@ -80,6 +80,11 @@ fn body_of(a: &Action) -> &str {
     }
 }
 
+/// The header a webhook output sends its key in (D256); `""` = none.
+fn key_header_of(a: &Action) -> &str {
+    a.webhook_key().map_or("", |(_, name)| name)
+}
+
 /// The PC's rule (Windows `voice_actions::validate`): an AI step with no
 /// fields may be saved, but only while its plugin is off.
 const NO_FIELDS: &str = "List the fields its AI step reads";
@@ -102,6 +107,9 @@ fn problem(a: &Action) -> &'static str {
         _ if no_fields(a) => NO_FIELDS,
         "" => "No output yet",
         "webhook" if webhook::check_url(url_of(a)).is_err() => "No valid web address",
+        "webhook" if webhook::check_url_with_key(url_of(a), key_header_of(a)).is_err() => {
+            "A key needs an https:// address"
+        }
         _ => "",
     }
 }
@@ -147,6 +155,7 @@ fn item(a: &Action) -> Value {
         "skip_ui": skip_ui_of(a),
         "url": url,
         "body": body_of(a),
+        "key_header": key_header_of(a),
         "confirm": a.confirm,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
@@ -162,7 +171,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, skip_ui, url, body, confirm, host, has_ai, template, use_when, icon, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, body, key_header, confirm, host, has_ai, template, use_when, icon, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?, contact?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -200,6 +209,7 @@ fn sink_step(
     kind: &str,
     url: &str,
     body: &str,
+    key_header: &str,
     system: &str,
     skip_ui: bool,
 ) -> Result<StepKind, String> {
@@ -216,8 +226,9 @@ fn sink_step(
             if url.trim().is_empty() {
                 return Err("set the web address to send to".into());
             }
-            webhook::check_url(url)?;
+            webhook::check_url_with_key(url, key_header)?;
             murmur_core::actions::check_body(body)?;
+            murmur_core::actions::check_key_header(key_header)?;
             StepKind::Webhook {
                 url: url.trim().to_string(),
                 body: if body.trim().is_empty() {
@@ -225,6 +236,7 @@ fn sink_step(
                 } else {
                     body.to_string()
                 },
+                key_header: key_header.to_string(),
             }
         }
         _ => return Err("choose where to send it".into()),
@@ -311,7 +323,18 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 .get("skip_ui")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let kind = sink_step(s("sink"), s("url"), s("body"), s("system"), skip_ui)?;
+            let kind = sink_step(
+                s("sink"),
+                s("url"),
+                s("body"),
+                s("key_header").trim(),
+                s("system"),
+                skip_ui,
+            )?;
+            // D256: only checked here; the app stores it apart from the plugin.
+            if !s("key").is_empty() {
+                webhook::clean_key(s("key"))?;
+            }
             // D210: left out = unchanged on an edit, off on a new plugin.
             let confirm = edit.get("confirm").and_then(Value::as_bool);
             let ai = ai_step(edit.get("ai"))?;
@@ -395,8 +418,9 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"body"?,"confirm"?,"template"?,"use_when"?,"icon"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"body"?,"key_header"?,"key"?,"confirm"?,"template"?,"use_when"?,"icon"?,"ai"?}`
 /// (`body` = a webhook's JSON body template, `""` the envelope; `confirm` = ask before sending, left out = unchanged; D210)
+/// (`key_header` = the header a webhook sends its key in, `""` none; `key` = the key as typed, only checked, never in the block; D256)
 /// (`icon` = a plugin icon id, `""` none, D191; left out = unchanged)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
@@ -519,12 +543,12 @@ pub fn import_apply(json: &str, file: &str, choices: &str, server: bool) -> Stri
 }
 
 #[cfg(feature = "cloud")]
-fn post(url: &str, body: &str) -> Result<u16, webhook::Failure> {
-    murmur_cloud::webhook::post(url, body)
+fn post(url: &str, body: &str, key: Option<(&str, &str)>) -> Result<u16, webhook::Failure> {
+    murmur_cloud::webhook::post(url, body, key)
 }
 
 #[cfg(not(feature = "cloud"))]
-fn post(_url: &str, _body: &str) -> Result<u16, webhook::Failure> {
+fn post(_url: &str, _body: &str, _key: Option<(&str, &str)>) -> Result<u16, webhook::Failure> {
     Err(webhook::Failure::Other(
         "this build can't send webhooks".into(),
     ))
@@ -612,7 +636,19 @@ pub fn route(json: &str, text: &str, today: LocalDate, engine: Box<Interpreter>)
 /// `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
 /// body bytes, so the shell's Send again repeats the call.
-pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: &str) -> String {
+/// `send` = `{"id","timezone","key"?,"key_address"?}` (D256): the capture's
+/// UUID and the phone's IANA time zone for a body template, and the plugin's
+/// saved key with the address it was entered for (`Add the key for <name>`
+/// without one that fits; nothing is sent then).
+pub fn run(
+    plugin: &str,
+    text: &str,
+    raw: &str,
+    app: &str,
+    now_ms: u64,
+    fields: &str,
+    send: &str,
+) -> String {
     let fail = |m: String| json!({"outcome": "failed", "message": m}).to_string();
     let a: Action = match serde_json::from_str(plugin) {
         Ok(a) => a,
@@ -638,14 +674,26 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         "tasker" => json!({"outcome": "tasker", "body": body}).to_string(),
         "system" => json!({"outcome": "system", "action": system_of(&a), "skip_ui": skip_ui_of(&a), "body": body})
             .to_string(),
-        _ => match webhook::outcome(post(
-            url_of(&a),
-            &murmur_core::actions::render_body(body_of(&a), &body),
-        )) {
-            Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
-                .to_string(),
-            Err(m) => fail(m),
-        },
+        _ => {
+            let send: Value = serde_json::from_str(send).unwrap_or_default();
+            let given = |k: &str| send[k].as_str().unwrap_or("");
+            let saved = Some((given("key"), given("key_address")));
+            let key = match webhook::key_to_send(&a.name, url_of(&a), key_header_of(&a), saved) {
+                Ok(key) => key,
+                Err(why) => return fail(why),
+            };
+            let template = body_of(&a);
+            let (id, zone) = (given("id"), given("timezone"));
+            let body = murmur_core::actions::with_capture(template, body, id, zone, "android");
+            let body = murmur_core::actions::render_body(template, &body);
+            match webhook::outcome(post(url_of(&a), &body, key)) {
+                Ok(()) => {
+                    json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
+                        .to_string()
+                }
+                Err(m) => fail(m),
+            }
+        }
     }
 }
 
@@ -746,7 +794,15 @@ mod tests {
         assert_eq!(row["problem"], "Windows only");
         assert_eq!(row["runnable_here"], false);
         assert_eq!(row["editable_here"], false);
-        let r = v(&run(row["json"].as_str().unwrap(), "hi", "hi", "", 1, ""));
+        let r = v(&run(
+            row["json"].as_str().unwrap(),
+            "hi",
+            "hi",
+            "",
+            1,
+            "",
+            "",
+        ));
         assert_eq!(r["outcome"], "failed", "{r}");
         // Auto doesn't offer it: no engine call.
         let today = LocalDate::from_ymd(2026, 12, 1);
@@ -910,12 +966,12 @@ mod tests {
     fn paste_and_popup_hand_the_text_back() {
         let p = r#"{"id":"va_1","name":"P","enabled":true,"trigger":{"kind":"hold","chord":""},"entry":["s"],"steps":[{"id":"s","kind":"popup","next":[]}]}"#;
         assert_eq!(
-            v(&run(p, "Hi.", "hi", "", 0, "")),
+            v(&run(p, "Hi.", "hi", "", 0, "", "")),
             json!({"outcome":"popup","text":"Hi."})
         );
         let p = p.replace("popup", "paste");
         assert_eq!(
-            v(&run(&p, "Hi.", "hi", "", 0, "")),
+            v(&run(&p, "Hi.", "hi", "", 0, "", "")),
             json!({"outcome":"paste","text":"Hi."})
         );
         // After an AI step a paste takes its first field; null = the text.
@@ -924,24 +980,32 @@ mod tests {
             r#""steps":[{"id":"ai","kind":"interpret","prompt":"Emojis.","fields":[{"name":"out"}],"next":["s"]},{"id":"s","#,
         ).replace(r#""entry":["s"]"#, r#""entry":["ai"]"#);
         assert_eq!(
-            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":"Hi 👋"}"#))["text"],
+            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":"Hi 👋"}"#, ""))["text"],
             "Hi 👋"
         );
         assert_eq!(
-            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":null}"#))["text"],
+            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":null}"#, ""))["text"],
             "Hi."
         );
         let script = items(WINDOWS)
             .into_iter()
             .find(|i| i["name"] == "Start agent")
             .unwrap();
-        let r = v(&run(script["json"].as_str().unwrap(), "x", "x", "", 0, ""));
+        let r = v(&run(
+            script["json"].as_str().unwrap(),
+            "x",
+            "x",
+            "",
+            0,
+            "",
+            "",
+        ));
         assert_eq!(
             r,
             json!({"outcome":"failed","message":"Start agent can't run on this phone: Windows only"})
         );
         assert_eq!(
-            v(&run("{}", "x", "x", "", 0, ""))["message"],
+            v(&run("{}", "x", "x", "", 0, "", ""))["message"],
             "Plugin was removed or changed"
         );
     }
@@ -1094,7 +1158,15 @@ mod tests {
         ));
         assert_eq!(got["ok"], false);
         assert_eq!(
-            v(&run(it[0]["json"].as_str().unwrap(), "x", "x", "", 0, "{}"))["outcome"],
+            v(&run(
+                it[0]["json"].as_str().unwrap(),
+                "x",
+                "x",
+                "",
+                0,
+                "{}",
+                ""
+            ))["outcome"],
             "failed"
         );
     }
@@ -1159,13 +1231,14 @@ mod tests {
                 "buy milk",
                 "",
                 0,
-                r#"{"title":"Buy milk","due":null}"#
+                r#"{"title":"Buy milk","due":null}"#,
+                ""
             )),
             json!({"outcome":"popup","text":"title: Buy milk\ndue: "})
         );
         // No fields for a plugin that needs them: nothing runs.
         assert_eq!(
-            v(&run(&p, "Buy milk.", "buy milk", "", 0, ""))["outcome"],
+            v(&run(&p, "Buy milk.", "buy milk", "", 0, "", ""))["outcome"],
             "failed"
         );
     }
@@ -1192,6 +1265,7 @@ mod tests {
             "notes",
             0,
             r#"{"note":"A calm day."}"#,
+            "",
         ));
         assert_eq!(out["outcome"], "tasker");
         assert_eq!(
@@ -1230,6 +1304,7 @@ mod tests {
             "",
             0,
             r#"{"length":"PT5M","label":"Tea"}"#,
+            "",
         ));
         assert_eq!(
             (out["outcome"].clone(), out["action"].clone()),
@@ -1253,6 +1328,7 @@ mod tests {
             "",
             0,
             r#"{"time":"06:30"}"#,
+            "",
         ));
         assert_eq!(
             (out["action"].clone(), out["skip_ui"].clone()),
@@ -1326,6 +1402,7 @@ mod tests {
             "",
             1_793_096_130_123,
             "",
+            "",
         ));
         assert_eq!(r, json!({"outcome":"sent","message":"Sent to Notes"}));
         let req = h.join().unwrap();
@@ -1339,7 +1416,7 @@ mod tests {
     #[test]
     fn webhook_failures_name_the_status_never_the_url() {
         let (url, h) = listener("500 Internal Server Error");
-        let r = run(&hook(&url), "a", "a", "", 0, "");
+        let r = run(&hook(&url), "a", "a", "", 0, "", "");
         h.join().unwrap();
         assert_eq!(
             v(&r),
@@ -1355,6 +1432,7 @@ mod tests {
             "a",
             "",
             0,
+            "",
             "",
         );
         assert!(!r.contains("s3cret") && !r.contains("127.0.0.1"), "{r}");
@@ -1378,6 +1456,7 @@ mod tests {
             "notepad.exe",
             0,
             r#"{"title":"Buy oat milk","due":null,"list":"errands"}"#,
+            "",
         ));
         assert_eq!(r, json!({"outcome":"sent","message":"Sent to Add a task"}));
         let req = h.join().unwrap();
@@ -1394,12 +1473,110 @@ mod tests {
         let mut a: Value = serde_json::from_str(&hook(&url)).unwrap();
         a["steps"][0]["body"] = r#"{"to":"{{fields.to}}","message":"{{text}}"}"#.into();
         // The template's fields come from an AI step; without one the field is empty.
-        let r = v(&run(&a.to_string(), "Say \"hi\"", "say hi", "", 0, ""));
+        let r = v(&run(&a.to_string(), "Say \"hi\"", "say hi", "", 0, "", ""));
         assert_eq!(r["outcome"], "sent", "{r}");
         let req = h.join().unwrap();
         assert!(
             req.ends_with(r#"{"to":"","message":"Say \"hi\""}"#),
             "{req}"
+        );
+    }
+
+    /// D256: the capture's own values, and the same bytes on Send again.
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn a_template_gets_the_captures_id_time_zone_and_source() {
+        let send =
+            json!({"id": "3f2b8c1e-5d4a-4b6f-9a7e-0c1d2e3f4a5b", "timezone": "Europe/Paris"});
+        let bytes = || {
+            let (url, h) = listener("200 OK");
+            let mut a: Value = serde_json::from_str(&hook(&url)).unwrap();
+            a["steps"][0]["body"] = r#"{"captureId":"{{id}}","text":"{{text}}","capturedAt":"{{time}}","timezone":"{{timezone}}","source":"{{source}}"}"#.into();
+            let text = "שלום \"עולם\"\nline two";
+            let r = v(&run(&a.to_string(), text, "", "", 0, "", &send.to_string()));
+            assert_eq!(r["outcome"], "sent", "{r}");
+            let req = h.join().unwrap();
+            req.split_once("\r\n\r\n").unwrap().1.to_string()
+        };
+        let first = bytes();
+        assert_eq!(
+            first,
+            r#"{"captureId":"3f2b8c1e-5d4a-4b6f-9a7e-0c1d2e3f4a5b","text":"שלום \"עולם\"\nline two","capturedAt":"1970-01-01T00:00:00.000Z","timezone":"Europe/Paris","source":"android"}"#
+        );
+        assert_eq!(bytes(), first);
+    }
+
+    /// D256: no key, another address's key, or http://: nothing is sent.
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn a_key_header_without_its_key_or_over_http_sends_nothing() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let at = l.local_addr().unwrap();
+        let with = |url: &str| {
+            let mut a: Value = serde_json::from_str(&hook(url)).unwrap();
+            a["steps"][0]["key_header"] = "X-Api-Key".into();
+            a.to_string()
+        };
+        let https = format!("https://{at}/hook");
+        let key = |address: &str| json!({"key": "s3cret-k3y", "key_address": address}).to_string();
+        let other = key("https://hooks.example.com/hook");
+        for send in ["", "{}", other.as_str()] {
+            let r = v(&run(&with(&https), "a", "a", "", 0, "", send));
+            assert_eq!(
+                r,
+                json!({"outcome":"failed","message":"Add the key for Notes"})
+            );
+        }
+        let plain = format!("http://{at}/hook");
+        let r = run(&with(&plain), "a", "a", "", 0, "", &key(&plain));
+        assert!(r.contains("https://") && !r.contains("s3cret"), "{r}");
+        assert!(l.accept().is_err(), "nothing connected");
+    }
+
+    #[test]
+    fn a_key_header_saves_lists_and_travels_but_not_over_http() {
+        let put = json!({"op":"put","name":"Capture","sink":"webhook","url":"https://hooks.example.com/in",
+            "body": r#"{"t":"{{text}}"}"#, "key_header": " X-Api-Key "});
+        let r = v(&save("", &put.to_string()));
+        assert_eq!(r["ok"], true, "{r}");
+        let block = r["json"].as_str().unwrap();
+        assert_eq!(items(block)[0]["key_header"], "X-Api-Key");
+        // Out, in on another phone, and edited there.
+        let file = v(&export(block))["file"].as_str().unwrap().to_string();
+        let there = v(&import_apply("", &file, "", false));
+        let there = there["json"].as_str().unwrap();
+        let mut edit = put.clone();
+        edit["id"] = r["id"].clone();
+        edit["name"] = "Renamed".into();
+        let there = v(&save(there, &edit.to_string()));
+        let it = &items(there["json"].as_str().unwrap())[0];
+        assert_eq!(
+            (&it["name"], &it["key_header"], &it["body"]),
+            (&"Renamed".into(), &"X-Api-Key".into(), &put["body"])
+        );
+        for (k, bad) in [
+            ("url", "http://hooks.example.com/in"),
+            ("key_header", "Host"),
+        ] {
+            let mut e = put.clone();
+            e[k] = bad.into();
+            assert_eq!(v(&save("", &e.to_string()))["ok"], false, "{bad}");
+        }
+        assert_eq!(items(WINDOWS)[0]["key_header"], "", "an older file");
+        // A typed key is checked and never saved.
+        let mut e = put.clone();
+        e["key"] = "sk-LEAKCHECK-1".into();
+        let r = save("", &e.to_string());
+        assert!(v(&r)["ok"] == true && !r.contains("LEAKCHECK"), "{r}");
+        e["key"] = "sk-LEAKCHECK\n1".into();
+        let r = save("", &e.to_string());
+        assert!(v(&r)["ok"] == false && !r.contains("LEAKCHECK"), "{r}");
+        // An imported one with http:// says so and never runs.
+        let http = block.replace("https://", "http://");
+        assert_eq!(
+            items(&http)[0]["problem"],
+            "A key needs an https:// address"
         );
     }
 
@@ -1575,6 +1752,7 @@ mod tests {
             "Sample text.",
             "",
             0,
+            "",
             "",
         ));
         assert_eq!(ran, json!({"outcome":"paste","text":"Sample text."}));

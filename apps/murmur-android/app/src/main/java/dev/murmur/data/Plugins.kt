@@ -40,6 +40,8 @@ data class PluginRow(
     val icon: String = "",
     /** D210: a webhook's JSON body template ("" = the usual body). */
     val body: String = "",
+    /** D256: the header a webhook sends its key in ("" = none); the key is in [CloudKeyStore] under [Plugins.keyId]. */
+    val keyHeader: String = "",
     /** D210: ask before sending: a card with Send and Cancel before the output runs. */
     val confirm: Boolean = false,
 ) {
@@ -56,6 +58,9 @@ data class PluginSend(
     val ai: String = "", val fields: String? = null,
     /** D210: ask before the output runs ([PluginRow.confirm]). */
     val confirm: Boolean = false,
+    /** D256: what a body template's `{{id}}` and `{{timezone}}` hold, made once here so Send again repeats them. */
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val timezone: String = java.util.TimeZone.getDefault().id,
 ) {
     /** D21: [json] holds the webhook URL (maybe a token), [text] and [fields] the dictation: never printed. */
     override fun toString() = "PluginSend(name=$name)"
@@ -97,7 +102,7 @@ sealed interface PluginOutcome {
 interface PluginsNative {
     fun summary(actionsJson: String): String
     fun save(actionsJson: String, editJson: String): String
-    fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String): String
+    fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String, send: String): String
     /** The AI step on [core] (its Command Mode engine, D128). Blocking. */
     fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String =
         core().pluginInterpret(aiJson, text, nowMs, offsetMin)
@@ -118,8 +123,8 @@ object Plugins {
     @Volatile var native: PluginsNative = object : PluginsNative {
         override fun summary(actionsJson: String) = NativeMurmurCore.pluginsSummary(actionsJson)
         override fun save(actionsJson: String, editJson: String) = NativeMurmurCore.pluginsSave(actionsJson, editJson)
-        override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String) =
-            NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs, fields)
+        override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String, send: String) =
+            NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs, fields, send)
         override fun export(actionsJson: String) = NativeMurmurCore.pluginsExport(actionsJson)
         override fun importPreview(actionsJson: String, fileText: String, server: Boolean) =
             NativeMurmurCore.pluginsImportPreview(actionsJson, fileText, server)
@@ -129,6 +134,25 @@ object Plugins {
 
     /** D165: hands a Tasker output's envelope on; [dev.murmur.MurmurApp] wires it to [TaskerOutput.send]. */
     @Volatile var tasker: (plugin: String, body: String, action: String) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
+
+    /** D256: plugin `id`'s webhook key with the address it was entered for; [dev.murmur.MurmurApp] wires it to its [CloudKeyStore]. */
+    @Volatile var webhookKey: (id: String) -> CloudKeyStore.Saved? = { null }
+
+    /** The [CloudKeyStore] id of plugin [id]'s webhook key. */
+    fun keyId(id: String) = "plugin_$id"
+
+    /** The plugins of [actionsJson] that send a key; null = it can't be read. */
+    fun keyed(actionsJson: String): List<PluginRow>? = rows(actionsJson).getOrNull()?.filter { it.keyHeader.isNotEmpty() }
+
+    /** After an import or a restore over [old]: a plugin that sends no key any more loses its key. */
+    fun forgetKeys(keys: CloudKeyStore, old: String, now: String) {
+        val kept = keyed(now)?.map { it.id } ?: return
+        keyed(old)?.filter { it.id !in kept }?.forEach { keys.remove(keyId(it.id)) }
+    }
+
+    /** The names of the plugins without a key for their address, off ones too. */
+    fun missingKeys(keys: CloudKeyStore, actionsJson: String): List<String> =
+        keyed(actionsJson).orEmpty().filter { keys.saved(keyId(it.id))?.address != it.url }.map { it.name }
 
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
     @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
@@ -169,7 +193,7 @@ object Plugins {
         r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
         r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
         r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
-        r.optString("icon"), r.optString("body"), r.optBoolean("confirm"),
+        r.optString("icon"), r.optString("body"), r.optString("key_header"), r.optBoolean("confirm"),
     )
 
     /** Plugin [id] if it runs on the phone now (on, runnable), else null. */
@@ -185,15 +209,15 @@ object Plugins {
 
     /**
      * [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182;
-     * [body] = a webhook's body template, [confirm] = ask before sending (D210).
+     * [body] = a webhook's body template, [confirm] = ask before sending (D210); [keyHeader] = the header its key goes in, [key] = the key as typed, which Rust only checks (D256).
      */
     fun put(
         id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "",
-        skipUi: Boolean = false, body: String = "", confirm: Boolean = false,
+        skipUi: Boolean = false, body: String = "", confirm: Boolean = false, keyHeader: String = "", key: String = "",
     ): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
             .put("confirm", confirm)
-            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi); if (sink == "webhook") put("body", body) }
+            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi); if (sink == "webhook") put("body", body).put("key_header", keyHeader).put("key", key) }
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
@@ -315,7 +339,10 @@ object Plugins {
 
     /** Blocking for a webhook: call off the main thread. */
     fun run(s: PluginSend): PluginOutcome {
-        val o = runCatching { JSONObject(native.run(s.json, s.text, s.raw, s.app, s.nowMs, s.fields.orEmpty())) }.getOrElse { return PluginOutcome.Failed("Plugin failed") }
+        val send = JSONObject().put("id", s.id).put("timezone", s.timezone)
+        // Read at each send, so Send again works once the key is entered.
+        if ("\"key_header\"" in s.json) runCatching { webhookKey(JSONObject(s.json).getString("id")) }.getOrNull()?.let { send.put("key", it.key).put("key_address", it.address) }
+        val o = runCatching { JSONObject(native.run(s.json, s.text, s.raw, s.app, s.nowMs, s.fields.orEmpty(), send.toString())) }.getOrElse { return PluginOutcome.Failed("Plugin failed") }
         return when (o.optString("outcome")) {
             "paste" -> PluginOutcome.Paste(o.optString("text"))
             "popup" -> PluginOutcome.Popup(o.optString("text"))

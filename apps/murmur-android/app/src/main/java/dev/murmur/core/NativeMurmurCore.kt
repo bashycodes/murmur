@@ -517,9 +517,9 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             plugins(NO_PLUGINS) { nativePluginsImportApply(actionsJson, fileText, choicesJson, server) }
 
         /** Blocking (a webhook POST, ≤ 10 s): call off the main thread. */
-        fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String =
+        fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String, sendJson: String): String =
             plugins("""{"outcome":"failed","message":"Plugins are not in this build's native library"}""") {
-                nativePluginRun(pluginJson, text, raw, app, nowMs, fieldsJson)
+                nativePluginRun(pluginJson, text, raw, app, nowMs, fieldsJson, sendJson)
             }
 
         /** A library without D52 (rebuild the native libs). */
@@ -611,7 +611,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativePluginsExport(actionsJson: String): String
         @JvmStatic external fun nativePluginsImportPreview(actionsJson: String, fileText: String, server: Boolean): String
         @JvmStatic external fun nativePluginsImportApply(actionsJson: String, fileText: String, choicesJson: String, server: Boolean): String
-        @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String
+        @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String, sendJson: String): String
         @JvmStatic external fun nativePluginInterpret(handle: Long, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String
         @JvmStatic external fun nativePluginRoute(handle: Long, actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String

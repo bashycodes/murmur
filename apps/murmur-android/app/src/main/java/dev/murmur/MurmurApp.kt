@@ -249,6 +249,7 @@ class MurmurApp : Application() {
         history = HistoryStore(this)
         dev = DevStore(this)
         cloudKeys = CloudKeyStore(this)
+        Plugins.webhookKey = { id -> cloudKeys.saved(Plugins.keyId(id)) }
         debugFile = DebugLogFile.inFilesDir(filesDir)
         debugLog = DebugLogger(
             enabled = { dev.debugLog },
@@ -453,12 +454,13 @@ class MurmurApp : Application() {
         ownAiKey = cloudKeys.has(LiteLLM.ID),
     )
 
-    /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */
+    /** Server token + the stored OpenRouter, custom-server and plugin webhook keys (runs on the debug-log thread, never throws). */
     private fun debugSecrets(): List<String> {
         val out = ArrayList<String>()
         runCatching { dev.load() }.getOrNull()?.token?.takeIf { it.isNotEmpty() }?.let(out::add)
         runCatching { cloudKeys.get(OpenRouter.ID) }.getOrNull()?.let(out::add)
         runCatching { cloudKeys.get(LiteLLM.ID) }.getOrNull()?.let(out::add)
+        runCatching { for (r in Plugins.rows(settings.voiceActions).getOrThrow()) if (r.keyHeader.isNotEmpty()) cloudKeys.get(Plugins.keyId(r.id))?.let(out::add) }
         return out
     }
 

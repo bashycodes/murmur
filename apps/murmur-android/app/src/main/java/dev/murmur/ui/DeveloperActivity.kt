@@ -466,10 +466,11 @@ class DeveloperActivity : Activity() {
             .show()
     }
 
-    /** Also forgets the OpenRouter and custom server keys (sealed copies and their Keystore keys). */
+    /** Also forgets the OpenRouter, custom server and plugins' webhook keys (sealed copies and their Keystore keys). */
     private fun onResetDefaults() {
         app.cloudKeys.remove(OpenRouter.ID); app.engine.keyChanged(OpenRouter.ID)
         app.cloudKeys.remove(LiteLLM.ID); app.engine.keyChanged(LiteLLM.ID)
+        dev.murmur.data.Plugins.keyed(app.settings.voiceActions)?.forEach { app.cloudKeys.remove(dev.murmur.data.Plugins.keyId(it.id)) }
         app.dev.reset()
         app.org.forget()
         app.migrateFunctions() // D178: the defaults' engines become the explicit choices again

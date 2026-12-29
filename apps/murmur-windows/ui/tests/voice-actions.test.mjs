@@ -17,6 +17,7 @@ import {
   looksLikeUrl,
   MEETING_END,
   newActionId,
+  newerStep,
   parseFields,
   redactUrl,
   pluginAccent,
@@ -232,6 +233,15 @@ test("the import preview says what a plugin for after meetings sends, also when 
   const bare = (primary) => meetingDoes({ ...fromLinear(linear({ primary }), { id: "va_1" }), trigger: { kind: MEETING_END } });
   assert.match(bare(hook("")), / to a webhook$/);
   assert.equal(bare(PASTE), "", "it can't run after a meeting");
+});
+
+test("an imported webhook keeps its body and key header through an edit and a save (D256)", () => {
+  const a = fromLinear({ name: "Capture", enabled: true, chord: "", ai: null, primary: { kind: "webhook", url: "https://hooks.example.com/in" } }, { id: "va_1" });
+  a.steps[0] = { ...a.steps[0], body: '{"i": "{{id}}"}', key_header: "X-Api-Key" };
+  const b = forSave(tidyAction({ ...editStep(a, a.steps[0].id, { url: "https://hooks.example.com/new" }), name: "Renamed" })).action;
+  assert.deepEqual([b.steps[0].body, b.steps[0].key_header, b.steps[0].url], ['{"i": "{{id}}"}', "X-Api-Key", "https://hooks.example.com/new"]);
+  assert.equal(editStep(b, b.steps[0].id, { kind: "paste" }).steps[0].key_header, undefined);
+  assert.ok(newerStep({ id: "s", kind: "webhook", key_header: 5 }));
 });
 
 test("a webhook's body goes with its URL when the output changes kind (D217)", () => {

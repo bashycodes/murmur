@@ -7,9 +7,10 @@
 
 pub use murmur_router::webhook::*;
 
-/// POST `body` (JSON) to `url`: `Ok(status)` on a 2xx answer.
-pub fn post(url: &str, body: &str) -> Result<u16, Failure> {
-    post_with(url, body, &|b| b)
+/// POST `body` (JSON) to `url`, with `key` (a header's name and value,
+/// [`key_to_send`]): `Ok(status)` on a 2xx answer.
+pub fn post(url: &str, body: &str, key: Option<(&str, &str)>) -> Result<u16, Failure> {
+    post_with(url, body, key, &|b| b)
 }
 
 /// [`post`] with a last say over the client (tests: point a public name
@@ -17,6 +18,7 @@ pub fn post(url: &str, body: &str) -> Result<u16, Failure> {
 fn post_with(
     url: &str,
     body: &str,
+    key: Option<(&str, &str)>,
     configure: &dyn Fn(reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder,
 ) -> Result<u16, Failure> {
     check_url(url).map_err(Failure::Other)?;
@@ -29,8 +31,14 @@ fn post_with(
     let client = configure(builder)
         .build()
         .map_err(|e| Failure::Other(e.without_url().to_string()))?;
-    let r = client
-        .post(url.trim())
+    let mut request = client.post(url.trim());
+    if let Some((name, value)) = key {
+        let mut value = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| Failure::Other("the key can't be sent".into()))?;
+        value.set_sensitive(true);
+        request = request.header(name, value);
+    }
+    let r = request
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(body.to_string())
         .send()
@@ -57,8 +65,9 @@ fn post_with(
         .map(str::to_owned);
     Err(
         match read_capped(r, deadline).and_then(|b| server_message(ct.as_deref(), &b)) {
-            Some(text) => Failure::Said(code, text),
-            None => Failure::Status(code),
+            // With a key only the status: the server's text may repeat it, or a part of it.
+            Some(text) if key.is_none() => Failure::Said(code, text),
+            _ => Failure::Status(code),
         },
     )
 }
@@ -155,7 +164,7 @@ mod tests {
     fn posts_the_json_body_to_a_local_server() {
         let (url, h) = mock("200 OK", Duration::ZERO);
         let b = body("Hi.", "hi", "notepad.exe", 0, None);
-        assert_eq!(post(&url, &b), Ok(200));
+        assert_eq!(post(&url, &b, None), Ok(200));
         let req = h.join().unwrap();
         assert!(
             req.starts_with("POST /hook?token=abc HTTP/1.1\r\n"),
@@ -173,7 +182,7 @@ mod tests {
         let (url, h) = mock("200 OK", Duration::ZERO);
         let port = url.split(':').nth(2).unwrap().split('/').next().unwrap();
         let b = body("Hi.", "hi", "notepad.exe", 0, None);
-        assert_eq!(post(&url, &b), Ok(200));
+        assert_eq!(post(&url, &b, None), Ok(200));
         assert_eq!(
             h.join().unwrap(),
             format!(
@@ -184,14 +193,51 @@ mod tests {
         );
     }
 
+    /// D256: a service's own five fields and its key header, and the key
+    /// nowhere else in the request.
+    #[test]
+    fn a_template_and_a_key_header_send_exactly_that() {
+        use murmur_core::actions::{render_body, with_capture};
+        let template = r#"{"captureId":"{{id}}","text":"{{text}}","capturedAt":"{{time}}","timezone":"{{timezone}}","source":"{{source}}"}"#;
+        let text = "לקנות \"חלב\"\nand a back\\slash";
+        let env = body(text, "raw words", "app", 1_793_096_130_123, None);
+        let id = "3f2b8c1e-5d4a-4b6f-9a7e-0c1d2e3f4a5b";
+        let env = with_capture(template, env, id, "Europe/Paris", "android");
+        let b = render_body(template, &env);
+        let (url, h) = mock("200 OK", Duration::ZERO);
+        assert_eq!(post(&url, &b, Some(("X-Api-Key", "s3cret-k3y"))), Ok(200));
+        let req = h.join().unwrap();
+        let (head, sent) = req.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(sent).unwrap(),
+            serde_json::json!({"captureId": id, "text": text,
+                "capturedAt": "2026-10-27T10:15:30.123Z", "timezone": "Europe/Paris",
+                "source": "android"})
+        );
+        assert!(head.contains("\r\nx-api-key: s3cret-k3y\r\n"), "{head}");
+        assert_eq!(req.matches("s3cret-k3y").count(), 1, "{req}");
+    }
+
+    #[test]
+    fn with_a_key_the_servers_text_is_not_shown() {
+        let (url, h) = mock_body("401 Unauthorized", Duration::ZERO, "Unknown caller k3y9");
+        assert_eq!(
+            post(&url, "{}", Some(("Authorization", "Bearer k3y9"))),
+            Err(Failure::Status(401))
+        );
+        h.join().unwrap();
+        let bad = post(&url, "{}", Some(("X-Api-Key", "k3y\n9")));
+        assert_eq!(bad, Err(Failure::Other("the key can't be sent".into())));
+    }
+
     #[test]
     fn a_non_2xx_answer_is_a_failure_with_its_status() {
         let (url, h) = mock("500 Internal Server Error", Duration::ZERO);
-        assert_eq!(post(&url, "{}"), Err(Failure::Status(500)));
+        assert_eq!(post(&url, "{}", None), Err(Failure::Status(500)));
         h.join().unwrap();
         let (url, h) = mock("302 Found", Duration::ZERO);
         assert_eq!(
-            post(&url, "{}"),
+            post(&url, "{}", None),
             Err(Failure::Status(302)),
             "no redirect follow"
         );
@@ -206,13 +252,13 @@ mod tests {
             "No matching device",
         );
         assert_eq!(
-            post(&url, "{}"),
+            post(&url, "{}", None),
             Err(Failure::Said(422, "No matching device".into()))
         );
         h.join().unwrap();
         let huge: &'static str = "y".repeat(64 * 1024).leak();
         let (url, h) = mock_body("500 Internal Server Error", Duration::ZERO, huge);
-        assert_eq!(post(&url, "{}"), Err(Failure::Status(500)));
+        assert_eq!(post(&url, "{}", None), Err(Failure::Status(500)));
         h.join().unwrap();
     }
 
@@ -292,7 +338,7 @@ mod tests {
     fn a_silent_server_times_out_after_ten_seconds_without_retrying() {
         let (url, h) = mock("200 OK", TIMEOUT + Duration::from_secs(2));
         let t = std::time::Instant::now();
-        let r = post(&url, "{}");
+        let r = post(&url, "{}", None);
         let took = t.elapsed();
         assert_eq!(r, Err(Failure::Other(timeout_message())));
         assert_eq!(timeout_message(), "no answer within 10 s");
@@ -310,7 +356,11 @@ mod tests {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        let r = post(&format!("http://127.0.0.1:{port}/h?token=s3cret"), "{}");
+        let r = post(
+            &format!("http://127.0.0.1:{port}/h?token=s3cret"),
+            "{}",
+            None,
+        );
         let Err(Failure::Other(why)) = r else {
             panic!("{r:?}")
         };
@@ -331,7 +381,7 @@ mod tests {
             .unwrap();
         let url = format!("http://hooks.example.com:{}/in?token=abc", addr.port());
         let b = body("Hi.", "hi", "notepad.exe", 0, None);
-        let r = post_with(&url, &b, &|c| c.resolve("hooks.example.com", addr));
+        let r = post_with(&url, &b, None, &|c| c.resolve("hooks.example.com", addr));
         assert_eq!(r, Ok(204));
         let req = h.join().unwrap();
         assert!(req.starts_with("POST /in?token=abc HTTP/1.1\r\n"), "{req}");

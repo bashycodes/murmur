@@ -2720,7 +2720,8 @@ mod tests {
             a.sink().map(|s| &s.kind),
             Some(&murmur_core::actions::StepKind::Webhook {
                 url: url.into(),
-                body: String::new()
+                body: String::new(),
+                key_header: String::new(),
             })
         );
         assert_eq!(p.validate().is_ok(), crate::webhook::CAN_WEBHOOK);

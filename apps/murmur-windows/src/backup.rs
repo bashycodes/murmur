@@ -604,6 +604,8 @@ fn settings_here(
             }
         }
     }
+    let hooks = credentials::missing_webhook_keys(creds, &file.voice_actions);
+    keys.extend(hooks.iter().map(|name| format!("{name} key")));
 
     // The AI server's address is the yes to it (D121), except for a saved key
     // of another one.

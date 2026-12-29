@@ -26,7 +26,7 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
         JSONObject().put("id", it.id).put("name", it.name).put("enabled", it.enabled).put("sink_kind", it.sink).put("url", it.url)
             .put("host", it.host).put("has_ai", it.hasAi).put("ai", it.ai).put("runnable_here", it.runnable).put("editable_here", it.editable)
             .put("problem", it.problem).put("json", it.json).put("template", it.template).put("system", it.system).put("use_when", it.useWhen).put("skip_ui", it.skipUi).put("icon", it.icon)
-            .put("body", it.body).put("confirm", it.confirm)
+            .put("body", it.body).put("key_header", it.keyHeader).put("confirm", it.confirm)
     }
 
     override fun save(actionsJson: String, editJson: String): String {
@@ -35,8 +35,8 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
         return JSONObject().put("ok", true).put("json", "saved").put("id", e.optString("id").ifEmpty { rows.firstOrNull { it.url == e.optString("url") }?.id ?: rows.firstOrNull()?.id ?: "va_new" }).toString()
     }
 
-    override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String): String {
-        runs += listOf(pluginJson, text, raw, app, nowMs, fields)
+    override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String, send: String): String {
+        runs += listOf(pluginJson, text, raw, app, nowMs, fields, send)
         return reply
     }
 

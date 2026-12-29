@@ -347,6 +347,7 @@ class CallsUiTest {
     }
 
     @Test fun mediaIsMutedForTheCallAndNotWhileItPlays() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() undoes a mute it finds
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         val music = android.media.AudioManager.STREAM_MUSIC
         audio.setStreamVolume(music, 5, 0)
