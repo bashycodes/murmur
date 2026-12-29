@@ -674,6 +674,8 @@ mod tests {
         let (_, steps) = r.run(&a, &said(), None, false, None);
         // "Retry this step" replays the step's input: the same capture.
         r.retry(&a, "s", &steps[0].input, false);
+        // Another run is another capture.
+        r.run(&a, &said(), None, false, None);
 
         let sent = sent.lock().unwrap();
         let v: Value = serde_json::from_str(&sent[0].0).unwrap();
@@ -689,10 +691,11 @@ mod tests {
             })
         );
         assert_eq!(sent[0].1, Some(("X-Api-Key".into(), KEY.into())));
-        assert_eq!(sent.len(), 2);
+        assert_eq!(sent.len(), 3);
         assert_eq!(sent[1], sent[0]);
-        // Another run is another capture.
-        assert_ne!(uuid_v4(), id);
+        let again: Value = serde_json::from_str(&sent[2].0).unwrap();
+        assert_ne!(again["captureId"], v["captureId"]);
+        assert_eq!(again["text"], v["text"]);
 
         assert!(log.flush(Duration::from_secs(2)));
         let lines = lines.0.lock().unwrap();

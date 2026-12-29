@@ -331,6 +331,10 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 s("system"),
                 skip_ui,
             )?;
+            // D256: only checked here; the app stores it apart from the plugin.
+            if !s("key").is_empty() {
+                webhook::clean_key(s("key"))?;
+            }
             // D210: left out = unchanged on an edit, off on a new plugin.
             let confirm = edit.get("confirm").and_then(Value::as_bool);
             let ai = ai_step(edit.get("ai"))?;
@@ -414,9 +418,9 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"body"?,"key_header"?,"confirm"?,"template"?,"use_when"?,"icon"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"body"?,"key_header"?,"key"?,"confirm"?,"template"?,"use_when"?,"icon"?,"ai"?}`
 /// (`body` = a webhook's JSON body template, `""` the envelope; `confirm` = ask before sending, left out = unchanged; D210)
-/// (`key_header` = the header a webhook sends its key in, `""` none; the key is never in the block, D256)
+/// (`key_header` = the header a webhook sends its key in, `""` none; `key` = the key as typed, only checked, never in the block; D256)
 /// (`icon` = a plugin icon id, `""` none, D191; left out = unchanged)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
@@ -1560,6 +1564,14 @@ mod tests {
             assert_eq!(v(&save("", &e.to_string()))["ok"], false, "{bad}");
         }
         assert_eq!(items(WINDOWS)[0]["key_header"], "", "an older file");
+        // A typed key is checked and never saved.
+        let mut e = put.clone();
+        e["key"] = "sk-LEAKCHECK-1".into();
+        let r = save("", &e.to_string());
+        assert!(v(&r)["ok"] == true && !r.contains("LEAKCHECK"), "{r}");
+        e["key"] = "sk-LEAKCHECK\n1".into();
+        let r = save("", &e.to_string());
+        assert!(v(&r)["ok"] == false && !r.contains("LEAKCHECK"), "{r}");
         // An imported one with http:// says so and never runs.
         let http = block.replace("https://", "http://");
         assert_eq!(

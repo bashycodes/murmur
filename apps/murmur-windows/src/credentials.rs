@@ -128,6 +128,28 @@ pub fn set_webhook_key(
     Ok(webhook_key_state(store, id, url))
 }
 
+/// The names of the plugins whose webhook has no key for its address, off
+/// ones too.
+pub fn missing_webhook_keys(store: &dyn CredentialStore, va: &VoiceActions) -> Vec<String> {
+    let needs = |a: &&murmur_core::actions::Action| {
+        a.webhook_key()
+            .is_some_and(|(url, _)| !webhook_key_state(store, &a.id, url).set)
+    };
+    let missing = va.items.iter().filter(needs);
+    missing.map(|a| a.name.trim().to_string()).collect()
+}
+
+/// A key typed in the plugin editor and not saved, for its Test run; `Debug`
+/// doesn't show it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedKey(pub String);
+
+impl std::fmt::Debug for TypedKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TypedKey")
+    }
+}
+
 /// After a save: a plugin that is gone or sends no key any more loses its key.
 pub fn forget_webhook_keys(store: &dyn CredentialStore, old: &VoiceActions, new: &VoiceActions) {
     let keeps = |id: &str| {

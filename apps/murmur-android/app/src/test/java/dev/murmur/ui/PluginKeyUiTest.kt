@@ -69,7 +69,8 @@ class PluginKeyUiTest {
         save(a)
         assertEquals("X-Api-Key", fake.edits.last().getString("key_header"))
         assertEquals(five, fake.edits.last().getString("body"))
-        assertFalse("never in the plugin", key in fake.edits.toString())
+        assertEquals("checked by Rust, which doesn't save it", key, fake.edits.last().getString("key"))
+        assertEquals("saved", app.settings.voiceActions)
         assertEquals(key to hook.url, app.cloudKeys.saved(id)!!.let { it.key to it.address })
         assertEquals("", a.key!!.text)
         assertTrue(a.key!!.edit.hint.toString(), a.key!!.edit.hint.endsWith("9876 saved"))
@@ -102,6 +103,63 @@ class PluginKeyUiTest {
         assertFalse("the key goes with its header", app.cloudKeys.has(id))
     }
 
+    @Test fun whatIsSentFollowsTheBody() {
+        fake.rows = listOf(hook.copy(body = ""))
+        val a = editor()
+        assertTrue("What is sent: the cleaned text, the raw transcript, the app's name and the time." in texts(a))
+        a.body!!.text = five
+        assertTrue("What is sent: the Body, filled in." in texts(a))
+    }
+
+    @Test fun aBadKeyIsSaidAtTheKey() {
+        fake.saveError = "the key must be one line of plain letters, digits and signs"
+        val a = editor()
+        a.key!!.text = key
+        save(a)
+        assertTrue(a.key!!.error.text.toString(), a.key!!.error.text.startsWith("The key must be"))
+        assertFalse(app.cloudKeys.has(id))
+    }
+
+    /** The plugins as [json] says: "imported" has [now], anything else [hook]. */
+    private fun importing(vararg now: dev.murmur.data.PluginRow) {
+        val after = FakePluginsNative(now.toList())
+        Plugins.native = object : dev.murmur.data.PluginsNative by fake {
+            override fun summary(actionsJson: String) = (if (actionsJson == "imported") after else fake).summary(actionsJson)
+        }
+        app.settings.voiceActions = "before"
+        app.cloudKeys.set(id, key, hook.url)
+        fake.preview = JSONObject().put("ok", true).put("rows", JSONArray().put(
+            fake.item(hook).put("match", "new").put("existing_id", "").put("existing_name", "").put("choice", "add").put("choices", JSONArray().put("add").put("skip")),
+        )).toString()
+        val uri = android.net.Uri.parse("content://files.example/murmur-plugins.json")
+        org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStream(uri, "{}".byteInputStream())
+        val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(ctx, uri)).setup().get()
+        repeat(300) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
+        walk(a.window.decorView).first { it is Button && it.text == "Import" }.performClick(); idle()
+    }
+
+    @Test fun anImportNamesThePluginsThatNeedAKey() {
+        importing(hook.copy(url = "https://hooks.example.com/moved", enabled = false))
+        assertEquals("Imported 2 plugins. Add the key for Add a task.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertTrue("its plugin still sends one", app.cloudKeys.has(id))
+    }
+
+    @Test fun anImportThatDropsAPluginOrItsHeaderDeletesItsKey() {
+        importing(hook.copy(keyHeader = ""))
+        assertFalse(app.cloudKeys.has(id))
+        importing()
+        assertFalse(app.cloudKeys.has(id))
+        assertEquals("Imported 2 plugins", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun theResetDeletesPluginKeysToo() {
+        app.cloudKeys.set(id, key, hook.url)
+        app.settings.voiceActions = hook.json
+        val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().get()
+        DeveloperActivity::class.java.getDeclaredMethod("onResetDefaults").apply { isAccessible = true }.invoke(a)
+        assertFalse(app.cloudKeys.has(id))
+    }
+
     @Test fun anHttpAddressIsRefusedAtTheUrl() {
         fake.saveError = "a key needs an https:// address"
         val a = editor()
@@ -113,9 +171,10 @@ class PluginKeyUiTest {
 
     @Test fun theKeyIsAskedForAfterARestoreAndIsInNoFileOrLog() {
         app.settings.voiceActions = hook.json
-        assertTrue("Add a task key" in BackupIo(app).missingKeys())
+        fake.rows = listOf(hook.copy(enabled = false))
+        assertTrue("an off one too", "Add a task key" in BackupIo(app).allMissingKeys())
         app.cloudKeys.set(id, key, hook.url)
-        assertFalse("Add a task key" in BackupIo(app).missingKeys())
+        assertFalse("Add a task key" in BackupIo(app).allMissingKeys())
         assertFalse(key in BackupIo(app).export())
         app.dev.debugLog = true
         app.debugLog.event("webhook", "said $key back")

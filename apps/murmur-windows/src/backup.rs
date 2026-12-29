@@ -603,12 +603,9 @@ fn settings_here(
                 keys.push(format!("{} token", a.name.trim()));
             }
         }
-        if let Some((url, _)) = a.webhook_key() {
-            if !credentials::webhook_key_state(creds, &a.id, url).set {
-                keys.push(format!("{} key", a.name.trim()));
-            }
-        }
     }
+    let hooks = credentials::missing_webhook_keys(creds, &file.voice_actions);
+    keys.extend(hooks.iter().map(|name| format!("{name} key")));
 
     // The AI server's address is the yes to it (D121), except for a saved key
     // of another one.

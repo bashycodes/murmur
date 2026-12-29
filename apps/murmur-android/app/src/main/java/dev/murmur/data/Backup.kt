@@ -31,7 +31,7 @@ object Backup {
     const val SECRETS_NOTE =
         "Keys and models aren't included."
 
-    /** Said after a restore; [missing] = [BackupIo.missingKeys]. */
+    /** Said after a restore; [missing] = [BackupIo.allMissingKeys]. */
     fun restored(missing: List<String>) = if (missing.isEmpty()) "Restored." else "Restored. Enter again: ${Prose.list(missing)}."
 
     /** SharedPreferences file names, as the stores open them. */

@@ -65,8 +65,8 @@ fn post_with(
         .map(str::to_owned);
     Err(
         match read_capped(r, deadline).and_then(|b| server_message(ct.as_deref(), &b)) {
-            // A server that repeats the key back must not get it on screen.
-            Some(text) if !key.is_some_and(|(_, k)| text.contains(k)) => Failure::Said(code, text),
+            // With a key only the status: the server's text may repeat it, or a part of it.
+            Some(text) if key.is_none() => Failure::Said(code, text),
             _ => Failure::Status(code),
         },
     )
@@ -219,10 +219,10 @@ mod tests {
     }
 
     #[test]
-    fn a_key_the_server_repeats_is_not_shown() {
+    fn with_a_key_the_servers_text_is_not_shown() {
         let (url, h) = mock_body("401 Unauthorized", Duration::ZERO, "Unknown caller k3y9");
         assert_eq!(
-            post(&url, "{}", Some(("X-Api-Key", "k3y9"))),
+            post(&url, "{}", Some(("Authorization", "Bearer k3y9"))),
             Err(Failure::Status(401))
         );
         h.join().unwrap();

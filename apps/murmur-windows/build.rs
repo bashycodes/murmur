@@ -130,6 +130,7 @@ fn main() {
             "plugin_secret_set",
             "webhook_key_state",
             "webhook_key_set",
+            "webhook_keys_missing",
             "plugins_import_preview",
             "plugins_import",
             "server_plugins",

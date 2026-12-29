@@ -841,6 +841,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       webhookKeys[id] = { url, key: value.trim() };
       return maskState(webhookKeys[id].key);
     },
+    webhook_keys_missing: () => prefs.voice_actions.items.filter((a) => a.steps.some((s) => s.key_header && webhookKeys[a.id]?.url !== s.url)).map((a) => a.name),
     voice_action_test: ({ action, text, step }) => {
       const ai = action.steps.find((s) => s.kind === "interpret");
       // D217: the backend's made-up meeting (meetings::plugins::sample).
@@ -872,7 +873,7 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     },
     plugins_import: ({ choices }) => {
       if ((choices.va_ph01 ?? "add") !== "skip") {
-        prefs.voice_actions.items.push({ id: "va_ph01", name: "Morning notes", enabled: false, trigger: { kind: "hold", chord: "" }, entry: ["send"], steps: [{ id: "send", kind: "webhook", url: "https://hooks.example.com/notes", next: [] }] });
+        prefs.voice_actions.items.push({ id: "va_ph01", name: "Morning notes", enabled: false, trigger: { kind: "hold", chord: "" }, entry: ["send"], steps: [{ id: "send", kind: "webhook", url: "https://hooks.example.com/notes", key_header: "X-Api-Key", next: [] }] });
       }
       return structuredClone(prefs);
     },

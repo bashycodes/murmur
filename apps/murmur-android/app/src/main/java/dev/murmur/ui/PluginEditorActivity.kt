@@ -162,7 +162,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 loadKey(r)
                 body = fieldRow("Body (optional)", r?.body.orEmpty(),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null) }
+                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null); showSent() }
                 body!!.edit.typeface = android.graphics.Typeface.MONOSPACE
             }
             // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
@@ -238,7 +238,15 @@ class PluginEditorActivity : Activity(), DictationScreen {
         aiTry.visibility = aiBox.visibility
         if (!aiOn.isChecked) aiOut.show("")
         aiFields.help.text = if (sink != "paste") AI_HINT else AI_PASTE_NOTE
-        (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
+        showSent()
+    }
+
+    private fun showSent() {
+        (whatIsSent as? android.widget.TextView)?.text = when {
+            !body?.text.isNullOrBlank() -> "What is sent: the Body, filled in."
+            aiOn.isChecked -> "$WHAT_IS_SENT_START, the time and the AI's fields."
+            else -> "$WHAT_IS_SENT_START and the time."
+        }
     }
 
     /** D211: the names typed in the Contact field box. */
@@ -337,13 +345,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val s = app.settings
         val typed = key?.text?.trim().orEmpty().takeIf { sink == "webhook" }.orEmpty()
         if (typed.isNotEmpty() && keyHeader?.text.isNullOrBlank()) { keyHeader?.setError("Name the header the key goes in"); return }
-        if (typed.any { it !in ' '..'~' }) { key?.setError("Use one line of plain letters, digits and signs"); return }
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(),
-            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true, keyHeader = keyHeader?.text?.trim().orEmpty())
+            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true, keyHeader = keyHeader?.text?.trim().orEmpty(), key = typed)
         if (icon != openedIcon || PluginIconPicker.valid(icon)) edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
+                typed.isNotEmpty() && m.startsWith("The key must") -> key?.setError(m)
                 sink == "webhook" && (hostOf(url?.text?.trim().orEmpty()) == null || "https://" in m) -> url?.setError(m)
                 sink == "webhook" && "header" in m -> keyHeader?.setError(m)
                 sink == "webhook" && m.contains("body template", ignoreCase = true) -> body?.setError(m)
@@ -429,10 +437,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val MORE = "More options"
         const val QUIET = "Set without opening Clock"
         const val HINT = "From n8n, Make, Zapier or Home Assistant"
-        const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
+        const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name"
         const val ASK = "Ask before sending"
         const val BODY_HINT = "{\"text\":\"{{text}}\"}"
-        const val BODY_HELP = "JSON. Use {{text}}, {{raw}}, {{app}}, {{time}}, {{timezone}}, {{id}}, {{source}} or {{fields.name}} inside quotes."
+        const val BODY_HELP = "Values: text, raw, app, time, timezone, id, source, fields.name"
         const val KEY_HELP = "Kept on this phone, for this address only"
         const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
         const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."

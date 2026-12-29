@@ -71,7 +71,7 @@ with sync_playwright() as p:
         sent = calls(pg, "plugins_import")
         check(f"{scheme}: import sends the choices", len(sent) == 1 and sent[0]["choices"] == {"va_c1": "skip"})
         check(f"{scheme}: the new plugin shows", pg.locator(".lw-plugin-chip", has_text="Morning notes").count() == 1)
-        check(f"{scheme}: says what it did", pg.inner_text("#va_status") == "Imported: 2 new, 1 skipped")
+        check(f"{scheme}: says what it did", pg.inner_text("#va_status") == "Imported: 2 new, 1 skipped. Add the key for Morning notes")
         pg.screenshot(path=str(out / f"plugins-file-imported-{scheme}.png"))
         pg.close()
     b.close()

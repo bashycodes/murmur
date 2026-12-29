@@ -62,6 +62,13 @@ pub(super) fn webhook_key_set(
     Ok(k)
 }
 
+/// D256: the plugins whose webhook has no key for its address (their names).
+#[tauri::command]
+pub(super) fn webhook_keys_missing(state: tauri::State<'_, AppState>) -> Vec<String> {
+    let plugins = state.prefs.read().unwrap().voice_actions.clone();
+    credentials::missing_webhook_keys(&*state.creds, &plugins)
+}
+
 /// The voice action editor's AI step "Preview": the fields `prompt` reads
 /// out of `text` typed in the page, on the route a dictation would use.
 /// Nothing is sent or recorded. A non-JSON answer is shown as it came.
@@ -111,6 +118,7 @@ pub(super) fn voice_action_test(
     text: String,
     dry_run: bool,
     step: Option<String>,
+    key: Option<String>,
 ) -> Result<(), String> {
     // D217: a meeting plugin runs on a made-up meeting, not typed text.
     let typed = action.trigger != murmur_core::actions::Trigger::MeetingEnd;
@@ -123,6 +131,7 @@ pub(super) fn voice_action_test(
         text,
         dry_run,
         step,
+        key: key.map(credentials::TypedKey),
     })
     .map_err(|_| "dictation is not running".to_string())
 }

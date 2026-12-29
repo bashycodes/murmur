@@ -665,8 +665,9 @@ impl Controller {
                 text,
                 dry_run,
                 step,
+                key,
             } => {
-                self.test_action(action, text, *dry_run, step.as_deref());
+                self.test_action(action, text, *dry_run, step.as_deref(), key.as_ref());
                 return;
             }
             Input::PasteFinished { session, result } => {

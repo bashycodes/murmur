@@ -9,7 +9,7 @@ trigger's select turns a plugin into one and back, keeping its shortcut;
 paste and card are not offered then; the test needs no sample; what is
 saved has no key beside `kind`; the line and the webhook's hint name what is
 sent, the transcript only when the Body does; clearing a Body keeps its box;
-a key header's key is saved apart from the plugin, for its address (D256).
+a key header's key is stored by Save only, apart from the plugin (D256).
 Writes shots/plugin-meeting-*.png
 (gitignored). Exits non-zero on a failed check.
 """
@@ -131,28 +131,62 @@ with sync_playwright() as p:
         node.click()
         check(f"{scheme}: a cleared Body can be filled again", pg.locator("#va_body").is_visible() and pg.input_value("#va_body") == "")
         check(f"{scheme}: held, its hint is as before", hint() == "Gets the text, transcript, app and time as JSON. http:// isn't encrypted.")
-        # D256: a key header. The key goes to the credential store, never into the plugin.
-        pg.fill("#va_body", '{"captureId": "{{id}}", "text": "{{text}}"}')
-        said = lambda: pg.inner_text("#va_saved")
-        pg.fill("#va_key", "sk-made-up-9876")
-        pg.locator("#va_key").blur()
-        pg.wait_for_timeout(50)
-        check(f"{scheme}: a key needs its header's name", said() == "Enter the header name first" and pg.input_value("#va_key") != "")
-        pg.fill("#va_key_header", "X-Api-Key")
-        pg.locator("#va_key_header").blur()
-        pg.wait_for_timeout(50)
+        # D256: a key header. The key is stored by Save, never in the plugin.
+        body = '{"captureId": "{{id}}", "text": "{{text}}"}'
+        pg.fill("#va_body", body)
+        check(f"{scheme}: the hint lists the Body's values", all(v in pg.inner_text("#va_body_hint") for v in ("{{id}}", "{{timezone}}", "{{source}}")))
+        keyed = lambda: [c["value"] for c in calls(pg, "webhook_key_set")]
         placeholder = lambda: pg.get_attribute("#va_key", "placeholder")
-        check(f"{scheme}: then it is saved and shown masked", pg.input_value("#va_key") == "" and placeholder().endswith("9876 saved") and "sk-made" not in placeholder())
-        pg.locator("#va_key").scroll_into_view_if_needed()
-        shot("webhook-key")
+        pg.fill("#va_key", "sk-made-up-9876")
+        saves = len(calls(pg, "set_prefs"))
+        pg.click("#va_save")
+        pg.wait_for_timeout(100)
+        check(f"{scheme}: a key without its header's name isn't saved", "header name" in pg.inner_text("#va_err") and pg.inner_text("#va_saved") == "" and len(calls(pg, "set_prefs")) == saves)
+        pg.fill("#va_key_header", "X-Api-Key")
+        pg.click("#va_test")
+        pg.wait_for_timeout(150)
+        check(f"{scheme}: Test run uses the typed key and stores nothing", calls(pg, "voice_action_test")[-1]["key"] == "sk-made-up-9876" and keyed() == [])
+        node.click()
+        check(f"{scheme}: it is still in its field", pg.input_value("#va_key") == "sk-made-up-9876")
         pg.click("#va_save")
         pg.wait_for_timeout(150)
         saved = calls(pg, "set_prefs")[-1]["prefs"]["voice_actions"]["items"][3]
-        check(f"{scheme}: the plugin has the header and no key", saved["steps"][0]["key_header"] == "X-Api-Key" and "{{id}}" in saved["steps"][0]["body"] and "sk-made" not in str(saved))
+        check(f"{scheme}: Save stores the key and shows it masked", keyed() == ["sk-made-up-9876"] and pg.input_value("#va_key") == "" and placeholder().endswith("9876 saved"))
+        check(f"{scheme}: the plugin has the header and no key", saved["steps"][0]["key_header"] == "X-Api-Key" and saved["steps"][0]["body"] == body and "sk-made" not in str(saved))
+        pg.locator("#va_key").scroll_into_view_if_needed()
+        shot("webhook-key")
+        # Another URL and key, then Discard: the saved ones stay.
         pg.fill("#va_url", "https://hooks.example.com/other")
-        pg.locator("#va_url").blur()
+        pg.fill("#va_key", "sk-another-1111")
         pg.wait_for_timeout(50)
         check(f"{scheme}: another address has no key", placeholder() == "Paste key")
+        pg.click("#va_back")
+        pg.click("#va_discard_ok")
+        cards.nth(3).click()
+        pg.wait_for_timeout(200)
+        node.click()
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: Discard keeps the saved key", keyed() == ["sk-made-up-9876"] and pg.input_value("#va_key") == "" and placeholder().endswith("9876 saved"))
+        # The key alone is a change too.
+        pg.fill("#va_key", "sk-another-1111")
+        pg.click("#va_back")
+        check(f"{scheme}: a typed key asks before it is lost", pg.locator("#va_discard_ok").is_visible())
+        pg.click("#va_discard_ok")
+        # A new plugin, discarded.
+        pg.click("#va_new")
+        pg.locator(".lw-pick-card", has_text="Blank").click()
+        pg.fill("#va_name", "Not kept")
+        pg.locator(".lw-pg-node.is-step").first.click()
+        pg.select_option("#va_kind", "webhook")
+        pg.fill("#va_url", "https://hooks.example.com/new")
+        pg.fill("#va_key_header", "X-Api-Key")
+        pg.fill("#va_key", "sk-another-2222")
+        pg.click("#va_back")
+        pg.click("#va_discard_ok")
+        check(f"{scheme}: a discarded new plugin leaves no key", keyed() == ["sk-made-up-9876"])
+        cards.nth(3).click()
+        pg.wait_for_timeout(200)
+        node.click()
         ai_hint = lambda: pg.inner_text("#va_ai_hint")
         ask_ai = lambda: (pg.click("#va_add"), pg.locator("#va_add_menu [data-kind=interpret]").click())
         ask_ai()

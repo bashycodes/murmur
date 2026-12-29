@@ -330,6 +330,9 @@ pub enum Input {
         text: String,
         dry_run: bool,
         step: Option<String>,
+        /// D256: the webhook key typed in the editor, not saved: used
+        /// instead of the saved one.
+        key: Option<crate::credentials::TypedKey>,
     },
     /// Paste-last (re-insert the last transcript) failed: shown as an
     /// error while resting; dropped if a dictation started meanwhile.

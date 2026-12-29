@@ -141,6 +141,19 @@ object Plugins {
     /** The [CloudKeyStore] id of plugin [id]'s webhook key. */
     fun keyId(id: String) = "plugin_$id"
 
+    /** The plugins of [actionsJson] that send a key; null = it can't be read. */
+    fun keyed(actionsJson: String): List<PluginRow>? = rows(actionsJson).getOrNull()?.filter { it.keyHeader.isNotEmpty() }
+
+    /** After an import or a restore over [old]: a plugin that sends no key any more loses its key. */
+    fun forgetKeys(keys: CloudKeyStore, old: String, now: String) {
+        val kept = keyed(now)?.map { it.id } ?: return
+        keyed(old)?.filter { it.id !in kept }?.forEach { keys.remove(keyId(it.id)) }
+    }
+
+    /** The names of the plugins without a key for their address, off ones too. */
+    fun missingKeys(keys: CloudKeyStore, actionsJson: String): List<String> =
+        keyed(actionsJson).orEmpty().filter { keys.saved(keyId(it.id))?.address != it.url }.map { it.name }
+
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
     @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
 
@@ -196,15 +209,15 @@ object Plugins {
 
     /**
      * [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182;
-     * [body] = a webhook's body template, [confirm] = ask before sending (D210); [keyHeader] = the header its key goes in (D256).
+     * [body] = a webhook's body template, [confirm] = ask before sending (D210); [keyHeader] = the header its key goes in, [key] = the key as typed, which Rust only checks (D256).
      */
     fun put(
         id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "",
-        skipUi: Boolean = false, body: String = "", confirm: Boolean = false, keyHeader: String = "",
+        skipUi: Boolean = false, body: String = "", confirm: Boolean = false, keyHeader: String = "", key: String = "",
     ): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
             .put("confirm", confirm)
-            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi); if (sink == "webhook") put("body", body).put("key_header", keyHeader) }
+            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi); if (sink == "webhook") put("body", body).put("key_header", keyHeader).put("key", key) }
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {

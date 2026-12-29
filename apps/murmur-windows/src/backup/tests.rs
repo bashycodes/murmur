@@ -1766,7 +1766,7 @@ fn no_setting_in_the_file_looks_like_a_key_or_a_path() {
 fn a_webhook_key_is_in_no_file_and_is_asked_for_again() {
     const KEY: &str = "sk-LEAKCHECK-hook-key";
     let voice_actions = serde_json::from_value(serde_json::json!({"items": [{
-        "id": "va_h", "name": "Notes", "enabled": true, "trigger": {"kind": "hold"}, "entry": ["s"],
+        "id": "va_h", "name": "Notes", "enabled": false, "trigger": {"kind": "hold"}, "entry": ["s"],
         "steps": [{"id": "s", "kind": "webhook", "url": "https://hooks.example.com/in",
                    "body": "{\"a\":\"{{id}}\"}", "key_header": "X-Api-Key"}],
     }]}))
@@ -1777,6 +1777,7 @@ fn a_webhook_key_is_in_no_file_and_is_asked_for_again() {
     };
     let creds = MemoryStore::new();
     let ask = |creds: &MemoryStore| settings_here(p.clone(), &p, creds, false, NOW, None).1;
+    // A plugin that is off is named too.
     assert_eq!(ask(&creds), " Enter again: Notes key.");
     let url = "https://hooks.example.com/in";
     credentials::set_webhook_key(&*creds, "va_h", url, KEY).unwrap();

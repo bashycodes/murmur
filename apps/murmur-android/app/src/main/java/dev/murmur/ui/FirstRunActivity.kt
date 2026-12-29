@@ -348,12 +348,14 @@ class FirstRunActivity : Activity(), DictationScreen {
             val permissions = ShellPages.permissionsCallout(PermissionsActivity.setupState(this@FirstRunActivity))
             // A backup brings none.
             val keys = BackupIo(app).missingKeys()
-            val now = Triple(permissions, keys, org)
+            val plugins = dev.murmur.data.Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions)
+            val now = listOf(permissions, keys, plugins, org)
             if (drawn != now) {
                 drawn = now
                 left.removeAllViews()
                 permissions?.let { (lead, text) -> left.opens(text, lead, PermissionsActivity.intent(context)) }
                 if (keys.isNotEmpty()) left.opens("Enter in Settings › Engines: ${Prose.list(keys)}.", "Keys are missing.", EnginesActivity.intent(context))
+                if (plugins.isNotEmpty()) left.opens("Add the key for ${Prose.list(plugins)}.", "Plugins need a key.", Intent(context, PluginsActivity::class.java))
                 if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG, OrgSetupActivity.intent(context))
             }
             state(m)

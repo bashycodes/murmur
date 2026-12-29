@@ -53,7 +53,11 @@ class BackupIo(private val app: MurmurApp) {
         d.dictionary?.let { app.dictionary.replaceAll(it) }
         d.suggestions?.let { s -> app.suggestions.update { s } }
         d.notes?.let { n -> app.documentsIo.submit { app.documents.replaceAll(n) }.get() }
-        d.settings?.let { replacePrefs(Backup.SETTINGS_PREFS, it) }
+        d.settings?.let {
+            val old = app.settings.voiceActions
+            replacePrefs(Backup.SETTINGS_PREFS, it)
+            Plugins.forgetKeys(app.cloudKeys, old, app.settings.voiceActions)
+        }
         // D178: a backup never brings back an OpenRouter consent (a function there asks again).
         d.developer?.let { replacePrefs(Backup.DEV_PREFS, it); app.dev.clearOpenRouterConsents() }
         d.history?.let { app.history.replaceAll(it, app.settings.load().retention) }
@@ -66,12 +70,14 @@ class BackupIo(private val app: MurmurApp) {
         app.engine.reload()
     }
 
+    /** [missingKeys] and the plugins' (D256). */
+    fun allMissingKeys(): List<String> = Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions).map { "$it key" } + missingKeys()
+
     /** The keys the settings need and this phone lacks. With no AI server key saved, only the person knows if the server needs one. */
     fun missingKeys(): List<String> {
         val d = app.dev.load()
         val aiKey = app.cloudKeys.has(LiteLLM.ID)
-        val hooks = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.enabled && it.keyHeader.isNotEmpty() }
-        return hooks.filter { app.cloudKeys.saved(Plugins.keyId(it.id))?.address != it.url }.map { "${it.name} key" } + listOfNotNull(
+        return listOfNotNull(
             "Murmur key".takeIf { d.serverConfigured && d.token.isEmpty() },
             "OpenRouter key".takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
             // Last: its comma would run into the next name.

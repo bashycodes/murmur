@@ -1219,7 +1219,46 @@ fn test_draft(
         text: text.into(),
         dry_run,
         step: step.map(Into::into),
+        key: None,
     });
+}
+
+/// D256: the typed key is the one sent, and is saved nowhere.
+#[cfg(feature = "webhook")]
+#[test]
+fn a_test_run_sends_the_typed_key_without_saving_it() {
+    use crate::credentials::{set_webhook_key, webhook_key, MemoryStore, TypedKey};
+    let url = "https://hooks.example.com/in";
+    let (mut r, _) = action_rig(Prefs::default(), Ok(200));
+    let keys: Arc<Mutex<Vec<String>>> = Arc::default();
+    let got = keys.clone();
+    r.c = r.c.with_webhook_sender(Arc::new(
+        move |_: &str, _: &str, key: Option<(&str, &str)>| {
+            got.lock().unwrap().push(key.unwrap().1.into());
+            Ok(200)
+        },
+    ));
+    let creds = MemoryStore::new();
+    set_webhook_key(&*creds, "va_t", "https://hooks.example.com/old", "old-key").unwrap();
+    r.c = r.c.with_credentials(creds.clone());
+    let action: murmur_core::actions::Action = serde_json::from_value(serde_json::json!({
+        "id": "va_t", "name": "Notes", "trigger": {"kind": "hold", "chord": ""}, "entry": ["s"],
+        "steps": [{"id": "s", "kind": "webhook", "url": url, "key_header": "X-Api-Key"}],
+    }))
+    .unwrap();
+    let input = Input::ActionTest {
+        action: Box::new(action),
+        text: "water the plants".into(),
+        dry_run: false,
+        step: None,
+        key: Some(TypedKey("typed-key".into())),
+    };
+    assert!(!format!("{input:?}").contains("typed-key"));
+    r.c.handle(input);
+    let (_, steps) = wait_steps(&r, 1);
+    assert_eq!(steps[0]["ok"], true, "{steps:?}");
+    assert_eq!(*keys.lock().unwrap(), ["typed-key"]);
+    assert_eq!(webhook_key(&*creds, "va_t").unwrap().0, "old-key");
 }
 
 #[test]
