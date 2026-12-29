@@ -3,7 +3,9 @@
 //! `murmur_router::webhook` (check, redaction, body, failure text) and
 //! `murmur_cloud::webhook::post` (the `webhook` feature).
 
-pub use murmur_router::webhook::{body, check_url, redact, Failure};
+pub use murmur_router::webhook::{
+    body, check_url_with_key, clean_key, key_to_send, redact, Failure,
+};
 
 /// Webhooks need network code: not in the client-only (`local,app`) build.
 pub const CAN_WEBHOOK: bool = cfg!(feature = "webhook");
@@ -23,13 +25,13 @@ pub fn outcome(r: Result<u16, Failure>) -> crate::voice_actions::Outcome {
     }
 }
 
-/// POST `body` (JSON) to `url`: `Ok(status)` on a 2xx answer.
+/// POST `body` (JSON) to `url`, with a key header: `Ok(status)` on a 2xx answer.
 #[cfg(feature = "webhook")]
 pub use murmur_cloud::webhook::post;
 
 /// Without the `webhook` feature there is no network code to send with.
 #[cfg(not(feature = "webhook"))]
-pub fn post(_url: &str, _body: &str) -> Result<u16, Failure> {
+pub fn post(_url: &str, _body: &str, _key: Option<(&str, &str)>) -> Result<u16, Failure> {
     Err(Failure::Other("this build cannot send to a webhook".into()))
 }
 

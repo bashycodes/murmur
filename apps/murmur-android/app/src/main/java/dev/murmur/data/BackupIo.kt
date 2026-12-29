@@ -70,7 +70,8 @@ class BackupIo(private val app: MurmurApp) {
     fun missingKeys(): List<String> {
         val d = app.dev.load()
         val aiKey = app.cloudKeys.has(LiteLLM.ID)
-        return listOfNotNull(
+        val hooks = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.enabled && it.keyHeader.isNotEmpty() }
+        return hooks.filter { app.cloudKeys.saved(Plugins.keyId(it.id))?.address != it.url }.map { "${it.name} key" } + listOfNotNull(
             "Murmur key".takeIf { d.serverConfigured && d.token.isEmpty() },
             "OpenRouter key".takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
             // Last: its comma would run into the next name.

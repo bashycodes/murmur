@@ -183,6 +183,9 @@ pub(super) fn refresh_debug_secrets(state: &AppState, dev: &DevSettings) {
         secrets.push(k);
     }
     secrets.extend(credentials::plugin_secrets(&*state.creds));
+    let plugins = state.prefs.read().unwrap().voice_actions.clone();
+    let hooks = plugins.items.iter().filter(|a| a.webhook_key().is_some());
+    secrets.extend(hooks.filter_map(|a| Some(credentials::webhook_key(&*state.creds, &a.id)?.0)));
     secrets.retain(|s| !s.is_empty());
     state.debug.set_secrets(secrets);
 }

@@ -50,6 +50,8 @@
   const customKeyState = () => maskState(customKey);
   // D197: plugin secrets by variable name (Credential Manager on the PC).
   const pluginSecrets = {};
+  /** Webhook keys by plugin id: { url, key } (D256). */
+  const webhookKeys = {};
   const row = (id, name, o) => ({
     id, name, context_length: 0, input: ["text"], output: ["text"], stt_path: null, price: {}, zdr: true,
     zdr_providers: ["groq"], fast_zdr_providers: [], reasoning_mandatory: false, free: false, allowed_by_account: null,
@@ -833,6 +835,12 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     voice_action_template: ({ name }) => `D:\\Murmur\\actions\\${name}`,
     plugin_secret_state: ({ name }) => maskState(pluginSecrets[name] ?? ""),
     plugin_secret_set: ({ name, value }) => { pluginSecrets[name] = value.trim(); return maskState(pluginSecrets[name]); },
+    webhook_key_state: ({ id, url }) => maskState(webhookKeys[id]?.url === url ? webhookKeys[id].key : ""),
+    webhook_key_set: ({ id, url, value }) => {
+      if (!url.startsWith("https://")) throw "with a key, the webhook URL must start with https://";
+      webhookKeys[id] = { url, key: value.trim() };
+      return maskState(webhookKeys[id].key);
+    },
     voice_action_test: ({ action, text, step }) => {
       const ai = action.steps.find((s) => s.kind === "interpret");
       // D217: the backend's made-up meeting (meetings::plugins::sample).

@@ -128,6 +128,8 @@ fn main() {
             "plugins_export",
             "plugin_secret_state",
             "plugin_secret_set",
+            "webhook_key_state",
+            "webhook_key_set",
             "plugins_import_preview",
             "plugins_import",
             "server_plugins",

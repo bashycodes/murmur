@@ -47,10 +47,12 @@ pub use text_jobs::*;
 pub type AudioSink = Box<dyn FnMut(&[i16]) + Send + 'static>;
 /// Reports a capture stream that failed mid-dictation.
 pub type CaptureError = Box<dyn Fn(String) + Send + Sync>;
-/// D105: POSTs a JSON body to a webhook URL (`webhook::post`; tests fake it):
+/// D105: POSTs a JSON body to a webhook URL, with a key header when the plugin
+/// has one (`webhook::post`; tests fake it):
 /// a voice action's webhook sink.
-pub type WebhookSend =
-    Arc<dyn Fn(&str, &str) -> Result<u16, crate::webhook::Failure> + Send + Sync>;
+pub type WebhookSend = Arc<
+    dyn Fn(&str, &str, Option<(&str, &str)>) -> Result<u16, crate::webhook::Failure> + Send + Sync,
+>;
 /// Runs a voice action's script with the envelope on stdin and extra env
 /// (`action_script::run`; tests fake it).
 pub type ScriptRun = Arc<

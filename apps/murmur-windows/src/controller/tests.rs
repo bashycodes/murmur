@@ -782,10 +782,12 @@ fn action_rig(prefs: Prefs, answer: Result<u16, crate::webhook::Failure>) -> (Ri
     let log = sent.clone();
     r.c =
         r.c.with_history(Arc::new(Mutex::new(History::open_in_memory().unwrap())))
-            .with_webhook_sender(Arc::new(move |url: &str, body: &str| {
-                log.lock().unwrap().push((url.into(), body.into()));
-                answer.clone()
-            }));
+            .with_webhook_sender(Arc::new(
+                move |url: &str, body: &str, _: Option<(&str, &str)>| {
+                    log.lock().unwrap().push((url.into(), body.into()));
+                    answer.clone()
+                },
+            ));
     (r, sent)
 }
 
@@ -1644,12 +1646,13 @@ fn esc_while_the_post_is_out_reports_what_really_happened() {
     let wait = Mutex::new(wait);
     let posts: Sent = Arc::default();
     let log = posts.clone();
-    r.c =
-        r.c.with_webhook_sender(Arc::new(move |url: &str, body: &str| {
+    r.c = r.c.with_webhook_sender(Arc::new(
+        move |url: &str, body: &str, _: Option<(&str, &str)>| {
             log.lock().unwrap().push((url.into(), body.into()));
             wait.lock().unwrap().recv().unwrap();
             Ok(200)
-        }));
+        },
+    ));
     r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
     r.fake.feed_audio(&[1000; 16_000]);
     r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));

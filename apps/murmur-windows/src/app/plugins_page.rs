@@ -37,6 +37,31 @@ pub(super) fn plugin_secret_set(
     Ok(k)
 }
 
+/// D256: whether plugin `id` has a key for the webhook at `url` (masked).
+#[tauri::command]
+pub(super) fn webhook_key_state(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    url: String,
+) -> KeyState {
+    credentials::webhook_key_state(&*state.creds, &id, &url)
+}
+
+/// D256: save plugin `id`'s webhook key for `url` in Credential Manager (never
+/// echoed back, never in prefs or the plugins file).
+#[tauri::command]
+pub(super) fn webhook_key_set(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    url: String,
+    value: String,
+) -> Result<KeyState, String> {
+    let k = credentials::set_webhook_key(&*state.creds, &id, &url, &value)?;
+    let dev = state.prefs.read().unwrap().developer.clone();
+    refresh_debug_secrets(&state, &dev);
+    Ok(k)
+}
+
 /// The voice action editor's AI step "Preview": the fields `prompt` reads
 /// out of `text` typed in the page, on the route a dictation would use.
 /// Nothing is sent or recorded. A non-JSON answer is shown as it came.

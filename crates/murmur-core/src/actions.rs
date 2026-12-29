@@ -212,10 +212,16 @@ pub enum StepKind {
     Paste,
     /// POST the envelope as JSON to `url` (the shell checks the URL), or
     /// `body`, a JSON template with placeholders ([`render_body`], D210;
-    /// `""` = the envelope; saved only when set).
+    /// `""` = the envelope; saved only when set). `key_header` (D256, saved
+    /// only when set) names the header that carries the plugin's key; the key
+    /// itself is in the shell's secret storage, never here.
     /// shortcut: the timeout is the shell's fixed one (10 s on Windows);
     /// add a `timeout_s` field when a user needs another.
-    Webhook { url: String, body: String },
+    Webhook {
+        url: String,
+        body: String,
+        key_header: String,
+    },
     /// Run the program or script at `path` (absolute) with the envelope as
     /// JSON on stdin; the shell picks the interpreter and the timeout.
     Script { path: String },
@@ -275,11 +281,18 @@ impl Serialize for Step {
             StepKind::Paste => {
                 rest.insert("kind".into(), "paste".into());
             }
-            StepKind::Webhook { url, body } => {
+            StepKind::Webhook {
+                url,
+                body,
+                key_header,
+            } => {
                 rest.insert("kind".into(), "webhook".into());
                 rest.insert("url".into(), url.as_str().into());
                 if !body.is_empty() {
                     rest.insert("body".into(), body.as_str().into());
+                }
+                if !key_header.is_empty() {
+                    rest.insert("key_header".into(), key_header.as_str().into());
                 }
             }
             StepKind::Popup => {
@@ -347,8 +360,13 @@ impl<'de> Deserialize<'de> for Step {
             Some("webhook") => (
                 field("url")
                     .zip(field("body"))
-                    .map(|(url, body)| StepKind::Webhook { url, body }),
-                &["url", "body"][..],
+                    .zip(field("key_header"))
+                    .map(|((url, body), key_header)| StepKind::Webhook {
+                        url,
+                        body,
+                        key_header,
+                    }),
+                &["url", "body", "key_header"][..],
             ),
             Some("script") => (
                 field("path").map(|path| StepKind::Script { path }),
@@ -443,6 +461,17 @@ impl Action {
             queue.extend(s.next.iter().map(String::as_str));
         }
         None
+    }
+
+    /// The address and header name of a webhook output that sends a key
+    /// (D256); `None` = it sends none.
+    pub fn webhook_key(&self) -> Option<(&str, &str)> {
+        match &self.sink()?.kind {
+            StepKind::Webhook {
+                url, key_header, ..
+            } if !key_header.is_empty() => Some((url, key_header)),
+            _ => None,
+        }
     }
 
     /// Its paste, webhook and script steps, reachable or not.
@@ -567,8 +596,13 @@ impl Action {
             return Err(format!("plugin \"{name}\": its steps form a loop"));
         }
         for s in &self.steps {
-            if let StepKind::Webhook { body, .. } = &s.kind {
-                check_body(body).map_err(|e| format!("plugin \"{name}\": {e}"))?;
+            if let StepKind::Webhook {
+                body, key_header, ..
+            } = &s.kind
+            {
+                check_body(body)
+                    .and_then(|()| check_key_header(key_header))
+                    .map_err(|e| format!("plugin \"{name}\": {e}"))?;
             }
         }
         // D133: one output per plugin.
@@ -687,12 +721,66 @@ impl Envelope {
 
 // ------------------------------------------------- webhook body template
 
-/// One `{{name}}` of a body template (D210): `text`, `raw`, `app`, `time`
-/// or `fields.<name>`, as JSON string content; `None` = not a placeholder.
+/// The headers a webhook's client sets itself, or that steer the connection.
+const CLIENT_HEADERS: [&str; 13] = [
+    "accept",
+    "accept-encoding",
+    "connection",
+    "content-length",
+    "content-type",
+    "expect",
+    "host",
+    "keep-alive",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "user-agent",
+];
+
+/// The problem of a webhook's header name (D256), if any; `""` = no header.
+pub fn check_key_header(name: &str) -> Result<(), String> {
+    let legal = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
+    if name.len() > 100 || !name.bytes().all(legal) {
+        return Err("the header name can hold only letters, digits and dashes".into());
+    }
+    if CLIENT_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+        return Err(format!("the header {name} is set by Murmur: use another"));
+    }
+    Ok(())
+}
+
+/// `envelope` with the capture's `id`, `timezone` (IANA) and `source`, which
+/// only a body `template` can name (D256): a blank one gets it as it is. What
+/// is there already stays, so sending the same envelope again keeps its id.
+pub fn with_capture(
+    template: &str,
+    envelope: String,
+    id: &str,
+    timezone: &str,
+    source: &str,
+) -> String {
+    if template.trim().is_empty() {
+        return envelope;
+    }
+    let Ok(mut env) = serde_json::from_str::<Map<String, Value>>(&envelope) else {
+        return envelope;
+    };
+    for (k, v) in [("id", id), ("timezone", timezone), ("source", source)] {
+        env.entry(k).or_insert_with(|| v.into());
+    }
+    Value::Object(env).to_string()
+}
+
+/// One `{{name}}` of a body template (D210): `text`, `raw`, `app`, `time`,
+/// `id`, `timezone`, `source` ([`with_capture`]) or `fields.<name>`, as JSON
+/// string content; `None` = not a placeholder.
 fn placeholder<'a>(env: &'a Value, name: &str) -> Option<std::borrow::Cow<'a, str>> {
     let v = match name.strip_prefix("fields.") {
         Some(f) => env["fields"].get(f).unwrap_or(&Value::Null),
-        None if ["text", "raw", "app", "time"].contains(&name) => &env[name],
+        None if ["text", "raw", "app", "time", "id", "timezone", "source"].contains(&name) => {
+            &env[name]
+        }
         None => return None,
     };
     Some(match v {
@@ -2222,6 +2310,60 @@ mod tests {
         assert!(!serde_json::to_string(&action(ONE_SINK))
             .unwrap()
             .contains("body"));
+    }
+
+    /// D256: a key header is saved only when set, and an old file has none.
+    #[test]
+    fn a_key_header_round_trips_and_only_a_legal_name_is_saved() {
+        assert_eq!(action(ONE_SINK).webhook_key(), None);
+        let mut v: Value = serde_json::from_str(ONE_SINK).unwrap();
+        v["steps"][0]["body"] = TEMPLATE.into();
+        v["steps"][0]["key_header"] = "X-Api-Key".into();
+        let a: Action = serde_json::from_value(v.clone()).unwrap();
+        let (url, name) = a.webhook_key().unwrap();
+        assert_eq!((url, name), ("https://hooks.example.com/in", "X-Api-Key"));
+        assert!(a.steps[0].extra.is_empty());
+        same_json(&serde_json::to_string(&a).unwrap(), &v.to_string());
+        assert!(!serde_json::to_string(&action(ONE_SINK))
+            .unwrap()
+            .contains("key_header"));
+        for ok in ["", "X-Api-Key", "Authorization", "x_key.1"] {
+            assert_eq!(check_key_header(ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "X Key",
+            "X-Key:",
+            "X\r\nHost",
+            "מפתח",
+            "content-TYPE",
+            "Host",
+            "Content-Length",
+        ] {
+            assert!(check_key_header(bad).is_err(), "{bad}");
+        }
+        v["steps"][0]["key_header"] = "Host".into();
+        let bad: Action = serde_json::from_value(v).unwrap();
+        assert!(bad.check().unwrap_err().contains("Host"));
+    }
+
+    #[test]
+    fn a_capture_keeps_its_id_and_only_a_template_gets_it() {
+        let env = envelope(None);
+        assert_eq!(
+            with_capture(" ", env.clone(), "id-1", "Europe/Paris", "windows"),
+            env
+        );
+        let t = r#"{"i":"{{id}}","z":"{{timezone}}","s":"{{source}}","at":"{{time}}"}"#;
+        assert_eq!(check_body(t), Ok(()));
+        let first = with_capture(t, env, "id-1", "Europe/Paris", "windows");
+        let sent = render_body(t, &first);
+        assert_eq!(
+            sent,
+            r#"{"i":"id-1","z":"Europe/Paris","s":"windows","at":"2026-12-19T08:00:00.000Z"}"#
+        );
+        // Sent again: the same bytes.
+        let again = with_capture(t, first, "id-2", "Asia/Tokyo", "windows");
+        assert_eq!(render_body(t, &again), sent);
     }
 
     fn envelope(fields: Option<Value>) -> String {

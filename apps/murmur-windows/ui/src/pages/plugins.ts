@@ -229,6 +229,11 @@ ${PICKER}
         <label class="lw-tf-field"><span>Webhook URL</span>
           <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
         <p class="lw-tf-hint" id="va_hook_hint"></p>
+        <label class="lw-tf-field"><span>Header name (optional)</span>
+          <input class="fl-input lw-mono-input" id="va_key_header" spellcheck="false" placeholder="X-Api-Key" /></label>
+        <label class="lw-tf-field"><span>Key</span>
+          <input class="fl-input lw-mono-input" id="va_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="va_key_hint" /></label>
+        <p class="lw-tf-hint" id="va_key_hint">Saved in Windows Credential Manager, for this URL only</p>
         <label class="lw-tf-field" id="va_body_row"><span>Body (JSON, optional)</span>
           <textarea class="fl-input lw-mono-input" id="va_body" rows="4" spellcheck="false" placeholder='{"title": "{{fields.meeting.title}}"}'></textarea></label>
         <p class="lw-tf-hint" id="va_body_hint">{{fields.meeting.title}}, or .summary, .action_items, .transcript, .start</p>
@@ -940,6 +945,9 @@ function showInspector(openOutput = false): void {
   if (s?.body) hadBody.add(sel);
   $<HTMLElement>("va_body_row").hidden = !afterMeeting(draft) && !hadBody.has(sel);
   $<HTMLElement>("va_body_hint").hidden = !afterMeeting(draft);
+  $<HTMLInputElement>("va_key_header").value = s?.key_header ?? "";
+  $<HTMLInputElement>("va_key").value = "";
+  void hookKey();
   $<HTMLInputElement>("va_path").value = s?.path ?? "";
   showSetup(kind === "script" ? setupFor(draft.template) : []);
   const label = (id: string): string => {
@@ -1060,6 +1068,27 @@ function add(kind: NewStep): void {
 function edit(patch: Partial<ActionStep>): void {
   draft = editStep(draft, sel, patch);
   drawGraph();
+}
+
+/** D256: saves the key typed for the selected webhook, for its URL as it is
+ *  now; the placeholder says whether that URL has one. */
+async function hookKey(): Promise<void> {
+  const s = selStep();
+  if (s?.kind !== "webhook") return;
+  const input = $<HTMLInputElement>("va_key");
+  const value = input.value;
+  const at = { id: draft.id, url: (s.url ?? "").trim() };
+  if (value.trim() && !s.key_header) return flashSaved("Enter the header name first");
+  try {
+    const k = await (value.trim() ? invoke<KeyState>("webhook_key_set", { ...at, value }) : invoke<KeyState>("webhook_key_state", at));
+    if (value.trim()) flashSaved("Key saved");
+    const now = selStep();
+    if (draft.id !== at.id || now?.kind !== "webhook" || (now.url ?? "").trim() !== at.url) return;
+    if (input.value === value) input.value = "";
+    input.placeholder = k.set ? `${k.masked} saved` : "Paste key";
+  } catch (e) {
+    flashSaved(String(e));
+  }
 }
 
 /** "Browse": the picked file is the script (stored with its full path). */
@@ -1239,9 +1268,9 @@ async function closeEditor(): Promise<void> {
 function switchKind(kind: string): void {
   const s = selStep();
   if (!s) return;
-  const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url, body: s.body } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
+  const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url, body: s.body, key_header: s.key_header } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
   kindStash.set(sel, kept);
-  edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "", ...(kept.body ? { body: kept.body } : {}) } : kind === "script" ? { path: kept.path ?? "" } : {}) });
+  edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "", ...(kept.body ? { body: kept.body } : {}), ...(kept.key_header ? { key_header: kept.key_header } : {}) } : kind === "script" ? { path: kept.path ?? "" } : {}) });
   showInspector();
 }
 
@@ -1666,6 +1695,14 @@ export const pluginsPage: Page = {
     listen<HTMLTextAreaElement>("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
     listen<HTMLTextAreaElement>("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value, keptFields.get(sel)) }));
     listen<HTMLInputElement>("va_url", "input", (t) => edit({ url: t.value }));
+    listen<HTMLInputElement>("va_key_header", "input", (t) => {
+      // Not saved when empty, as the backend writes it.
+      const { key_header: _, ...rest } = selStep()!;
+      const s = t.value.trim() ? { ...rest, key_header: t.value.trim() } : rest;
+      draft = { ...draft, steps: draft.steps.map((x) => (x.id === sel ? s : x)) };
+      drawGraph();
+    });
+    for (const id of ["va_key_header", "va_key", "va_url"]) listen(id, "change", () => void hookKey());
     listen<HTMLTextAreaElement>("va_body", "input", (t) => {
       // Not saved when empty, as the backend writes it.
       const { body: _, ...rest } = selStep()!;

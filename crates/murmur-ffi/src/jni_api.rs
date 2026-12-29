@@ -1254,12 +1254,13 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginRun(
     app: JString,
     now_ms: jlong,
     fields: JString,
+    send: JString,
 ) -> jstring {
     let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
-    let (p, t, rw, ap, f) = (s(&plugin), s(&text), s(&raw), s(&app), s(&fields));
+    let (p, t, rw, ap, f, sd) = (s(&plugin), s(&text), s(&raw), s(&app), s(&fields), s(&send));
     let r = guard(
         r#"{"outcome":"failed","message":"panic inside murmur-core"}"#.to_owned(),
-        || crate::plugins_api::run(&p, &t, &rw, &ap, now_ms.max(0) as u64, &f),
+        || crate::plugins_api::run(&p, &t, &rw, &ap, now_ms.max(0) as u64, &f, &sd),
     );
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }

@@ -18,6 +18,8 @@ export interface ActionStep {
   url?: string;
   /** Webhook only: a JSON template for what it sends (D210); none = everything. */
   body?: string;
+  /** Webhook only: the header its key goes in (D256); the key is never here. */
+  key_header?: string;
   path?: string;
   /** AI step only. */
   prompt?: string;
@@ -86,7 +88,7 @@ export const held = (a: VoiceAction): boolean => a.trigger.kind === "hold" && is
 const newerTrigger = (a: VoiceAction): boolean => !held(a) && !afterMeeting(a);
 
 /** Each kind's own entries that core takes only as text. */
-const TEXTS: Partial<Record<string, string[]>> = { webhook: ["url", "body"], script: ["path"], interpret: ["prompt"] };
+const TEXTS: Partial<Record<string, string[]>> = { webhook: ["url", "body", "key_header"], script: ["path"], interpret: ["prompt"] };
 
 /** Core can't read step `s` (`StepKind::Unknown`), so its plugin never runs
  *  here: a newer app's kind, or a known one with entries of another shape. */
@@ -474,6 +476,9 @@ const BODY_VALUES: Record<string, string> = {
   "fields.meeting.transcript": "transcript",
   app: "app",
   time: "send time",
+  id: "send ID",
+  timezone: "time zone",
+  source: "platform",
 };
 
 /** What webhook step `s` of `a` sends after a meeting (D217): what its Body
@@ -801,7 +806,7 @@ export function removeStep(a: VoiceAction, id: string): VoiceAction {
 }
 
 /** `a` with step `id`'s fields set from `patch`. An output that changes
- *  kind (paste / webhook / script) drops the old kind's URL, body or path. */
+ *  kind (paste / webhook / script) drops the old kind's URL, body, header or path. */
 export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>): VoiceAction {
   return {
     ...a,
@@ -811,6 +816,7 @@ export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>)
       if (patch.kind && patch.kind !== s.kind) {
         delete base.url;
         delete base.body;
+        delete base.key_header;
         delete base.path;
         delete base.env;
       }
@@ -840,7 +846,7 @@ export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
 
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
  *  in a few words; null when it would save. Mirrors every rule there, in
- *  its order, but a webhook body's JSON, which the backend refuses on Save.
+ *  its order, but a webhook body's JSON and header name, which the backend refuses on Save.
  *  (Unique plugin ids, the one list-wide rule, is the page's: `newActionId`.) The editor lets a draft break these mid-way and keeps
  *  Save off until this is null. `checkName` false skips an empty name: a
  *  new plugin says so only on Save, or when its name field is left empty. */

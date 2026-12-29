@@ -109,6 +109,8 @@ zip = { version = "2.6", default-features = false, features = ["deflate"] }
 tauri = { version = "2", optional = true, features = ["tray-icon", "image-png"] }
 # Local API keys (`mm_app_…`, D201): OS randomness.
 getrandom = "0.2"
+# The IANA name of this PC's time zone, for a webhook's body (D256).
+iana-time-zone = "0.1"
 # Local API listener (feature `local-api`): HTTP/1.1 and WebSocket on loopback.
 axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio", "ws"] }
 tokio = { version = "1", optional = true, features = ["rt", "net", "sync", "time"] }

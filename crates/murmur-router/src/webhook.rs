@@ -74,6 +74,50 @@ pub fn check_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// [`check_url`] for a webhook that sends a key in header `key_header`
+/// (D256; `""` = none): only over `https://`.
+pub fn check_url_with_key(url: &str, key_header: &str) -> Result<(), String> {
+    check_url(url)?;
+    let https = |u: &str| {
+        u.get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    };
+    if !key_header.is_empty() && !https(url.trim()) {
+        return Err("with a key, the webhook URL must start with https://".into());
+    }
+    Ok(())
+}
+
+/// A key as typed: trimmed, one line of printable ASCII (`Bearer …` has a space).
+pub fn clean_key(raw: &str) -> Result<String, String> {
+    let k = raw.trim();
+    if k.is_empty() || k.len() > 1024 || !k.bytes().all(|b| (0x20..0x7f).contains(&b)) {
+        return Err("the key must be one line of plain letters, digits and signs".into());
+    }
+    Ok(k.to_string())
+}
+
+/// The header [`check_url_with_key`]'s webhook sends, right before the send:
+/// `saved` is the plugin's key and the address it was entered for. It goes to
+/// no other address (D228), and without it nothing is sent.
+pub fn key_to_send<'a>(
+    plugin: &str,
+    url: &str,
+    key_header: &'a str,
+    saved: Option<(&'a str, &str)>,
+) -> Result<Option<(&'a str, &'a str)>, String> {
+    if key_header.is_empty() {
+        return Ok(None);
+    }
+    check_url_with_key(url, key_header)?;
+    match saved {
+        Some((key, address)) if !key.is_empty() && address.trim() == url.trim() => {
+            Ok(Some((key_header, key)))
+        }
+        _ => Err(format!("Add the key for {}", plugin.trim())),
+    }
+}
+
 /// `host[:port]` or `[v6][:port]` → (host, port).
 fn split_host_port(authority: &str) -> Result<(&str, Option<&str>), String> {
     if authority.is_empty() {
@@ -280,6 +324,45 @@ mod tests {
         let e = check_url("ftp://203.0.113.9/hook?token=s3cret").unwrap_err();
         assert!(!e.contains("s3cret"), "{e}");
         assert_eq!(e, SCHEME_ERR);
+    }
+
+    #[test]
+    fn a_key_goes_only_over_https_to_the_address_it_was_entered_for() {
+        let url = "https://hooks.example.com/in?u=1";
+        let send = |url: &str, saved| key_to_send(" Notes ", url, "X-Api-Key", saved);
+        assert_eq!(
+            send(url, Some(("k3y", url))),
+            Ok(Some(("X-Api-Key", "k3y")))
+        );
+        let missing = Err("Add the key for Notes".to_string());
+        assert_eq!(send(url, None), missing);
+        assert_eq!(send(url, Some(("", url))), missing);
+        for other in [
+            "https://hooks.example.com/other",
+            "https://evil.example.com/in?u=1",
+            "http://hooks.example.com/in?u=1",
+        ] {
+            assert_eq!(send(url, Some(("k3y", other))), missing, "{other}");
+        }
+        let plain = "http://hooks.example.com/in";
+        assert!(send(plain, Some(("k3y", plain)))
+            .unwrap_err()
+            .contains("https://"));
+        // Without a header D116's rule holds, and a saved key is not sent.
+        assert_eq!(
+            key_to_send("Notes", plain, "", Some(("k3y", plain))),
+            Ok(None)
+        );
+        assert!(check_url_with_key(plain, "").is_ok());
+        assert!(check_url_with_key("HTTPS://hooks.example.com/in", "X-Api-Key").is_ok());
+    }
+
+    #[test]
+    fn a_key_is_one_line_of_ascii() {
+        assert_eq!(clean_key(" Bearer abc \n").as_deref(), Ok("Bearer abc"));
+        for bad in ["", "  ", "a\nb", "a\rb", "מפתח"] {
+            assert!(clean_key(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

@@ -8,7 +8,8 @@ The card says when it starts and how the last meeting's run went; the
 trigger's select turns a plugin into one and back, keeping its shortcut;
 paste and card are not offered then; the test needs no sample; what is
 saved has no key beside `kind`; the line and the webhook's hint name what is
-sent, the transcript only when the Body does; clearing a Body keeps its box.
+sent, the transcript only when the Body does; clearing a Body keeps its box;
+a key header's key is saved apart from the plugin, for its address (D256).
 Writes shots/plugin-meeting-*.png
 (gitignored). Exits non-zero on a failed check.
 """
@@ -130,6 +131,28 @@ with sync_playwright() as p:
         node.click()
         check(f"{scheme}: a cleared Body can be filled again", pg.locator("#va_body").is_visible() and pg.input_value("#va_body") == "")
         check(f"{scheme}: held, its hint is as before", hint() == "Gets the text, transcript, app and time as JSON. http:// isn't encrypted.")
+        # D256: a key header. The key goes to the credential store, never into the plugin.
+        pg.fill("#va_body", '{"captureId": "{{id}}", "text": "{{text}}"}')
+        said = lambda: pg.inner_text("#va_saved")
+        pg.fill("#va_key", "sk-made-up-9876")
+        pg.locator("#va_key").blur()
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: a key needs its header's name", said() == "Enter the header name first" and pg.input_value("#va_key") != "")
+        pg.fill("#va_key_header", "X-Api-Key")
+        pg.locator("#va_key_header").blur()
+        pg.wait_for_timeout(50)
+        placeholder = lambda: pg.get_attribute("#va_key", "placeholder")
+        check(f"{scheme}: then it is saved and shown masked", pg.input_value("#va_key") == "" and placeholder().endswith("9876 saved") and "sk-made" not in placeholder())
+        pg.locator("#va_key").scroll_into_view_if_needed()
+        shot("webhook-key")
+        pg.click("#va_save")
+        pg.wait_for_timeout(150)
+        saved = calls(pg, "set_prefs")[-1]["prefs"]["voice_actions"]["items"][3]
+        check(f"{scheme}: the plugin has the header and no key", saved["steps"][0]["key_header"] == "X-Api-Key" and "{{id}}" in saved["steps"][0]["body"] and "sk-made" not in str(saved))
+        pg.fill("#va_url", "https://hooks.example.com/other")
+        pg.locator("#va_url").blur()
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: another address has no key", placeholder() == "Paste key")
         ai_hint = lambda: pg.inner_text("#va_ai_hint")
         ask_ai = lambda: (pg.click("#va_add"), pg.locator("#va_add_menu [data-kind=interpret]").click())
         ask_ai()

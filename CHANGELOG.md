@@ -45,6 +45,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed, and `--ai` says that they are your AI server's keys too.
 - Android Calls: the language can be Automatic, like dictation's, and is by default when dictation's is. With the language detection model a call may switch between Hebrew and English. Everything stays on the phone.
 - Android Calls, Samsung phones (try-out): "Send to Samsung" on a call transcript writes it into the call's recording and opens it in Samsung Voice Recorder. The sound isn't touched. If writing fails, Murmur puts the recording back, and tries again later when it can't at once; if only opening it fails, the transcript stays in it. The first tap asks for All files access.
+- Windows and Android Plugins: a webhook can send a key in a header you name (https:// only). The key stays on this device, for that address, and is in no export or backup. A Body can also use {{id}}, {{timezone}} and {{source}}.
 
 ### Changed
 
