@@ -174,8 +174,11 @@ class ScreensTest {
 
         // The tab's list in a window of its own, for the Quick Settings tile and automation apps.
         screen("plugins-window") { open<PluginsActivity>() }
+        screen("plugins-add") { install("net.dinglisch.android.taskerm", "Tasker"); open(PluginsActivity.page(ctx, PluginsActivity.NEW)) }
+        screen("plugins-add-one-tap") { open(PluginsActivity.page(ctx, PluginsActivity.NEW)).also { UiTestKit.rowTitled(it, "Timer").performClick() } }
+        screen("plugins-automation-apps") { open(PluginsActivity.page(ctx, PluginsActivity.AUTOMATION_PAGE)) }
         screen("plugins-editor") { open(PluginEditorActivity.edit(ctx, NOTES_PLUGIN.id)) }
-        screen("plugins-editor-new") { open(PluginEditorActivity.create(ctx, "webhook_ai")) }
+        screen("plugins-editor-new") { open(PluginEditorActivity.create(ctx, "webhook")) }
         screen("plugins-import") {
             val file = Uri.parse("content://files.example/plugins.json")
             shadowOf(ctx.contentResolver).registerInputStream(file, "{}".byteInputStream())

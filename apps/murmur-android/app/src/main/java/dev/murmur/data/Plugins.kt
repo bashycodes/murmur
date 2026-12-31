@@ -150,9 +150,11 @@ object Plugins {
         keyed(old)?.filter { it.id !in kept }?.forEach { keys.remove(keyId(it.id)) }
     }
 
+    /** [r] sends a key, and none is saved for its address. */
+    fun needsKey(keys: CloudKeyStore, r: PluginRow): Boolean = r.keyHeader.isNotEmpty() && keys.saved(keyId(r.id))?.address != r.url
+
     /** The names of the plugins without a key for their address, off ones too. */
-    fun missingKeys(keys: CloudKeyStore, actionsJson: String): List<String> =
-        keyed(actionsJson).orEmpty().filter { keys.saved(keyId(it.id))?.address != it.url }.map { it.name }
+    fun missingKeys(keys: CloudKeyStore, actionsJson: String): List<String> = keyed(actionsJson).orEmpty().filter { needsKey(keys, it) }.map { it.name }
 
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
     @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
@@ -471,13 +473,33 @@ object Plugins {
     /** The test sample of a plugin made from [template]. */
     fun sampleFor(template: String?): String = EXAMPLES[template]?.second ?: FALLBACK_SAMPLE
 
-    /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
+    /** A template a plugin starts from; [ai] = its AI step's prompt and fields (null = none). */
     data class Template(
         val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
         val useWhen: String = "", val skipUi: Boolean = false,
         /** D191: the icon a plugin made from it starts with. */
         val icon: String = "",
-    )
+    ) {
+        /** Works as it is: added with one tap, without the form. */
+        val ready: Boolean get() = id != "blank" && sink != "webhook" && sink != "tasker"
+    }
+
+    /** What "Add a plugin" offers, in its order; the other [TEMPLATES] only stay known for the plugins made from them. */
+    fun picker(taskerInstalled: Boolean): List<Template> = (
+        listOf("system_calendar", "system_timer", "system_wake_alarm", "system_contact", "system_email", "system_sms", "selection_grammar", "selection_shorter", "webhook") +
+            (if (taskerInstalled) listOf(DoNotDisturb.TEMPLATE, PlaySong.TEMPLATE) else emptyList()) + "blank"
+        ).map { id -> TEMPLATES.first { it.id == id } }
+
+    /** The edit that adds [t] as it is, switched on. */
+    fun fromTemplate(t: Template): JSONObject =
+        put(null, t.title, true, t.sink, "", t.id, t.ai?.let { ai(it.first, it.second) }, t.system, t.useWhen, t.skipUi).put("icon", t.icon)
+
+    /** Something the editor keeps under More was set by hand: it differs from [r]'s template (without one, from a plain plugin's). */
+    fun expert(r: PluginRow): Boolean {
+        val t = TEMPLATES.firstOrNull { it.id == r.template } ?: TEMPLATES.first { it.id == if (r.sink == "webhook") "webhook" else "blank" }
+        return r.sink != t.sink || r.system != t.system || r.skipUi != t.skipUi || r.useWhen != t.useWhen || r.body.isNotEmpty() ||
+            r.hasAi != (t.ai != null) || (t.ai != null && aiOf(r.ai) != t.ai) || (r.confirm && r.sink != "webhook" && r.sink != "paste")
+    }
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
 
@@ -485,35 +507,38 @@ object Plugins {
     private val WAKE = "An alarm to set: the time of day I ask to wake up or be alerted at." to listOf(
         PluginField("hour", "0-23, 24-hour clock (6 pm is 18)"), PluginField("minute", "0-59, 0 if not said"), PluginField("label", "a short name, or null"))
 
+    /** Each phone-app template's line in "Add a plugin", by [SystemOutput.App.id]. */
+    private val SYSTEM_DOES = mapOf("calendar" to "Puts it in your calendar", "timer" to "Starts a timer", "contact" to "Opens a new contact", "email" to "Opens a draft", "sms" to "Opens a draft")
+
     /** D191: each phone-app template's icon, by [SystemOutput.App.id]. */
     private val SYSTEM_ICONS = mapOf("calendar" to "event", "timer" to "timer", "alarm" to "alarm", "contact" to "contacts", "email" to "mail", "sms" to "sms")
 
     val TEMPLATES = listOf(
-        Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address.", "webhook", icon = "webhook"),
+        Template("webhook", "Web address", "Sends what you say to a web address", "webhook", icon = "webhook"),
         Template("webhook_ai", "Webhook with AI fields", "Sends a task's title and due date from what you say.", "webhook", TASK, icon = "task_alt"),
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup", icon = "sticky_note_2"),
         Template("popup_ai", "Card with AI fields", "Shows a task's title and due date from what you say.", "popup", TASK, icon = "checklist"),
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
-        Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Silences the phone until a time, via Tasker.", "tasker", DoNotDisturb.AI,
+        Template(DoNotDisturb.TEMPLATE, "Do not disturb", "With Tasker", "tasker", DoNotDisturb.AI,
             useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while", icon = "do_not_disturb_on"),
         // D209: the AI reads song and artist; Tasker asks Spotify to play the best match.
-        Template(PlaySong.TEMPLATE, "Play a song", "Plays a song on Spotify, via Tasker.", "tasker", PlaySong.AI,
+        Template(PlaySong.TEMPLATE, "Play a song", "With Tasker", "tasker", PlaySong.AI,
             useWhen = "I ask to play or put on a song, maybe by an artist", icon = "music_note"),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
-        Template("system_${it.id}", it.title, "Makes ${it.noun} from what you say.", "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
+        Template("system_${it.id}", if (it.id == "email") "Email" else if (it.id == "sms") "Text message" else it.title, SYSTEM_DOES[it.id].orEmpty(), "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
     } + listOf(
-        Template("system_wake_alarm", "Wake-up alarm", "Say a time; the alarm is set.", "system", WAKE, "alarm",
+        Template("system_wake_alarm", "Wake-up alarm", "Sets an alarm", "system", WAKE, "alarm",
             useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true, icon = "alarm"),
-        Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
+        Template("blank", "Start from scratch", "", "paste"),
         // D187: on selected text the answer replaces it; D190: or say the text instead.
         Template("selection_arabic", "Arabic letters", "Rewrites selected Latin-letter Arabic in Arabic script.", "paste",
             "Write this Arabic, typed in Latin letters and digits, in Arabic script. Keep exactly the same words and their order; do not translate or reword." to
                 listOf(PluginField("text", "the same words in Arabic script")), icon = "translate"),
-        Template("selection_grammar", "Fix grammar", "Fixes the selected text's spelling and grammar.", "paste",
+        Template("selection_grammar", "Fix grammar", "Corrects the selected text", "paste",
             "Fix the spelling, grammar and punctuation. Keep the words, meaning, tone and language; change nothing else." to
                 listOf(PluginField("text", "the corrected text")), icon = "spellcheck"),
-        Template("selection_shorter", "Make it shorter", "Shortens the selected text.", "paste",
+        Template("selection_shorter", "Make it shorter", "Shortens the selected text", "paste",
             "Make this shorter: say the same thing in fewer words, in the same language and tone." to
                 listOf(PluginField("text", "the shorter text")), icon = "short_text"),
     )

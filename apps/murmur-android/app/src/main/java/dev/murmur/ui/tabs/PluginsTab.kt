@@ -6,19 +6,20 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import dev.murmur.R
 import dev.murmur.ui.DevUi
+import dev.murmur.ui.MainActivity
+import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.PluginsActivity
 import dev.murmur.ui.PluginsList
 import dev.murmur.ui.ShellTab
 
-/** Plugins tab: [PluginsList] with "New plugin" as the FAB; import and export run in [PluginsActivity], which gets the file picker's answer. */
+/** Plugins tab: [PluginsList] with "Add a plugin" as the FAB and its ⋮ in the top bar. */
 internal class PluginsTab(private val activity: Activity, private val ui: DevUi) : ShellTab {
     override val title = PluginsActivity.TITLE
     private val list by lazy { PluginsList(activity, ui) }
     private var view: View? = null
 
     override fun actions() = listOf(
-        DevUi.TopAction(R.drawable.ic_scr_import, PluginsActivity.IMPORT) { activity.startActivity(PluginsActivity.transfer(activity, PluginsActivity.IMPORT)) },
-        DevUi.TopAction(R.drawable.ic_scr_share, PluginsActivity.EXPORT) { activity.startActivity(PluginsActivity.transfer(activity, PluginsActivity.EXPORT)) },
+        DevUi.TopAction(R.drawable.ic_lw_more, PluginEditorActivity.MORE) { list.menu((activity as MainActivity).frame.topBar!!.actions.single()) },
     )
 
     override fun createView(): View = view ?: with(ui) {

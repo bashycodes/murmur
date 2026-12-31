@@ -27,8 +27,9 @@ object DoNotDisturb {
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
     private val DAY_HM = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ROOT)
 
-    val AI = "Turn on Do not disturb: until when, or for how long, and how strict." to listOf(
-        PluginField("until", "HH:mm when it should end, or YYYY-MM-DDTHH:mm if not today; a bare hour as said ('until 3' is 03:00, the phone picks the next one); null if a length was said"),
+    val AI = "Turn on Do not disturb: until when or how long, and how strict. 'until 3' is 03:00." to listOf(
+        // A hint over 100 characters is refused on save, so the rule for a bare hour is in the prompt.
+        PluginField("until", "HH:mm when it should end, or YYYY-MM-DDTHH:mm if not today; null if a length was said"),
         PluginField("minutes", "how long in minutes if a length was said (an hour is 60), else null"),
         PluginField("mode", "priority, alarms or silence; null if not said"),
     )
