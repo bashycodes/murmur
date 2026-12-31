@@ -45,10 +45,9 @@ class CloudUiTest {
         val t = texts(a)
         // No job uses OpenRouter here: both models are there all the same.
         for (want in listOf("$0 this month", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More",
-            "Provider choice", "Language", "Send dictionary words", "What is sent",
+            "Provider choice", "Send dictionary words",
             OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), OpenRouter.DEFAULT_CLEANUP_MODEL.substringAfter('/'))) assertTrue("$want in $t", want in t)
-        assertTrue(t.any { it.startsWith("Speech: your voice and your dictionary words. AI: ") && it.contains("words on your screen") && it.contains("your plugins' text") })
-        for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", dev.murmur.data.SettingsSummary.ENGINE_ROW, "CLOUD PROVIDER")) assertFalse(gone, gone in t)
+        for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", dev.murmur.data.SettingsSummary.ENGINE_ROW, "CLOUD PROVIDER", "Language", "What is sent")) assertFalse(gone, gone in t)
         assertFalse(t.any { "Consent" in it })
         UiTestKit.assertTouchTargets(a, "openrouter")
         for ((row, use) in listOf("Speech model" to CloudCatalog.Use.STT, "AI model" to CloudCatalog.Use.CLEANUP)) {
@@ -57,13 +56,18 @@ class CloudUiTest {
         }
     }
 
-    @Test fun whatIsSentFollowsTheDictionarySwitch() {
-        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withStt(app.dev.load()) { copy(sendDictionary = false) }.cloud)
+    /** An older version or a backup may have set one; without it the dictation's language is used. */
+    @Test fun aLanguageOfItsOwnShowsUntilItIsEmptied() {
+        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withStt(app.dev.load()) { copy(language = "de") }.cloud)
         val a = launch()
         rowTitled(a, "More").performClick(); idle()
-        assertTrue(texts(a).any { it.startsWith("Speech: your voice. AI: ") })
-        rowTitled(a, "Send dictionary words").performClick(); idle()
-        assertTrue(texts(a).any { it.startsWith("Speech: your voice and your dictionary words. AI: ") })
+        assertTrue("de" in texts(a))
+        rowTitled(a, "Language").performClick(); idle()
+        val d = ShadowAlertDialog.getLatestAlertDialog()
+        walk(d.window!!.decorView).filterIsInstance<android.widget.EditText>().single().setText("")
+        d.getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+        assertEquals("", app.dev.load().cloud.stt.language)
+        assertFalse(shown(a, "Language"))
     }
 
     private val both = "Only providers that keep nothing"

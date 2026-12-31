@@ -15,7 +15,6 @@ import dev.murmur.data.CloudPage
 import dev.murmur.data.CloudText
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevSettings
-import dev.murmur.data.Functions
 import dev.murmur.data.OpenRouter
 import kotlin.concurrent.thread
 
@@ -65,15 +64,13 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi, priv
         card {
             expandRow(null, "More", "") {
                 value("Provider choice", { CloudInput.sortName(it.cloud.cleanup.sort) }) { editSort() }
-                value("Language", { it.cloud.stt.language.ifEmpty { "As you dictate" } }) { editLanguage() }
+                // Without one it follows the dictation: only one that is set is worth a row.
+                val language = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
+                language.value("Language", { it.cloud.stt.language }) { editLanguage() }
+                refreshers += { s -> language.visibility = if (s.cloud.stt.language.isEmpty()) View.GONE else View.VISIBLE }
                 val dict = toggleRow("Send dictionary words", "Helps spell names (Whisper on Groq only)", s0.cloud.stt.sendDictionary)
                 dict.onChange { v -> if (!quiet) change { CloudPage.withStt(it) { copy(sendDictionary = v) } } }
                 refreshers += { s -> quietly { dict.isChecked = s.cloud.stt.sendDictionary } }
-                val sent = infoRow("What is sent")
-                refreshers += { s ->
-                    val voice = "your voice" + if (s.cloud.stt.sendDictionary) " and your dictionary words" else ""
-                    sent.text = "Speech: $voice. AI: ${CloudText.sends(Functions.Fn.entries)}."
-                }
             }
         }
     }
@@ -140,7 +137,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi, priv
 
     private fun editBudget() = ui.textDialog(
         "Monthly budget (USD)", CloudInput.budgetText(app.dev.load().cloud.monthlyBudgetUsd), "5",
-        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Speech pauses at it, AI just before, or if its price is unknown. Empty = none.",
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "OpenRouter pauses at this amount. Empty = no limit.",
         { CloudInput.budget(it).error },
     ) { raw -> val v = CloudInput.budget(raw).value; change { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = v)) } }
 
