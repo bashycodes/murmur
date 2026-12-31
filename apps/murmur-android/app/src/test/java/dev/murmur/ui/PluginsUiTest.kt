@@ -610,6 +610,51 @@ class PluginsUiTest {
 
     // ---- A10: each template's own example and sample; a warning while Use when… is empty ----
 
+    @Suppress("DEPRECATION")
+    @Test fun leavingTheEditorAsksOnlyWhenSomethingWouldBeLost() {
+        fun asked() = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
+        fun answer(b: Int) { asked()!!.getButton(b).performClick(); idle() }
+        fake.rows = listOf(dev.murmur.data.PluginRow("va_p", "Plain", true, "paste"))
+        for (back in listOf<(PluginEditorActivity) -> Unit>({ it.onBackPressed() }, { a -> walk(a.window.decorView).first { it.contentDescription == "Back" }.performClick() })) {
+            val same = editor("va_p")
+            back(same); idle()
+            assertTrue("nothing typed, nothing asked", asked() == null && same.isFinishing)
+
+            val a = editor("va_p")
+            a.name.text = "Plainer"
+            back(a); idle()
+            assertEquals("Discard your change?", org.robolectric.Shadows.shadowOf(asked()).title)
+            answer(android.content.DialogInterface.BUTTON_NEGATIVE)
+            assertEquals("kept" to false, (if (a.name.text == "Plainer") "kept" else a.name.text) to a.isFinishing)
+            a.name.text = "Plain"; a.aiOn.isChecked = true
+            back(a); idle()
+            answer(android.content.DialogInterface.BUTTON_POSITIVE)
+            assertTrue(a.isFinishing)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun afterSaveTheEditorClosesWithoutAsking() {
+        fake.rows = listOf(dev.murmur.data.PluginRow("va_p", "Plain", true, "paste"))
+        val a = editor("va_p")
+        a.name.text = "Plainer"
+        button(a, "Save").performClick(); idle()
+        a.onBackPressed(); idle()
+        assertTrue(a.isFinishing)
+    }
+
+    /** What was typed before a rotation still isn't saved after it. */
+    @Suppress("DEPRECATION")
+    @Test fun aRotationDoesNotMakeATypedChangeTheSavedOne() {
+        fake.rows = listOf(dev.murmur.data.PluginRow("va_p", "Plain", true, "paste"))
+        val c = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(RuntimeEnvironment.getApplication(), "va_p")).setup().visible()
+        c.get().name.text = "Plainer"
+        c.recreate()
+        c.get().onBackPressed(); idle()
+        assertFalse(c.get().isFinishing)
+        org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().dismiss()
+    }
+
     private fun useWhenEdit(a: PluginEditorActivity) =
         walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.hint?.toString().orEmpty().startsWith("e.g. I ask") }
 

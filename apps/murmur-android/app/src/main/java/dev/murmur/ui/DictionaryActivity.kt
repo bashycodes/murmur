@@ -1,7 +1,6 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -165,12 +164,7 @@ class DictionaryActivity : Activity() {
     }
 
     private fun confirmLeave() {
-        if (form?.dirty != true) { finish(); return }
-        AlertDialog.Builder(this)
-            .setTitle("Discard your change?")
-            .setNegativeButton("Keep editing", null)
-            .setPositiveButton("Discard") { _, _ -> finish() }
-            .show()
+        if (form?.dirty == true) ui.confirmDiscard() else finish()
     }
 
     // =====================================================================================

@@ -1,7 +1,6 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -246,7 +245,10 @@ class HistoryActivity : Activity() {
 
     private fun delete(r: HistoryRow) {
         ui.confirm("Delete this dictation?", "It is removed from this phone.", "Delete", onYes = {
-            thread { app.history.delete(r.id); runOnUiThread { ui.announce("Deleted"); finish() } }
+            thread {
+                val gone = runCatching { app.history.delete(r.id) }.isSuccess
+                runOnUiThread { if (gone) { ui.announce("Deleted"); finish() } else Toast.makeText(this, "Couldn't delete it.", Toast.LENGTH_LONG).show() }
+            }
         })
     }
 
@@ -369,12 +371,7 @@ class HistoryActivity : Activity() {
 
     private fun leave() {
         val changed = draft?.let { d -> row?.let { d.trim() != HistoryView.text(it, raw = false).trim() } } ?: false
-        if (!changed) { finish(); return }
-        AlertDialog.Builder(this)
-            .setTitle(DISCARD)
-            .setNegativeButton("Keep editing", null)
-            .setPositiveButton("Discard") { _, _ -> finish() }
-            .show()
+        if (changed) ui.confirmDiscard() else finish()
     }
 
     companion object {

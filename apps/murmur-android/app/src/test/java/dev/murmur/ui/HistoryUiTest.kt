@@ -89,6 +89,20 @@ class HistoryUiTest {
         assertTrue(app.history.recent().isEmpty())
     }
 
+    @Test fun aFailedDeleteIsSaid() {
+        val a = page(add("Full text")!!)
+        val db = app.history.writableDatabase
+        db.execSQL("CREATE TRIGGER stuck BEFORE DELETE ON history BEGIN SELECT RAISE(ABORT, 'stuck'); END")
+        try {
+            ShadowToast.reset()
+            icon(a, "Delete").performClick()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            settle(a) { toast() != null }
+            assertEquals("Couldn't delete it.", toast())
+            assertFalse(a.isFinishing)
+        } finally { db.execSQL("DROP TRIGGER stuck") }
+    }
+
     @Test fun aDictationOlderThanTheNewest500Opens() {
         val now = System.currentTimeMillis()
         app.history.replaceAll((1..501).map { HistoryRow(0, now - (501 - it) * 60_000L, "com.example.chat", "FORMATTED", "note $it", "Note $it.", true, 900) }, Retention.KEEP)
