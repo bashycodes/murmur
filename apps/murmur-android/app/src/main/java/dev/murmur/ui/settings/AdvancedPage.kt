@@ -1,6 +1,8 @@
 package dev.murmur.ui.settings
 
+import android.view.View
 import android.widget.LinearLayout
+import dev.murmur.BuildConfig
 import dev.murmur.data.LlmOutcome
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
@@ -12,49 +14,83 @@ import dev.murmur.ui.SettingsActivity
 /** Limits, how the resting bubble looks, and which speech models stay in memory. */
 internal class AdvancedPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
     override val title = SettingsPages.TITLES.getValue(Page.ADVANCED)
+    private lateinit var giveUp: ValueLine
+    private lateinit var resting: ValueLine
     private lateinit var keepBoth: DevUi.ToggleRow
     private lateinit var keepWarm: DevUi.ToggleRow
+    private lateinit var warmUndo: LinearLayout
+    private lateinit var mock: DevUi.ToggleRow
 
     override fun build(col: LinearLayout): Unit = with(ui) {
         val s = app.settings.load()
         col.card {
             stepperRow("Longest dictation", 1, 20, s.capMinutes, { "$it min" }) { m -> host.applyNow { copy(capMinutes = m) } }
-        }
-        // One limit for every engine, the cloud's own limits included.
-        col.sectionLabel("GIVE UP AFTER")
-        col.card {
-            choiceRows(
-                // Plus a stored one that is none of these (an organization's, D225).
-                (Settings.GIVE_UP_AFTER_MS + s.llmTimeoutMs).distinct().sorted().map { DevUi.Choice(it, "${LlmOutcome.seconds(it)} seconds") },
-                s.llmTimeoutMs, onPick = host::saveGiveUpAfter,
-            )
-        }
-        col.card {
-            lateinit var dot: DevUi.ToggleRow
-            toggleRow("Shrink bubble", "After 5 s without use", s.shrinkBubble)
-                .onChange { on -> dot.isEnabled = on; host.applyNow { copy(shrinkBubble = on) } }
-            dot = toggleRow("Shrink to a dot", "Instead of a smaller bubble", s.shrinkToDot, enabled = s.shrinkBubble)
-                .also { it.onChange { on -> host.applyNow { copy(shrinkToDot = on) } } }
-            toggleRow("Shake to restore", "Brings a snoozed or hidden bubble back", s.shakeToReveal)
-                .onChange { on -> host.applyNow { copy(shakeToReveal = on) } }
-        }
-        col.card {
+            giveUp = valueLine(this, GIVE_UP) { pickGiveUp() }
+            resting = valueLine(this, RESTING) { pickResting() }
+            toggleRow("Shake to bring it back", "", s.shakeToReveal).onChange { on -> host.applyNow { copy(shakeToReveal = on) } }
             // D54: applies at the next dictation (it reloads once then).
-            keepBoth = toggleRow("Keep both languages loaded", "", s.keepBothLanguages)
+            keepBoth = rare(toggleRow("Keep both languages loaded", "", s.keepBothLanguages))
             keepBoth.onChange { on -> host.applyNow { copy(keepBothLanguages = on) } }
-            keepWarm = toggleRow("Keep loaded while the server is used", "Faster switch, more memory", app.dev.load().keepLocalWarm)
-            keepWarm.onChange { on ->
-                if (on == app.dev.load().keepLocalWarm) return@onChange
-                app.dev.save(app.dev.load().copy(keepLocalWarm = on))
-                app.engine.applyDevSettings(app.dev.load())
-            }
+            keepWarm = rare(toggleRow(KEEP_WARM, "Uses more memory. Dictation can start on this phone while it loads.", app.dev.load().keepLocalWarm))
+            keepWarm.onChange(::warm)
+            warmUndo = item { visibility = View.GONE }
+            mock = rare(toggleRow("Mock engine", "Inserts a fixed sentence, for tests without a model", s.mockEngine))
+            mock.onChange { on -> host.applyNow { copy(mockEngine = on) } }
         }
+        refresh()
     }
+
+    /** A row for few phones: out of sight until [refresh] finds a reason, then there until the page is left. */
+    private fun rare(r: DevUi.ToggleRow) = r.also { it.row.visibility = View.GONE }
 
     override fun refresh() {
         val s = app.settings.load()
+        giveUp.show(seconds(s.llmTimeoutMs))
+        resting.show(restingOf(s).title)
         keepBoth.isChecked = s.keepBothLanguages
-        keepBoth.setDescription(SettingsSummary.keepBothLanguages(app.engine.hebrewModel() != null, app.engine.defaultModelInstalled(s)))
-        keepWarm.isChecked = app.dev.load().keepLocalWarm
+        val two = app.engine.hebrewModel() != null && app.engine.defaultModelInstalled(s)
+        keepBoth.setDescription(SettingsSummary.keepBothLanguages(two, two))
+        if (two || s.keepBothLanguages) keepBoth.row.visibility = View.VISIBLE
+        val warm = app.dev.load().keepLocalWarm
+        keepWarm.isChecked = warm
+        // On for everyone: only who turned it off sees it, and can take back turning it on.
+        if (!warm) {
+            keepWarm.row.visibility = View.VISIBLE
+            warmUndo.visibility = View.GONE; warmUndo.removeAllViews()
+        } else if (keepWarm.row.visibility == View.VISIBLE) {
+            keepWarm.row.visibility = View.GONE
+            warmUndo.visibility = View.VISIBLE; with(ui) { warmUndo.actionLine("The phone's model stays loaded.", "Undo" to { warm(false) }) }
+        }
+        mock.isChecked = s.mockEngine
+        if (BuildConfig.DEBUG || s.mockEngine) mock.row.visibility = View.VISIBLE
+    }
+
+    private fun warm(on: Boolean) {
+        if (on == app.dev.load().keepLocalWarm) return
+        app.dev.save(app.dev.load().copy(keepLocalWarm = on))
+        app.engine.applyDevSettings(app.dev.load())
+        refresh()
+    }
+
+    private fun seconds(ms: Long) = "${LlmOutcome.seconds(ms)} s"
+
+    /** One limit for every place, the cloud's own limits included. A stored one that is none of these stays (an organization's, D225). */
+    private fun pickGiveUp() = app.settings.load().llmTimeoutMs.let { old ->
+        ui.choose(GIVE_UP, (Settings.GIVE_UP_AFTER_MS + old).distinct().sorted().map { DevUi.Choice(it, seconds(it)) }, old, host::saveGiveUpAfter)
+    }
+
+    private enum class Resting(val title: String) { DOT("Small dot"), SMALL("Small bubble"), FULL("Full size") }
+
+    private fun restingOf(s: Settings) = if (!s.shrinkBubble) Resting.FULL else if (s.shrinkToDot) Resting.DOT else Resting.SMALL
+
+    private fun pickResting() = ui.choose(RESTING, Resting.entries.map { DevUi.Choice(it, it.title) }, restingOf(app.settings.load())) { r ->
+        // Full size keeps the stored dot: it also decides the look without a text field.
+        host.applyNow { if (r == Resting.FULL) copy(shrinkBubble = false) else copy(shrinkBubble = true, shrinkToDot = r == Resting.DOT) }
+    }
+
+    companion object {
+        const val GIVE_UP = "Give up on AI cleanup after"
+        const val RESTING = "Resting bubble"
+        const val KEEP_WARM = "Keep the phone's model loaded"
     }
 }
