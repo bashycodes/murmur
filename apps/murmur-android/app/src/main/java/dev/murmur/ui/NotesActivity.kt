@@ -12,7 +12,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.data.HistoryPages
+import dev.murmur.data.DictionaryPages
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.Note
 import dev.murmur.notes.NotesView
@@ -79,7 +79,7 @@ class NotesActivity : Activity() {
     private fun fill(): Unit = with(ui) {
         val box = listBox ?: return@with
         box.removeAllViews()
-        search?.visibility = if (notes.size >= HistoryPages.SEARCH_FROM || query.isNotEmpty()) View.VISIBLE else View.GONE
+        search?.visibility = if (notes.size >= DictionaryPages.SEARCH_FROM || query.isNotEmpty()) View.VISIBLE else View.GONE
         val shown = NotesView.filter(notes, query)
         if (shown.isEmpty()) {
             box.card {
