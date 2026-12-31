@@ -100,6 +100,7 @@ class UseBubbleTest : LiveBubble() {
     private fun record(s: MurmurService) {
         looper.idleFor(Duration.ofMillis(600)) // two starts can't be closer
         field<AudioSwitch>(s, "audio").arm(object : AudioSource {
+        healthy(s); s.state(DictationState.Ready)
             override fun start(onFrame: (ShortArray, Int) -> Unit): Boolean { onFrame(ShortArray(1600) { 3000 }, 1600); return true }
             override fun stop() = Unit
         })
@@ -120,7 +121,7 @@ class UseBubbleTest : LiveBubble() {
             assertTrue("$side, ✕: ${s.now}", s.atRest)
             for (x in listOf(2f, button * 1.2f, w / 2f, w - button * 1.2f, w - 2f)) {
                 if (kotlin.math.abs(x - cross) <= button / 2) continue
-                record(s)
+                record(s); looper.idleFor(Duration.ofMillis(600))
                 tapBubble(s, x)
                 assertTrue("$side at $x of $w: ${s.now}", s.now !is DictationState.Recording)
                 until("typed") { s.now !is DictationState.Processing }
@@ -130,15 +131,27 @@ class UseBubbleTest : LiveBubble() {
         }
     }
 
-    @Test fun theCrossWaitsHalfASecond() {
-        val s = start()
-        until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
-        record(s)
-        val cross = 28 * ctx.resources.displayMetrics.density
-        looper.idleFor(Duration.ofMillis(400)); tapBubble(s, cross)
-        assertTrue("a double tap starts, and drops nothing", s.now is DictationState.Recording)
-        looper.idleFor(Duration.ofMillis(200)); tapBubble(s, cross)
-        assertTrue("${s.now}", s.atRest)
+    /** The second tap of a double tap lands where the resting tile was: on ✓, whichever edge it is docked to. */
+    @Test fun aDoubleTapStartsAndNeitherStopsNorDrops() {
+        for (side in BubblePositioner.Side.entries) {
+            app.settings.bubblePosition.save(BubblePositioner.Saved(side, 35))
+            val s = start()
+            until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
+            healthy(s); s.state(DictationState.Ready)
+            val tile = centre(s.overlay.view).first
+            record(s)
+            val v = s.overlay.view
+            v.rootView.measure(0, 0)
+            val w = v.measuredWidth
+            val left = lp(v).x + (v.rootView.measuredWidth - w) / 2f
+            assertTrue("$side: the tile is in the row", tile - left in 0f..w.toFloat())
+            looper.idleFor(Duration.ofMillis(300))
+            for (x in listOf(tile - left, 2f, w - 2f)) { tapBubble(s, x); assertTrue("$side at $x: ${s.now}", s.now is DictationState.Recording) }
+            looper.idleFor(Duration.ofMillis(300)); tapBubble(s, tile - left)
+            assertTrue("$side: ${s.now}", s.now !is DictationState.Recording)
+            until("typed") { (s.now as? DictationState.Error)?.kind != null }
+            service!!.destroy(); service = null
+        }
     }
 
     @Test fun longWordsDoNotMoveTheRow() {

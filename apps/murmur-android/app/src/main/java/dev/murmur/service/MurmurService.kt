@@ -170,8 +170,9 @@ class MurmurService : Service() {
         private const val SHOW_NOW = "Show now"
         /** Dictations before someone who never held the bubble is told what a hold does. */
         private const val HOLD_HINT_AFTER = 3
-        /** A second tap right after the one that starts a recording must not drop it. */
-        private const val CANCEL_AFTER_MS = 500L
+        /** A second tap this soon after the one that starts a recording belongs to it. */
+        private const val DOUBLE_TAP_MS = 500L
+        private const val SWITCH_BACK = "Switch back to the language you spoke, then try again."
         private const val COPY_DELAY_MS = 2000L
         const val COPY_AUTOHIDE_MS = 5000L
 
@@ -1366,7 +1367,7 @@ class MurmurService : Service() {
         override fun onTap(button: BubbleButton) {
             val s = controller.state.value
             when (button) {
-                BubbleButton.CANCEL -> if (s !is DictationState.Recording || SystemClock.elapsedRealtime() - s.startedAt >= CANCEL_AFTER_MS) controller.cancel()
+                BubbleButton.CANCEL -> controller.cancel()
                 BubbleButton.DONE -> { haptic(VibrationEffect.EFFECT_CLICK); controller.release() }
                 BubbleButton.PASTE -> controller.pasteRetry()
                 BubbleButton.RESEND -> { haptic(VibrationEffect.EFFECT_CLICK); controller.resendPlugin() }
@@ -1402,6 +1403,7 @@ class MurmurService : Service() {
 
         private fun onErrorTap(s: DictationState.Error) = when (ErrorTap.of(s.kind)) {
             ErrorTap.Action.RECHECK -> recheck()
+            if (s is DictationState.Recording && SystemClock.elapsedRealtime() - s.startedAt < DOUBLE_TAP_MS) return
             ErrorTap.Action.OPEN_APP -> listErrorActions(s, (s.kind as DictationState.ErrorKind.EngineUnavailable).message)
             ErrorTap.Action.DISMISS -> controller.dismissError()
         }
