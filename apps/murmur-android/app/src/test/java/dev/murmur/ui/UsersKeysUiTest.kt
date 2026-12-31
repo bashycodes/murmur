@@ -8,6 +8,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.AdminApi
 import dev.murmur.admin.AdminCode
 import dev.murmur.admin.AdminResult
@@ -43,7 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * revokes after a confirm, and closes on 403.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class UsersKeysUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val secret = "SECRET-ui-0123456789abcdefghijklmnopqrstuvw"
@@ -86,7 +87,10 @@ class UsersKeysUiTest {
 
     private lateinit var savedTeam: (android.content.Context) -> TeamDictionaryApi?
 
-    @Before fun save() { UiTestKit.awaitStartUp(); saved = UsersKeys.factory; savedTeam = TeamDictionary.factory }
+    @Before fun save() {
+        RuntimeEnvironment.getApplication() // it starts before the fakes are in place
+        saved = UsersKeys.factory; savedTeam = TeamDictionary.factory
+    }
     @After fun restore() {
         UsersKeys.factory = saved
         TeamDictionary.factory = { null }

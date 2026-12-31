@@ -12,6 +12,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.ui.UiTestKit.idle
@@ -34,7 +35,7 @@ import java.time.Duration
 
 /** UX A6/A18: Excluded apps saves each change at once, with no Save button. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class SettingsAutoSaveUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -67,7 +68,7 @@ class SettingsAutoSaveUiTest {
     }
 
     private fun settle(ready: () -> Boolean) {
-        repeat(500) { idle(); if (ready()) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready()) return; Thread.sleep(10) }
         idle()
     }
 

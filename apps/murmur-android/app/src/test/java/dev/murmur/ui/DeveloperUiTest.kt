@@ -6,6 +6,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.widget.Button
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgNative
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
@@ -50,7 +51,7 @@ import java.io.File
 
 /** On About Murmur: the status, the report, the debug log and audio, the reset. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class DeveloperUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

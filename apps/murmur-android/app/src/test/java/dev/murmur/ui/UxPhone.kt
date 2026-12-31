@@ -160,7 +160,7 @@ internal class UxPhone {
     }
 
     fun setUp() {
-        UiTestKit.awaitStartUp()
+        RuntimeEnvironment.getApplication() // it starts before the fakes are in place
         FakeAndroidKeystore.install(); restore += { FakeAndroidKeystore.remove() }
         library(NativeMurmurCore.LibraryState.Loaded("murmur-ffi")).let { was -> restore += { library(was) } }
         LiteLLM.check.let { was -> restore += { LiteLLM.check = was } }; FakeCustomAddress.install()

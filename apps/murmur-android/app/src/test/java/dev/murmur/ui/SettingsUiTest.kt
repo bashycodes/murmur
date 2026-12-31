@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.Switch
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.AppVersion
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
@@ -27,7 +28,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * switches (excluded apps: SettingsAutoSaveUiTest).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class SettingsUiTest {
     private fun launch(p: Page): Activity =
         Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(androidx_ctx(), p)).setup().visible().get()

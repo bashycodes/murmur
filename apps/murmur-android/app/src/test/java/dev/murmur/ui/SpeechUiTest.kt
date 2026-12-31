@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.DialogInterface
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
@@ -35,7 +36,7 @@ import java.io.RandomAccessFile
  * Live transcription has no switch (D114).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class SpeechUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

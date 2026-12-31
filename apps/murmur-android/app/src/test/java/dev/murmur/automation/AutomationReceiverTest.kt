@@ -6,7 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.widget.FrameLayout
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.FakeVaultKeys
 import dev.murmur.data.Plugins
@@ -36,7 +36,7 @@ import java.io.File
  * Automation card. Also draws the card and the notification to app/build/reports/screens/automation/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AutomationReceiverTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

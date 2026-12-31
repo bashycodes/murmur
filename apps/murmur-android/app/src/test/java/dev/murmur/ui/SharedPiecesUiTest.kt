@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.policy.AppCategorizer.Category
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.walk
@@ -32,7 +33,7 @@ import java.io.File
 
 /** The dialogs and rows several pages share. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SharedPiecesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

@@ -10,7 +10,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.Assert.assertEquals
@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
  * progress, stats, and the font fallback.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class KitUiTest {
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 

@@ -11,7 +11,7 @@ import android.view.ViewConfiguration
 import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.EngineHolder
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.audio.AudioSwitch
 import dev.murmur.bubble.BubbleButton
@@ -67,7 +67,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the one-time hint. Draws the error's steps to app/build/reports/screens/ux-bubble/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w390dp-h844dp-xhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UseBubbleTest : LiveBubble() {
     private companion object { const val WHY = "Can't reach the Murmur server." }

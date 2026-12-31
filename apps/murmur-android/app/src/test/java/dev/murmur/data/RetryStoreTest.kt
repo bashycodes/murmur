@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.database.sqlite.SQLiteDatabase
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
 import org.junit.After
@@ -18,7 +18,7 @@ import java.io.File
 
 /** history.db v5 (D35): recordings for Retry, versions of retried rows, and the upgrade from v4. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class RetryStoreTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val dir get() = File(ctx.filesDir, "retry_audio")

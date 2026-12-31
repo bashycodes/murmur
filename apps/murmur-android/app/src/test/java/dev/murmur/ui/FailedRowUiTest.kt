@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.app.Activity
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.ui.UiTestKit.idle
@@ -21,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** D241: Home and the detail page say that a dictation failed and why. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FailedRowUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -43,7 +44,7 @@ class FailedRowUiTest {
     @After fun clear() { app.history.clear(); RuntimeEnvironment.setFontScale(1f) }
 
     private fun <T : Activity> settle(a: T, ready: (T) -> Boolean): T {
-        repeat(200) { idle(); if (ready(a)) return a; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready(a)) return a; Thread.sleep(10) }
         idle(); return a
     }
 

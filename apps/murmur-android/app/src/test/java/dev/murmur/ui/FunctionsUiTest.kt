@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.CloudPage
 import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.DevSettings
@@ -37,7 +38,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * first. Draws the pages to app/build/reports/screens/functions/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h900dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h900dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FunctionsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

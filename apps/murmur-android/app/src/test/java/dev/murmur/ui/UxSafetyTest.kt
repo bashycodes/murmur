@@ -1,6 +1,6 @@
 package dev.murmur.ui
 
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.Carousel
 import dev.murmur.data.Plugins
 import org.junit.After
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 
 /** Looking at the app changes nothing: no screen writes a setting, a file or a History row by being opened, scrolled and left. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp")
 class UxSafetyTest {
     private val phone = UxPhone()
 

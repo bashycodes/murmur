@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.content.pm.PackageInfo
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.texts
@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** D165: the Tasker output's broadcast, its failure without Tasker, and the editor's setup text. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TaskerOutputTest {
     private val app get() = RuntimeEnvironment.getApplication()

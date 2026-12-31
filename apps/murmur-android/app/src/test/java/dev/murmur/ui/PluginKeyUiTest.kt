@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.widget.Button
 import com.sun.net.httpserver.HttpServer
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FakePluginsNative
@@ -32,7 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** D256: a webhook's key header: typed in the editor, kept apart from the plugin, sent to its own address only. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginKeyUiTest {
     private val fake = FakePluginsNative()
@@ -246,7 +247,7 @@ class PluginKeyUiTest {
         val uri = android.net.Uri.parse("content://files.example/murmur-plugins.json")
         org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStream(uri, "{}".byteInputStream())
         val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(ctx, uri)).setup().get()
-        repeat(300) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
+        repeat(1000) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
         walk(a.window.decorView).first { it is Button && it.text == "Import" }.performClick(); idle()
     }
 

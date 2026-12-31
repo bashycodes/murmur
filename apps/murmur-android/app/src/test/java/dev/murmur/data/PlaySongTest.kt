@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.content.pm.PackageInfo
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.ui.PluginsActivity
 import dev.murmur.ui.UiTestKit
 import org.json.JSONObject
@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** D209: the "Play a song" template: its fields, the query Tasker gets, its setup and the picker row. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaySongTest {
     private val app get() = RuntimeEnvironment.getApplication()

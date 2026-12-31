@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.Style
 import dev.murmur.core.Styles
 import dev.murmur.data.SettingsPages.Page
@@ -42,7 +43,7 @@ internal fun assertNothingCut(root: View, vararg oneLine: String) {
 
 /** Settings › Style: a row per group with its style, a dialog that saves on tap, and the way back from a style that isn't offered. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StyleUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

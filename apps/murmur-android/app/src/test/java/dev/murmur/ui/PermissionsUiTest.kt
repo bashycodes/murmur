@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FirstRun.Step
 import dev.murmur.data.SetupChecklist
 import dev.murmur.service.MurmurAccessibilityService
@@ -33,7 +34,7 @@ import java.time.Duration
 
 /** "Finish setup": the setup's pages of what dictation still misses, on a phone whose setup is over. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 class PermissionsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.DialogInterface
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.ui.UiTestKit.idle
@@ -23,7 +24,7 @@ import java.io.File
 
 /** Insights page: stats from the aggregate, refresh on return, History independence, Reset. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class InsightsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -31,7 +32,7 @@ class InsightsUiTest {
     @After fun cleanup() { app.history.clear(); File(ctx.filesDir, "insights.json").delete() }
 
     private fun <T : Activity> settle(a: T, ready: (T) -> Boolean): T {
-        repeat(200) { idle(); if (ready(a)) return a; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready(a)) return a; Thread.sleep(10) }
         idle(); return a
     }
 

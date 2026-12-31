@@ -14,6 +14,7 @@ import dev.murmur.ui.UiTestKit.idle
 import android.widget.ImageButton
 import android.widget.SeekBar
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
@@ -33,7 +34,7 @@ import org.robolectric.annotation.Config
 
 /** Read aloud's page (its engine, the speed, a voice per language) and one language's voices. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class ReadAloudUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

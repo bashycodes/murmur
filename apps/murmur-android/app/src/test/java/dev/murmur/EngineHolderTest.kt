@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
  * seams (a fake core per route, each held at a latch), so the real load sequencing is exercised.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class EngineHolderTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 
@@ -183,11 +183,12 @@ class EngineHolderTest {
         want = LoadSet.Default
         var decoding: ParakeetDecoding? = ParakeetDecoding.GREEDY
         val h = holder(decodingProbe = { decoding })
-        h.ensureLoaded()
-        waitFor("ready") { h.state.value is EngineHolder.State.Ready }
-        val first = cores["default"]!!
-        app.dictationBusy.value = true
+        val first: FakeMurmurCore
+        app.dictationBusy.value = true // before the load ends: right after it, the engine is checked once more
         try {
+            h.ensureLoaded()
+            waitFor("ready") { h.state.value is EngineHolder.State.Ready }
+            first = cores["default"]!!
             decoding = ParakeetDecoding.BEAM
             h.dictionaryChanged()
             Thread.sleep(200)
@@ -625,9 +626,9 @@ class EngineHolderTest {
     /** One of History's, which the dictation's state doesn't show; then a dictation. */
     @Test fun aSettingOrADictionaryChangeWaitsForARetry() {
         val h = loadingHolder()
+        app.retrying.value = setOf(7)
         ends.forEach { it.countDown() }
         waitForReady(h, "old")
-        app.retrying.value = setOf(7)
         setting = "new"; want = LoadSet.Default
         h.reload()
         h.dictionaryChanged()

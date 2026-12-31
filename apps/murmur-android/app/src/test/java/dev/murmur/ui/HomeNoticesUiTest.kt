@@ -9,6 +9,7 @@ import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgNative
 import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.AsrEngine
@@ -59,7 +60,7 @@ import java.time.Duration
 
 /** Home says one problem at a time, the worst first, with the button that solves it; an update always shows under it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeNoticesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -74,7 +75,6 @@ class HomeNoticesUiTest {
 
     /** A phone that is all set up and dictates with its own model. */
     @Before fun setUp() {
-        UiTestKit.awaitStartUp()
         UiTestKit.pastFirstRun()
         library(NativeMurmurCore.LibraryState.Loaded("murmur-ffi")).let { was -> restore += { library(was) } }
         PhoneModels.source.let { was -> restore += { PhoneModels.source = was } }
@@ -132,7 +132,7 @@ class HomeNoticesUiTest {
     private fun home(): ActivityController<MainActivity> {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val home = c.get().tab(Tab.HOME) as HomeTab
-        repeat(200) { idle(); if (home.loaded && !home.problems.checking) return c; Thread.sleep(10) }
+        repeat(1000) { idle(); if (home.loaded && !home.problems.checking) return c; Thread.sleep(10) }
         return c
     }
     private fun problems(a: MainActivity) = (a.tab(Tab.HOME) as HomeTab).problems
@@ -147,7 +147,7 @@ class HomeNoticesUiTest {
     /** Home looks again every two seconds. */
     private fun later(a: MainActivity, s: Long = 3) { shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(s)); checked(a) }
     /** The check a tap or the clock started has answered. */
-    private fun checked(a: MainActivity) = repeat(200) { idle(); if (!problems(a).checking) return; Thread.sleep(10) }
+    private fun checked(a: MainActivity) = repeat(1000) { idle(); if (!problems(a).checking) return; Thread.sleep(10) }
 
     private fun one(a: Activity, text: String, button: String?) {
         assertEquals(listOf(text), lines(a))
@@ -284,7 +284,7 @@ class HomeNoticesUiTest {
         val go = java.util.concurrent.CountDownLatch(1)
         PhoneModels.source = { if (threads.add(Thread.currentThread())) go.await(); list() }
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible(); val a = c.get()
-        repeat(200) { if (threads.isEmpty()) Thread.sleep(10) }
+        repeat(1000) { if (threads.isEmpty()) Thread.sleep(10) }
         assertEquals(listOf("home-notices"), threads.map { it.name })
         c.pause()
         go.countDown()

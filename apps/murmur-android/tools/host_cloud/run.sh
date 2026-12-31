@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# D28 host test: build crates/murmur-ffi for the HOST with features jni,cloud and run
+# D28 host test: build crates/murmur-ffi for the HOST with features jni,cloud,llm and run
 # NativeMurmurCoreCloudHostTest: the shipped Kotlin OpenRouter path (DevSettings → EngineRoute →
 # nativeOpenRouter, nativeMigrateCloud, nativeCloudCatalog, nativeCleanupStatus,
 # nativeSetCloudModel / nativeSetCleanup, nativeCloudKeyInfo) against the real router +
 # murmur-cloud. The OpenRouter address is fixed, so the test never sets a key: every cloud call is
 # refused up front. No keys, no network. KeyAddressHostTest: which AI server on this machine gets
 # the saved key when it changes during an engine load (D228). PluginKeyUiTest: what a webhook plugin sends (D256).
+# NativeMurmurCoreHostTest: a session on a mock engine through the shell's own engine assembly.
 # Fails when a test fails, is skipped or is missing: a skip here means the library was not tested.
-# Usage: tools/host_cloud/run.sh [full test class name ...]   (default: the three above)
+# Usage: tools/host_cloud/run.sh [full test class name ...]   (default: the four above)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$here/../.." && pwd)"
 repo="$(cd "$app/../.." && pwd)"
-[ $# -gt 0 ] || set -- dev.murmur.core.NativeMurmurCoreCloudHostTest dev.murmur.core.KeyAddressHostTest dev.murmur.ui.PluginKeyUiTest
-(cd "$repo" && cargo build -q -p murmur-ffi --release --features jni,cloud --lib)
+[ $# -gt 0 ] || set -- dev.murmur.core.NativeMurmurCoreCloudHostTest dev.murmur.core.KeyAddressHostTest dev.murmur.ui.PluginKeyUiTest dev.murmur.core.NativeMurmurCoreHostTest
+(cd "$repo" && cargo build -q -p murmur-ffi --release --features jni,cloud,llm --lib)
 lib="${CARGO_TARGET_DIR:-$repo/target}/release"
 test -f "$lib/libmurmur_ffi.so"
 cd "$app"

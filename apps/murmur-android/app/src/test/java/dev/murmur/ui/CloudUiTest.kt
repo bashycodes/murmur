@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.content.DialogInterface
 import android.content.Intent
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.OpenRouter
 import dev.murmur.ui.UiTestKit.idle
@@ -28,7 +29,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * own consent dialogs, privacy on, the API key never in the a11y tree, the one-time notice.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class CloudUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

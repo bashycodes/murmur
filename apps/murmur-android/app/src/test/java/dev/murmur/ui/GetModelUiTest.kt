@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.CommitStatus
 import dev.murmur.data.DevSettings
@@ -42,7 +43,7 @@ import java.io.File
 
 /** Which languages this phone's speech models run, the "Get" buttons, and "Use this phone" after a failure elsewhere. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class GetModelUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

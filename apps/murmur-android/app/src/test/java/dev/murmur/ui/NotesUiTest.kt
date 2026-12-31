@@ -4,6 +4,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.widget.EditText
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.NotesView
 import dev.murmur.ui.UiTestKit.idle
@@ -27,7 +28,7 @@ import java.io.File
 
 /** Notes list: titles, Quick note pinned, search, New, Pin, Share, Delete, no bubble here. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class NotesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -37,13 +38,13 @@ class NotesUiTest {
 
     /** Store calls run on the documents thread: wait until the list shows [want]. */
     private fun ActivityController<NotesActivity>.await(want: String): NotesActivity {
-        repeat(300) { idle(); if (want in texts(get())) return get(); Thread.sleep(10) }
+        repeat(1000) { idle(); if (want in texts(get())) return get(); Thread.sleep(10) }
         assertTrue("$want not in ${texts(get())}", want in texts(get()))
         return get()
     }
 
     private fun awaitGone(a: NotesActivity, title: String) {
-        repeat(300) { idle(); if (title !in texts(a)) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (title !in texts(a)) return; Thread.sleep(10) }
         assertFalse(title in texts(a))
     }
 
@@ -169,7 +170,7 @@ class NotesUiTest {
         File(dir, "b2.txt/x").mkdirs()
         org.robolectric.shadows.ShadowToast.reset()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        repeat(300) { idle(); if (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null) Thread.sleep(10) }
+        repeat(1000) { idle(); if (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null) Thread.sleep(10) }
         assertEquals("Couldn't delete this note", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 

@@ -7,6 +7,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.AdminCode
 import dev.murmur.admin.AdminResult
 import dev.murmur.admin.TeamDictionary
@@ -45,7 +46,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * add / edit page (Save, Delete, inline errors, Discard prompt).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DictionaryUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -54,7 +55,7 @@ class DictionaryUiTest {
 
     private val savedTeam = TeamDictionary.factory
 
-    @Before fun startUp() { UiTestKit.awaitStartUp(); UiTestKit.pastFirstRun() }
+    @Before fun startUp() { UiTestKit.pastFirstRun() }
 
     @After fun clear() {
         store.replaceAll(emptyList())

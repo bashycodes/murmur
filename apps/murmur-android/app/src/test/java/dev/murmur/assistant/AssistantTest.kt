@@ -13,6 +13,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
 import dev.murmur.data.SetupChecklist
@@ -42,7 +43,7 @@ import java.lang.reflect.Proxy
 
 /** D172: Murmur as the digital assistant: declared for the role, a session with no screen that starts Auto. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AssistantTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

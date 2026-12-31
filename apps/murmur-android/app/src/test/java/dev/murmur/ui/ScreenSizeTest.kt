@@ -4,7 +4,7 @@ import android.app.Activity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.ShellPages
 import dev.murmur.ui.UiTestKit.visible
@@ -21,7 +21,7 @@ import java.io.File
 
 /** How much each screen asks a person to read: a table in build/reports/screens/sizes.md. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp")
 class ScreenSizeTest {
     private val phone = UxPhone()
 

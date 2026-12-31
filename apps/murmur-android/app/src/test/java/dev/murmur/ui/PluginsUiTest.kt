@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.widget.Switch
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
 import dev.murmur.data.ShellPages.Tab
@@ -21,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /** Plugins: rows like the PC's, switches, empty state, the editor's read-only state and the privacy sheet. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class PluginsUiTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }
@@ -101,7 +102,7 @@ class PluginsUiTest {
 
     /** Preview answers on a worker thread: wait for its line. */
     private fun waitFor(a: PluginEditorActivity, done: () -> Boolean) {
-        repeat(200) { if (done()) return; Thread.sleep(10); idle() }
+        repeat(1000) { if (done()) return; Thread.sleep(10); idle() }
         throw AssertionError("timed out: ${texts(a)}")
     }
 

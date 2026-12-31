@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.BubbleButton
 import dev.murmur.bubble.BubbleGeometry
 import dev.murmur.bubble.BubbleOverlay
@@ -35,7 +36,7 @@ import java.io.File
 
 /** D210: the editor's Ask before sending and webhook body template, and the ask-first card by the bubble. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginConfirmUiTest {
     private val fake = FakePluginsNative()

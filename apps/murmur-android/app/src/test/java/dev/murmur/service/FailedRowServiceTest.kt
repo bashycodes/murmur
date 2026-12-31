@@ -1,6 +1,7 @@
 package dev.murmur.service
 
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.BubblePresence
 import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.CommitResult
@@ -34,7 +35,7 @@ import org.robolectric.annotation.Config
 
 /** D241: what the service saves of a dictation that timed out. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class FailedRowServiceTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 

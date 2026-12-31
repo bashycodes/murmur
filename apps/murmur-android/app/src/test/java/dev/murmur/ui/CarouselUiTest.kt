@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.ModeWheel
 import dev.murmur.bubble.ModeWheelView
 import dev.murmur.bubble.BubblePositioner
@@ -39,7 +40,7 @@ import java.io.File
  * app/build/reports/screens/carousel/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CarouselUiTest {
     private val fake = FakePluginsNative(FakePluginsNative.SAMPLE)

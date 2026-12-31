@@ -5,6 +5,7 @@ import android.content.DialogInterface
 import android.view.ViewGroup
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.DevSettings
 import dev.murmur.data.FakeAndroidKeystore
@@ -41,7 +42,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * app/build/reports/screens/privacy/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PrivacyShotUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -73,7 +74,7 @@ class PrivacyShotUiTest {
         Thread.getAllStackTraces().keys.filter { it.name == "history-clear" }.forEach { it.join() }
         assertEquals("cancelled", 1, history.recent().size)
         answer(DialogInterface.BUTTON_POSITIVE)
-        repeat(500) { if (history.recent().isNotEmpty()) Thread.sleep(10) }
+        repeat(1000) { if (history.recent().isNotEmpty()) Thread.sleep(10) }
         assertEquals(0, history.recent().size)
     }
 

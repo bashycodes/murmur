@@ -8,6 +8,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HebrewModels
 import dev.murmur.server.ServerCatalog
 import dev.murmur.ui.UiTestKit.idle
@@ -28,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /** "Import a file" on Get a model: what a file or folder is, says its content; nothing is copied that isn't a model. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class ModelImportUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
