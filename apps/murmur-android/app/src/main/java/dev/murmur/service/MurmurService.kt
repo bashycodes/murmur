@@ -239,6 +239,7 @@ class MurmurService : Service() {
             presence.presence.map { it.snoozed }.distinctUntilChanged().collect { hidden ->
                 if (!hidden) { app.bubbleStatus.update { it.copy(snoozedUntilMs = null) }; cancelSnoozeNotification() }
             }
+        presence.onTimeUp = { overlay.closeHideCard() }
         }
         overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
@@ -722,8 +723,7 @@ class MurmurService : Service() {
                 Intent.ACTION_SCREEN_OFF -> unregisterShake()
                 Intent.ACTION_SCREEN_ON -> {
                     updateShakeListener()
-                    // The timer stands still while the phone sleeps; the promised time doesn't.
-                    if ((app.bubbleStatus.value.snoozedUntilMs ?: Long.MAX_VALUE) <= System.currentTimeMillis()) presence.unsnooze()
+                    presence.onWake()
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     updateShakeListener()

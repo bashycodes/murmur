@@ -1,5 +1,6 @@
 package dev.murmur.bubble
 
+import android.os.SystemClock
 import dev.murmur.session.DictationState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +47,8 @@ class ShakeDetector {
  */
 class BubblePresence(
     private val scope: CoroutineScope,
+    /** Goes on while the phone sleeps, unlike a delay. */
+    private val now: () -> Long = SystemClock::elapsedRealtime,
     private val minimiseEnabled: () -> Boolean,
 ) {
     companion object {
@@ -69,6 +72,9 @@ class BubblePresence(
     private var state: DictationState = DictationState.Idle
     private var minimiseJob: Job? = null
     private var snoozeJob: Job? = null
+    private var snoozedUntil = 0L
+    /** The 15 minutes ended by themselves. */
+    var onTimeUp: () -> Unit = {}
     private var revealJob: Job? = null
 
     fun onState(s: DictationState) {
@@ -94,10 +100,18 @@ class BubblePresence(
         if ((state != DictationState.Ready && state != DictationState.Idle) || repair) return false
         revealJob?.cancel()
         update { it.copy(snoozed = true, minimized = false, revealed = false) }
-        snoozeJob?.cancel()
-        snoozeJob = scope.launch { delay(SNOOZE_MS); update { it.copy(snoozed = false) } }
+        snoozedUntil = now() + SNOOZE_MS
+        waitOutSnooze()
         return true
     }
+
+    private fun waitOutSnooze() {
+        snoozeJob?.cancel()
+        snoozeJob = scope.launch { delay(snoozedUntil - now()); update { it.copy(snoozed = false) }; onTimeUp() }
+    }
+
+    /** The timer stood still while the phone slept: go on with what is really left. */
+    fun onWake() { if (_presence.value.snoozed) waitOutSnooze() }
 
     fun unsnooze() {
         snoozeJob?.cancel(); snoozeJob = null

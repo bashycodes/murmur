@@ -104,6 +104,24 @@ class BubblePresenceTest {
         assertTrue(p.visible(DictationState.Ready, ownScreenInFront = false))
     }
 
+    /** Hidden at 12:00, asleep 12:02 to 12:10: back at 12:15. */
+    @Test fun aSleepCountsForTheSnooze() = runTest {
+        var asleep = 0L; var ended = 0
+        val p = BubblePresence(backgroundScope, now = { testScheduler.currentTime + asleep }) { true }
+        p.onTimeUp = { ended++ }
+        p.onState(DictationState.Ready); p.snooze()
+        advanceTimeBy(120_000); runCurrent()
+        asleep = 480_000; p.onWake()
+        advanceTimeBy(299_000); runCurrent()
+        assertTrue(p.presence.value.snoozed); assertEquals(0, ended)
+        advanceTimeBy(1_000); runCurrent()
+        assertFalse(p.presence.value.snoozed); assertEquals(1, ended)
+        // Slept through the end.
+        p.snooze(); asleep += 1_000_000; p.onWake(); runCurrent()
+        assertFalse(p.presence.value.snoozed)
+        p.onWake(); runCurrent(); assertEquals("nothing to end", 2, ended)
+    }
+
     @Test fun snoozeOnlyWhileResting() = runTest {
         val p = presence()
         p.onState(DictationState.Recording(false, 0))

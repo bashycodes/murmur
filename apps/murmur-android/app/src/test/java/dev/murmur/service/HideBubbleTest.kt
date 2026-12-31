@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.util.ReflectionHelpers
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 /**
@@ -163,13 +164,23 @@ class HideBubbleTest : LiveBubble() {
 
     /** The timer doesn't run while the phone sleeps. */
     @Test fun itIsBackOnTimeAfterThePhoneSlept() {
-        val s = start()
-        hide(s)
-        ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON)); looper.idle()
-        assertFalse("too early", s.shown)
-        app.bubbleStatus.value = app.bubbleStatus.value.copy(snoozedUntilMs = System.currentTimeMillis() - 1)
-        ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON)); looper.idle()
-        assertBack(s, "waking up late")
+        fun sleep(minutes: Long) {
+            ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(minutes))
+            ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON)); looper.idle()
+        }
+        val am = shadowOf(ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
+        am.setTouchExplorationEnabled(true) // the card stays, so it has to go with the time
+        try {
+            val s = start()
+            hide(s)
+            looper.idleFor(Duration.ofMinutes(2)); sleep(8)
+            assertFalse("too early", s.shown); assertNotNull(card(s))
+            looper.idleFor(Duration.ofMinutes(5))
+            assertBack(s, "the time, asleep for some of it")
+            assertNull("the card says it is hidden", card(s))
+            hide(s); sleep(20)
+            assertBack(s, "waking up late"); assertNull(card(s))
+        } finally { am.setTouchExplorationEnabled(false) }
     }
 
     @Test fun aShakeBringsItBackButNotOnTheLockScreen() {
