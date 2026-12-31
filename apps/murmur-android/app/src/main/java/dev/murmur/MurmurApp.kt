@@ -687,7 +687,9 @@ class EngineHolder(
     }
 
     /** Waits until no dictation and no retry (also one of History's, which [MurmurApp.dictationBusy] doesn't show) uses the engine. */
-    private suspend fun untilFree() { combine(app.dictationBusy, app.retrying) { busy, ids -> !busy && ids.isEmpty() }.first { it } }
+    private suspend fun untilFree() { combine(app.dictationBusy, app.retrying) { _, _ -> free() }.first { it } }
+
+    private fun free() = !app.dictationBusy.value && app.retrying.value.isEmpty()
 
     /** The next dictation needs a different engine than the loaded (or loading) one. */
     private fun stale(want: LoadSet = wantedSet()): Boolean = want != loadedSet || wantedDecoding(set = want) != loadedDecoding
@@ -782,8 +784,8 @@ class EngineHolder(
                 next = load()
             }
             // The language resolution changed with the loaded engine: load the right model now.
-            // Never under a running dictation (D68): its start or [dictionaryChanged] applies it later.
-            if (_state.value !is State.Failed && !app.dictationBusy.value) ensureLanguage()
+            // Never under a running dictation (D68) or retry: the next start or [dictionaryChanged] applies it later.
+            if (_state.value !is State.Failed && free()) ensureLanguage()
         }
     }
 
@@ -803,7 +805,7 @@ class EngineHolder(
         val off = app.settings.serviceStoppedByUser
         when {
             _state.value == State.Loading -> outdated = true
-            _state.value is State.Ready && (app.dictationBusy.value || app.retrying.value.isNotEmpty()) -> {
+            _state.value is State.Ready && !free() -> {
                 outdated = true
                 scope.launch {
                     untilFree()
