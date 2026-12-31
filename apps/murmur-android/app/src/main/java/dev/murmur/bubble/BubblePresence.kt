@@ -96,8 +96,9 @@ class BubblePresence(
         return wasMin
     }
 
-    fun snooze(): Boolean {
-        if ((state != DictationState.Ready && state != DictationState.Idle) || repair) return false
+    /** The drag hides only a resting bubble. [asked] for elsewhere: any time, and [hidden] keeps a run or an error on screen until it ends. */
+    fun snooze(asked: Boolean = false): Boolean {
+        if (!asked && ((state != DictationState.Ready && state != DictationState.Idle) || repair)) return false
         revealJob?.cancel()
         update { it.copy(snoozed = true, minimized = false, revealed = false) }
         snoozedUntil = now() + SNOOZE_MS

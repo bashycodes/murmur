@@ -114,9 +114,9 @@ class FailedRowServiceTest {
         assertEquals(BubbleStatus(), app.bubbleStatus.value)
         val c = Robolectric.buildService(MurmurService::class.java).create()
         UiTestKit.idle()
-        assertEquals(BubbleStatus(running = true), app.bubbleStatus.value)
+        assertEquals(BubbleStatus(running = true, repair = true), app.bubbleStatus.value)
         val presence = field<BubblePresence>(c.get(), "presence")
-        // Accessibility is off in a test, and a bubble that asks for repair can't be hidden.
+        // Accessibility is off in a test, and a bubble that asks for repair can't be dragged away.
         presence.repair = false
         val hide = MurmurService::class.java.getDeclaredMethod("snooze", Boolean::class.java).apply { isAccessible = true }
         val from = System.currentTimeMillis()
@@ -125,7 +125,7 @@ class FailedRowServiceTest {
         assertTrue(app.bubbleStatus.value.snoozedUntilMs!! >= from + BubblePresence.SNOOZE_MS)
         presence.unsnooze()
         UiTestKit.idle()
-        assertEquals(BubbleStatus(running = true), app.bubbleStatus.value)
+        assertEquals(BubbleStatus(running = true, repair = true), app.bubbleStatus.value)
         hide.invoke(c.get(), true)
         c.destroy()
         assertEquals(BubbleStatus(), app.bubbleStatus.value)

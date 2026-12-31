@@ -68,7 +68,7 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
             item { silence(s) }
         }
         col.card {
-            navRow(null, SettingsPages.TITLES.getValue(Page.HOLD)) { SettingsActivity.open(host, Page.HOLD) }
+            navRow(null, HoldPage.TITLE) { SettingsActivity.open(host, Page.HOLD) }
             // D172: the system's assistant choice is the opt-in; this row only opens it.
             assistant = valueRow(null, Assistant.ROW, "") { openAssistantSettings() }
             apps = valueRow(null, HiddenAppsPage.TITLE, "") { SettingsActivity.open(host, Page.APPS) }
@@ -126,7 +126,8 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
         bubble.isChecked = b.running
         bubble.setDescription(b.snoozedUntilMs?.let { "Hidden until ${DateFormat.getTimeFormat(host).format(Date(it))}" }.orEmpty())
         hide.text = if (b.snoozedUntilMs != null) MurmurService.SHOW_NOW else HIDE
-        hideBox.visibility = if (b.running) View.VISIBLE else View.GONE
+        // What asks for a repair has to stay on screen.
+        hideBox.visibility = if (b.running && (!b.repair || b.snoozedUntilMs != null)) View.VISIBLE else View.GONE
     }
 
     private fun tell(action: String) { runCatching { host.startService(Intent(host, MurmurService::class.java).setAction(action)) } }

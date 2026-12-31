@@ -246,6 +246,7 @@ class MurmurService : Service() {
                 if (!hidden) { app.bubbleStatus.update { it.copy(snoozedUntilMs = null) }; cancelSnoozeNotification() }
             }
         }
+        scope.launch { repair.collect { r -> app.bubbleStatus.update { it.copy(repair = r) } } }
         overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, { snooze(card = true) }, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
@@ -633,9 +634,9 @@ class MurmurService : Service() {
         }
     }
 
-    /** [card]: say so where the bubble was; the page that asked says it itself. */
+    /** [card]: say so where the bubble was; the page that asked says it itself, and may ask at any time. */
     private fun snooze(card: Boolean): Boolean {
-        if (!presence.snooze()) return false
+        if (!presence.snooze(asked = !card)) return false
         val until = System.currentTimeMillis() + BubblePresence.SNOOZE_MS
         app.bubbleStatus.update { it.copy(snoozedUntilMs = until) }
         haptic(VibrationEffect.EFFECT_CLICK)
@@ -792,14 +793,14 @@ class MurmurService : Service() {
      * pipeline with today's settings (route, engine, language, dictionary, style, AI cleanup),
      * styled for the original app. The text becomes the row's newest version; never inserted. [onBubble]: asked for on
      * the bubble, which shows how it ends. [language]: the one it was spoken in, instead of today's;
-     * [load]: the one whose model this phone loads for it.
+     * [load]: the one whose model this phone loads for it, in [MurmurApp.retryLoad] already.
      */
     private fun retry(id: Long, onBubble: Boolean = false, language: String? = null, load: String? = null) {
         if (id in app.retrying.value) return
         app.retrying.value = app.retrying.value + id
         scope.launch {
             val msg: String? = try {
-                if (load != null) { app.retryLoad = load; app.engine.ensureLanguage() }
+                if (load != null) app.engine.ensureLanguage()
                 val loaded = withContext(Dispatchers.IO) { runCatching { app.history.row(id) to app.history.audio.load(id) }.getOrNull() }
                 val row = loaded?.first
                 val pcm = loaded?.second
@@ -870,8 +871,10 @@ class MurmurService : Service() {
         val place = speechPlace()
         val rows = listOfNotNull<Pair<String, () -> Unit>>(
             kept?.let { "Try again" to { tryAgain(it) } },
-            if (app.failures.speech.value?.fn == speechJob() && PhoneFallback.offered(app) && !hebrewGoesElsewhere()) "Use this phone" to {
-                PhoneFallback.use(app)
+            if (app.failures.speech.value?.fn == speechJob() && PhoneFallback.offered(app, failed?.phone?.language)) "Use this phone" to {
+                // First: moving the place can load a model at once.
+                if (kept != null && app.retrying.value.isEmpty()) app.retryLoad = kept.phone.load
+                PhoneFallback.use(app, failed?.phone?.language)
                 if (kept != null) tryAgain(kept) else controller.dismissError()
             } else null,
             if (place == Engine.SERVER || place == Engine.OPENROUTER) "Open ${place.label} settings" to { open(EnginesActivity.intent(this, place)) }
@@ -881,17 +884,13 @@ class MurmurService : Service() {
         errorListed = s
     }
 
-    /** Sent without a language, it is Hebrew to this phone, and Hebrew has another place: moving Speech to text would not bring it here. */
-    private fun hebrewGoesElsewhere(): Boolean {
-        val he = Functions.engine(app.dev.load(), Fn.HEBREW_SPEECH)
-        return speechJob() == Fn.SPEECH && dev.murmur.data.HebrewModels.isHebrew(failed?.phone?.language) && he != null && he != Engine.DEVICE
-    }
-
     private fun tryAgain(f: Failed) {
         // Another one may be using the model that this one would replace.
         if (app.retrying.value.isNotEmpty()) return toast(dev.murmur.data.RetryLogic.RUNNING)
+        val row = f.row ?: return
         val phone = f.phone.takeIf { speechPlace() == Engine.DEVICE }
-        retry(f.row ?: return, onBubble = true, language = phone?.language ?: f.sent, load = phone?.load)
+        app.retryLoad = phone?.load
+        retry(row, onBubble = true, language = phone?.language ?: f.sent, load = phone?.load)
     }
 
     private fun open(page: Intent) { Assistant.open(this, page); controller.dismissError() }
@@ -1291,9 +1290,8 @@ class MurmurService : Service() {
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
     private fun beforeStart() {
         if (!micPromoted) promote(withMic = true)
-        failed = null
-        // Nothing starts over a retry at work, which goes on with its model.
-        if (controller.state.value !is DictationState.Processing) app.retryLoad = null
+        // Nothing starts over a retry at work, which goes on with its model and may fail again.
+        if (controller.state.value !is DictationState.Processing) { failed = null; app.retryLoad = null }
         controller.cap = app.settings.load().sessionCap()
         // D37: the keyboard may have switched to (or from) Hebrew: load the model it needs.
         app.engine.ensureLanguage()

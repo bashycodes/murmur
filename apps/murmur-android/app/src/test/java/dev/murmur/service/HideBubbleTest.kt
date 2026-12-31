@@ -1,5 +1,6 @@
 package dev.murmur.service
 
+import android.app.Activity
 import android.app.Notification
 import android.content.Intent
 import android.graphics.Color
@@ -7,11 +8,16 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.bubble.HideTargetView
 import dev.murmur.session.DictationState
+import dev.murmur.data.SettingsPages.Page
+import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.UiTestKit
+import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -21,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -254,6 +261,45 @@ class HideBubbleTest : LiveBubble() {
         send(MurmurService.ACTION_UNSNOOZE)
         assertBack(s, "the page")
     }
+
+    /** The button of Settings › Bubble, pressed on the page while the bubble is busy: it says so at once, and the bubble goes when that ends. */
+    @Test fun theSettingsPageHidesABusyBubbleOnceItRests() {
+        val s = start()
+        for (busy in listOf(
+            DictationState.Recording(false, 0), DictationState.Processing(false, 0),
+            DictationState.Error(DictationState.ErrorKind.EngineUnavailable("Can't reach the Murmur server.")),
+        )) {
+            healthy(s); s.state(busy)
+            val page = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible()
+            val a = page.get(); looper.idle()
+            while (shadowOf(a).nextStartedService != null) Unit
+            press(a, "Hide for 15 minutes")
+            send(shadowOf(a).nextStartedService.action!!)
+            assertTrue("$busy: ${texts(a)}", texts(a).any { it.startsWith("Hidden until") } && "Show now" in texts(a))
+            page.pause().stop().destroy(); looper.idle()
+            healthy(s)
+            assertTrue("$busy stays", s.shown)
+            s.state(DictationState.Idle)
+            assertFalse("after $busy", s.shown)
+            send(MurmurService.ACTION_UNSNOOZE)
+            assertBack(s, "the page")
+        }
+    }
+
+    /** A bubble that asks for a repair stays: the page offers no button that would do nothing. */
+    @Test fun theSettingsPageOffersNoHidingDuringARepair() {
+        val s = start()
+        healthy(s)
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get(); looper.idle()
+        fun repair(on: Boolean) { field<MutableStateFlow<Boolean>>(s, "repair").value = on; looper.idle() }
+        assertTrue("Hide for 15 minutes" in texts(a))
+        repair(true); assertFalse("Hide for 15 minutes" in texts(a))
+        repair(false); assertTrue("Hide for 15 minutes" in texts(a))
+        send(MurmurService.ACTION_SNOOZE); repair(true)
+        assertTrue("hidden before it broke: a way back", "Show now" in texts(a))
+    }
+
+    private fun press(a: Activity, label: String) { walk(a.window.decorView).first { it is Button && it.text.toString() == label && UiTestKit.visible(it) }.performClick(); looper.idle() }
 
     @Test fun talkBackHidesItWithoutADrag() {
         val s = start()

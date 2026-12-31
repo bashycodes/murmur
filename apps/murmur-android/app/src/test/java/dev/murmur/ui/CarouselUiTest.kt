@@ -34,7 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * D168: Settings → Bubble → When you hold the bubble lists every item the wheel can show (the plugins that are on included) with a
+ * D168: Settings → Bubble → Hold the bubble lists every item the wheel can show (the plugins that are on included) with a
  * switch each, ↑ / ↓ under "Change order" (the wheel always uses that order). Draws the page (light, dark) and a wheel in a custom order to
  * app/build/reports/screens/carousel/.
  */

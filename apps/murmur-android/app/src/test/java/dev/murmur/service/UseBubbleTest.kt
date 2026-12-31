@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.TextView
+import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.audio.AudioSwitch
@@ -17,6 +18,7 @@ import dev.murmur.bubble.PreviewContent
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.FakeMurmurCore
+import dev.murmur.core.ModelConfig
 import dev.murmur.core.RouteInfo
 import dev.murmur.core.Timings
 import dev.murmur.data.Carousel
@@ -39,6 +41,7 @@ import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,7 +54,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The bubble in use, on the real service with the mock engine: the recording row, a hold, an engine error's list, and
@@ -116,7 +123,7 @@ class UseBubbleTest : LiveBubble() {
         for (side in BubblePositioner.Side.entries) {
             app.settings.bubblePosition.save(BubblePositioner.Saved(side, 35))
             val s = start()
-            until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
+            until("engine") { app.engine.state.value is EngineHolder.State.Ready }
             record(s); looper.idleFor(Duration.ofMillis(600))
             val w = s.overlay.view.run { measure(0, 0); measuredWidth }; val button = 56 * ctx.resources.displayMetrics.density
             val cross = if (side == BubblePositioner.Side.LEFT) w - button / 2 else button / 2
@@ -139,7 +146,7 @@ class UseBubbleTest : LiveBubble() {
         for (side in BubblePositioner.Side.entries) {
             app.settings.bubblePosition.save(BubblePositioner.Saved(side, 35))
             val s = start()
-            until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
+            until("engine") { app.engine.state.value is EngineHolder.State.Ready }
             healthy(s); s.state(DictationState.Ready)
             val tile = centre(s.overlay.view).first
             record(s)
@@ -251,56 +258,138 @@ class UseBubbleTest : LiveBubble() {
         assertEquals(listOf("Not transcribed. ${FailReason.OTHER}", "Try again", "Use this phone", "Open Murmur server settings"), list(s))
     }
 
-    private val sentAs get() = ((app.engine.state.value as dev.murmur.EngineHolder.State.Ready).core as FakeMurmurCore).lastConfig?.languages
+    private val sentAs get() = ((app.engine.state.value as EngineHolder.State.Ready).core as FakeMurmurCore).lastConfig?.languages
 
-    /** Dictated and failed in Hebrew; the setting (or the keyboard) says English by the time of the tap. */
-    private fun failedInHebrew(): MurmurService {
+    /** Dictated and failed in [spoken]; the setting (or the keyboard) says [now] by the time of the tap. */
+    private fun failedIn(spoken: String, now: String = "en"): MurmurService {
         app.dev.save(app.dev.load().copy(functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
         val s = start()
-        until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
-        speak("he"); host(s).sessionConfig()
-        fail(s); speak("en"); tapBubble(s)
+        until("engine") { app.engine.state.value is EngineHolder.State.Ready }
+        speak(spoken); host(s).sessionConfig()
+        fail(s); speak(now); tapBubble(s)
         return s
     }
     private fun speak(language: String) = app.settings.save(app.settings.load().copy(language = language))
 
     @Test fun tryAgainIsInTheLanguageThatWasSpoken() {
-        val s = failedInHebrew()
+        val s = failedIn("he")
         pick(s, "Try again")
         until("the text") { offered(s) != null }
         assertEquals(listOf("he"), sentAs)
         assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), app.dev.load().functions)
     }
 
-    /** The phone holds the English model by then: the retry loads the Hebrew one, and what is dictated next gets its own again. */
-    @Test fun useThisPhoneLoadsTheModelOfTheLanguageThatWasSpoken() {
-        val dir = java.io.File(app.engine.hebrewDir(), "example-hebrew").apply { mkdirs() }
-        for (n in listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")) java.io.RandomAccessFile(java.io.File(dir, n), "rw").use { it.setLength(2_000_000) }
-        java.io.File(dir, dev.murmur.data.HebrewModels.ENGINE_FILE).writeText("""{"engine":"parakeet","title":"Example Hebrew"}""")
-        app.settings.hebrewModelPath = dir.path
-        app.settings.save(app.settings.load().copy(mockEngine = false))
-        val built = java.util.concurrent.CopyOnWriteArrayList<Pair<LoadSet, FakeMurmurCore>>()
-        val engine = app.engine
-        ReflectionHelpers.setField(app, "engine", dev.murmur.EngineHolder(app, builder = { set ->
-            FakeMurmurCore("The oat milk is in the fridge").let { built += set to it; dev.murmur.EngineHolder.State.Ready(it, "fake") }
-        }))
-        fun holds(set: LoadSet) = (app.engine.state.value as? dev.murmur.EngineHolder.State.Ready)?.core.let { c -> c != null && c === built.last().second && built.last().first == set }
-        try {
-            val s = failedInHebrew()
-            until("the English model") { app.engine.ensureLanguage(); holds(LoadSet.Default) }
-            pick(s, "Use this phone")
-            assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE), app.dev.load().functions)
-            until("the text") { offered(s) != null }
-            assertEquals(listOf(LoadSet.Language("he") to listOf("he")), built.mapNotNull { (set, core) -> core.lastConfig?.let { set to it.languages } })
-            until("the next one's model") { holds(LoadSet.Default) }
-            record(s)
-            assertEquals(listOf("en"), built.last().second.lastConfig?.languages)
-            assertTrue(holds(LoadSet.Default))
-        } finally {
-            service?.destroy(); service = null
-            app.engine.unload(); ReflectionHelpers.setField(app, "engine", engine)
-            app.settings.hebrewModelPath = null; dir.deleteRecursively()
+    /** An English and a Hebrew model on this phone, and fake engines for them; [onBuilt] sees each. */
+    private inner class TwoModels(val onBuilt: (LoadSet, FakeMurmurCore) -> Unit = { _, _ -> }) {
+        val built = CopyOnWriteArrayList<Pair<LoadSet, FakeMurmurCore>>()
+        fun holds(set: LoadSet) = (app.engine.state.value as? EngineHolder.State.Ready)?.core.let { c -> c != null && c === built.last().second && built.last().first == set }
+        fun use(block: TwoModels.() -> Unit) {
+            val dir = File(app.engine.hebrewDir(), "example-hebrew").apply { mkdirs() }
+            for (n in listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")) java.io.RandomAccessFile(File(dir, n), "rw").use { it.setLength(2_000_000) }
+            File(dir, dev.murmur.data.HebrewModels.ENGINE_FILE).writeText("""{"engine":"parakeet","title":"Example Hebrew"}""")
+            val english = File(app.engine.modelsDir(), "ggml-example.en.bin").apply { writeText("x") }
+            app.settings.hebrewModelPath = dir.path; app.settings.modelPath = english.path
+            app.settings.save(app.settings.load().copy(mockEngine = false))
+            val engine = app.engine
+            ReflectionHelpers.setField(app, "engine", EngineHolder(app, builder = { set ->
+                FakeMurmurCore("The oat milk is in the fridge").let { built += set to it; onBuilt(set, it); EngineHolder.State.Ready(it, "fake") }
+            }))
+            try { block() } finally {
+                service?.destroy(); service = null
+                app.engine.unload(); ReflectionHelpers.setField(app, "engine", engine)
+                app.settings.hebrewModelPath = null; app.settings.modelPath = null; dir.deleteRecursively(); english.delete()
+            }
         }
+    }
+
+    /** The phone holds the English model by then: the retry loads the Hebrew one, and what is dictated next gets its own again. */
+    @Test fun useThisPhoneLoadsTheModelOfTheLanguageThatWasSpoken() = TwoModels().use {
+        val s = failedIn("he")
+        until("the English model") { app.engine.ensureLanguage(); holds(LoadSet.Default) }
+        val before = built.size
+        pick(s, "Use this phone")
+        assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE), app.dev.load().functions)
+        until("the text") { offered(s) != null }
+        assertEquals("no other model first", LoadSet.Language("he"), built[before].first)
+        assertEquals(listOf(LoadSet.Language("he") to listOf("he")), built.mapNotNull { (set, core) -> core.lastConfig?.let { set to it.languages } })
+        until("the next one's model") { holds(LoadSet.Default) }
+        record(s)
+        assertEquals(listOf("en"), built.last().second.lastConfig?.languages)
+        assertTrue(holds(LoadSet.Default))
+    }
+
+    /** However a retry on this phone ends, the next dictation gets its own model. */
+    @Test fun aRetryThatGivesNoTextLeavesNoModelBehind() {
+        for (end in listOf("✕", "an error", "a timeout")) {
+            val stuck = CountDownLatch(1)
+            TwoModels { set, core ->
+                if (set != LoadSet.Default) core.shapeResult = { r -> if (end != "an error") stuck.await(); r.copy(status = CommitStatus.ERROR, error = "It broke.") }
+            }.use {
+                try {
+                    val s = failedIn("he")
+                    pick(s, "Use this phone")
+                    if (end != "an error") {
+                        until("$end: at work") { s.now is DictationState.Processing && built.last().second.samplesPushed > 0 }
+                        assertEquals("he", app.retryLoad)
+                        // A cancelled core ends its commit; one that hangs is given up.
+                        if (end == "✕") { s.controller.cancel(); stuck.countDown() } else looper.idleFor(Duration.ofMillis(DictationController.RETRY_TIMEOUT_MS))
+                    }
+                    until("$end: over") { s.now !is DictationState.Processing && app.retrying.value.isEmpty() }
+                    assertNull(end, app.retryLoad)
+                    until("$end: the next one's model") { holds(LoadSet.Default) }
+                } finally { stuck.countDown() }
+            }
+        }
+    }
+
+    /** A retry that starts just as a model loads, and is over before it is loaded: the engine has the model it says it has. */
+    @Test fun aRetryDuringALoadDoesNotLeaveItsModelToTheNextDictation() = TwoModels().use {
+        speak("en")
+        app.dev.save(app.dev.load().copy(functions = mapOf(Fn.SPEECH to Engine.DEVICE)))
+        val starts = AtomicBoolean(true); val loaded = CopyOnWriteArrayList<ModelConfig>()
+        val engine = EngineHolder(
+            app, loader = { cfg -> loaded += cfg; app.retryLoad = null; FakeMurmurCore("Oat milk") }, opener = { _, local -> local ?: FakeMurmurCore("Oat milk") },
+            // Asked between the choice of the model and its load.
+            decodingProbe = { if (starts.getAndSet(false)) app.retryLoad = "he"; null },
+        )
+        try {
+            engine.ensureLoaded()
+            until("loaded") { engine.state.value is EngineHolder.State.Ready }
+            assertFalse(starts.get())
+            assertEquals("the English model", listOf<String?>(null), loaded.map { it.loadLanguage })
+        } finally { app.retryLoad = null; engine.unload() }
+    }
+
+    /** What the keyboard is set to by now says nothing of the dictation that failed. */
+    @Test fun useThisPhoneIsForTheLanguageThatWasSpoken() = TwoModels().use {
+        assertTrue("Use this phone" !in list(failedIn("fr", now = "en"))!!)
+        service!!.destroy(); service = null
+        val s = failedIn("en", now = "fr")
+        pick(s, "Use this phone")
+        assertEquals(Engine.DEVICE, app.dev.load().functions[Fn.SPEECH])
+        until("the text") { offered(s) != null }
+        assertEquals(listOf("en"), built.last { it.second.lastConfig != null }.second.lastConfig?.languages)
+    }
+
+    /** A plugin or the side button does nothing over a retry at work, which can still be tried again. */
+    @Test fun aStartDuringARetryKeepsTryAgain() {
+        val s = failedIn("he")
+        val core = (app.engine.state.value as EngineHolder.State.Ready).core as FakeMurmurCore
+        val stuck = CountDownLatch(1)
+        core.shapeResult = { r -> stuck.await(); r.copy(status = CommitStatus.ERROR, error = "It broke.") }
+        try {
+            pick(s, "Try again")
+            until("at work") { s.now is DictationState.Processing && core.samplesPushed > 0 }
+            s.startPlugin("example"); send(MurmurService.ACTION_DICTATE)
+            assertTrue("${s.now}", s.now is DictationState.Processing)
+        } finally { stuck.countDown() }
+        until("an end") { s.now is DictationState.Error }
+        core.shapeResult = null
+        tapBubble(s)
+        assertTrue("${list(s)}", "Try again" in list(s)!!)
+        pick(s, "Try again")
+        until("the text") { offered(s) != null }
+        assertEquals("still in its language", listOf("he"), sentAs)
     }
 
     private fun offered(s: MurmurService) = ((s.now as? DictationState.Error)?.kind as? ErrorKind.FailedToPaste)?.also { assertTrue(it.show) }?.text
@@ -328,7 +417,7 @@ class UseBubbleTest : LiveBubble() {
 
     @Test fun tryAgainThatFailsShowsTheNewError() {
         val s = start()
-        until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
+        until("engine") { app.engine.state.value is EngineHolder.State.Ready }
         fail(s)
         // Nothing heard in it this time.
         val id = app.history.recent().single().id

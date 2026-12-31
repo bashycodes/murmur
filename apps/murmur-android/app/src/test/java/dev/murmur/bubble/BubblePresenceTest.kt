@@ -133,6 +133,19 @@ class BubblePresenceTest {
         assertFalse(p.snooze()) // refused in Repair
     }
 
+    /** Asked for on a page: a run or an error stays until it ends, then the rest of the 15 minutes is hidden. */
+    @Test fun snoozeAskedForElsewhereHidesOnceItRests() = runTest {
+        for (busy in listOf(DictationState.Recording(false, 0), DictationState.Processing(false, 0), DictationState.Error(DictationState.ErrorKind.FailedToTranscribe))) {
+            val p = presence()
+            p.onState(busy)
+            assertTrue(p.snooze(asked = true))
+            assertTrue("$busy", p.visible(busy, ownScreenInFront = false, anywhere = true))
+            p.onState(DictationState.Ready)
+            for (s in listOf(DictationState.Ready, DictationState.Idle)) assertFalse("$busy, then $s", p.visible(s, ownScreenInFront = false, anywhere = true))
+            p.unsnooze()
+        }
+    }
+
     @Test fun shakeWhileSnoozedUnsnoozes() = runTest {
         val p = presence()
         p.onState(DictationState.Ready); p.snooze()

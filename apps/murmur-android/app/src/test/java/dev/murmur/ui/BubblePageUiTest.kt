@@ -83,7 +83,7 @@ class BubblePageUiTest {
     @Test fun thePagesHoldEveryOldRow() {
         app.settings.save(Settings().copy(endpointSilenceMs = 1_500))
         val a = launch()
-        UiTestKit.assertShows(a, "Show the bubble", "Show without a text field", "Size", "Show words as I speak", "Stop when I go quiet", "After", "When you hold the bubble", Assistant.ROW, "Hidden in apps")
+        UiTestKit.assertShows(a, "Show the bubble", "Show without a text field", "Size", "Show words as I speak", "Stop when I go quiet", "After", "Hold the bubble", Assistant.ROW, "Hidden in apps")
         assertEquals("Hidden in apps, None", rowTitled(a, "Hidden in apps").contentDescription)
         app.settings.save(app.settings.load().copy(userDenylist = setOf("com.example.notes", "com.example.maps")))
         assertEquals("Hidden in apps, 2", rowTitled(launch(), "Hidden in apps").contentDescription)
@@ -105,7 +105,7 @@ class BubblePageUiTest {
 
     @Test fun itsRowsOpenTheirPages() {
         val a = launch()
-        for ((row, page) in listOf("When you hold the bubble" to Page.HOLD, "Hidden in apps" to Page.APPS)) {
+        for ((row, page) in listOf("Hold the bubble" to Page.HOLD, "Hidden in apps" to Page.APPS)) {
             rowTitled(a, row).performClick()
             assertEquals(page.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
         }
@@ -171,6 +171,8 @@ class BubblePageUiTest {
             app.bubbleStatus.value = BubbleStatus(running = true); idle()
             assertTrue("Hide for 15 minutes" in texts(a))
             assertTrue(texts(a).none { it.startsWith("Hidden until") })
+            app.bubbleStatus.value = BubbleStatus(running = true, repair = true); idle()
+            assertFalse("it asks for a repair", "Hide for 15 minutes" in texts(a))
         } finally { app.bubbleStatus.value = status }
     }
 

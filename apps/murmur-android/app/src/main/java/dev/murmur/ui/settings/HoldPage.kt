@@ -12,8 +12,7 @@ import dev.murmur.ui.TypeScale
 
 /** What the wheel over a held bubble shows, and in what order (D168). */
 internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
-    /** Shorter than the row that opens it, which the top bar would cut. */
-    override val title = "Hold the bubble"
+    override val title = TITLE
     /** "Change order" shows ↑ / ↓ instead of the switches. */
     private var reordering = false
 
@@ -74,4 +73,6 @@ internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, 
             contentDescription = "${i + 1}. $title"
         }
     }
+
+    internal companion object { const val TITLE = "Hold the bubble" }
 }
