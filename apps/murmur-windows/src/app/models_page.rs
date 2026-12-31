@@ -393,14 +393,22 @@ pub(super) async fn model_folder_import(
     let src = picked_path(&path)?;
     let state = app.state::<AppState>();
     let cancel = state.downloads.begin(FOLDER_JOB_ID)?;
-    let appdata = state.appdata.clone();
-    let dir = core_adapter::models_dir(appdata.as_deref());
+    let dir = core_adapter::models_dir(state.appdata.as_deref());
     let job = {
-        let (app, dir) = (app.clone(), dir.clone());
+        let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            crate::model_import::import_folder(&src, &dir, pick, &cancel, &mut |p| {
-                let _ = app.emit_to(SETTINGS, "model:download", p);
-            })
+            let mut done =
+                crate::model_import::import_folder(&src, &dir, pick, &cancel, &mut |p| {
+                    let _ = app.emit_to(SETTINGS, "model:download", p);
+                })?;
+            let mut saved = Ok(());
+            if done.any() {
+                let state = app.state::<AppState>();
+                let mut prefs = state.prefs.read().unwrap().clone();
+                done.apply(&mut prefs, &dir, state.appdata.as_deref());
+                saved = save_prefs(&app, &state, prefs);
+            }
+            Ok((done, saved))
         })
     };
     let r = job.await;
@@ -409,13 +417,7 @@ pub(super) async fn model_folder_import(
         Err(e) => (State::Error, Some(e.to_string()), None),
         Ok(Err(crate::model_download::Stop::Cancelled)) => (State::Cancelled, None, None),
         Ok(Err(crate::model_download::Stop::Failed(e))) => (State::Error, Some(e), None),
-        Ok(Ok(mut done)) => {
-            let mut saved = Ok(());
-            if done.any() {
-                let mut prefs = state.prefs.read().unwrap().clone();
-                done.apply(&mut prefs, &dir, appdata.as_deref());
-                saved = save_prefs(&app, &state, prefs);
-            }
+        Ok(Ok((done, saved))) => {
             let errors = done.errors();
             match saved {
                 Err(e) => (
