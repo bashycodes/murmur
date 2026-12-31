@@ -267,20 +267,27 @@ class OrgSetupActivity : Activity() {
         fun intent(c: Context, reset: Boolean = false, firstRun: Boolean = false) =
             Intent(c, OrgSetupActivity::class.java).putExtra(EXTRA_RESET, reset).putExtra(EXTRA_FIRST_RUN, firstRun)
 
-        /** The Murmur server page's Organization section: one row, setup until it was applied, then the reset. The returned function updates it. */
+        /** The Murmur server page's Organization section: one row, setup until it was applied, then the reset; none with a server of one's own. The returned function updates it. */
         internal fun entry(a: Activity, ui: DevUi, parent: LinearLayout): () -> Unit {
             lateinit var set: DevUi.NavRow
             lateinit var again: DevUi.NavRow
+            lateinit var label: View
+            lateinit var card: View
             with(ui) {
-                parent.sectionLabel("ORGANIZATION")
-                parent.card {
+                label = parent.sectionLabel("ORGANIZATION")
+                card = parent.card {
                     set = navRow(R.drawable.ic_dev_server, TITLE, SUBTITLE) { a.startActivity(intent(a)) }
                     again = navRow(R.drawable.ic_dev_reset, RESET, "") { a.startActivity(intent(a, reset = true)) }
                 }
             }
             return {
-                val v = MurmurApp.of(a).org.view()
+                val app = MurmurApp.of(a)
+                val v = app.org.view()
                 val applied = v?.applied == true
+                // A server of one's own has no organization. One that doesn't answer may be a wrong address, and a setup that stopped halfway goes on here.
+                val alone = !applied && app.dev.hasServer() && app.org.step.let { it == OrgSetup.Step.CONNECT || it == OrgSetup.Step.DONE } &&
+                    app.serverReport(app.dev.load())?.ok != false
+                for (part in listOf(label, card)) part.visibility = if (alone) View.GONE else View.VISIBLE
                 set.view.visibility = if (applied) View.GONE else View.VISIBLE
                 again.view.visibility = if (applied) View.VISIBLE else View.GONE
                 again.setSubtitle(v?.name.orEmpty())

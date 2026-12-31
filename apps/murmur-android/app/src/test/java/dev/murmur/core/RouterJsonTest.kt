@@ -167,7 +167,7 @@ class RouterJsonTest {
         assertEquals(CleanUsage("cloud", "meta-llama/llama-3.3-70b-instruct", 0.0007, false, "gen-0000000000-fixture", 310, 640), c.last)
         assertEquals(0.014, c.monthCostUsd, 1e-12)
         assertEquals("On · meta-llama/llama-3.3-70b-instruct · last 640 ms first token 310 ms $0.0007 · this month $0.01", DevText.cleanupStatus(c))
-        assertEquals("On · m · skipped: no zero-retention provider serves this model: pick one marked ZDR · this month $0",
+        assertEquals("On · m · skipped: no zero-retention provider serves this model: pick one marked \"Keeps nothing\" · this month $0",
             DevText.cleanupStatus(CleanupStatus(supported = true, enabled = true, model = "m", blocked = "no_private_route")))
         assertEquals("Not in this build", DevText.cleanupStatus(RouterJson.decodeCleanupStatus("{}")))
     }

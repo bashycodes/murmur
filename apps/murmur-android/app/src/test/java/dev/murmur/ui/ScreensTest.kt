@@ -187,12 +187,8 @@ class ScreensTest {
         screen("plugins-share-sheet", barTitle = false) { open(Intent(ctx, PluginShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "The workshop moved to Thursday at ten.")) }
 
         for (u in CloudCatalog.Use.entries) screen("models-openrouter-" + wire(u)) { open(Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, u.wire)) }
-        val imports = mapOf(
-            "get" to ModelImportActivity.getIntent(ctx), "whisper" to Intent(ctx, ModelImportActivity::class.java), "parakeet" to ModelImportActivity.parakeetIntent(ctx),
-            "hebrew" to ModelImportActivity.hebrewIntent(ctx), "ai" to ModelImportActivity.llmIntent(ctx),
-        )
-        for ((n, i) in imports) screen("models-$n") { open(i) }
-        screen("models-parakeet-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.parakeetIntent(ctx)) }
+        screen("models-get") { open(ModelImportActivity.getIntent(ctx)) }
+        screen("models-get-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.getIntent(ctx)) }
 
         screen("organization") { app.dev.save(DevSettings.defaults()); open(OrgSetupActivity.intent(ctx)) }
         for ((n, s) in listOf(FirstRun.Step.WELCOME, FirstRun.Step.MIC, FirstRun.Step.OVERLAY, FirstRun.Step.ACCESSIBILITY, FirstRun.Step.TRY).withIndex()) screen("first-run-${n + 1}-${wire(s)}", barTitle = false) {

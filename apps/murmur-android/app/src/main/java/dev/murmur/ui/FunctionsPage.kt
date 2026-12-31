@@ -194,7 +194,7 @@ internal class FunctionsPage(
             }
             Fn.CLEANUP -> when (e) {
                 Engine.OPENROUTER -> model(d.cloud.cleanup.model) { ModelPickerActivity.open(activity, CloudCatalog.Use.CLEANUP) }
-                Engine.OWN_AI -> model(d.cloud.customCleanup.model) { EnginesActivity.open(activity, Engine.OWN_AI) }
+                Engine.OWN_AI -> model(d.cloud.customCleanup.model) { ownModel.open() }
                 else -> Unit
             }
             Fn.READ_ALOUD -> when (e) {
@@ -219,6 +219,14 @@ internal class FunctionsPage(
                 else -> Unit
             }
             Fn.HEBREW_SPEECH, Fn.TRANSLATE, Fn.COMMANDS, Fn.CALLS -> Unit
+        }
+    }
+
+    private val ownModel by lazy {
+        OwnModelPicker(activity, ui) { id ->
+            app.dev.saveCloud(cloud = CloudPage.withCustom(app.dev.load()) { copy(model = id) }.cloud)
+            app.engine.applyDevSettings(app.dev.load())
+            refresh()
         }
     }
 

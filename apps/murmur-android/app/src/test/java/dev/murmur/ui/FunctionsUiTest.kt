@@ -108,6 +108,26 @@ class FunctionsUiTest {
         return i
     }
 
+    /** No page of the AI server's in between: the model is picked where its row is. */
+    @Test fun theAiServersModelIsPickedOnTheJobsPage() {
+        dev.murmur.data.FakeCustomAddress.install()
+        app.dev.save(app.dev.load().copy(functions = app.dev.load().functions + (Fn.CLEANUP to Engine.OWN_AI)))
+        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://ai.example.com/v1", model = "example-chat") }.cloud)
+        val d = detail(launch(), Fn.CLEANUP)
+        rowTitled(d, "Model").performClick()
+        fun dialog() = ShadowAlertDialog.getLatestAlertDialog()
+        // The server can't be asked here: the model is typed.
+        val end = System.currentTimeMillis() + 5_000
+        fun field() = walk(dialog().window!!.decorView).filterIsInstance<android.widget.EditText>().firstOrNull()
+        while (field() == null) { check(System.currentTimeMillis() < end); Thread.sleep(5); idle() }
+        assertEquals("example-chat", field()!!.text.toString())
+        field()!!.setText("example-chat-2")
+        dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+        assertEquals("example-chat-2", app.dev.load().cloud.customCleanup.model)
+        assertTrue("example-chat-2" in texts(d))
+        assertEquals(null, shadowOf(d).nextStartedActivity)
+    }
+
     @Test fun aPlaceThatIsNotSetUpOpensItsPageAndIsPickedOnlyWhenThatWorked() {
         val a = launch()
         assertEquals("nothing set up for it", "Translate, ${FunctionsPage.SET_UP}", listValue(a, Fn.TRANSLATE))

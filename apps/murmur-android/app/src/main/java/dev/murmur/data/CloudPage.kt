@@ -114,11 +114,14 @@ object CloudPage {
     /**
      * D178: Settings → Engines' Test connection of the own AI server only tests and saves its setup:
      * the address [url] (normalised; the caller has checked [CloudKeyStore.aiKeyElsewhere]), the model preselected
-     * from [ids], and its consent (D121: the typed address is it; a typed key is bound to it). Which
+     * from [ids] (a saved one stays with its address, listed or not: it may have been typed), and its
+     * consent (D121: the typed address is it; a typed key is bound to it). Which
      * function uses it is chosen on Settings → Functions only.
      */
     fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
-        val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
+        val was = s.cloud.customCleanup
+        val kept = was.model.isNotEmpty() && LiteLLM.normalizeBaseUrl(was.baseUrl) == url
+        val c = was.copy(baseUrl = url, model = if (kept) was.model else pickCleanupModel(ids, was.model))
         return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
     }
 

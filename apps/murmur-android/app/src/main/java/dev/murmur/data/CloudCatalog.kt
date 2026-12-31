@@ -105,9 +105,13 @@ object CloudCatalog {
         else -> "$n context"
     }
 
-    /** Short badges on the row's chip ("ZDR · fast · may paraphrase"). */
+    /** The badge of a model whose providers keep no copy of what they get. */
+    const val KEEPS_NOTHING = "Keeps nothing"
+
+    /** Short badges on the row's chip ("Keeps nothing · fast · may paraphrase"). */
     fun badgeLine(r: Row): String = r.badges.joinToString(" · ") {
         when (it) {
+            "ZDR" -> KEEPS_NOTHING
             "chat model, may paraphrase" -> "may paraphrase"
             "free (20/min, may log)" -> "free, may log"
             "not allowed by your OpenRouter privacy settings" -> "blocked by account"

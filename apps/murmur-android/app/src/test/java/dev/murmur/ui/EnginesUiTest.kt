@@ -78,7 +78,7 @@ class EnginesUiTest {
 
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
-            Engine.DEVICE to listOf("Speech", "AI cleanup", "Get another model", "Import a file"),
+            Engine.DEVICE to listOf("Speech", "AI cleanup", "Get a model"),
             Engine.SERVER to listOf("Address", "Key", "Connect", "More"),
             Engine.OWN_AI to listOf("Address", "Key", "Connect", "Model"),
             Engine.OPENROUTER to listOf("API key", "Connect", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More"),
@@ -847,18 +847,108 @@ class EnginesUiTest {
         app.dev.save(app.dev.load().copy(host = "https://murmur.example", tlsPinSha256 = "ab".repeat(32)))
         val b = launch()
         assertTrue(shown(b, "Certificate pin"))
-        field(b, "Time limit to connect (ms)").setText("1")
-        assertFalse(shown(b, "Time limit to connect (ms)"))
+        field(b, "Time limit to connect (seconds)").setText("0.05")
+        assertFalse(shown(b, "Time limit to connect (seconds)"))
         press(b, "Connect")
-        assertTrue(shown(b, "Time limit to connect (ms)"))
+        assertTrue(shown(b, "Time limit to connect (seconds)"))
     }
 
-    @Test fun tokenHelpNamesTheServersKeysAddCommand() {
+    /** Who only got an address and a key has no server to type a command on. */
+    @Test fun theKeysHelpSaysWhereItComesFrom() {
         val t = texts(launch())
-        assertTrue(t.toString(), t.any { it.contains("murmur-server keys add <name>") })
-        assertFalse(t.any { it.contains("gen-token") })
+        assertTrue(t.toString(), "You get this with the address." in t)
+        assertFalse(t.any { "keys add" in it })
     }
 
+    @Test fun timeLimitsAreInSeconds() {
+        app.dev.save(app.dev.load().copy(host = "192.0.2.10", connectTimeoutMs = 2_500, commitTimeoutBaseMs = 10_000))
+        val c = controller()
+        val (connect, text) = listOf("Time limit to connect (seconds)", "Time limit for the text (seconds)").map { field(c.get(), it) }
+        assertEquals("2.5" to "10", connect.text.toString() to text.text.toString())
+        connect.setText("3."); text.setText("0,75")
+        c.pause()
+        assertEquals(3_000L to 750L, app.dev.load().run { connectTimeoutMs to commitTimeoutBaseMs })
+        for (wrong in listOf("11", "NaN", "", "a")) {
+            connect.setText(wrong)
+            assertEquals(wrong, "0.1 to 10 seconds.", error(c.get(), "Time limit to connect (seconds)"))
+            c.resume()
+            assertEquals("what was typed stays", wrong, connect.text.toString())
+            c.pause()
+        }
+        assertEquals(3_000L, app.dev.load().connectTimeoutMs)
+    }
+
+    /** What the page's button says, and whether it is the filled one. */
+    private fun main(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<Button>()
+        .single { UiTestKit.visible(it) && it.text.toString() in listOf(EnginesActivity.CONNECT, EnginesActivity.CHECK) }.text.toString()
+
+    @Test fun connectedAndUnchangedItOnlyChecks() = withKeys {
+        app.dev.save(app.dev.load().copy(host = "192.0.2.10"))
+        val c = controller()
+        assertEquals("not asked yet", "Connect", main(c.get()))
+        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
+        c.pause().resume()
+        assertEquals("Check connection", main(c.get()))
+        field(c.get(), "Address").setText("192.0.2.11")
+        assertEquals("Connect", main(c.get()))
+        field(c.get(), "Address").setText("192.0.2.10")
+        assertEquals("Check connection", main(c.get()))
+        field(c.get(), "Key").setText("a-new-key-0123456789")
+        assertEquals("Connect", main(c.get()))
+
+        val own = launch(Engine.OWN_AI) as EnginesActivity
+        field(own, "Address").setText("https://ai.example.com/v1")
+        assertEquals("Connect", main(own))
+        own.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat"))); idle()
+        assertEquals("Check connection", main(own))
+        // A model that was typed stays, whatever the server lists, and nothing is written.
+        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withCustom(app.dev.load()) { copy(model = "in-house") }.cloud)
+        val before = app.dev.load()
+        own.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat"))); idle()
+        assertEquals(before, app.dev.load())
+        field(own, "Key").setText("sk-own-1")
+        assertEquals("Connect", main(own))
+        field(own, "Key").setText("")
+        field(own, "Address").setText("https://other.example.com/v1")
+        assertEquals("Connect", main(own))
+        app.engineTests.forget(EnginesActivity.OWN_AI)
+
+        val or = launch(Engine.OPENROUTER) as EnginesActivity
+        assertEquals("Connect", main(or))
+        field(or, "API key").setText("sk-or-1")
+        or.openRouterAnswered("sk-or-1", CloudKeyInfo()); idle()
+        assertEquals("Check connection", main(or))
+        field(or, "API key").setText("sk-or-2")
+        assertEquals("Connect", main(or))
+        app.engineTests.forget(OpenRouter.NAME)
+    }
+
+    @Test fun aServerThatIsSavedAnywayHasNotTheModelsOfTheOneBefore() = withKeys {
+        val a = launch(Engine.OWN_AI) as EnginesActivity
+        field(a, "Address").setText("https://ai.example.com/v1")
+        a.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat", "example-large"))); idle()
+        fun listed() = dialog()?.listView?.adapter?.let { l -> (0 until l.count).map { l.getItem(it).toString() } }.orEmpty()
+        UiTestKit.rowTitled(a, "Model").performClick(); idle()
+        assertTrue("example-large" in listed())
+        dialog()!!.dismiss()
+        field(a, "Address").setText("https://other.example.com/v1")
+        a.ownServerTested("https://other.example.com/v1", null, CustomModels(error = "connect_failed")); idle()
+        answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals("https://other.example.com/v1", app.dev.load().cloud.customCleanup.baseUrl)
+        UiTestKit.rowTitled(a, "Model").performClick(); idle()
+        assertFalse("${listed()}", "example-large" in listed())
+    }
+
+    @Test fun theOrganizationRowGoesOnceAServerOfOnesOwnIsConnected() {
+        fun offered(a: android.app.Activity) = OrgSetupActivity.TITLE in texts(a) || "ORGANIZATION" in texts(a)
+        assertTrue(offered(launch()))
+        app.dev.save(app.dev.load().copy(host = "192.0.2.10"))
+        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
+        assertFalse(offered(launch()))
+        // It may be a mistyped address.
+        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = false, error = "connect_failed"), System.currentTimeMillis() + 1)
+        assertTrue(offered(launch()))
+    }
 
     @Suppress("DEPRECATION")
     @Test fun systemBackAsksBeforeTypedTextIsLost() {

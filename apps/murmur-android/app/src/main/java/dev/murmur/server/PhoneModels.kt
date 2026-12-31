@@ -7,6 +7,7 @@ import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.LanguageDefault
+import dev.murmur.data.ModelFiles
 import dev.murmur.data.ModelFit
 import dev.murmur.data.ModelPages
 import dev.murmur.data.PhoneLanguages
@@ -18,8 +19,8 @@ import java.util.Locale
 internal fun metered(c: Context) = c.getSystemService(ConnectivityManager::class.java).run { activeNetwork != null && isActiveNetworkMetered }
 
 /**
- * D238: speech models for a phone without a Murmur server. The list, its addresses and its
- * fingerprints are Windows' (`murmur_core::catalogue`); the download is [ServerDownloads]'. Any page
+ * The models to get: a Murmur server's when one is set (D41), else the app's own (D238). The own list, its
+ * addresses and its fingerprints are Windows' (`murmur_core::catalogue`); the download is [ServerDownloads]'. Any page
  * can offer one: [recommended] is the model, [download] the tap; [ServerDownloads] has the progress.
  */
 internal object PhoneModels {
@@ -33,32 +34,68 @@ internal object PhoneModels {
         return ModelFit.Machine(totalRam = mem.totalMem)
     }
 
-    /** What this phone can run. */
-    fun list(c: Context): List<LibraryModel> {
-        val ram = machine(c).totalRam
-        return (source() as? ListResult.Ok)?.models.orEmpty().filter { ModelFit.hasRam(ram, it.fit?.ramGb ?: 0) }
+    private fun speech() = (source() as? ListResult.Ok)?.models.orEmpty().map(::named)
+
+    /** The shared list calls this one after its file, beside another "Whisper base". */
+    private fun named(m: LibraryModel) = if (m.catalogueId == WHISPER_BASE) m.copy(title = ServerCatalog.entry(WHISPER_BASE)!!.title) else m
+
+    /** The shared list has speech models alone. */
+    private val AI = ModelFiles.LLM_RECOMMENDATIONS.map { r ->
+        val e = ServerCatalog.ALL.first { it.dest == r.file }
+        LibraryModel(e.id, e.title, ModelKind.LLM, ModelKind.LLM.wire, catalogueId = e.id, engine = "gguf", files = e.pins, about = r.note, fit = r.model)
     }
 
-    /** What [screen] offers: nothing with a Murmur server set, whose library is the offer then. */
-    fun on(app: MurmurApp, screen: ModelPages.Screen): List<LibraryModel> =
-        if (app.dev.load().serverConfigured) emptyList() else list(app).filter { ServerSlots.screenOf(it) == screen }
+    /** The speech models this phone can run. */
+    fun list(c: Context): List<LibraryModel> = machine(c).let { m -> speech().filter { runs(it, m) } }
+
+    /** Its room is asked for when it is tapped. */
+    private fun runs(m: LibraryModel, on: ModelFit.Machine) = m.fit == null || ModelFit.fit(m.fit, 0, installed = true, on).fits
+
+    /** A model to get, and where it goes; [best]: the one of its kind to begin with. */
+    class Offer(val model: LibraryModel, val plan: Plan, val best: Boolean)
+
+    /**
+     * Every model there is for this phone, the one to begin with for [language] first, then for the languages the person
+     * seems to use: a server's own model for the language, else D117's, else the first that knows it.
+     * [library] is the Murmur server's list; null = none is set, and it is the app's own.
+     */
+    fun offers(app: MurmurApp, library: List<LibraryModel>?, language: String? = null): List<Offer> {
+        val own = speech() + AI
+        val all = library?.mapNotNull { m ->
+            val known = ServerCatalog.entry(m.catalogueId) ?: return@mapNotNull m.copy(about = m.language?.let(LanguageDefault::name))
+            // The own list lacks only what no phone can run.
+            own.firstOrNull { it.id == known.id }?.let { named(m).copy(about = it.about, fit = it.fit) }
+        } ?: own
+        val machine = machine(app)
+        val dirs = app.engine.modelDirs()
+        val here = all.filter { runs(it, machine) }.mapNotNull { m -> ServerSlots.plan(m, dirs, library.orEmpty()).getOrNull()?.let { m to it } }
+        val (cleaning, hearing) = here.partition { it.second.slot == Slot.LLM }
+        fun knows(m: LibraryModel, plan: Plan, l: String) =
+            if (plan.catalogue == null && m.language != null) ModelPages.language(m.language, "") == l else PhoneLanguages.Model(plan.slot, plan.target, m.title).runs(l)
+        fun begin(l: String) = hearing.filter { (m, plan) -> knows(m, plan, l) }.let { all ->
+            all.firstOrNull { (m, plan) -> plan.catalogue == null && m.language != null } ?: all.firstOrNull { it.first.catalogueId == recommendedId(app, l) } ?: all.firstOrNull()
+        }?.first
+        val first = (listOfNotNull(language?.let { ModelPages.language(it, "") } ?: defaultLanguage(app), defaultLanguage(app)) + languages(app)).distinct().map(::begin)
+        val cleanup = ModelFit.recommend(machine).cleanup
+        return hearing.sortedBy { (m) -> first.indexOf(m).let { if (it < 0) first.size else it } }.map { (m, plan) -> Offer(m, plan, best = m === first.firstOrNull()) } +
+            cleaning.sortedBy { (m) -> m.fit == null || m.fit != cleanup }.map { (m, plan) -> Offer(m, plan, best = m.fit != null && m.fit == cleanup) }
+    }
+
+    private fun defaultLanguage(app: MurmurApp) = ModelPages.language(app.settings.load().language, Locale.getDefault().language)
 
     /** The model to begin with (D117), to dictate in [language]: the one that is set, else the phone's. */
-    fun recommended(
-        app: MurmurApp,
-        language: String? = ModelPages.language(app.settings.load().language, Locale.getDefault().language),
-    ): LibraryModel? {
-        val id = when (language) {
-            HebrewModels.LANGUAGE -> "zipformer-he-int8"
-            "en" -> when (ModelFit.recommend(machine(app)).speech) {
-                ModelFit.Model.PARAKEET -> "parakeet-tdt-0.6b-v2-int8"
-                ModelFit.Model.WHISPER_BASE -> "whisper-base-en-q5_1"
-                else -> "whisper-tiny-en-q5_1"
-            }
-            // Parakeet and whisper tiny know only English.
-            else -> "whisper-base-q5_1"
+    fun recommended(app: MurmurApp, language: String? = defaultLanguage(app)): LibraryModel? =
+        recommendedId(app, language).let { id -> list(app).firstOrNull { it.id == id } }
+
+    private fun recommendedId(app: MurmurApp, language: String?) = when (language) {
+        HebrewModels.LANGUAGE -> "zipformer-he-int8"
+        "en" -> when (ModelFit.recommend(machine(app)).speech) {
+            ModelFit.Model.PARAKEET -> "parakeet-tdt-0.6b-v2-int8"
+            ModelFit.Model.WHISPER_BASE -> "whisper-base-en-q5_1"
+            else -> "whisper-tiny-en-q5_1"
         }
-        return list(app).firstOrNull { it.id == id }
+        // Parakeet and whisper tiny know only English.
+        else -> WHISPER_BASE
     }
 
     /** The languages to offer models for: the first ones of the Language page. */
@@ -78,16 +115,17 @@ internal object PhoneModels {
     /**
      * A tap on [m] that showed its size: downloads what is missing of it and dictates with it. Asks
      * first on mobile data, and calls [onStarted] once it runs. Returns why it can't, or null; what comes
-     * in between while it asks shows as a message.
+     * in between while it asks shows as a message. [library]: the list of the Murmur server [m] is on; null = the
+     * app's own model.
      */
-    fun download(ui: DevUi, m: LibraryModel, onStarted: () -> Unit = {}): String? {
+    fun download(ui: DevUi, m: LibraryModel, library: List<LibraryModel>? = null, onStarted: () -> Unit = {}): String? {
         val app = MurmurApp.of(ui.ctx)
-        val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrElse { return it.message }
+        val plan = ServerSlots.plan(m, app.engine.modelDirs(), library.orEmpty()).getOrElse { return it.message }
         if (ServerDownloads.job != null) return BUSY
         val left = plan.bytes - plan.bytesOnDisk
         if (left > 0) ServerDownloads.noSpace(plan)?.let { return it }
         fun start(meteredToo: Boolean) {
-            if (ServerDownloads.start(app, m, plan, plan.slot.screen, serverJson = null, meteredToo)) {
+            if (ServerDownloads.start(app, m, plan, plan.slot.screen, library?.let { app.dev.load().toServerConfigJson().toString() }, meteredToo)) {
                 ui.announce("Downloading ${m.title}")
                 onStarted()
             } else Toast.makeText(ui.ctx, BUSY, Toast.LENGTH_LONG).show()
@@ -96,5 +134,6 @@ internal object PhoneModels {
         return null
     }
 
+    private const val WHISPER_BASE = "whisper-base-q5_1"
     private const val BUSY = "Another model is downloading."
 }

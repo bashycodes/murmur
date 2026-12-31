@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,19 +23,20 @@ import dev.murmur.admin.TeamDictionary
 import dev.murmur.admin.UsersKeys
 import dev.murmur.admin.WhoAmI
 import dev.murmur.core.DictEntry
+import dev.murmur.data.DictionaryPages
 import kotlin.concurrent.thread
 
 /**
  * Settings → Murmur server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
  * Server page's Users & keys row, which only appears when this app's saved token is an admin key.
- *   KEYS     every key with its usage (client, last used, last connected, dictations, audio, model downloads);
+ *   KEYS     every key with its usage (client, days last used and connected, dictations, audio, model downloads);
  *            tap / "Revoke" → confirm (warns when it is this app's own key). The last admin key
  *            can't be revoked.
  *   NEW KEY  name + admin switch → Create key → the secret, shown once in a dialog with Copy
  *            (a sensitive clip). The dialog's window is FLAG_SECURE, and the secret leaves the
  *            view (and this activity) when it closes; it is never logged or stored.
  *   TEAM DICTIONARY  the server's shared words (every client merges them under its own
- *            dictionary): add a word with an optional replacement, Remove one. A refused edit
+ *            dictionary): add a word, optionally with what is said for it, Remove one. A refused edit
  *            shows the server's reason (bad entry, list full, not an admin key).
  * A `forbidden` / `unauthorized` answer (key no longer admin, revoked) closes the page.
  */
@@ -48,8 +50,8 @@ class UsersKeysActivity : Activity() {
     private lateinit var admin: DevUi.ToggleRow
     private var keys: List<KeyView> = emptyList()
     private lateinit var teamCard: LinearLayout
-    private lateinit var teamWord: DevUi.FieldRow
-    private lateinit var teamReplacement: DevUi.FieldRow
+    private lateinit var teamText: DevUi.FieldRow
+    private lateinit var teamSay: DevUi.FieldRow
     private lateinit var teamStatus: DevUi.Result
     private var teamBusy = false
     private var busy = false
@@ -94,10 +96,11 @@ class UsersKeysActivity : Activity() {
             note("Words every app on this server uses.")
             teamCard = card { emptyState("Loading…", "Asking the server for its team dictionary") }
             card {
-                teamWord = fieldRow("Word or name", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Up to 64 characters", hint = "Quillon") { teamWord.setError(null) }
-                teamReplacement = fieldRow("Replace with (optional)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Empty = only teach the spelling") {}
+                teamText = fieldRow("Word or text", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = "Quillon") { teamText.setError(null) }
+                teamSay = fieldRow("When I say (optional)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = "quill on") { teamSay.setError(null) }
+                imeChain(teamText, teamSay)
             }
             action("Add to team dictionary", DevUi.Style.TONAL) { onAddTeam() }
             teamStatus = result()
@@ -133,12 +136,17 @@ class UsersKeysActivity : Activity() {
         }
     }
 
+    /** A row's button ends where the rows end, not at the card's edge as an icon does. */
+    private fun rowChip(text: String, onClick: () -> Unit) = ui.chip(text) { onClick() }.apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(16) }
+    }
+
     private fun renderKeys() = with(ui) {
         listCard.removeAllViews()
         if (keys.isEmpty()) { listCard.emptyState("No keys yet", "Create one below"); return@with }
         for (k in UsersKeys.sorted(keys)) {
             val can = UsersKeys.canRevoke(k, keys)
-            val revoke = if (can) chip("Revoke") { confirmRevoke(k) }.apply { contentDescription = "Revoke ${k.name}" } else null
+            val revoke = if (can) rowChip("Revoke") { confirmRevoke(k) }.apply { contentDescription = "Revoke ${k.name}" } else null
             listCard.listRow(
                 title = k.name, meta = UsersKeys.meta(k), badge = UsersKeys.badge(k),
                 flag = when {
@@ -149,7 +157,10 @@ class UsersKeysActivity : Activity() {
                 flagTone = if (k.active) Tone.WARN else Tone.BAD,
                 trailing = revoke,
                 actions = if (can) listOf("Revoke ${k.name}" to { confirmRevoke(k) }) else emptyList(),
-            ) { if (can) confirmRevoke(k) }
+            ) { if (can) confirmRevoke(k) }.run {
+                // The row shows two lines; TalkBack reads them all.
+                if (k.active) meta.text = UsersKeys.meta(k).lines().take(2).joinToString("\n")
+            }
         }
     }
 
@@ -194,27 +205,31 @@ class UsersKeysActivity : Activity() {
         teamCard.removeAllViews()
         val entries = team.entries
         if (entries.isEmpty()) { teamCard.emptyState("No team words yet", "Add one below"); return@with }
-        for (e in entries.sortedBy { it.word.lowercase() }) {
-            val remove = chip("Remove") { confirmRemoveTeam(e) }.apply { contentDescription = "Remove ${e.word}" }
+        for (e in DictionaryPages.entries(entries, "")) {
+            val remove = rowChip("Remove") { confirmRemoveTeam(e) }.apply { contentDescription = "Remove ${e.word}" }
             teamCard.listRow(
-                title = e.word, meta = e.replacement?.let { "Replaced with $it" } ?: "Spelling only",
+                title = e.word, meta = e.replacement?.let { "becomes $it" }.orEmpty(),
                 trailing = remove, actions = listOf("Remove ${e.word}" to { confirmRemoveTeam(e) }),
-            ) { confirmRemoveTeam(e) }
+            ) { confirmRemoveTeam(e) }.run { if (e.replacement == null) (meta.parent as View).visibility = View.GONE }
         }
     }
 
     private fun onAddTeam() {
         if (teamBusy) return
-        val w = teamWord.text.trim()
-        TeamDictionary.wordError(w)?.let { teamWord.setError(it); return }
-        val r = teamReplacement.text.trim()
+        val text = teamText.text.trim()
+        val say = teamSay.text.trim()
+        if (text.isEmpty()) return teamText.setError(TeamDictionary.wordError(text))
+        // Alone, the text is the word to spell; with [say] it is what that becomes.
+        val w = say.ifEmpty { text }
+        val r = if (say.isEmpty()) "" else text
+        TeamDictionary.wordError(w)?.let { return (if (say.isEmpty()) teamText else teamSay).setError(it) }
         teamBusy = true
         teamStatus.show("Adding $w…")
         teamCall("add", { team.add(w, r) }) { res ->
             teamBusy = false
             when (res) {
                 is AdminResult.Ok -> {
-                    teamWord.edit.setText(""); teamReplacement.edit.setText("")
+                    teamText.edit.setText(""); teamSay.edit.setText("")
                     teamStatus.show("Added $w", Tone.OK)
                     renderTeam()
                 }
