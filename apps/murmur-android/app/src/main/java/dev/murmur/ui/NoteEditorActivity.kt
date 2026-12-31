@@ -189,19 +189,28 @@ class NoteEditorActivity : Activity(), DictationScreen {
 
     /** The Quick note stays, empty: its shortcut opens it. Any other note goes, with its page. */
     private fun delete() {
-        val quick = docId == DocumentStore.SCRATCHPAD
+        val id = docId
+        val quick = id == DocumentStore.SCRATCHPAD
+        val what = title.toString().lowercase()
         val go = {
-            if (quick) edit.setText("") else loading = true
+            loading = true
             // Before the note goes: a text not saved yet would bring it back when the page pauses.
             saver.flush()
-            if (!quick) {
-                val id = docId
-                app.documentsIo.execute { runCatching { app.documents.delete(id) } }
-                finish()
+            app.documentsIo.execute {
+                val gone = runCatching { if (quick) app.documents.save(id, "") else app.documents.delete(id) }.isSuccess
+                runOnUiThread {
+                    if (gone) window.decorView.announceForAccessibility("Deleted") else Toast.makeText(this, "Couldn't delete the $what", Toast.LENGTH_LONG).show()
+                    // Another note may be open here by now.
+                    if (docId == id) {
+                        if (gone && !quick) finish() else {
+                            loading = false
+                            if (gone) edit.setText("") else saver.edited(current())
+                        }
+                    }
+                }
             }
-            window.decorView.announceForAccessibility("Deleted")
         }
-        if (current().isNotEmpty()) DevUi(this).confirm("Delete the ${title.toString().lowercase()}?", "All of its text is deleted from this phone.", "Delete", onYes = go)
+        if (current().isNotEmpty()) DevUi(this).confirm("Delete the $what?", "All of its text is deleted from this phone.", "Delete", onYes = go)
         else if (!quick) go()
     }
 

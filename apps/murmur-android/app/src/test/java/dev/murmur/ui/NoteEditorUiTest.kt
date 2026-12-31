@@ -101,8 +101,8 @@ class NoteEditorUiTest {
         assertEquals("keep unless confirmed", editor(a).text.toString())
         button(a, "Delete").performClick()
         answer(android.content.DialogInterface.BUTTON_POSITIVE)
-        assertEquals("", editor(a).text.toString())
         awaitSaved("")
+        await { editor(a).text.isEmpty() }
         assertTrue(file.isFile)
         assertFalse(a.isFinishing)
         assertEquals(DocumentStore.SCRATCHPAD, a.noteId)
@@ -120,7 +120,7 @@ class NoteEditorUiTest {
         assertFalse(c.get().isFinishing)
         button(c.get(), "Delete").performClick()
         answer(android.content.DialogInterface.BUTTON_POSITIVE)
-        assertTrue(c.get().isFinishing)
+        await { c.get().isFinishing }
         editor(c.get()).setText("a late dictation")
         c.pause().stop().destroy()
         app.documentsIo.submit {}.get(); Thread.sleep(1_000); app.documentsIo.submit {}.get()
@@ -130,11 +130,35 @@ class NoteEditorUiTest {
     /** Nothing to lose: no question, and nothing is left behind. */
     @Test fun deleteOnAnUntouchedNewNoteClosesIt() {
         val c = Robolectric.buildActivity(NoteEditorActivity::class.java, NoteEditorActivity.newNote(ctx)).setup()
-        button(c.get(), "Delete").performClick(); idle()
-        assertTrue(c.get().isFinishing)
+        button(c.get(), "Delete").performClick()
+        await { c.get().isFinishing }
         c.pause().stop().destroy()
         app.documentsIo.submit {}.get()
         assertTrue(app.documents.list().isEmpty())
+    }
+
+    private fun await(done: () -> Boolean) {
+        repeat(300) { idle(); if (done()) return; Thread.sleep(10) }
+        assertTrue(done())
+    }
+
+    /** Something is in the way of the file: it says so, and the note stays open and goes on saving. */
+    @Test fun aDeleteThatFailsKeepsTheNoteOpen() {
+        for ((id, name) in listOf("n-shop" to "note", DocumentStore.SCRATCHPAD to "quick note")) {
+            app.documents.save(id, "milk")
+            val a = Robolectric.buildActivity(NoteEditorActivity::class.java, NoteEditorActivity.note(ctx, id)).setup().get()
+            val f = File(ctx.filesDir, "notes/$id.txt")
+            f.delete(); File(f, "in-the-way").mkdirs()
+            org.robolectric.shadows.ShadowToast.reset()
+            button(a, "Delete").performClick()
+            answer(android.content.DialogInterface.BUTTON_POSITIVE)
+            await { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == "Couldn't delete the $name" }
+            assertFalse(a.isFinishing)
+            assertEquals("milk", editor(a).text.toString())
+            f.deleteRecursively()
+            editor(a).setText("milk and eggs")
+            awaitNote(id, "milk and eggs")
+        }
     }
 
     private fun awaitNote(id: String, want: String?) {
