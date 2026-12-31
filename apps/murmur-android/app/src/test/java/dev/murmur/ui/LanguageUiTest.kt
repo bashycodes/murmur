@@ -143,6 +143,18 @@ class LanguageUiTest {
         assertFalse("Keyboard language" in first(b))
     }
 
+    /** The activity is made again: with a new page, from the same intent. */
+    @Test fun turningThePhoneKeepsUndo() {
+        store("keyboard")
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.LANGUAGE)).setup().visible(); idle()
+        rowTitled(c.get(), "English").performClick(); idle()
+        c.recreate(); idle()
+        assertEquals(listOf("English"), checked(c.get()))
+        button(c.get(), "Undo")!!.performClick(); idle()
+        assertEquals("keyboard", stored())
+        assertEquals(listOf("Keyboard language"), checked(c.get()))
+    }
+
     @Test fun frenchWithParakeetNeedsAModelAndGetAsksBeforeItReplacesOne() {
         val a = launch()
         rowTitled(a, "French").performClick(); idle()

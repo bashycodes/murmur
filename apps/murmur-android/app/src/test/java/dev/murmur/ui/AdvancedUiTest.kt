@@ -136,6 +136,18 @@ class AdvancedUiTest {
         assertFalse("Undo" in texts(a))
     }
 
+    @Test fun turningThePhoneKeepsUndoAndARowThatWasThere() {
+        app.dev.save(app.dev.load().copy(keepLocalWarm = false))
+        app.settings.save(Settings().copy(keepBothLanguages = true))
+        val c = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.ADVANCED)).setup().visible(); idle()
+        rowTitled(c.get(), AdvancedPage.KEEP_WARM).performClick(); rowTitled(c.get(), "Keep both languages loaded").performClick(); idle()
+        c.recreate(); idle()
+        assertTrue(shown(c.get(), "Keep both languages loaded"))
+        button(c.get(), "Undo").performClick(); idle()
+        assertFalse(app.dev.load().keepLocalWarm)
+        assertTrue(shown(c.get(), AdvancedPage.KEEP_WARM))
+    }
+
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun drawsThePage() = UiTestKit.shot(launch(), "advanced", "advanced.png")
 }

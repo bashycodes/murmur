@@ -27,8 +27,8 @@ internal class LanguagePage(host: SettingsActivity, ui: DevUi) : SettingsPage(ho
 
     private class Row(val code: String, val box: LinearLayout, val group: DevUi.ChoiceGroup<String>)
 
-    /** The lists keep the order they opened with: a row that is picked stays under the finger. */
-    private val opened = app.settings.load().language
+    /** The lists keep the order they opened with, also when the phone is turned: a row that is picked stays under the finger. */
+    private val opened = host.intent.getStringExtra(OPENED) ?: app.settings.load().language.also { host.intent.putExtra(OPENED, it) }
     private var firstRows = emptyList<Row>()
     private var listRows = emptyList<Row>()
     private lateinit var firstBox: LinearLayout
@@ -170,5 +170,8 @@ internal class LanguagePage(host: SettingsActivity, ui: DevUi) : SettingsPage(ho
         if (o.running) ServerDownloads.job?.cancel?.set(true) else GetModel.start(ui, o.code, ::update)
     }
 
-    private companion object { const val HEARS = "Murmur hears which one" }
+    private companion object {
+        const val HEARS = "Murmur hears which one"
+        const val OPENED = "opened_language"
+    }
 }

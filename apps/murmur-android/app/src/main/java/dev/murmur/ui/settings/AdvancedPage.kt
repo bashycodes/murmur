@@ -40,8 +40,14 @@ internal class AdvancedPage(host: SettingsActivity, ui: DevUi) : SettingsPage(ho
         refresh()
     }
 
-    /** A row for few phones: out of sight until [refresh] finds a reason, then there until the page is left. */
+    /** A row for few phones: out of sight until [refresh] finds a reason ([once]). */
     private fun rare(r: DevUi.ToggleRow) = r.also { it.row.visibility = View.GONE }
+
+    /** [now], or it was since the page opened: in the intent, so that turning the phone keeps it. */
+    private fun once(row: String, now: Boolean): Boolean {
+        if (now) host.intent.putExtra(row, true)
+        return host.intent.getBooleanExtra(row, false)
+    }
 
     override fun refresh() {
         val s = app.settings.load()
@@ -50,19 +56,17 @@ internal class AdvancedPage(host: SettingsActivity, ui: DevUi) : SettingsPage(ho
         keepBoth.isChecked = s.keepBothLanguages
         val two = app.engine.hebrewModel() != null && app.engine.defaultModelInstalled(s)
         keepBoth.setDescription(SettingsSummary.keepBothLanguages(two, two))
-        if (two || s.keepBothLanguages) keepBoth.row.visibility = View.VISIBLE
+        if (once("keep_both", two || s.keepBothLanguages)) keepBoth.row.visibility = View.VISIBLE
         val warm = app.dev.load().keepLocalWarm
         keepWarm.isChecked = warm
         // On for everyone: only who turned it off sees it, and can take back turning it on.
-        if (!warm) {
-            keepWarm.row.visibility = View.VISIBLE
-            warmUndo.visibility = View.GONE; warmUndo.removeAllViews()
-        } else if (keepWarm.row.visibility == View.VISIBLE) {
-            keepWarm.row.visibility = View.GONE
-            warmUndo.visibility = View.VISIBLE; with(ui) { warmUndo.actionLine("The phone's model stays loaded.", "Undo" to { warm(false) }) }
-        }
+        val undo = once("keep_warm", !warm) && warm
+        keepWarm.row.visibility = if (warm) View.GONE else View.VISIBLE
+        warmUndo.visibility = if (undo) View.VISIBLE else View.GONE
+        if (!undo) warmUndo.removeAllViews()
+        else if (warmUndo.childCount == 0) with(ui) { warmUndo.actionLine("The phone's model stays loaded.", "Undo" to { warm(false) }) }
         mock.isChecked = s.mockEngine
-        if (BuildConfig.DEBUG || s.mockEngine) mock.row.visibility = View.VISIBLE
+        if (once("mock", BuildConfig.DEBUG || s.mockEngine)) mock.row.visibility = View.VISIBLE
     }
 
     private fun warm(on: Boolean) {
