@@ -65,7 +65,7 @@ pub(super) fn start_local_api(app: &AppHandle) {
             if last.engine.as_deref() == Some("cloud")
                 || last.llm_engine.as_deref() == Some("cloud")
             {
-                persist_usage(&h.state::<AppState>(), &m);
+                persist_usage_soon(&h, &m);
             }
         });
         r.load_cloud_keys(&*creds);

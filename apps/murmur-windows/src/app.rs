@@ -1229,7 +1229,7 @@ fn build_router(
                 if last.engine.as_deref() == Some("cloud")
                     || last.llm_engine.as_deref() == Some("cloud")
                 {
-                    persist_usage(&h.state::<AppState>(), &r);
+                    persist_usage_soon(&h, &r);
                 }
                 let _ = h.emit_to(SETTINGS, "dev:route", r.route_view());
             }

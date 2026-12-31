@@ -715,23 +715,39 @@ pub(super) fn dev_cloud_usage(state: tauri::State<'_, AppState>) -> crate::cloud
 }
 
 #[tauri::command]
-pub(super) fn dev_cloud_reset_usage(state: tauri::State<'_, AppState>) -> crate::cloud::UsageView {
-    if let Some(r) = state.router.get() {
-        r.router().reset_cloud_usage();
-        persist_usage(&state, r);
-    }
-    dev_cloud_usage(state)
+pub(super) async fn dev_cloud_reset_usage(
+    app: AppHandle,
+) -> Result<crate::cloud::UsageView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if let Some(r) = state.router.get() {
+            r.router().reset_cloud_usage();
+            persist_usage(&state, r);
+        }
+        Ok(or_view(&state).usage)
+    })
+    .await
 }
 
-pub(super) fn persist_usage(state: &AppState, r: &RouterAdapter) {
-    if !r.cloud_capabilities().cloud {
-        return;
+static USAGE: crate::cloud::UsageSaver = crate::cloud::UsageSaver::new();
+
+/// [`persist_usage`] off this thread: a dictation's text waits for it.
+pub(super) fn persist_usage_soon(app: &AppHandle, r: &Arc<RouterAdapter>) {
+    if r.cloud_capabilities().cloud && USAGE.ask() {
+        let (app, r) = (app.clone(), r.clone());
+        std::thread::spawn(move || write_usage(&app.state::<AppState>(), &r));
     }
-    // Dictation and meeting chunks save concurrently: one at a time, so an
-    // older snapshot never lands after a newer one.
-    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = crate::cloud::save_usage(&state.usage_path, &r.cloud_usage()) {
+}
+
+/// Waits for the disk.
+pub(super) fn persist_usage(state: &AppState, r: &RouterAdapter) {
+    if r.cloud_capabilities().cloud {
+        write_usage(state, r);
+    }
+}
+
+fn write_usage(state: &AppState, r: &RouterAdapter) {
+    if let Err(e) = USAGE.save(&state.usage_path, || r.cloud_usage()) {
         eprintln!("[cloud] could not save usage: {e}");
         debug_log::event("cloud", &format!("could not save usage: {e}"));
     }
