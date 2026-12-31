@@ -112,9 +112,7 @@ class PluginIconsUiTest {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "blank")).setup().visible().get()
         val last = PluginIcons.ALL.keys.last()
         val d = PluginIconPicker.show(a, DevUi(a), last) {}
-        val v = d.window!!.decorView
-        v.measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST))
-        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        val v = laidOut(d)
         idle()
         // The grid's own ScrollView (the dialog has another, for its message).
         val scroll = walk(v).filterIsInstance<ScrollView>().first { it.getChildAt(0) is android.widget.GridLayout }
@@ -128,5 +126,11 @@ class PluginIconsUiTest {
 
     private fun shoot(a: android.app.Activity, name: String) = UiTestKit.drawPage(a, "plugin-icons", name)
 
-    private fun shootDialog(d: android.app.Dialog, name: String) = UiTestKit.draw(d.window!!.decorView, "plugin-icons", name)
+    private fun shootDialog(d: android.app.Dialog, name: String) = UiTestKit.draw(laidOut(d), "plugin-icons", name)
+
+    /** Robolectric gives a dialog's window no size. */
+    private fun laidOut(d: android.app.Dialog): View = d.window!!.decorView.apply {
+        measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST))
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
 }

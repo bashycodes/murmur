@@ -7,11 +7,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.FrameLayout
 import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.MurmurApp
@@ -70,6 +72,7 @@ import dev.murmur.ui.UiTestKit.walk
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -105,18 +108,23 @@ class ScreensTest {
     private val app get() = MurmurApp.of(ctx)
     private val now = System.currentTimeMillis()
     private val open = ArrayList<ActivityController<out Activity>>()
+    private val opened = HashSet<String>()
 
     @Test fun everyScreen() {
         val only = System.getProperty("murmur.screens")
         val picked = screens().filterKeys { only == null || only in it }
         assertTrue("no screen's name contains \"$only\"", picked.isNotEmpty())
+        // There from here on, even if every screen fails: tools/screens.sh then removes their old pictures.
+        if (only != null) File("build/reports/screens/all").mkdirs()
         for (look in if (only == null) listOf(Look.LIGHT) else Look.entries) look.use {
-            for ((name, opens) in picked) errors.checkSucceeds {
+            for ((name, screen) in picked) errors.checkSucceeds {
                 try {
                     phone()
-                    val a = opens()
+                    val a = screen.opens()
                     settle()
-                    assertTrue("$name has no title", walk(a.window.decorView).any { it is TextView && it.isAccessibilityHeading && it.text.isNotBlank() && visible(it) })
+                    val headings = walk(a.window.decorView).filter { it is TextView && it.isAccessibilityHeading && it.text.isNotBlank() && visible(it) }
+                    // Of the headings only the bar's is in a FrameLayout (DevUi.buildTopBar).
+                    assertTrue("no title" + if (screen.barTitle) " in the top bar" else "", headings.any { !screen.barTitle || it.parent is FrameLayout })
                     if (only != null) { UiTestKit.bars(a); UiTestKit.drawPage(a, "all", "$name-${look.file}") }
                 } catch (e: Throwable) {
                     throw AssertionError("$name (${look.file}): $e", e)
@@ -125,11 +133,22 @@ class ScreensTest {
                 }
             }
         }
+        if (only == null) errors.checkSucceeds {
+            val all = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_ACTIVITIES).activities!!.map { it.targetActivity ?: it.name }
+            assertEquals("activities without a line in screens()", emptySet<String>(), all.filter { it.startsWith("dev.murmur.") }.toSet() - noScreen - opened)
+        }
     }
 
+    /** [barTitle]: its title is in the top bar; without, a heading on the page is enough. */
+    private class Screen(val barTitle: Boolean, val opens: () -> Activity)
+
+    /** The activities that show no screen of the app: they start something else and finish, or are in a debug build only. */
+    private val noScreen = setOf("ui.PluginTrampolineActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
+
     /** The name of each screen's pictures, and what opens it on the phone [phone] sets up. */
-    private fun screens(): Map<String, () -> Activity> = buildMap {
-        fun screen(name: String, opens: () -> Activity) = check(put(name, opens) == null) { "two screens are named $name" }
+    private fun screens(): Map<String, Screen> = buildMap {
+        fun screen(name: String, barTitle: Boolean = true, opens: () -> Activity) =
+            check(put(name, Screen(barTitle, opens)) == null) { "two screens are named $name" }
 
         screen("home") { open<MainActivity>() }
         screen("home-notices") { unset(); open<MainActivity>() }
@@ -171,7 +190,7 @@ class ScreensTest {
             open(PluginImportActivity.open(ctx, file))
         }
         screen("plugins-add-from-server") { open(PluginImportActivity.openServer(ctx, "va_new1")) }
-        screen("plugins-share-sheet") { open(Intent(ctx, PluginShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "The workshop moved to Thursday at ten.")) }
+        screen("plugins-share-sheet", barTitle = false) { open(Intent(ctx, PluginShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "The workshop moved to Thursday at ten.")) }
 
         for (u in CloudCatalog.Use.entries) screen("models-openrouter-" + wire(u)) { open(Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, u.wire)) }
         val imports = mapOf(
@@ -182,7 +201,7 @@ class ScreensTest {
         screen("models-parakeet-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.parakeetIntent(ctx)) }
 
         screen("organization") { app.dev.save(DevSettings.defaults()); open(OrgSetupActivity.intent(ctx)) }
-        for (s in FirstRun.Step.entries - FirstRun.Step.ORGANIZATION) screen("first-run-%d-%s".format(s.ordinal + 1, wire(s))) {
+        for (s in FirstRun.Step.entries - FirstRun.Step.ORGANIZATION) screen("first-run-%d-%s".format(s.ordinal + 1, wire(s)), barTitle = false) {
             unset()
             app.settings.firstRun = listOf(FirstRun.Step.WELCOME, s).distinct()
             open(FirstRunActivity.intent(ctx))
@@ -195,16 +214,17 @@ class ScreensTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun open(i: Intent): Activity =
-        Robolectric.buildActivity(Class.forName(i.component!!.className) as Class<out Activity>, i).also { open += it }.setup().visible().get()
+        i.component!!.className.also { opened += it }.let { Robolectric.buildActivity(Class.forName(it) as Class<out Activity>, i) }.also { open += it }.setup().visible().get()
 
-    /** Pages load on threads of their own and post back: until none of those works, then to the end of the drawer's slide. */
+    /** Pages load on threads of their own and post back: until none of those works, then to the end of the drawer's slide. Fails if they don't end. */
     private fun settle() {
-        val end = System.nanoTime() + 5_000_000_000
+        val end = System.nanoTime() + 20_000_000_000
         var quiet = 0
-        while (quiet < 3 && System.nanoTime() < end) {
+        while (quiet < 3) {
             idle()
-            val busy = Thread.getAllStackTraces().keys.any { it !in before && it.state != Thread.State.WAITING && it.state != Thread.State.TIMED_WAITING }
-            quiet = if (busy) 0 else quiet + 1
+            val busy = Thread.getAllStackTraces().keys.filter { it !in before && it.state != Thread.State.WAITING && it.state != Thread.State.TIMED_WAITING }
+            check(busy.isEmpty() || System.nanoTime() < end) { "still working after 20 s: ${busy.map { it.name }}" }
+            quiet = if (busy.isEmpty()) quiet + 1 else 0
             Thread.sleep(3)
         }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))

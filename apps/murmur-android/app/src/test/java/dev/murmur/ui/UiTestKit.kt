@@ -109,7 +109,8 @@ internal object UiTestKit {
 
     /** [v] as it is laid out, to build/reports/screens/[dir]/[name].png. */
     fun draw(v: View, dir: String, name: String) {
-        val bmp = Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        check(v.width > 0 && v.height > 0) { "$name is not laid out: ${v.width} x ${v.height}" }
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(bmp))
         save(bmp, dir, "$name.png")
     }

@@ -3,7 +3,7 @@
 # the largest font, a long page to its end, plus an index.html to look at them side by side.
 # Usage: tools/screens.sh [name-filter] [--out DIR]
 #   name-filter  only the screens whose name contains it: settings, home, engines-server, …
-#   --out DIR    where the pictures go (default app/build/screens); other files there stay, so a
+#   --out DIR    where the pictures go (default app/build/screens); pictures of other screens stay, so a
 #                filtered run renews its own pictures in a full set
 # GRADLE_OPTS reaches Gradle, e.g. "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1".
 set -euo pipefail
@@ -29,7 +29,9 @@ status=0
 ./gradlew --offline -q :app:testDebugUnitTest --rerun --tests dev.murmur.ui.ScreensTest "-Pmurmur.screens=$filter" || status=$?
 [ -d "$drawn" ] || { echo "screens: nothing was drawn" >&2; exit 1; }
 mkdir -p "$out"
-cp "$drawn"/*.png "$out/"
+# What this run was asked to draw: a renamed, removed or failed screen must not show its old picture.
+rm -f -- "$out"/*"$filter"*-{light,dark,dark-largest}.png
+find "$drawn" -name '*.png' -exec cp -t "$out" -- {} +
 
 python3 -I - "$out" <<'PY'
 import html, pathlib, sys
