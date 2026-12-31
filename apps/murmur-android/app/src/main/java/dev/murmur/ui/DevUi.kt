@@ -1024,21 +1024,7 @@ internal class DevUi(val activity: Activity) {
             addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (trailing != null) addView(trailing)
             contentDescription = listOf(title, meta, badge, flag.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
-            if (actions.isNotEmpty()) {
-                setOnLongClickListener { actions.first().second(); true }
-                val ids = actions.map { View.generateViewId() }
-                accessibilityDelegate = object : View.AccessibilityDelegate() {
-                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                        super.onInitializeAccessibilityNodeInfo(host, info)
-                        actions.forEachIndexed { i, a -> info.addAction(AccessibilityNodeInfo.AccessibilityAction(ids[i], a.first)) }
-                    }
-                    override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
-                        val i = ids.indexOf(action)
-                        if (i >= 0) { actions[i].second(); return true }
-                        return super.performAccessibilityAction(host, action, args)
-                    }
-                }
-            }
+            customActions(this, actions)
         }
         addView(row)
         return ListRow(row, tt, m, b, f)

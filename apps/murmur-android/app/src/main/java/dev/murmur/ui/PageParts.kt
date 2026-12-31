@@ -55,11 +55,14 @@ internal fun DevUi.fabPage(fabIcon: Int, fabDescription: String, onFab: () -> Un
     return FabPage(col, scroll, fab)
 }
 
+/** Not View.generateViewId(): its small numbers can be one of Android's own actions (16 is the click). */
+internal fun actionIds(n: Int) = List(n) { 0x7e000001 + it }
+
 /** Offers [actions] to TalkBack as custom actions on [v]; long-press runs the first one. */
 internal fun customActions(v: View, actions: List<Pair<String, () -> Unit>>) {
     if (actions.isEmpty()) return
     v.setOnLongClickListener { actions.first().second(); true }
-    val ids = actions.map { View.generateViewId() }
+    val ids = actionIds(actions.size)
     v.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
