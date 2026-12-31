@@ -249,7 +249,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             aiBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 aiPrompt = fieldRow("What it is", prompt, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-                    hint = "A task for my to-do list.", minLines = 2) {}
+                    hint = "A task for my to-do list.", minLines = 2) { aiPrompt.setError(null) }
                 aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                     hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
@@ -277,6 +277,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     /** After the platform's own restore, which goes by view ids that are new each time. */
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         super.onRestoreInstanceState(savedInstanceState)
+        // Always, also with nothing: in a new process the ids can match other fields', and the platform puts their text here.
+        @Suppress("DEPRECATION") val typedKey = lastNonConfigurationInstance as? String
+        key?.text = typedKey.orEmpty()
         val texts = savedInstanceState.getStringArray(STATE_TEXTS) ?: return
         val picks = savedInstanceState.getStringArray(STATE_PICKS) ?: return
         val on = savedInstanceState.getBooleanArray(STATE_SWITCHES) ?: return
@@ -285,8 +288,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
         outputs?.select(sink); apps.select(system)
         ask!!.isChecked = on[0]; quiet!!.isChecked = on[1]; aiOn.isChecked = on[2]; more.expanded = on[3]
         if (on[4]) openKey()
-        @Suppress("DEPRECATION")
-        (lastNonConfigurationInstance as? String)?.let { key?.text = it }
         showIcon(); showUrl(); showUseWhen()
     }
 
@@ -452,6 +453,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
                 typed.isNotEmpty() && m.startsWith("The key must") -> refuse(key, m)
+                aiOn.isChecked && m.startsWith("The AI step's text") -> refuse(aiPrompt, m)
                 sink == "webhook" && (hostOf(url?.text?.trim().orEmpty()) == null || "https://" in m) -> refuse(url, m)
                 sink == "webhook" && "header" in m -> refuse(keyHeader, m)
                 sink == "webhook" && m.contains("body template", ignoreCase = true) -> refuse(body, m)

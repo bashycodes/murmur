@@ -152,6 +152,18 @@ class PluginKeyUiTest {
         assertTrue(a.body!!.edit.isShown && a.body!!.edit.isFocused)
     }
 
+    @Test fun anAiTextThatIsTooLongIsSaidAtItsField() {
+        fake.saveError = "the AI step's text is longer than 2000 characters"
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "system_calendar")).setup().visible().get()
+        assertFalse(a.aiPrompt.edit.isShown)
+        save(a)
+        assertTrue(a.more.expanded)
+        assertTrue(a.aiPrompt.edit.isShown && a.aiPrompt.edit.isFocused)
+        assertEquals("The AI step's text is longer than 2000 characters", a.aiPrompt.error.text.toString())
+        a.aiPrompt.text = "A calendar event."
+        assertFalse(a.aiPrompt.error.isShown)
+    }
+
     @Test fun theListSaysWhichPluginNeedsItsKey() {
         fun list() = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         assertTrue(PluginsActivity.NEEDS_KEY in texts(list()))
@@ -185,6 +197,22 @@ class PluginKeyUiTest {
         try {
             val share = android.content.Intent(ctx, PluginShareActivity::class.java).setAction(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Two maps, one tent.")
             val s = Robolectric.buildActivity(PluginShareActivity::class.java, share).setup().get()
+    /** A new process counts view ids from the start again, so a saved state can name another field. */
+    @Test fun noOtherFieldsTextComesBackAsTheKey() {
+        val next = org.robolectric.util.ReflectionHelpers.getStaticField<java.util.concurrent.atomic.AtomicInteger>(android.view.View::class.java, "sNextGeneratedId")
+        next.set(5_000)
+        fun page() = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, hook.id))
+        val old = page().setup().visible()
+        val state = android.os.Bundle().also { old.saveInstanceState(it) }
+        val (nameId, keyId) = old.get().name.edit.id to old.get().key!!.edit.id
+        old.pause().stop().destroy()
+        next.set(5_000 + nameId - keyId)
+        val a = page().setup(state).visible().get()
+        assertEquals("the ids clash", nameId, a.key!!.edit.id)
+        assertEquals("", a.key!!.text)
+        assertEquals(hook.name, a.name.text)
+    }
+
             UiTestKit.rowsTitled(s, hook.name).last().performClick(); idle()
             val run = fake.runs.single()
             assertEquals(hook.json to "Two maps, one tent.", run[0] to run[1])
@@ -274,7 +302,7 @@ class PluginKeyUiTest {
         for (t in Plugins.TEMPLATES) s.voiceActions = Plugins.save(s.voiceActions, Plugins.fromTemplate(t).put("url", hook.url)).getOrThrow().first
         assertEquals("a template opens with More closed", emptyList<String>(), Plugins.rows(s.voiceActions).getOrThrow().filter(Plugins::expert).map { it.name })
 
-        // The owner's webhook, and what the form doesn't show or know: a stored "ask" of a paste, a newer build's entries (what to do on a failure), hints of two lines.
+        // A webhook with a body and a key, and what the form doesn't show or know: a stored "ask" of a paste, a newer build's entries (what to do on a failure), hints of two lines.
         fun plugin(id: String, step: JSONObject, ai: JSONObject? = null) = JSONObject().put("id", id).put("name", "Saved $id").put("enabled", id != "va_off").put("use_when", "I ask for $id")
             .put("runs_on", "selection").put("icon", "send").put("confirm", true).put("trigger", JSONObject().put("kind", "hold").put("chord", "Ctrl+Alt+N")).put("entry", JSONArray().put(if (ai == null) "s" else "ai"))
             .put("layout", JSONObject().put("s", JSONObject().put("x", 12))).put("steps", JSONArray().apply { ai?.let(::put); put(step) }).put("on_failure", JSONObject().put("kind", "keep"))
