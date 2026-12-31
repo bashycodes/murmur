@@ -3,10 +3,10 @@ package dev.murmur.data
 import dev.murmur.health.AccessibilityHealth
 
 /**
- * Permissions page (ui/PermissionsActivity), in onboarding order:
+ * What the phone has to allow, in onboarding order:
  * mic → overlay → accessibility (prominent disclosure, ghost check) → battery → notifications.
  * Each row shows its state ("Granted") or the action that fixes it ("Grant"); [banner] is the
- * problem line (Permissions callout, Home notice) while a step is missing.
+ * problem line (Home notice) while a step is missing.
  */
 object SetupChecklist {
     enum class Item { MIC, OVERLAY, ACCESSIBILITY, BATTERY, NOTIFICATIONS }
@@ -39,7 +39,7 @@ object SetupChecklist {
     const val A11Y_DISCLOSURE = "$A11Y_USE\n\n$RESTRICTED"
 
     const val A11Y_GHOST =
-        "Not responding. Turn Murmur off and on again in Accessibility settings."
+        "Turn it off and on again in Accessibility."
 
     fun rows(s: State): List<Row> {
         val audio = s.audio

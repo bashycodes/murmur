@@ -45,6 +45,7 @@ import dev.murmur.server.Slot
  * D239: the short setup a fresh install opens with, over Home: how to dictate, one page per missing
  * permission, and a try. Which step it is at is in the settings ([FirstRun]), so a call, a rotation,
  * Settings or the end of the app all come back to it. Only its last step is a [DictationScreen].
+ * [finishIntent] opens the pages of the missing permissions alone.
  */
 class FirstRunActivity : Activity(), DictationScreen {
     private val app get() = MurmurApp.of(this)
@@ -63,20 +64,20 @@ class FirstRunActivity : Activity(), DictationScreen {
     private var askedAt = 0L
     private var refused = false
     private var orgOpen = false
-    /** The model picked instead of the recommended one, and whether the list of them is open. */
+    /** The model picked instead of the recommended one. */
     private var picked: String? = null
-    private var others = false
-    /** Whether a server was set when the page was drawn: it has the models then ([ServerDownloads.start]). */
-    private var server = false
     /** Why the last tap started no download. */
     private var problem: String? = null
 
     private val restore = BackupRestore(this, REQ_RESTORE) { if (way.lastOrNull() == Step.WELCOME) next() }
     private var backCallback: OnBackInvokedCallback? = null
 
+    /** "Finish setup": its way stays out of the settings, where one would open the whole setup again. */
+    private var finishing: List<Step>? = null
+
     private var way: List<Step>
-        get() = app.settings.firstRun
-        set(v) { app.settings.firstRun = v }
+        get() = finishing ?: FirstRun.pages(app.settings.firstRun)
+        set(v) { if (finishing != null) finishing = v else app.settings.firstRun = v }
 
     /** What the person did outside shows at once: a permission given, a service turned on. */
     private val tick = object : Runnable {
@@ -91,8 +92,12 @@ class FirstRunActivity : Activity(), DictationScreen {
         ui = DevUi(this)
         savedInstanceState?.let { b ->
             blocked = b.getBoolean(BLOCKED); away = if (b.containsKey(AWAY)) b.getBoolean(AWAY) else null
-            orgOpen = b.getBoolean(ORG_OPEN); picked = b.getString(PICKED); others = b.getBoolean(OTHERS)
+            orgOpen = b.getBoolean(ORG_OPEN); picked = b.getString(PICKED)
         }
+        if (intent.getBooleanExtra(EXTRA_FINISH, false)) {
+            finishing = savedInstanceState?.getStringArray(WAY)?.map(Step::valueOf) ?: listOfNotNull(firstMissing())
+        }
+        if (savedInstanceState != null) about = way.lastOrNull()
         draw()
         ServerDownloads.listen(onDownload)
         backCallback = OnBackInvokedCallback(::back).also { onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
@@ -107,7 +112,8 @@ class FirstRunActivity : Activity(), DictationScreen {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(BLOCKED, blocked); away?.let { outState.putBoolean(AWAY, it) }
-        outState.putBoolean(ORG_OPEN, orgOpen); outState.putString(PICKED, picked); outState.putBoolean(OTHERS, others)
+        outState.putBoolean(ORG_OPEN, orgOpen); outState.putString(PICKED, picked)
+        finishing?.let { w -> outState.putStringArray(WAY, w.map { it.name }.toTypedArray()) }
     }
 
     override fun onResume() {
@@ -127,23 +133,32 @@ class FirstRunActivity : Activity(), DictationScreen {
     // ---- the way ----
 
     private fun rows() = SetupChecklist.rows(SetupEntry.state(this))
-    private fun missing(): Set<Item> = rows().filter { it.action != null }.map { it.item }.toSet()
+    /** What dictation can't do without. */
+    private fun missing(): Set<Item> = rows().filter { it.action != null && it.need == SetupChecklist.Need.REQUIRED }.map { it.item }.toSet()
+    private fun firstMissing() = missing().let { m -> Step.entries.firstOrNull { it.item in m } }
 
-    private fun go(to: List<Step>) { way = to; blocked = false; draw() }
-    private fun next() = go(FirstRun.next(way, missing()))
+    private fun go(to: List<Step>) { way = to; draw() }
+    private fun next() {
+        val to = FirstRun.next(way, missing())
+        go(if (finishing != null && to.last() == Step.TRY) emptyList() else to)
+    }
     private fun end() { way = emptyList(); finish() }
 
-    /** Out of the app from the first step: Home would only open the setup again. */
+    /** Out of the app from the setup's first step: Home would only open it again. */
     private fun back() {
         val to = FirstRun.back(way, missing())
-        if (to.isEmpty()) finishAffinity() else go(to)
+        if (to.isNotEmpty()) go(to) else if (finishing != null) finish() else finishAffinity()
     }
 
     private fun update() {
         val now = way.lastOrNull()
         when {
-            now != step || now == Step.MODEL && app.dev.hasServer() != server -> draw()
-            now?.item != null && now.item !in missing() -> next()
+            now != step -> draw()
+            now?.item != null && now.item !in missing() -> {
+                next()
+                // Android's own question, once, after the microphone's.
+                if (now == Step.MIC && !isFinishing && !SetupEntry.state(this).notifications) SetupEntry.act(this, Item.NOTIFICATIONS)
+            }
             else -> refresh()
         }
     }
@@ -160,6 +175,7 @@ class FirstRunActivity : Activity(), DictationScreen {
     /** Refused for good: twice, or Android answers at once without asking. App info still can. A prompt that was only closed comes again. */
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (permissions.firstOrNull() != step?.item?.let(SetupEntry::permission)) return
         val forGood = refused || SystemClock.elapsedRealtime() - askedAt < 1_000
         if (forGood && grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(permissions[0])) { blocked = true; draw() }
     }
@@ -169,8 +185,8 @@ class FirstRunActivity : Activity(), DictationScreen {
     private fun draw() {
         val s = way.lastOrNull()
         step = s
-        server = app.dev.hasServer()
         if (s == null) return finish()
+        if (s != about) { about = s; blocked = false; away = null }
         with(ui) {
             var top: DevUi.TopBar? = null
             // The organization's page is over this one.
@@ -178,7 +194,6 @@ class FirstRunActivity : Activity(), DictationScreen {
             screen(header = if (first) null else { { top = topBar("", DevUi.TopNav.BACK, ::back) } }) {
                 refresh = when (s) {
                     Step.WELCOME, Step.ORGANIZATION -> welcome()
-                    Step.MODEL -> model()
                     Step.TRY -> tryIt()
                     else -> permission(rows().first { it.item == s.item })
                 }
@@ -202,25 +217,36 @@ class FirstRunActivity : Activity(), DictationScreen {
     private fun LinearLayout.skip(what: String) = with(ui) { action("Skip", DevUi.Style.QUIET, ::next).apply { contentDescription = "Skip $what" } }
 
     private fun LinearLayout.welcome(): () -> Unit = with(ui) {
-        fun choice(text: String, about: String, style: DevUi.Style, onClick: () -> Unit) {
-            action(text, style, onClick).contentDescription = "$text. $about"
-            note(about).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
         head(ShellPages.APP_NAME).apply { textSize = TypeScale.STAT; setPadding(dp(4), dp(48), dp(4), 0) }
         note("Speak, and it's written.", sizeSp = TypeScale.ROW)
         space()
-        choice("Use this phone only", "Works offline. Downloads a speech model.", DevUi.Style.PRIMARY) { go(way + Step.MODEL) }
-        choice(OrgSetupActivity.TITLE, OrgSetupActivity.SUBTITLE, DevUi.Style.TONAL) { go(way + Step.ORGANIZATION) }
+        // A Murmur server has the models then ([ServerDownloads.start]).
+        val m = current()?.takeUnless { app.dev.hasServer() || inUse(plan(it)) }
+        val phone = action("Use this phone", DevUi.Style.PRIMARY) {
+            if (m != null && ServerDownloads.job == null) problem = PhoneModels.download(ui, m)
+            next()
+        }
+        m?.let { plan(it) }?.takeUnless { it.installed }?.let { p ->
+            val size = "Downloads ${ServerModelPages.mb(p.bytes - p.bytesOnDisk)}"
+            note(size).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            phone.contentDescription = "${phone.text}. $size"
+        }
+        action(OrgSetupActivity.TITLE, DevUi.Style.PRIMARY) { go(way + Step.ORGANIZATION) }
         action("Restore a backup", DevUi.Style.QUIET, restore::pick)
-        action("Set up later", DevUi.Style.QUIET, ::end);
+        action("Later", DevUi.Style.QUIET, ::end);
         {}
     }
 
     private fun LinearLayout.permission(r: SetupChecklist.Row): () -> Unit = with(ui) {
         val blockable = blockable(r)
-        head(r.title)
-        note(if (r.subtitle == SetupChecklist.A11Y_DISCLOSURE) SetupChecklist.A11Y_USE else r.subtitle, sizeSp = TypeScale.ROW)
         val asks = SetupEntry.permission(r.item)
+        head(when {
+            r.subtitle == SetupChecklist.A11Y_GHOST -> "Murmur stopped responding"
+            r.item == Item.MIC -> "Let Murmur hear you"
+            r.item == Item.OVERLAY -> "Show the bubble over other apps"
+            else -> "Let Murmur type for you"
+        })
+        if (r.item != Item.OVERLAY) note(if (r.subtitle == SetupChecklist.A11Y_DISCLOSURE) SetupChecklist.A11Y_USE else r.subtitle, sizeSp = TypeScale.ROW)
         when {
             blocked && blockable -> note(SetupChecklist.RESTRICTED, p.text, TypeScale.ROW).contentDescription = SetupChecklist.RESTRICTED.replace("⋮", "More options")
             blocked && asks != null -> note("Nothing happens? App info › Permissions.", p.text, TypeScale.ROW)
@@ -229,15 +255,13 @@ class FirstRunActivity : Activity(), DictationScreen {
         space()
         val info = blocked && (blockable || asks != null)
         if (info) action("Open App info", DevUi.Style.PRIMARY) { away = true; SetupEntry.appInfo(this@FirstRunActivity) }
-        r.action?.let { a ->
-            action(a, if (info) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
-                if (blockable) away = false
-                if (asks != null) { askedAt = SystemClock.elapsedRealtime(); refused = shouldShowRequestPermissionRationale(asks) }
-                SetupEntry.act(this@FirstRunActivity, r.item)
-            }.contentDescription = "$a ${r.title}"
+        if (r.action != null) action(if (asks != null) "Allow the microphone" else "Open settings", if (info) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
+            if (blockable) away = false
+            if (asks != null) { askedAt = SystemClock.elapsedRealtime(); refused = shouldShowRequestPermissionRationale(asks) }
+            SetupEntry.act(this@FirstRunActivity, r.item)
         }
         skip(r.title);
-        // Off and "not responding" read differently.
+        // Off and "stopped responding" read differently.
         { if (rows().first { it.item == r.item }.subtitle != r.subtitle) draw() }
     }
 
@@ -251,10 +275,14 @@ class FirstRunActivity : Activity(), DictationScreen {
     // ---- the speech model ----
 
     private val models by lazy { PhoneModels.list(this) }
-    private val best by lazy { PhoneModels.recommended(app) ?: models.firstOrNull() }
+    /** For the language the keyboard writes; with several, the model that writes them all. */
+    private val best by lazy {
+        val languages = app.keyboardLanguages()
+        (if (languages.isEmpty()) PhoneModels.recommended(app) else PhoneModels.recommended(app, languages.singleOrNull())) ?: models.firstOrNull()
+    }
     private fun plan(m: LibraryModel) = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
 
-    /** The one this page is about: downloading, picked, in use, stopped halfway, else the recommended one. */
+    /** The one the pages are about: downloading, picked, in use, stopped halfway, else the recommended one. */
     private fun current(): LibraryModel? {
         val id = ServerDownloads.job?.modelId ?: picked
         return models.firstOrNull { it.id == id } ?: models.firstOrNull { inUse(plan(it)) } ?: models.firstOrNull { plan(it).run { started && !installed } } ?: best
@@ -273,9 +301,12 @@ class FirstRunActivity : Activity(), DictationScreen {
     /** How far a download is, or why there is none; the returned function shows it for a model. */
     private fun LinearLayout.downloadState(): (LibraryModel?) -> Unit = with(ui) {
         val bar = progress(0f)
+        val cancel = action("Cancel") { ServerDownloads.job?.cancel?.set(true) }
         val line = result();
         { m ->
             val job = ServerDownloads.job
+            cancel.visibility = if (job != null) View.VISIBLE else View.GONE
+            cancel.contentDescription = job?.let { "Cancel downloading ${it.title}" }
             bar.view.visibility = if (job != null) View.VISIBLE else View.GONE
             job?.let { bar.set(if (it.total > 0) it.done.toFloat() / it.total else 0f, ServerModelPages.progress(it.title, it.done, it.total)) }
             val last = ServerDownloads.last?.takeIf { it.modelId == m?.id && it.tone != Tone.OK }
@@ -283,60 +314,23 @@ class FirstRunActivity : Activity(), DictationScreen {
         }
     }
 
-    private fun LinearLayout.model(): () -> Unit = with(ui) {
-        head("Speech model")
-        val none = if (server) "This phone uses your Murmur server." else if (models.isEmpty()) "No model for this phone." else null
-        if (none != null) {
-            note(none, sizeSp = TypeScale.ROW)
-            space()
-            action("Continue", DevUi.Style.PRIMARY, ::next)
-            return {}
-        }
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
-        val state = downloadState()
-        space()
-        val go = action("", DevUi.Style.PRIMARY) { current()!!.let { if (ServerDownloads.job != null || inUse(plan(it))) next() else download(it) } }
-        val other = action("", DevUi.Style.TONAL) { ServerDownloads.job?.cancel?.set(true) ?: run { others = true; refresh() } }
-        val skip = skip("the speech model")
-        var drawn: Boolean? = null
-        var group: DevUi.ChoiceGroup<String>? = null;
-        {
-            val m = current()!!
-            val job = ServerDownloads.job
-            if (drawn != others) {
-                drawn = others
-                box.removeAllViews()
-                box.card {
-                    if (others) group = choiceRows(models.sortedBy { it != best }.map { DevUi.Choice(it.id, it.title, about(it) + " · " + ServerModelPages.mb(plan(it).bytes)) }, m.id) { picked = it; problem = null; refresh() }
-                    else stateRow(null, m.title, about(m), "", Tone.NEUTRAL)
-                }
-            }
-            group?.run { select(m.id); isEnabled = job == null }
-            state(m)
-            val ready = inUse(plan(m))
-            val label = if (job != null || ready) null else ServerModelPages.ownAction(plan(m), false)
-            go.text = label ?: "Continue"
-            go.contentDescription = label?.let { "$it, ${m.title}" } ?: "Continue"
-            other.text = if (job != null) "Cancel" else "Other models"
-            other.contentDescription = if (job != null) "Cancel downloading ${job.title}" else null
-            other.visibility = if (job != null || !others) View.VISIBLE else View.GONE
-            skip.visibility = if (label != null) View.VISIBLE else View.GONE
-        }
+    private fun others() {
+        fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about, ServerModelPages.mb(plan(m).bytes)).joinToString(" · ")
+        ui.choose("Speech model", models.sortedBy { it != best }.map { DevUi.Choice(it, it.title, about(it)) }, selected = null) { m -> picked = m.id; download(m) }
     }
-
-    private fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about).joinToString(" · ")
 
     // ---- the last step ----
 
     private fun LinearLayout.tryIt(): () -> Unit = with(ui) {
         head("Try it")
-        note("Tap the box, then the bubble, and talk.", sizeSp = TypeScale.ROW)
+        note("Tap the bubble and speak", sizeSp = TypeScale.ROW)
         addView(field(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
         val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
         val state = downloadState()
         val get = action("") { current()?.let(::download) }
+        val more = card { navRow(null, "Other models") { others() } }
         space()
-        action("Done", DevUi.Style.PRIMARY, ::end)
+        action("Done", DevUi.Style.PRIMARY) { SetupEntry.askBattery(this@FirstRunActivity); end() }
         var drawn: Any? = null;
         {
             val job = ServerDownloads.job
@@ -345,27 +339,28 @@ class FirstRunActivity : Activity(), DictationScreen {
             val own = !ready && !app.dev.hasServer() && m != null
             // What still keeps a dictation from working, each with the page that fixes it.
             val org = !ready && !own && app.org.view()?.modelPending == true
-            val permissions = ShellPages.permissionsCallout(SetupEntry.state(this@FirstRunActivity))
+            val permission = firstMissing()
             // A backup brings none.
             val keys = BackupIo(app).missingKeys()
             val plugins = dev.murmur.data.Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions)
-            val now = listOf(permissions, keys, plugins, org)
+            val now = listOf(permission != null, keys, plugins, org)
             if (drawn != now) {
                 drawn = now
                 left.removeAllViews()
-                permissions?.let { (lead, text) -> left.opens(text, lead, PermissionsActivity.intent(context)) }
-                if (keys.isNotEmpty()) left.opens("Enter in Settings › Engines: ${Prose.list(keys)}.", "Keys are missing.", EnginesActivity.intent(context))
-                if (plugins.isNotEmpty()) left.opens("Add the key for ${Prose.list(plugins)}.", "Plugins need a key.", Intent(context, PluginsActivity::class.java))
-                if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG, OrgSetupActivity.intent(context))
+                if (permission != null) left.opens("Finish setup", "Dictation isn't ready.") { firstMissing()?.let { to -> go(way.takeWhile { it < to } + to) } }
+                if (keys.isNotEmpty()) left.opens("Enter in Settings: ${Prose.list(keys)}.", "Keys are missing.") { startActivity(EnginesActivity.intent(context)) }
+                if (plugins.isNotEmpty()) left.opens("Add the key for ${Prose.list(plugins)}.", "Plugins need a key.") { startActivity(Intent(context, PluginsActivity::class.java)) }
+                if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG) { startActivity(OrgSetupActivity.intent(context)) }
             }
             state(m)
             get.visibility = if (own && job == null) View.VISIBLE else View.GONE
-            if (own) ServerModelPages.ownAction(plan(m!!), false)?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
+            more.visibility = get.visibility
+            if (own) ServerModelPages.ownAction(plan(m!!), false)?.replace("Download ", "Get ")?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
         }
     }
 
-    private fun LinearLayout.opens(text: String, lead: String, page: Intent) = with(ui) {
-        callout(text, lead).apply { isFocusable = true; minHeight = dp(48); setOnClickListener { startActivity(page) } }
+    private fun LinearLayout.opens(text: String, lead: String, open: () -> Unit) = with(ui) {
+        callout(text, lead).apply { isFocusable = true; minHeight = dp(48); setOnClickListener { open() } }
     }
 
     /** A field like any app's; its text and caret are kept by its id. */
@@ -389,6 +384,8 @@ class FirstRunActivity : Activity(), DictationScreen {
         internal var blocked = false
         /** The system's page that is open: false = the permission's, true = App info. */
         internal var away: Boolean? = null
+        /** The step [blocked] and [away] are about. */
+        private var about: Step? = null
 
         private const val REQ_ORG = 3
         private const val REQ_RESTORE = 4
@@ -396,8 +393,12 @@ class FirstRunActivity : Activity(), DictationScreen {
         private const val AWAY = "away"
         private const val ORG_OPEN = "org_open"
         private const val PICKED = "picked"
-        private const val OTHERS = "others"
+        private const val WAY = "way"
+        private const val EXTRA_FINISH = "finish"
 
         fun intent(c: Context): Intent = Intent(c, FirstRunActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+
+        /** The pages of what dictation still misses; closes at once when that is nothing. */
+        fun finishIntent(c: Context): Intent = Intent(c, FirstRunActivity::class.java).putExtra(EXTRA_FINISH, true)
     }
 }

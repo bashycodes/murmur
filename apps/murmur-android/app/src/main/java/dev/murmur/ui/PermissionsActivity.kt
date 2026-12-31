@@ -3,132 +3,14 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
-import dev.murmur.MurmurApp
-import dev.murmur.R
-import dev.murmur.data.FunctionStatus
-import dev.murmur.data.Plugins
-import dev.murmur.data.SetupChecklist
-import dev.murmur.data.ShellPages
-import dev.murmur.health.OemGuidance
 
-/**
- * Permissions (Settings › Bubble › Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
- * callout, the first missing required step in its own card with a filled button, then one card
- * per step with its state badge or the action that fixes it ([SetupChecklist], onboarding order),
- * the phone-specific "Keep it running" steps, and a footer of what leaves the phone ([FunctionStatus];
- * the engine status card lives on Server & diagnostics, A20). Re-checks every 2 s while open (the user comes
- * back from system screens) and announces what became done.
- */
+/** Passes on to "Finish setup" ([SetupEntry.finishIntent]): notifications of an older version still open this page. */
 class PermissionsActivity : Activity() {
-    private lateinit var ui: DevUi
-    private val app get() = MurmurApp.of(this)
-    private val main = Handler(Looper.getMainLooper())
-    private var shown: String? = null
-    private var lastSetup: SetupChecklist.State? = null
-    /** The OEM steps stay open across re-renders. */
-    private var oemOpen = false
-
-    private val refresh = object : Runnable {
-        override fun run() {
-            val s = SetupEntry.state(this@PermissionsActivity)
-            val sig = "$s|${app.engine.state.value}"
-            if (sig != shown) { shown = sig; render(s) }
-            main.postDelayed(this, 2_000)
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ui = DevUi(this)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        shown = null
-        refresh.run()
-    }
-
-    override fun onPause() {
-        main.removeCallbacks(refresh)
-        super.onPause()
-    }
-
-    private fun render(s: SetupChecklist.State): Unit = with(ui) {
-        val rows = SetupChecklist.rows(s)
-        val featured = ShellPages.featured(rows)
-        rebuild(t.bgSettings) {
-            topBar("Permissions", DevUi.TopNav.BACK, { finish() })
-            progress(ShellPages.doneFraction(rows), SetupChecklist.progress(s))
-            SetupChecklist.banner(s)?.let { b ->
-                val (lead, text) = ShellPages.callout(b.text)
-                callout(text, lead.ifEmpty { null })
-            }
-            if (featured != null) featuredCard(featured)
-            for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { SetupEntry.act(this@PermissionsActivity, r.item) } }
-            val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
-            card {
-                val ex = expandRow(R.drawable.ic_scr_phone, "Keep it running: ${oem.title}", "Phone-specific steps so Android doesn't stop Murmur", oemOpen) {
-                    note(oem.steps, p.text, 14f)
-                    oem.extraWarning?.let { note(it, p.danger, 14f) }
-                    if (oem.intents.isNotEmpty()) chipRow(chip("Open phone settings") { SetupEntry.openMaker(this@PermissionsActivity, oem) })
-                }
-                ex.header.setOnClickListener { ex.expanded = !ex.expanded; oemOpen = ex.expanded }
-            }
-            // What leaves the phone, from Functions (the mic row says where speech goes).
-            val web = FunctionStatus.webPlugins(runCatching { Plugins.rows(app.settings.voiceActions).getOrNull() }.getOrNull().orEmpty())
-            note(FunctionStatus.leaves(app.dev.load(), web))
-        }
-        announce(SetupChecklist.newlyDone(lastSetup, s).joinToString(". "))
-        lastSetup = s
-    }
-
-    private fun tone(r: SetupChecklist.Row) = when {
-        r.ok -> Tone.OK
-        r.action == null -> Tone.NEUTRAL
-        r.need == SetupChecklist.Need.REQUIRED -> Tone.BAD
-        r.need == SetupChecklist.Need.RECOMMENDED -> Tone.WARN
-        else -> Tone.NEUTRAL
-    }
-
-    /** The step that blocks dictation first: title, explanation, its state badge and a full-width filled button. */
-    private fun LinearLayout.featuredCard(r: SetupChecklist.Row): Unit = with(ui) {
-        card {
-            val col = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(18), dp(20), dp(18))
-            }
-            val texts = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(tv(r.title, TypeScale.ROW, p.text, TypeScale.W_MEDIUM))
-                addView(tv(r.subtitle, TypeScale.SUB, p.muted).apply { setPadding(0, dp(4), 0, 0) })
-            }
-            val head = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
-                addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
-                addView(badge(r.state, DevUi.BadgeTone.WARNING))
-                isFocusable = true
-                contentDescription = "${r.title}, ${r.state}. ${r.subtitle}"
-                for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            }
-            col.addView(head)
-            val btn = filledButton(r.action ?: "") { SetupEntry.act(this@PermissionsActivity, r.item) }.apply { contentDescription = "${r.action} ${r.title}" }
-            col.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) })
-            addView(col)
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        shown = null
-        refresh.run()
+        startActivity(SetupEntry.finishIntent(this))
+        finish()
     }
 
     companion object {

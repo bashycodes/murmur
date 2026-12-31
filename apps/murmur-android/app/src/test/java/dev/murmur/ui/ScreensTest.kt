@@ -143,7 +143,7 @@ class ScreensTest {
     private class Screen(val barTitle: Boolean, val opens: () -> Activity)
 
     /** The activities that show no screen of the app: they start something else and finish, or are in a debug build only. */
-    private val noScreen = setOf("ui.PluginTrampolineActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
+    private val noScreen = setOf("ui.PluginTrampolineActivity", "ui.PermissionsActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
 
     /** The name of each screen's pictures, and what opens it on the phone [phone] sets up. */
     private fun screens(): Map<String, Screen> = buildMap {
@@ -172,8 +172,6 @@ class ScreensTest {
         screen("engines") { open(EnginesActivity.intent(ctx)) }
         for (e in Engine.entries - Engine.OFF) screen("engines-" + wire(e)) { open(EnginesActivity.intent(ctx, e)) }
         screen("engines-openrouter-models-and-limits") { open(EnginesActivity.modelsAndLimits(ctx)) }
-        screen("permissions") { open(PermissionsActivity.intent(ctx)) }
-        screen("permissions-missing") { unset(); open(PermissionsActivity.intent(ctx)) }
         // SERVER is Engines › Murmur server now.
         for (p in DevPages.Page.entries - DevPages.Page.SERVER) screen(if (p == DevPages.Page.HUB) "developer" else "developer-" + wire(p)) {
             open(Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, p.name))
@@ -201,7 +199,7 @@ class ScreensTest {
         screen("models-parakeet-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.parakeetIntent(ctx)) }
 
         screen("organization") { app.dev.save(DevSettings.defaults()); open(OrgSetupActivity.intent(ctx)) }
-        for (s in FirstRun.Step.entries - FirstRun.Step.ORGANIZATION) screen("first-run-%d-%s".format(s.ordinal + 1, wire(s)), barTitle = false) {
+        for ((n, s) in listOf(FirstRun.Step.WELCOME, FirstRun.Step.MIC, FirstRun.Step.OVERLAY, FirstRun.Step.ACCESSIBILITY, FirstRun.Step.TRY).withIndex()) screen("first-run-${n + 1}-${wire(s)}", barTitle = false) {
             unset()
             app.settings.firstRun = listOf(FirstRun.Step.WELCOME, s).distinct()
             open(FirstRunActivity.intent(ctx))

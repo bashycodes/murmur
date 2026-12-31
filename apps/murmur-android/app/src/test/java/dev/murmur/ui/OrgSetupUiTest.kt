@@ -975,7 +975,7 @@ class OrgSetupUiTest {
         assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) || it.startsWith("Keys are missing") })
         // Because the typed key was saved for the AI server too (D237).
         app.cloudKeys.remove(LiteLLM.ID)
-        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings › Engines: AI server key, if it needs one." in tryIt())
+        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings: AI server key, if it needs one." in tryIt())
         a.finish()
     }
 

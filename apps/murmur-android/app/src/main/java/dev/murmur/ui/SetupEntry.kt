@@ -22,8 +22,8 @@ import dev.murmur.health.OemGuidance
 
 /** What the phone still has to allow, and the way to each step, for every screen that asks. */
 object SetupEntry {
-    /** The page with the missing steps. */
-    fun finishIntent(ctx: Context): Intent = PermissionsActivity.intent(ctx)
+    /** The pages of the missing steps. */
+    fun finishIntent(ctx: Context): Intent = FirstRunActivity.finishIntent(ctx)
 
     /** The permission Android asks for itself, null for a step on one of its Settings pages. */
     fun permission(item: Item): String? = when (item) {
@@ -43,6 +43,11 @@ object SetupEntry {
         }
     }
 
+    /** Android's battery question, for a setup that ends: no other page when the phone has none. */
+    fun askBattery(a: Activity) {
+        if (keepRunningNeeded(a)) runCatching { a.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${a.packageName}"))) }
+    }
+
     /** Opens the first of [pages] this phone has, else its page about Murmur. */
     internal fun openFirst(a: Activity, vararg pages: Intent) {
         if (pages.none { runCatching { a.startActivity(it) }.isSuccess }) appInfo(a)
@@ -55,7 +60,7 @@ object SetupEntry {
 
     private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    /** What the phone allows right now (Permissions page, Home notice). */
+    /** What the phone allows right now (setup, Home notice). */
     fun state(ctx: Context): SetupChecklist.State {
         val app = MurmurApp.of(ctx)
         return SetupChecklist.State(
