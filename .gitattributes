@@ -6,3 +6,6 @@ apps/murmur-windows/ui/** text eol=lf
 apps/murmur-windows/ui/dist/fonts/*.woff2 binary
 # Audio fixtures (local API uploads): never eol-converted.
 apps/murmur-windows/tests/fixtures/audio/* binary
+# Branches each append a row: keep both. tools/checks/decision-ids.sh catches a
+# row that comes out twice. Not for CHANGELOG.md: union merges it wrongly.
+docs/DECISIONS.md merge=union
