@@ -103,7 +103,7 @@ class ModelImportUiTest {
         val a = launch()
         val ai = import(a, "example-ai.gguf", model("GGUF"))
         assertTrue(app.settings.llmModelPath!!.startsWith(app.engine.llmDir().path))
-        assertTrue("$ai", ai.any { it.startsWith("Using ") && it.endsWith(". Pick This phone on AI cleanup to use it.") })
+        assertTrue("$ai", ai.any { it.startsWith("Using ") && it.endsWith(". For cleanup, pick This phone on AI cleanup.") })
         val speech = import(a, "example-speech.bin", model("lmgg"))
         assertTrue(app.settings.modelPath!!.startsWith(app.engine.modelsDir().path))
         assertTrue("$speech", speech.any { it.startsWith("Using ") && it.endsWith(".") && "AI cleanup" !in it })
