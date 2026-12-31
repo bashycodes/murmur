@@ -62,8 +62,8 @@ docker run -d --name murmur-server --restart unless-stopped -p 0.0.0.0:7313:7313
 docker exec murmur-server cat /data/admin.token     # the admin key
 ```
 
-Then in each app: Settings → Murmur server (Windows: Settings → Engines): this machine's address
-(`hostname -I`), port 7313, the key. Guide: [`docs/server-setup.md`](docs/server-setup.md)
+Then connect each app to this machine's address (`hostname -I`), port 7313, with the key.
+Windows: Settings → Engines → Murmur server. Android: Settings → Speech to text → Murmur server. Guide: [`docs/server-setup.md`](docs/server-setup.md)
 (without Docker: [`docs/server-advanced.md`](docs/server-advanced.md)).
 
 ## Other apps
@@ -80,8 +80,10 @@ Owner guide: [`docs/air-gapped.md`](docs/air-gapped.md).
 
 ## Privacy
 
-* No third-party servers: no cloud ASR, no cloud LLM, no telemetry, no
-  accounts. Audio and text stay on the user's devices.
+* Audio and text stay on your devices and on a server you run yourself. They
+  go to an online service only if you connect one and choose it for a job
+  (OpenRouter, or an AI server that isn't yours). The app asks before
+  anything goes to OpenRouter. No telemetry, no Murmur account.
 * The Android app may use the internet, for the user's own server, an opt-in
   cloud provider and, on a phone without a server, the speech model the user taps
   to download (from huggingface.co). It may see whether it is on mobile data, to
