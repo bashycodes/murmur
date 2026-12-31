@@ -159,6 +159,7 @@ class MurmurService : Service() {
         const val EXTRA_ASSISTANT = "assistant"
 
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
+        private const val SHOW_NOW = "Show now"
         private const val COPY_DELAY_MS = 2000L
         const val COPY_AUTOHIDE_MS = 5000L
 
@@ -220,8 +221,12 @@ class MurmurService : Service() {
             loadWait = { app.engine.loadWait() },
         )
         presence = BubblePresence(scope) { app.settings.load().shrinkBubble }
-        // However it ends: the time, a shake or the notification.
-        scope.launch { presence.presence.collect { p -> if (!p.snoozed) app.bubbleStatus.update { it.copy(snoozedUntilMs = null) } } }
+        // However it ends: the time, a shake, the card or the notification. Also one left by a process that died.
+        scope.launch {
+            presence.presence.map { it.snoozed }.distinctUntilChanged().collect { hidden ->
+                if (!hidden) { app.bubbleStatus.update { it.copy(snoozedUntilMs = null) }; cancelSnoozeNotification() }
+            }
+        }
         val bubble = BubbleListener()
         overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
@@ -248,17 +253,17 @@ class MurmurService : Service() {
             // Our own screens in front ride along too: no resting bubble over them (OwnScreens). An Error
             // raised meanwhile stays in the state, so leaving the app shows it unless it timed out.
             // "Show the bubble: Everywhere" rides along with it: the resting bubble over any allowed app.
-            val place = combine(app.ownScreens.front.map { it.hidesBubble }, app.bubbleAnywhere, ::Pair)
+            val place = combine(app.ownScreens.front.map { it.hidesBubble }, app.bubbleAnywhere, FrontApp.now.map { it.bubbleAllowed }, ::Triple)
             val repairAndLook = combine(repair, app.settings.bubbleScale, app.settings.shrinkToDot, place) { r, scale, dot, pl ->
-                Look(r, scale, dot, pl.first, pl.second)
+                Look(r, scale, dot, pl.first, pl.second, pl.third)
             }
             combine(controller.state, controller.level, showCopy, presence.presence, repairAndLook) { s, l, c, p, look ->
-                val hidden = presence.hidden(s, look.ownScreen, look.anywhere)
+                val hidden = presence.hidden(s, look.ownScreen, look.anywhere, look.allowed)
                 bubbleHidden = hidden != null
                 noteHidden(s, hidden)
                 BubbleUi(
                     // With no field the bubble rests as the minimised dot until touched.
-                    s, c && s == DictationState.Ready, l, minimized = p.minimized || (s == DictationState.Idle && look.anywhere), repair = look.repair, visible = hidden == null,
+                    s, c && s == DictationState.Ready, l, minimized = !p.dragged && (p.minimized || (s == DictationState.Idle && look.anywhere)), repair = look.repair, visible = hidden == null,
                     scale = look.scale, dot = look.dot,
                 )
             }.collect { if (::overlay.isInitialized) overlay.render(it) }
@@ -351,7 +356,7 @@ class MurmurService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_RELOAD_ENGINE -> { controller.cap = app.settings.load().sessionCap(); app.engine.reload(); updateShakeListener() }
-            ACTION_UNSNOOZE -> { presence.unsnooze(); cancelSnoozeNotification() }
+            ACTION_UNSNOOZE -> showNow()
             ACTION_COPY_UNSENT -> {
                 unsentText?.let { copySensitive(it); toast(R.string.toast_copied) }
                 unsentText = null
@@ -443,6 +448,7 @@ class MurmurService : Service() {
     override fun onDestroy() {
         running = false
         app.bubbleStatus.value = BubbleStatus()
+        cancelSnoozeNotification()
         micPromotion = null
         recording = false
         onScreen = OnScreen.NONE
@@ -607,23 +613,55 @@ class MurmurService : Service() {
 
     private fun snoozeDrop(): Boolean {
         if (!presence.snooze()) return false
-        app.bubbleStatus.update { it.copy(snoozedUntilMs = System.currentTimeMillis() + BubblePresence.SNOOZE_MS) }
+        val until = System.currentTimeMillis() + BubblePresence.SNOOZE_MS
+        app.bubbleStatus.update { it.copy(snoozedUntilMs = until) }
         haptic(VibrationEffect.EFFECT_CLICK)
+        updateShakeListener()
+        // Registered only with the setting on and a sensor in the phone: else a shake would not help.
+        val shakes = shakeRegistered
+        val show = PendingIntent.getService(
+            this, 1, Intent(this, MurmurService::class.java).setAction(ACTION_UNSNOOZE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val n = Notification.Builder(this, CHANNEL_STATUS)
-            .setContentTitle(getString(R.string.notif_snooze_title))
-            .setContentText(getString(R.string.notif_snooze_text))
+            .setContentTitle(getString(R.string.notif_hidden_title, android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(until))))
+            .setContentText(getString(if (shakes) R.string.notif_hidden_text else R.string.notif_hidden_text_no_shake))
             .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setTimeoutAfter(BubblePresence.SNOOZE_MS)
-            .setContentIntent(
-                PendingIntent.getService(
-                    this, 1, Intent(this, MurmurService::class.java).setAction(ACTION_UNSNOOZE),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                ),
-            )
+            .setContentIntent(show)
+            .addAction(Notification.Action.Builder(null, SHOW_NOW, show).build())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_SNOOZE_ID, n) }
+        val front = FrontApp.now.value
+        val pkg = front.pkg?.takeIf { dev.murmur.policy.BubbleVisibilityPolicy.canHideIn(it, front.home, packageName, app.settings.load().userDenylist) }
+        val name = pkg?.let(::appName)
+        overlay.showHideCard("Hidden for 15 minutes.", "Shake to bring it back.".takeIf { shakes }, listOfNotNull(
+            SHOW_NOW to ::showNow,
+            if (pkg != null && name != null) "Never in $name" to { neverIn(pkg, name) } else null,
+        ))
         return true
+    }
+
+    private fun showNow() {
+        presence.bringBack()
+        overlay.closeHideCard()
+    }
+
+    /** Null for an app Android doesn't show us. */
+    private fun appName(pkg: String): String? = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))).toString()
+    }.getOrNull()
+
+    /** The hide card's "Never in …": the app joins the hidden apps, and the bubble is back everywhere else. */
+    private fun neverIn(pkg: String, name: String) {
+        fun hideThere(on: Boolean) {
+            app.settings.save(app.settings.load().let { it.copy(userDenylist = if (on) it.userDenylist + pkg else it.userDenylist - pkg) })
+            FrontApp.recheck()
+        }
+        hideThere(true) // before it is back, so it doesn't flash up here
+        presence.unsnooze()
+        overlay.showHideCard("No bubble and no dictation in $name.", null, listOf("Undo" to { hideThere(false) }))
     }
 
     private fun cancelSnoozeNotification() = runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_SNOOZE_ID) }
@@ -632,9 +670,9 @@ class MurmurService : Service() {
         override fun onSensorChanged(e: SensorEvent) {
             if (!shake.onSample(e.values[0], e.values[1], e.values[2], SystemClock.elapsedRealtime())) return
             val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-            when (presence.onShake(locked)) {
+            when (presence.onShake(locked, mayReveal = bubbleHidden && FrontApp.now.value.bubbleAllowed)) {
                 BubblePresence.ShakeOutcome.UNSNOOZED -> {
-                    haptic(VibrationEffect.EFFECT_CLICK); cancelSnoozeNotification()
+                    haptic(VibrationEffect.EFFECT_CLICK); overlay.closeHideCard()
                 }
                 BubblePresence.ShakeOutcome.REVEALED -> haptic(VibrationEffect.EFFECT_TICK)
                 BubblePresence.ShakeOutcome.IGNORED -> Unit
@@ -667,7 +705,11 @@ class MurmurService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> unregisterShake()
-                Intent.ACTION_SCREEN_ON -> updateShakeListener()
+                Intent.ACTION_SCREEN_ON -> {
+                    updateShakeListener()
+                    // The timer stands still while the phone sleeps; the promised time doesn't.
+                    if ((app.bubbleStatus.value.snoozedUntilMs ?: Long.MAX_VALUE) <= System.currentTimeMillis()) presence.unsnooze()
+                }
                 Intent.ACTION_USER_PRESENT -> {
                     updateShakeListener()
                     if (::controller.isInitialized) controller.unlocked()
@@ -1192,8 +1234,8 @@ class MurmurService : Service() {
         if (w != null) app.debugLog.event("bubble_hidden", "why=${w.name.lowercase()}")
     }
 
-    /** Repair, bubble look settings, "our screen is in front" and "Everywhere" (one flow, so the bubble combine stays at five inputs). */
-    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val ownScreen: Boolean, val anywhere: Boolean)
+    /** Repair, bubble look settings, "our screen is in front", "Everywhere" and "it may rest here" (one flow, so the bubble combine stays at five inputs). */
+    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val ownScreen: Boolean, val anywhere: Boolean, val allowed: Boolean)
 
     private inner class BubbleListener : BubbleView.Listener, BubbleOverlay.WheelHost {
         /**
@@ -1322,8 +1364,8 @@ class MurmurService : Service() {
             controller.toggle(hold = false)
         }
 
-        override fun onDragStart() = haptic(VibrationEffect.EFFECT_TICK)
+        override fun onDragStart() { haptic(VibrationEffect.EFFECT_TICK); presence.onDrag(true) }
         override fun onDragBy(dx: Float, dy: Float) = Unit
-        override fun onDragEnd() = Unit
+        override fun onDragEnd() = presence.onDrag(false)
     }
 }
