@@ -88,7 +88,7 @@ class FunctionsUiTest {
         val d = detail(Fn.CLEANUP)
         assertEquals("only This phone has something to set", listOf("This phone settings"), gears(d))
         assertTrue("Needs a model" in texts(d) && "Set up" in texts(d))
-        opensPlace(d, "This phone", Engine.DEVICE); opensPlace(d, EnginesActivity.OWN_AI_FULL, Engine.OWN_AI); opensPlace(d, "OpenRouter", Engine.OPENROUTER)
+        opensPlace(d, "This phone", Engine.DEVICE); opensPlace(d, EnginesActivity.OWN_AI, Engine.OWN_AI); opensPlace(d, "OpenRouter", Engine.OPENROUTER)
         val before = places(app.dev.load())
         val back = opensPlace(d, "Murmur server", Engine.SERVER)
         // Back, with an address saved but nothing that answered.
@@ -111,7 +111,7 @@ class FunctionsUiTest {
             prefs().edit().putString(KEY, "sealed").commit()
             app.dev.save(app.dev.load().let { it.copy(host = "203.0.113.5", cloud = it.cloud.copy(customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "")), functions = mapOf(Fn.CLEANUP to Engine.OFF)) })
             val d = detail(Fn.CLEANUP)
-            assertEquals(listOf("This phone", "Murmur server", EnginesActivity.OWN_AI_FULL, "OpenRouter").map { "$it settings" }, gears(d))
+            assertEquals(listOf("This phone", "Murmur server", EnginesActivity.OWN_AI, "OpenRouter").map { "$it settings" }, gears(d))
             assertTrue("an address without a model", "Needs a model" in texts(d))
             assertFalse("Set up" in texts(d))
             walk(d.window.decorView).first { it.contentDescription == "OpenRouter settings" }.performClick()
@@ -279,7 +279,7 @@ class FunctionsUiTest {
             app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://new.example.com/v1", model = "example-chat", consentHost = "old.example.com", consentAtMs = 1) })
             val d = detail(Fn.TRANSLATE)
             assertFalse(CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(d))
-            d.choose(EnginesActivity.OWN_AI_FULL)
+            d.choose(EnginesActivity.OWN_AI)
             assertEquals(Engine.OWN_AI, app.dev.load().functions[Fn.TRANSLATE])
             assertTrue(texts(d).toString(), CloudPage.KEY_FOR_ANOTHER_ADDRESS in texts(d))
         } finally { LiteLLM.check = check }
@@ -317,7 +317,7 @@ class FunctionsUiTest {
                 functions = mapOf(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OPENROUTER, Fn.TRANSLATE to Engine.OPENROUTER, Fn.COMMANDS to Engine.DEVICE),
                 openRouterConsent = setOf(Fn.CLEANUP, Fn.TRANSLATE),
             ))
-            detail(Fn.COMMANDS).choose(EnginesActivity.OWN_AI_FULL)
+            detail(Fn.COMMANDS).choose(EnginesActivity.OWN_AI)
             assertEquals("no dialog", null, ShadowAlertDialog.getLatestAlertDialog())
             val after = app.dev.load()
             assertEquals(Engine.OWN_AI, after.functions[Fn.COMMANDS])

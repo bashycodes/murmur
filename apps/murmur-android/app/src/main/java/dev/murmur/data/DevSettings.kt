@@ -269,9 +269,6 @@ data class DevSettings(
             )
         }
 
-        /** §3.1 step 4: enabling the cloud puts it first, keeping the previous server / client order. */
-        fun withCloudFirst(order: List<Route>) = listOf(Route.CLOUD) + (order - Route.CLOUD)
-
         /** §5 defaults: server and client on. */
         fun defaults() = DevSettings(allowServer = true, allowClient = true)
 

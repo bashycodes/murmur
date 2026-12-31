@@ -115,7 +115,7 @@ class DevPagesTest {
 
     @Test fun cloudSummary() {
         assertEquals("Speech off · Cleanup off", DevSummary.cloud(saved, hasKey = true))
-        val noConsent = saved.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(saved.routeOrder))
+        val noConsent = saved.copy(allowCloud = true, routeOrder = listOf(DevSettings.Route.CLOUD) + saved.routeOrder)
         assertEquals("Speech on, no consent · Cleanup off · no key", DevSummary.cloud(noConsent, hasKey = false))
         val ok = withCloudSpeech(saved, 1).let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 5.0)) }
         assertEquals("Speech on · Cleanup off · budget \$5.00", DevSummary.cloud(ok, hasKey = true))

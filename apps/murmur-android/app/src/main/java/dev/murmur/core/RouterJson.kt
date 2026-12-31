@@ -419,8 +419,7 @@ object DevText {
         else -> "open (${c.reason ?: "?"})"
     }
 
-    /** "Active engine (last dictation)" row. */
-    /** [cloudName]: who the cloud cleanup route called (`CloudSettings.cleanupProviderName`, D52). */
+    /** "Active engine (last dictation)" row; [cloudName]: who the cloud cleanup route called (D52). */
     fun lastDictation(r: CommitResult?, cloudName: String = dev.murmur.data.OpenRouter.NAME): String {
         if (r == null) return "No dictation yet in this process."
         val route = r.route

@@ -216,7 +216,7 @@ class DeveloperUiTest {
     private val groups = mapOf(
         "Where things run" to setOf(
             "allow_server", "allow_client", "allow_cloud", "route_order", "allow_cloud_cleanup", "cleanup_order", "cleanup_off", "command_route",
-            "functions", "functions_migrated", "functions_openrouter_consent", "setup_cleanup_dismissed",
+            "functions", "functions_migrated", "functions_openrouter_consent",
         ),
         // The AI server's address is in "cloud", with OpenRouter's settings.
         "Server and AI server addresses, and the server's time limits" to setOf(

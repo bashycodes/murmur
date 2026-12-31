@@ -112,7 +112,7 @@ class PrivacyShotUiTest {
             mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER) + mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE) +
             (Functions.offered(Fn.CLEANUP) + Engine.OFF).map { mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.DEVICE, Fn.CLEANUP to it, Fn.TRANSLATE to it) } +
             Functions.offered(Fn.READ_ALOUD).map { mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.DEVICE, Fn.READ_ALOUD to it) }
-        for (functions in setups) for (keep in RetryLogic.KEEP_CHOICES + 1) for (retention in Retention.entries) for (debug in listOf(false, true)) {
+        for (functions in setups) for (keep in listOf(0, 5, 10, 20, 50, 100, 1)) for (retention in Retention.entries) for (debug in listOf(false, true)) {
             if (functions !== setups[0] && functions !== setups[1] && (keep !in listOf(0, 20) || retention == Retention.DAY)) continue
             val all = Fn.entries.associateWith { Engine.OFF } + functions
             dev.save(dev.load().copy(host = "203.0.113.5", functions = all))

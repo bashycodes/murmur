@@ -274,7 +274,7 @@ data class CloudSettings(
     val monthlyBudgetUsd: Double? = null,
     /**
      * D52 `cleanup_provider`: AI cleanup's cloud engine, OpenRouter (default) or [customCleanup].
-     * D200: written only by a pick on Functions › AI cleanup; every other function has its own engine.
+     * D200: written only by a pick on AI cleanup's page; every other function has its own engine.
      */
     val cleanupProvider: CleanupProvider = CleanupProvider.OPENROUTER,
     val customCleanup: CustomCleanupSettings = CustomCleanupSettings(),
@@ -289,14 +289,6 @@ data class CloudSettings(
 
     /** Custom server selected but not usable: shown as [LiteLLM.NOT_SET_UP], never as OpenRouter. */
     val customNotSetUp: Boolean get() = customProvider && !customCleanup.ready
-
-    /** "OpenRouter" / "LiteLLM (10.0.0.5)" / [LiteLLM.NOT_SET_UP]: the cloud cleanup engine's name. */
-    val cleanupProviderName: String
-        get() = when {
-            !customProvider -> OpenRouter.NAME
-            customNotSetUp -> LiteLLM.NOT_SET_UP
-            else -> customCleanup.host.let { if (it.isEmpty()) LiteLLM.NAME else "${LiteLLM.NAME} ($it)" } // D96
-        }
 
     /** The `OpenRouterConfig` JSON (`nativeProbeCloud`, `nativeSetCloudKeyFor`). */
     fun openRouterJson(): JSONObject = JSONObject().apply {
@@ -366,8 +358,6 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
 
     /** D52 `CloudUsage::budget_cost`: what the monthly budget counts (OpenRouter only, never the custom server). */
     val budgetCostUsd: Double get() = providers.filterNot { it.isCustom }.sumOf { it.costUsd }
-    /** D52 `CloudUsage::custom_cost`: what the custom server reported (its cost header), shown apart. */
-    val customCostUsd: Double get() = providers.filter { it.isCustom }.sumOf { it.costUsd }
 
     /**
      * D52: one use's OpenRouter part (what the budget counts), the custom server left out; counters
@@ -375,9 +365,6 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
      */
     fun openRouterCostFor(purpose: String): Double = openRouterUsage(purpose).sumOf { it.costUsd }
     fun openRouterEstimated(purpose: String): Boolean = openRouterUsage(purpose).any { it.costEstimated }
-    fun openRouterRequests(purpose: String): Long = openRouterUsage(purpose).sumOf { it.requests }
-    /** D52: cleanup requests sent to the custom server this month (counted even when it reports no cost). */
-    val customRequests: Long get() = providers.filter { it.isCustom }.sumOf { it.requests }
     private fun openRouterUsage(purpose: String) = providers.filter { it.purpose == purpose && !it.isCustom }
     fun billedAudioMs(): Long = providers.filter { it.purpose == PURPOSE_STT }.sumOf { it.billedAudioMs }
 

@@ -416,7 +416,7 @@ class EnginesActivity : Activity() {
     }
 
     /**
-     * What was saved while this page was open (Functions, or the organization's setup, which can end
+     * What was saved while this page was open (a job's page, or the organization's setup, which can end
      * behind it) goes under this page's edits: the form is saved whole. The fields show the result.
      */
     private fun rebase() {
@@ -796,8 +796,6 @@ class EnginesActivity : Activity() {
         const val MODELS = "Models on this phone"
         const val SERVER = "Murmur server"
         const val OWN_AI = "AI server"
-        /** Its name among a job's places. */
-        const val OWN_AI_FULL = OWN_AI
         /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
         const val TOKEN_HELP = "From `murmur-server keys add <name>` on the Murmur server."
         const val CONNECT = "Connect"

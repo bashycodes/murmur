@@ -75,14 +75,6 @@ object CloudPage {
         return if (!used || keySaved || c.consentOk || c.host.isEmpty()) s else withCustom(s) { withConsent(nowMs) }
     }
 
-    /**
-     * D121 Home card "Set up AI cleanup": shown until it is dismissed or some
-     * cleanup engine works: the cloud with its consent, the server's AI, or the phone's.
-     */
-    fun showSetupCleanupCard(dismissed: Boolean, s: DevSettings, serverAi: Boolean, phoneAi: Boolean): Boolean =
-        !dismissed && !serverAi && !phoneAi &&
-            !(s.cloudCleanupRouted && s.cloud.cleanupConsentOk && !s.cloud.customNotSetUp)
-
     /** Ids that are not chat models: speech, embeddings, images, moderation (Windows' own-ai-server.ts). */
     private val NOT_CHAT = Regex("embed|whisper|transcri|tts|speech|audio|rerank|moderation|dall-?e|image|vision-only", RegexOption.IGNORE_CASE)
 

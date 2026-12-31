@@ -192,8 +192,4 @@ class CloudPageTest {
         assertEquals(CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(old, keySaved = true))
         assertNull(CloudPage.keyElsewhere(fixed, keySaved = true))
     }
-
-    @Test fun theSetupCleanupCardShowsUntilSomeCleanupWorksOrItIsDismissed() {
-        assertFalse(CloudPage.showSetupCleanupCard(true, base, false, false))
-    }
 }

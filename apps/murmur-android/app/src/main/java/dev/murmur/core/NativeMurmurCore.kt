@@ -115,8 +115,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
     fun setCloudUsage(json: String): Boolean =
         isRouter && lease.use({ false }) { h -> runCatching { nativeSetCloudUsage(h, json) }.getOrDefault(false) }
 
-    fun resetCloudUsage() { if (isRouter) lease.use({}) { h -> runCatching { nativeResetCloudUsage(h) } } }
-
     // ---- D28 OpenRouter (JNI_CONTRACT.md "OpenRouter"); a library without them reads as "no cloud" ----
 
     /** `nativeCleanupStatus`; `supported:false` without a router / the symbol. Non-blocking. */
@@ -577,7 +575,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeProbeCloud(handle: Long, providerJson: String, key: String?): String
         @JvmStatic external fun nativeCloudUsage(handle: Long): String
         @JvmStatic external fun nativeSetCloudUsage(handle: Long, usageJson: String): Boolean
-        @JvmStatic external fun nativeResetCloudUsage(handle: Long)
         @JvmStatic external fun nativeCloudCapabilities(): String
         @JvmStatic external fun nativeCloudPresets(): String
 

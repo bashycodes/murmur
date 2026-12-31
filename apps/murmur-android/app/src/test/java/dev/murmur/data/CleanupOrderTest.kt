@@ -167,11 +167,10 @@ class CleanupOrderTest {
             // Model not chosen yet: sent as it is, so a function on it fails naming it (D178), never OpenRouter.
             val blank = custom("")
             assertTrue(blank.cloud.customNotSetUp)
-            assertEquals(LiteLLM.NOT_SET_UP, blank.cloud.cleanupProviderName)
             assertEquals("custom", blank.cloud.routerJson().getString("cleanup_provider"))
             // A malformed model the router would refuse: sent as OpenRouter (functions on it go Off, D200), and the pages never say "OpenRouter".
             val bad = custom("bad model")
-            assertEquals(LiteLLM.NOT_SET_UP, bad.cloud.cleanupProviderName)
+            assertTrue(bad.cloud.customNotSetUp)
             assertFalse(bad.cloud.routerJson().has("cleanup_provider"))
         } finally { LiteLLM.check = prev }
     }

@@ -10,6 +10,6 @@ internal fun withCloudCleanup(s: DevSettings, nowMs: Long): DevSettings = s.copy
 /** Speech to text on OpenRouter with its consent, as the settings from before Functions stored it: first in the route order. */
 internal fun withCloudSpeech(s: DevSettings, nowMs: Long): DevSettings = s.copy(
     allowCloud = true,
-    routeOrder = if (DevSettings.Route.CLOUD in s.routeOrder) s.routeOrder else DevSettings.withCloudFirst(s.routeOrder),
+    routeOrder = if (DevSettings.Route.CLOUD in s.routeOrder) s.routeOrder else listOf(DevSettings.Route.CLOUD) + s.routeOrder,
     cloud = if (s.cloud.stt.consentOk) s.cloud else s.cloud.copy(stt = s.cloud.stt.withConsent(nowMs)),
 )
