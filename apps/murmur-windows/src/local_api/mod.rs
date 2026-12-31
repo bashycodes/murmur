@@ -144,7 +144,8 @@ pub fn discovery_path(appdata: Option<&str>) -> PathBuf {
 }
 
 pub fn write_discovery(path: &Path, port: u16) -> std::io::Result<()> {
-    crate::prefs::write_json(
+    // Not synced: every start writes it again.
+    crate::prefs::write_json_unsynced(
         path,
         &serde_json::json!({ "port": port, "api": API_VERSION }),
     )

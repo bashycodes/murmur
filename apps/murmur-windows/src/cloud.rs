@@ -164,9 +164,9 @@ pub fn load_usage(path: &Path) -> Option<CloudUsage> {
     serde_json::from_str(&text).ok()
 }
 
-/// Atomic write, like `prefs.json`.
+/// Not synced: a dictation's text waits for it.
 pub fn save_usage(path: &Path, usage: &CloudUsage) -> std::io::Result<()> {
-    crate::prefs::write_json(path, usage)
+    crate::prefs::write_json_unsynced(path, usage)
 }
 
 /// One usage row: speech-to-text, cleanup, providers removed by the D28

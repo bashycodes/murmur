@@ -6,7 +6,7 @@ use crate::core_api::{CleanupLevel, SessionConfig, StyleBucket, Styles};
 use crate::dictation::Policy;
 use crate::hotkeys::{Bindings, Chord, Key};
 use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
-use murmur_core::files::write_atomic;
+use murmur_core::files::{write_atomic, write_unsynced};
 use murmur_core::plugins_file::{from_server, Choice, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1184,6 +1184,12 @@ impl Prefs {
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
     write_atomic(path, &json)
+}
+
+/// Pretty JSON to `path` with [`write_unsynced`]: counters and caches only.
+pub fn write_json_unsynced<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    write_unsynced(path, &json)
 }
 
 #[cfg(test)]
