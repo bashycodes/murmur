@@ -4,7 +4,7 @@ Speech to text and AI cleanup run on the device, on the user's own `murmur-serve
 
 Decisions: `tools/decisions.py <D number | word | path>` (log: `docs/DECISIONS.md`). Core API and architecture: `docs/core-architecture.md`. Model choices: `docs/model-benchmarks.md`. The "What works" sections are dated: a row says what was true, and tested, when it was written; the newest decision wins.
 
-**Still open from the review of 2026-10-22** (`docs/reviews/2026-10-22-integration.md`; its P1 and P2 findings are fixed): Android's insert check accepts the text anywhere in what it reads, so a failed insert of a word the field already holds counts as done (`TextMatching`); Android walks the accessibility tree on the main thread, up to 2 s per search (needs timing on a device); the P5 refactors.
+**Still open from the review of 2026-10-22** (`docs/reviews/2026-10-22-integration.md`; its P1 and P2 findings are fixed): Android's insert check accepts the text anywhere in what it reads, so a failed insert of a word the field already holds counts as done (`TextMatching`); Android walks the accessibility tree on the main thread, up to 2 s per search (needs timing on a device); failed cloud speech calls don't count towards the monthly budget, not even the parts of a long recording already transcribed; the P5 refactors.
 
 ## Layout
 
@@ -279,6 +279,6 @@ Tasks: the TickTick list "Murmur" (`docs/agents/issue-tracker.md`).
 
 Device checks with no result recorded in this repo:
 
-* Android (steps in `apps/murmur-android/INSTALL.md`): no compatibility dialog on a phone with 16 KB pages; the bubble comes back after a restart, and whether `USER_UNLOCKED` reaches the receiver; which vendor battery screen opens; the old clipboard comes back a minute after a failed paste (S16); a correction in another app gives a dictionary suggestion.
+* Android (steps in `apps/murmur-android/INSTALL.md`): no compatibility dialog on a phone with 16 KB pages; the bubble comes back after a restart; which vendor battery screen opens; the old clipboard comes back a minute after a failed paste (S16); a correction in another app gives a dictionary suggestion.
 * Both apps: deleted History rows can't be read from the database file (S17).
-* Cloud: speed, cost and accuracy of the default models with a real key (`docs/proposals/openrouter-only-cloud.md` §5.3).
+* Cloud: speed, cost and accuracy of the default speech-to-text model with a real key (`docs/proposals/openrouter-only-cloud.md` §5.3).

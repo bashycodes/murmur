@@ -8,10 +8,12 @@
 """
 import os
 import re
+import signal
 import subprocess
 import sys
 
-LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "DECISIONS.md")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOG = os.path.join(ROOT, "docs", "DECISIONS.md")
 # Prose, so a hint: "amends D9 and D41; ..." in a row, or "superseded by D117" in the old row itself.
 CHANGES = re.compile(r"\b(?:supersed|amend|retir|replac|revers|extend|mov|refin)(?:es|s|ing)\b((?:(?!builds on|follows|\bby\b|\. )[^;|])*)", re.I)
 CHANGED_BY = re.compile(r"\b(?:superseded|amended|retired|replaced|reversed|extended|moved|refined)\b\W+by\W+(D\d+(?:(?:,| and|, and) D\d+)*)", re.I)
@@ -70,8 +72,11 @@ def main(args):
             print(f"changed by (hint): {by} {title(rows.get(by, '|||'))}")
         return
     if len(args) == 1 and os.path.exists(args[0]):
-        cited = subprocess.run(["git", "grep", "-howE", "D[0-9]+", "--", args[0]], capture_output=True, text=True).stdout
-        hits = [d for d in rows if d in set(cited.split())]
+        git = subprocess.run(["git", "-C", ROOT, "grep", "-howE", "D[0-9]+", "--", os.path.abspath(args[0])], capture_output=True, text=True)
+        if git.returncode > 1:  # 1 is "nothing found"
+            sys.exit(git.stderr.strip())
+        cited = set(git.stdout.split())
+        hits = [d for d in rows if d in cited]
     else:
         hits = find(rows, args)
     for d in hits:
@@ -80,4 +85,6 @@ def main(args):
         sys.exit("no decision matches")
 
 
+if hasattr(signal, "SIGPIPE"):  # `| head -1` ends quietly; Windows has no SIGPIPE
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 main(sys.argv[1:])
