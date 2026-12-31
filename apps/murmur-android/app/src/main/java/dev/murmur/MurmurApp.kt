@@ -95,7 +95,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** Process-wide singletons. Single process: the a11y service and MurmurService share these. */
-class MurmurApp : Application() {
+open class MurmurApp : Application() {
     lateinit var settings: SettingsStore; private set
     lateinit var dictionary: DictionaryStore; private set
     /** The server's team dictionary, merged under [dictionary] for dictation ([dictationDictionary]). */
