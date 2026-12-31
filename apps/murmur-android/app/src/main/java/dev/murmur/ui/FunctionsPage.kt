@@ -235,7 +235,7 @@ internal class FunctionsPage(
     /** The place [e] was tapped. */
     private fun tap(f: Fn, e: Engine, d: DevSettings, setup: Functions.Setup) = when {
         Functions.missing(d, setup, f, e) != null -> activity.startActivityForResult(EnginesActivity.forPlace(activity, e), REQUEST + e.ordinal)
-        e != Functions.engine(d, f) -> move(listOf(f), e)
+        e != Functions.engine(d, f) -> pick(f, e)
         else -> Unit
     }
 
@@ -244,7 +244,19 @@ internal class FunctionsPage(
         val e = Engine.entries.getOrNull(req - REQUEST) ?: return
         val f = fn ?: return
         // The phone's page has no Connect: a model in use is the answer.
-        if ((ok || e == Engine.DEVICE) && Functions.missing(app.dev.load(), app.functionsSetup(), f, e) == null) move(listOf(f), e)
+        if ((ok || e == Engine.DEVICE) && Functions.missing(app.dev.load(), app.functionsSetup(), f, e) == null) pick(f, e)
+    }
+
+    /** Read aloud on the AI server needs its model's name first; the server doesn't say which of its models speak. */
+    private fun pick(f: Fn, e: Engine) {
+        if (f != Fn.READ_ALOUD || e != Engine.OWN_AI || app.settings.load().readAloudServerModel.isNotBlank()) return move(listOf(f), e)
+        ui.textDialog(
+            "The model that reads aloud", "", "tts-1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            "As the AI server names it.", { "Type the model's name.".takeIf { _ -> it.isBlank() } },
+        ) { model ->
+            update { copy(readAloudServerModel = model.trim()) }
+            move(listOf(f), e)
+        }
     }
 
     /**

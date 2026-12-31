@@ -15,6 +15,7 @@ import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
+import dev.murmur.server.PhoneModels
 import dev.murmur.service.SpeechPlayer
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.FunctionsPage
@@ -98,23 +99,25 @@ internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPag
     }
 
     private fun LinearLayout.readAloudSections() = with(ui) {
-        sectionLabel("READING")
         card {
             sliderRow(
-                "Reading speed", "",
+                "Speed", "",
                 min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(app.settings.load().readAloudSpeed) * 100).roundToInt(),
             ) { SettingsSummary.speed(it / 100f) }
                 .onChange { pct -> host.applyNow { copy(readAloudSpeed = pct / 100f) } }
         }
-        sectionLabel("VOICE PER LANGUAGE")
         val rows = card { }
         var labels = emptyMap<String, String>()
+        var shown: List<Pair<String, String>>? = null
         below = {
-            rows.removeAllViews()
-            val s = app.settings.load()
-            for (lang in SettingsPages.readAloudLanguages(s, app.keyboardLanguages())) {
-                val v = s.readAloudVoices[lang]
-                rows.navRow(null, LanguageDefault.name(lang), v?.let { labels[it] ?: it } ?: "Automatic") { openVoice(lang) }
+            // The phone's own voices: a server that can't read a text leaves it to them.
+            val saved = app.settings.load().readAloudVoices
+            val now = (PhoneModels.languages(app) + saved.keys).map { Settings.voiceLanguage(Locale.forLanguageTag(it)) }.distinct()
+                .map { lang -> lang to (saved[lang]?.let { labels[it] ?: it } ?: "Automatic") }
+            if (now != shown) {
+                shown = now
+                rows.removeAllViews()
+                for ((lang, voice) in now) namedValue(rows, "${LanguageDefault.name(lang)} voice", voice) { openVoice(lang) }
             }
         }
         SpeechPlayer.installedVoices(host) { if (!host.isDestroyed) { labels = SpeechPlayer.labels(it); below() } }

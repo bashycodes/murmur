@@ -376,7 +376,6 @@ class FunctionsUiTest {
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")
-        draw(build(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)), "engines-openrouter-models-and-limits")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.DEVICE)), "engines-this-phone")
     }
 

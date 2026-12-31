@@ -11,7 +11,7 @@ import dev.murmur.service.SpeechPlayer
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.SettingsActivity
 
-/** The [SettingsActivity.EXTRA_LANG] language's offline voices, Automatic first; each with a play-sample button at the Reading speed. */
+/** The [SettingsActivity.EXTRA_LANG] language's offline voices, Automatic first; each with a play-sample button at the chosen speed. */
 internal class VoicePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
     private val lang = host.intent.getStringExtra(SettingsActivity.EXTRA_LANG).orEmpty()
     override val title = "${LanguageDefault.name(lang)} voice"
