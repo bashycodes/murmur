@@ -81,7 +81,7 @@ object ServerCatalog {
             listOf(pin("ggml-base.en-q5_1.bin", 59_721_011, "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f")),
         ),
         CatalogueModel(
-            "whisper-base-q5_1", "Whisper base q5_1", Slot.STT_WHISPER, "ggml-base-q5_1.bin",
+            "whisper-base-q5_1", "Whisper base, smaller", Slot.STT_WHISPER, "ggml-base-q5_1.bin",
             listOf(pin("ggml-base-q5_1.bin", 59_707_625, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")),
         ),
         CatalogueModel(

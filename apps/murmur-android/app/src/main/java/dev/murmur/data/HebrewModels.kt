@@ -106,6 +106,13 @@ object HebrewModels {
         return Extras(lid = true, model = model)
     }
 
+    /**
+     * A picked folder is meant as Hebrew: it has a file of a pinned model, by name and known size, or the language-ID
+     * file alone. One that is damaged besides is refused as such, never taken for a Parakeet folder.
+     */
+    fun meant(files: Map<String, Facts>): Boolean =
+        LID.name in files && !extras(files).model || Kind.entries.any { k -> k.pins.any { files[it.name]?.size == it.size } }
+
     /** The base name of a zip entry / document ("sherpa-onnx/encoder.int8.onnx" → "encoder.int8.onnx"). */
     fun baseName(path: String) = path.trimEnd('/').substringAfterLast('/').substringAfterLast('\\')
 

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.LinearLayout
+import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.Functions
@@ -32,8 +33,10 @@ import kotlin.concurrent.thread
  */
 class ModelImportActivity : Activity() {
     private val app get() = MurmurApp.of(this)
-    private var busy = false
-        set(v) { field = v; app.importingModel = v }
+    /** An import runs, of this page or of one that is gone. */
+    private var busy
+        get() = app.importingModel
+        set(v) { app.importingModel = v }
     private lateinit var ui: DevUi
 
     /** The Murmur server the list is of; null = none is set. */
@@ -42,31 +45,32 @@ class ModelImportActivity : Activity() {
     private var library: ListResult? = null
     /** How the last download ended. */
     private var ended: ServerDownloads.Last? = null
-    /** What the last import said. */
-    private var said = "" to Tone.NEUTRAL
     private var statusLine: DevUi.Result? = null
     /** The running download's bar, and the download the page was drawn with. */
-    private var bar: DevUi.Progress? = null
+    private var bar: ((ServerDownloads.Job) -> Unit)? = null
     private var drawn: ServerDownloads.Job? = null
     private val listener: () -> Unit = {
         val job = ServerDownloads.job
-        if (job != null && job === drawn) bar?.show(job) else render()
+        if (job != null && job === drawn) bar?.invoke(job) else render()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = DevUi(this)
         title = getString(R.string.title_models)
+        if (savedInstanceState == null && !busy) said = "" to Tone.NEUTRAL
         ServerDownloads.listen(listener)
     }
 
     override fun onDestroy() {
         ServerDownloads.unlisten(listener)
+        if (shown === this) shown = null
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        shown = this
         render()
     }
 
@@ -102,6 +106,7 @@ class ModelImportActivity : Activity() {
         else ServerDownloads.last?.let { l ->
             ServerDownloads.last = null
             ended = l
+            if (l.wrong && library != null) load()
             // The row's state says it to the eye.
             if (l.tone == Tone.OK) announce(l.text)
         }
@@ -112,8 +117,8 @@ class ModelImportActivity : Activity() {
         rebuild {
             topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish)
             if (offers.none { it.model.id == (job?.modelId ?: ended?.modelId) }) {
-                if (job != null) bar = progress(0f).also { it.show(job, job.title) }
-                else ended?.takeIf { it.tone != Tone.OK }?.let { result().show(it.text, it.tone) }
+                if (job != null) progress(0f).follow(job, job.title)
+                else ended?.takeIf { it.tone != Tone.OK }?.let { result().show(tight(it.text), it.tone) }
             }
             val failed = library as? ListResult.Failed
             when {
@@ -135,10 +140,18 @@ class ModelImportActivity : Activity() {
         }
     }
 
-    private fun DevUi.Progress.show(j: ServerDownloads.Job, title: String? = null) = set(
-        if (j.total > 0) j.done.toFloat() / j.total else 0f,
-        if (title == null) ServerModelPages.progress(j.done, j.total) else ServerModelPages.progress(title, j.done, j.total),
-    )
+    /** [title] only where no row says it. */
+    private fun DevUi.Progress.follow(job: ServerDownloads.Job, title: String? = null) {
+        val show = { j: ServerDownloads.Job ->
+            val text = if (title == null) ServerModelPages.progress(j.done, j.total) else ServerModelPages.progress(title, j.done, j.total)
+            set(if (j.total > 0) j.done.toFloat() / j.total else 0f, tight(text))
+        }
+        show(job)
+        this@ModelImportActivity.bar = show
+    }
+
+    /** No line ends between a number and its unit. */
+    private fun tight(text: String) = text.replace(Regex("(\\d) (?=[MG]B|%)"), "$1\u00a0")
 
     private fun LinearLayout.offer(o: PhoneModels.Offer, job: ServerDownloads.Job?) = with(ui) {
         val m = o.model
@@ -146,12 +159,12 @@ class ModelImportActivity : Activity() {
         val inUse = o.plan.installed && o.plan.target.absolutePath == used(o.plan.slot)
         // D178: a model never changes where a job runs; the job's page does.
         val idle = inUse && o.plan.slot == Slot.LLM && !Functions.phoneAiUsed(app.dev.load().functions)
-        val line = if (idle) PICK_PHONE else listOfNotNull("Recommended".takeIf { o.best }, m.about, ServerModelPages.size(o.plan).takeUnless { downloading }).joinToString(" · ")
+        val line = if (idle) PICK_PHONE else tight(listOfNotNull("Recommended".takeIf { o.best }, m.about, ServerModelPages.size(o.plan).takeUnless { downloading }).joinToString(" · "))
         item {
             when {
                 downloading -> {
                     stateRow(null, m.title, line, "", Tone.NEUTRAL, "Cancel") { job!!.cancel.set(true) }
-                    bar = progress(0f).also { it.view.setPadding(dp(20), 0, dp(20), dp(16)); it.show(job!!) }
+                    progress(0f).apply { view.setPadding(dp(20), 0, dp(20), dp(16)) }.follow(job!!)
                 }
                 inUse -> stateRow(null, m.title, line, if (idle) "" else "In use", Tone.NEUTRAL)
                 else -> stateRow(null, m.title, line, "", Tone.NEUTRAL, ServerModelPages.action(o.plan)) { get(o) }.view
@@ -159,9 +172,9 @@ class ModelImportActivity : Activity() {
                     .apply { isEnabled = job == null; alpha = if (job == null) 1f else 0.5f }
             }
             ended?.takeIf { it.modelId == m.id && it.tone != Tone.OK }?.let {
-                val said = result()
-                (said.view.layoutParams as LinearLayout.LayoutParams).setMargins(dp(20), 0, dp(20), dp(16))
-                said.show(it.text, it.tone)
+                val why = result()
+                (why.view.layoutParams as LinearLayout.LayoutParams).setMargins(dp(20), 0, dp(20), dp(16))
+                why.show(tight(it.text), it.tone)
             }
         }
     }
@@ -177,7 +190,7 @@ class ModelImportActivity : Activity() {
         fun go() {
             said = "" to Tone.NEUTRAL
             ended = PhoneModels.download(ui, o.model, (library as? ListResult.Ok)?.models)
-                ?.let { ServerDownloads.Last(o.plan.slot.screen, o.model.id, it, Tone.BAD) }
+                ?.let { ServerDownloads.Last(o.model.id, it, Tone.BAD) }
             render()
         }
         val replaces = if (o.plan.installed) null else PhoneModels.replaces(app, o.plan, o.model.title)
@@ -186,10 +199,16 @@ class ModelImportActivity : Activity() {
 
     // ---- Import ----
 
-    /** Shows [text] under Import. While a file is copied only that line changes. */
+    /** Shows [text] under Import, on the page that is open now. While a file is copied only that line changes. */
     private fun say(text: String, tone: Tone = Tone.NEUTRAL) {
-        said = text to tone
-        statusLine?.show(text, tone)
+        said = tight(text) to tone
+        shown?.statusLine?.show(said.first, tone)
+    }
+
+    /** The last word of an import: a model may be in use now, also when its page is gone. */
+    private fun end(text: String, tone: Tone) {
+        say(text, tone)
+        if (isDestroyed) Toast.makeText(app, said.first, Toast.LENGTH_LONG).show()
     }
 
     private fun import() = ui.choose(
@@ -227,11 +246,11 @@ class ModelImportActivity : Activity() {
         importFrom(uri, if (ModelFiles.kindOf(header!!) == ModelFiles.Kind.LLM_GGUF) Slot.LLM else Slot.STT_WHISPER)
     }
 
-    /** The pinned Hebrew models are known by their files' sizes. */
-    private fun isHebrew(tree: Uri): Boolean {
-        val sizes = children(tree).mapValues { HebrewModels.Facts(it.value.second) }
-        return HebrewModels.identify(sizes) is HebrewModels.Check.Ok || HebrewModels.extras(sizes).run { lid && !model }
-    }
+    private fun isHebrew(tree: Uri): Boolean = HebrewModels.meant(children(tree).mapValues { (name, f) ->
+        // Not every provider says a size; the smallest file is read for it.
+        val size = if (f.second < 0 && name == "tokens.txt") runCatching { contentResolver.openInputStream(f.first)!!.use { it.readBytes().size.toLong() } }.getOrDefault(-1) else f.second
+        HebrewModels.Facts(size)
+    })
 
     private fun meta(uri: Uri): Pair<String, Long> =
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -276,7 +295,7 @@ class ModelImportActivity : Activity() {
                 result.onSuccess { use(slot, dest) }.onFailure {
                     app.debugLog.event("model_import", "file: ${it.message}", it)
                     tmp.delete()
-                    say("Import failed: ${it.message}", Tone.BAD)
+                    end("Import failed: ${it.message}", Tone.BAD)
                 }
             }
         }
@@ -386,16 +405,15 @@ class ModelImportActivity : Activity() {
                 busy = false
                 result.onSuccess { d ->
                     if (d != null) {
-                        use(Slot.HEBREW_ZIPFORMER, d)
-                        lidWarning?.let { say("Model imported; language detection was not: $it", Tone.BAD) }
+                        use(Slot.HEBREW_ZIPFORMER, d, lidWarning?.let { "Model imported; language detection was not: $it" })
                     } else {
                         if (app.engine.lidPath() != null) app.engine.reload()
-                        say("Language detection added: Automatic now hears when you speak Hebrew.", Tone.OK)
+                        end("Language detection added: Automatic now hears when you speak Hebrew.", Tone.OK)
                     }
                 }.onFailure {
                     app.debugLog.event("model_import", "hebrew: ${it.message}", it)
                     tmp.deleteRecursively()
-                    say("Import failed: ${it.message}", Tone.BAD)
+                    end("Import failed: ${it.message}", Tone.BAD)
                 }
             }
         }
@@ -434,24 +452,28 @@ class ModelImportActivity : Activity() {
             }
             runOnUiThread {
                 busy = false
-                result.onSuccess { use(Slot.STT_PARAKEET, dest) }.onFailure { app.debugLog.event("model_import", "parakeet: ${it.message}", it); tmp.deleteRecursively(); say("Import failed: ${it.message}", Tone.BAD) }
+                result.onSuccess { use(Slot.STT_PARAKEET, dest) }.onFailure { app.debugLog.event("model_import", "parakeet: ${it.message}", it); tmp.deleteRecursively(); end("Import failed: ${it.message}", Tone.BAD) }
             }
         }
     }
 
-    /** Uses [f] from the next dictation on. */
-    private fun use(slot: Slot, f: File) {
+    /** Uses [f] from the next dictation on. [problem]: what didn't come along. */
+    private fun use(slot: Slot, f: File, problem: String? = null) {
         app.engine.dictateWith(slot, f)
-        say(when (slot) {
+        end(problem ?: when (slot) {
             Slot.STT_PARAKEET -> "Using Parakeet (${f.name})."
             Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> "Hebrew dictation uses ${HebrewModels.installed(f)?.label ?: f.name}."
             Slot.LLM -> "Using ${f.name}." + if (Functions.phoneAiUsed(app.dev.load().functions)) "" else " $PICK_PHONE"
             Slot.STT_WHISPER -> "Using ${f.name}."
-        }, Tone.OK)
-        render()
+        }, if (problem == null) Tone.OK else Tone.BAD)
+        shown?.render()
     }
 
     companion object {
+        /** What the last import said, and the page to say it on: an import outlives the page it was started on. */
+        private var said = "" to Tone.NEUTRAL
+        @android.annotation.SuppressLint("StaticFieldLeak") private var shown: ModelImportActivity? = null
+
         private const val REQ_PICK = 10
         private const val REQ_TREE = 11
         private const val EXTRA_KIND = "kind"

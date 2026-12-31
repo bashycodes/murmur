@@ -22,8 +22,8 @@ internal object ServerDownloads {
         @Volatile var total = 0L
     }
 
-    /** A finished job's message for its screen (shown once). */
-    data class Last(val screen: ModelPages.Screen, val modelId: String, val text: String, val tone: Tone)
+    /** A finished job's message (shown once). [wrong]: what came was another file; a server may have replaced it since its list was read. */
+    data class Last(val modelId: String, val text: String, val tone: Tone, val wrong: Boolean = false)
 
     @Volatile var job: Job? = null
         private set
@@ -87,9 +87,9 @@ internal object ServerDownloads {
             if (outcome == ServerInstaller.Outcome.Cancelled && j.cancel.get()) plan.fetches.forEach { it.part.delete() }
             if (outcome is ServerInstaller.Outcome.Failed) app.debugLog.event("model_download", "${model.id}: ${outcome.failure.kind}: ${outcome.failure.message}")
             if (onEnd == null) last = when (outcome) {
-                is ServerInstaller.Outcome.Done -> Last(screen, model.id, "${model.title} is ready.", Tone.OK)
-                ServerInstaller.Outcome.Cancelled -> Last(screen, model.id, if (j.cancel.get()) "Download cancelled; nothing of the unfinished file was kept." else "Download stopped: this phone uses your Murmur server now.", Tone.NEUTRAL)
-                is ServerInstaller.Outcome.Failed -> Last(screen, model.id, ServerModelPages.getFailed(outcome.failure, outcome.resumable), Tone.BAD)
+                is ServerInstaller.Outcome.Done -> Last(model.id, "${model.title} is ready.", Tone.OK)
+                ServerInstaller.Outcome.Cancelled -> Last(model.id, if (j.cancel.get()) "Download cancelled; nothing of the unfinished file was kept." else "Download stopped: this phone uses your Murmur server now.", Tone.NEUTRAL)
+                is ServerInstaller.Outcome.Failed -> Last(model.id, ServerModelPages.getFailed(outcome.failure, outcome.resumable), Tone.BAD, outcome.failure.kind == "mismatch")
             }
             if (onEnd == null && outcome is ServerInstaller.Outcome.Done) main.post { if (!own || !app.dev.hasServer()) app.engine.dictateWith(plan.slot, plan.target) }
             job = null

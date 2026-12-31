@@ -34,7 +34,10 @@ internal object PhoneModels {
         return ModelFit.Machine(totalRam = mem.totalMem)
     }
 
-    private fun speech() = (source() as? ListResult.Ok)?.models.orEmpty()
+    private fun speech() = (source() as? ListResult.Ok)?.models.orEmpty().map(::named)
+
+    /** The shared list calls this one after its file, beside another "Whisper base". */
+    private fun named(m: LibraryModel) = if (m.catalogueId == WHISPER_BASE) m.copy(title = ServerCatalog.entry(WHISPER_BASE)!!.title) else m
 
     /** The shared list has speech models alone. */
     private val AI = ModelFiles.LLM_RECOMMENDATIONS.map { r ->
@@ -52,25 +55,30 @@ internal object PhoneModels {
     class Offer(val model: LibraryModel, val plan: Plan, val best: Boolean)
 
     /**
-     * Every model there is for this phone, the best for [language] first, then for the languages the person seems to
-     * use. [library] is the Murmur server's list; null = none is set, and it is the app's own.
+     * Every model there is for this phone, the one to begin with for [language] first, then for the languages the person
+     * seems to use: a server's own model for the language, else D117's, else the first that knows it.
+     * [library] is the Murmur server's list; null = none is set, and it is the app's own.
      */
     fun offers(app: MurmurApp, library: List<LibraryModel>?, language: String? = null): List<Offer> {
         val own = speech() + AI
         val all = library?.mapNotNull { m ->
             val known = ServerCatalog.entry(m.catalogueId) ?: return@mapNotNull m.copy(about = m.language?.let(LanguageDefault::name))
             // The own list lacks only what no phone can run.
-            own.firstOrNull { it.id == known.id }?.let { m.copy(about = it.about, fit = it.fit) }
+            own.firstOrNull { it.id == known.id }?.let { named(m).copy(about = it.about, fit = it.fit) }
         } ?: own
         val machine = machine(app)
         val dirs = app.engine.modelDirs()
         val here = all.filter { runs(it, machine) }.mapNotNull { m -> ServerSlots.plan(m, dirs, library.orEmpty()).getOrNull()?.let { m to it } }
-        val first = (listOfNotNull(language) + defaultLanguage(app) + languages(app)).map { recommendedId(app, it) }
+        val (cleaning, hearing) = here.partition { it.second.slot == Slot.LLM }
+        fun knows(m: LibraryModel, plan: Plan, l: String) =
+            if (plan.catalogue == null && m.language != null) ModelPages.language(m.language, "") == l else PhoneLanguages.Model(plan.slot, plan.target, m.title).runs(l)
+        fun begin(l: String) = hearing.filter { (m, plan) -> knows(m, plan, l) }.let { all ->
+            all.firstOrNull { (m, plan) -> plan.catalogue == null && m.language != null } ?: all.firstOrNull { it.first.catalogueId == recommendedId(app, l) } ?: all.firstOrNull()
+        }?.first
+        val first = (listOfNotNull(language?.let { ModelPages.language(it, "") } ?: defaultLanguage(app), defaultLanguage(app)) + languages(app)).distinct().map(::begin)
         val cleanup = ModelFit.recommend(machine).cleanup
-        fun rank(m: LibraryModel) = if (m.kind == ModelKind.LLM) (if (m.fit != null && m.fit == cleanup) 0 else first.size) else first.indexOf(m.catalogueId).let { if (it < 0) first.size else it }
-        return here.groupBy { it.second.slot == Slot.LLM }.values.flatMap { kind ->
-            kind.sortedBy { rank(it.first) }.mapIndexed { i, (m, plan) -> Offer(m, plan, best = i == 0 && rank(m) < first.size) }
-        }
+        return hearing.sortedBy { (m) -> first.indexOf(m).let { if (it < 0) first.size else it } }.map { (m, plan) -> Offer(m, plan, best = m === first.firstOrNull()) } +
+            cleaning.sortedBy { (m) -> m.fit == null || m.fit != cleanup }.map { (m, plan) -> Offer(m, plan, best = m.fit != null && m.fit == cleanup) }
     }
 
     private fun defaultLanguage(app: MurmurApp) = ModelPages.language(app.settings.load().language, Locale.getDefault().language)
@@ -87,7 +95,7 @@ internal object PhoneModels {
             else -> "whisper-tiny-en-q5_1"
         }
         // Parakeet and whisper tiny know only English.
-        else -> "whisper-base-q5_1"
+        else -> WHISPER_BASE
     }
 
     /** The languages to offer models for: the first ones of the Language page. */
@@ -126,5 +134,6 @@ internal object PhoneModels {
         return null
     }
 
+    private const val WHISPER_BASE = "whisper-base-q5_1"
     private const val BUSY = "Another model is downloading."
 }

@@ -27,7 +27,6 @@ import dev.murmur.server.ServerDownloads
 import dev.murmur.server.ServerSlots
 import dev.murmur.server.mobileData
 import dev.murmur.ui.UiTestKit.idle
-import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,6 +96,10 @@ class PhoneModelsUiTest {
         ServerDownloads.job == null && Thread.getAllStackTraces().keys.none { it.name == "server-model-download" && it.isAlive }
     }
 
+    /** The page's words; a size has a no-break space in it. */
+    private fun texts(a: Activity) = UiTestKit.texts(a).map(::plain)
+    private fun plain(s: String) = s.replace('\u00a0', ' ')
+
     private fun page(i: Intent = ModelImportActivity.getIntent(ctx)) = Robolectric.buildActivity(ModelImportActivity::class.java, i).setup().visible()
     private fun open(i: Intent = ModelImportActivity.getIntent(ctx)): Activity = page(i).get()
 
@@ -104,7 +107,7 @@ class PhoneModelsUiTest {
     private fun button(a: Activity, says: String): View? {
         val (does, size, title) = Regex("(\\w+)( [\\d.]+ [MG]B)?, (.*)").matchEntire(says)!!.destructured
         return walk(a.window.decorView).firstOrNull { v ->
-            v.isClickable && v.contentDescription?.toString().orEmpty().let { it.startsWith("$title. ") && it.endsWith(". double-tap to $does") && size in it }
+            v.isClickable && plain(v.contentDescription?.toString().orEmpty()).let { it.startsWith("$title. ") && it.endsWith(". double-tap to $does") && size in it }
         }
     }
     private fun tap(a: Activity, says: String) {
@@ -143,6 +146,7 @@ class PhoneModelsUiTest {
         for (gone in listOf(".bin", ".gguf", "http", "ggml", "sherpa", "llama.cpp", "Hugging", "Murmur server")) assertFalse(gone, t.any { gone in it })
         assertEquals("nothing is fetched before a tap", 0, hub.asked.size)
         UiTestKit.assertTouchTargets(a, "get a model")
+        assertTrue("a number keeps its unit", UiTestKit.texts(a).none { Regex("\\d [MG]B").containsMatchIn(it) })
         val ai = texts(open(ModelImportActivity.getIntent(ctx, ai = true)))
         assertTrue("$ai", ai.indexOf("AI cleanup") in 0 until ai.indexOf("Speech"))
     }
@@ -193,7 +197,7 @@ class PhoneModelsUiTest {
         fun order(t: List<String>, vararg titles: String) = titles.map { t.indexOf(it) }.let { at -> assertTrue("$at in $t", at.first() >= 0 && at == at.sorted()) }
         order(texts(a), "Zipformer Hebrew", "Parakeet TDT 0.6B", "Whisper tiny English", "Import a file")
         // A page asked for French has that first.
-        order(texts(open(ModelImportActivity.getIntent(ctx, "fr"))), "Whisper base q5_1", "Zipformer Hebrew", "Parakeet TDT 0.6B")
+        order(texts(open(ModelImportActivity.getIntent(ctx, "fr"))), "Whisper base, smaller", "Zipformer Hebrew", "Parakeet TDT 0.6B")
         tap(a, "Get 104 MB, Zipformer Hebrew"); ended()
         assertNull("it replaces nothing", dialog())
         shows(a, "In use")
@@ -265,6 +269,52 @@ class PhoneModelsUiTest {
         hub.library = { ListResult.Ok(emptyList()) }
         val b = open(); listed(b)
         shows(b, "The Murmur server has no models for this phone.")
+    }
+
+    /** The model to begin with knows the language the person came for, whatever the server lacks. */
+    @Test fun whatIsRecommendedKnowsTheLanguage() {
+        fun offers(language: String, vararg models: dev.murmur.server.LibraryModel) = PhoneModels.offers(app, models.toList(), language).filter { it.plan.slot != dev.murmur.server.Slot.LLM }
+        val all = (Hub().list() as ListResult.Ok).models.associateBy { it.id }
+        val parakeet = all.getValue("parakeet-tdt-0.6b-v2-int8")
+        val base = all.getValue("whisper-base")
+        val french = dev.murmur.server.LibraryModel("in-house", "In-house", dev.murmur.server.ModelKind.STT, "stt", "fr-FR", engine = "whisper", files = listOf(LibraryFile("model.bin", 5_000_000, "0".repeat(64))))
+        fun said(o: List<PhoneModels.Offer>) = o.map { it.model.id to it.best }
+        assertEquals(listOf("whisper-base" to true, "parakeet-tdt-0.6b-v2-int8" to false), said(offers("fr", parakeet, base)))
+        assertEquals("none knows French", listOf("parakeet-tdt-0.6b-v2-int8" to false), said(offers("fr", parakeet)))
+        assertEquals("in-house" to true, said(offers("fr", parakeet, base, all.getValue("whisper-base-q5_1"), french)).first())
+        assertEquals("parakeet-tdt-0.6b-v2-int8" to true, said(offers("en", french, base, parakeet)).first())
+    }
+
+    /** The file may have been replaced on the server since its list was read. */
+    @Test fun aWrongFileOfAServersModelLoadsTheListAgain() {
+        var asked = 0
+        val was = hub.library
+        hub.library = { asked++; was() }
+        setServer()
+        val a = open(); listed(a)
+        assertEquals(1, asked)
+        hub.then = { LibraryFailure("mismatch", "SHA-256 differs") }
+        tap(a, "Get 59 MB, Whisper base English"); ended(); listed(a)
+        assertEquals(2, asked)
+        shows(a, "The downloaded file was wrong, so it was deleted. Try again.")
+        hub.then = { LibraryFailure("network", "connection reset") }
+        tap(a, "Get 59 MB, Whisper base English"); ended(); listed(a)
+        assertEquals("a break is no reason to", 2, asked)
+    }
+
+    /** A model the page doesn't list has its line on top, with its name to the end. */
+    @Test fun aDownloadOfAnUnlistedModelKeepsItsName() {
+        val go = CountDownLatch(1)
+        hub.then = { go.await(); null }
+        val m = PhoneModels.recommended(app)!!.copy(title = "Elsewhere")
+        val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
+        PhoneModels.source = { ListResult.Ok(emptyList()) }
+        assertTrue(ServerDownloads.start(app, m, plan, plan.slot.screen, serverJson = null))
+        val a = open()
+        shows(a, "Downloading Elsewhere…")
+        ServerDownloads.listeners.forEach { it() }
+        shows(a, "Downloading Elsewhere…")
+        go.countDown(); ended()
     }
 
     // ---- the download ----
