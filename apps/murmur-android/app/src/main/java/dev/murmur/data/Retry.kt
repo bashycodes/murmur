@@ -84,8 +84,8 @@ object FailReason {
     const val NOT_LOADED = "The speech model on this phone didn't load."
     const val OTHER = "The speech engine stopped with an error."
 
-    /** The router's sentence naming the engine (D171, D178), without the detail in brackets. */
-    private val ROUTER = Regex("""^(?:server_unavailable: )?((?:Speech to text|Hebrew speech) (?:is set to|has no engine|needs your OK) [^(]*)""")
+    /** The router's sentence naming the engine (D171, D178) or ours ([ShellPages.uiPath]), without the detail in brackets. */
+    private val ROUTER = Regex("""^(?:server_unavailable: )?((?:Speech to text|Hebrew speech) (?:is set to|has no engine|is off|needs your OK)\b[^(]*)""")
 
     /** [kind]: the router's or [CoreException]'s, when known. */
     fun of(kind: String?, message: String?): String {
@@ -108,7 +108,7 @@ object FailReason {
 
     /** What a row (or a version of one) without text shows; "(no speech)" only when nothing was said. */
     fun noText(status: String, reason: String? = null): String =
-        if (status == CommitStatus.ERROR.name) listOfNotNull(FAILED, reason?.ifBlank { null }).joinToString(". ") else "(no speech)"
+        if (status == CommitStatus.ERROR.name) listOfNotNull(FAILED, reason?.ifBlank { null }?.let(ShellPages::uiPath)).joinToString(". ") else "(no speech)"
 }
 
 /** Pure rules of "Retry with current settings" (D35); the stores and the service apply them. */

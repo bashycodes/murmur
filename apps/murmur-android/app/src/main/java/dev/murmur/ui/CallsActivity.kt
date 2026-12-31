@@ -326,7 +326,7 @@ class CallsActivity : Activity() {
         sendAsked = true
         if (!app.samsungSend.hasAccess) {
             toast("Allow all files access, then tap $SEND again")
-            PermissionsActivity.openFirst(
+            SetupEntry.openFirst(
                 this, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
             )
             return

@@ -114,6 +114,8 @@ object EnginePlan {
     fun hasHotwords(dictionary: List<DictEntry>): Boolean =
         dictionary.any { !it.isSnippet && (it.replacement ?: it.word).isNotBlank() }
 
+    const val NO_MODEL = "No speech model on this phone. Get one in Settings › Speech to text."
+
     /** [asr]: what loaded (null when [core] is null). */
     data class Loaded(val core: MurmurCore?, val description: String, val llm: LlmStatus, val error: String? = null, val asr: LoadedAsr? = null)
 
@@ -149,10 +151,7 @@ object EnginePlan {
         val both = set == LoadSet.Both
         val hebrewRoute = (set as? LoadSet.Language)?.code
         if (!whisperOk && !parakeetOk && hebrewRoute == null) {
-            return Plan.Missing(
-                if (s.asrEngine == AsrEngine.PARAKEET) "No Parakeet model folder imported. Open Murmur → Speech model."
-                else "No speech model imported. Open Murmur → Speech model.",
-            )
+            return Plan.Missing(NO_MODEL)
         }
         val llm = when {
             !s.llmEnabled -> LlmStatus.Off

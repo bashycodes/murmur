@@ -816,12 +816,13 @@ class DictationController(
         if (pcm.isEmpty()) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.GONE)
         retrying = true
         try {
+            val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
+            val language = cfg.languages.singleOrNull()
             val c = try {
                 core()
             } catch (e: CoreException) {
-                return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"))
+                return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"), FailReason.of(e.kind, e.message), language)
             }
-            val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
             // Not a child: a hung native call must be abandonable.
             val gen = generation
             val pending = CoroutineScope(commitDispatcher).async { replay(c, cfg, ctx, pcm, gen) { !isActive } }
@@ -829,7 +830,7 @@ class DictationController(
                 withTimeoutOrNull(RETRY_TIMEOUT_MS) { pending.await() }
             } catch (e: CoreException) {
                 val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                return RetryOutcome.Failed(msg)
+                return RetryOutcome.Failed(msg, FailReason.of(e.kind, e.message), language)
             }
             if (r == null) {
                 pending.cancel()
@@ -839,10 +840,10 @@ class DictationController(
             if (isCancelled(r)) return RetryOutcome.Failed("Cancelled")
             if (r.status == CommitStatus.ERROR) {
                 val routed = routerFailure(r)
-                return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!)
+                return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!, FailReason.of(commitKind(r), r.error), language)
             }
             dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
-            return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire)
+            return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire, language)
         } finally {
             retrying = false
         }

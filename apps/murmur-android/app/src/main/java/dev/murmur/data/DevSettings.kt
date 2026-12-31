@@ -474,7 +474,7 @@ object DevSettingsForm {
     const val BOTH_OFF = "Dictation disabled: turn on Allow server or Allow client."
     const val NO_HOST = "The Murmur server has no address yet, so it's skipped."
     const val PLAINTEXT = "Unencrypted. Use https:// if the Murmur server has TLS."
-    const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet (Engines › OpenRouter)."
+    const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet. Pick OpenRouter again in Settings › Speech to text."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No Murmur key: a server with keys (the default) will refuse the connection."
 

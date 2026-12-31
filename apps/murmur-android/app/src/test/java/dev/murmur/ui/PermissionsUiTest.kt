@@ -55,7 +55,7 @@ class PermissionsUiTest {
         try {
             val t2 = texts(launch())
             assertTrue(t2.toString(), "Sent to the Murmur server: Speech to text" in t2)
-            assertTrue(t2.toString(), t2.any { it.startsWith("Audio is turned into text on the Murmur server") })
+            assertTrue(t2.toString(), t2.any { it.startsWith("Speech is sent to the Murmur server.") })
         } finally { d.save(dev.murmur.data.DevSettings.defaults()) }
     }
 

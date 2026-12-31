@@ -1,5 +1,6 @@
 package dev.murmur.core
 
+import dev.murmur.data.ShellPages
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -57,7 +58,7 @@ sealed interface CommandOutcome {
             } else if (o.optBoolean("ok")) {
                 Failed(EMPTY, "AI returned no text")
             } else {
-                Failed(o.optString("kind", BACKEND).ifEmpty { BACKEND }, o.optString("error", "").ifEmpty { "AI failed" })
+                Failed(o.optString("kind", BACKEND).ifEmpty { BACKEND }, ShellPages.uiPath(o.optString("error", "").ifEmpty { "AI failed" }))
             }
         } catch (e: JSONException) {
             Failed(BACKEND, "AI failed: unreadable answer")

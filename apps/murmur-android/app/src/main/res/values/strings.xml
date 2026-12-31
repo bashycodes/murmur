@@ -50,6 +50,12 @@
     <string name="notif_text_a11y_off">Accessibility is off. Tap to turn Murmur on.</string>
     <string name="notif_snooze_title">Dictation bubble snoozed</string>
     <string name="notif_snooze_text">Tap here or shake your phone to show it again.</string>
+    <string name="notif_hidden_title">The bubble is hidden until %1$s</string>
+    <string name="notif_hidden_text">Shake your phone or tap Show now.</string>
+    <string name="notif_hidden_text_no_shake">Tap Show now to bring it back.</string>
+    <string name="notif_limit_open_title">Stopped at %1$d minutes</string>
+    <string name="notif_limit_open_text">Tap to allow longer.</string>
+    <string name="toast_paste_failed_tap">Tap a text box, then ✓.</string>
     <string name="notif_boot_title">Turn Murmur back on</string>
     <string name="notif_boot_text">Accessibility for Murmur is off. Tap to fix.</string>
     <string name="automation_tap_to_run">Tap to run %1$s</string>

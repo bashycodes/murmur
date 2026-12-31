@@ -11,6 +11,8 @@ import dev.murmur.data.Functions.Fn
  */
 object FunctionStatus {
     private fun engine(d: DevSettings, f: Fn) = Functions.engine(d, f) ?: Engine.OFF
+    /** Without a choice of its own the router sends Hebrew where Speech to text goes. */
+    private fun hebrew(d: DevSettings) = Functions.engine(d, Fn.HEBREW_SPEECH) ?: engine(d, Fn.SPEECH)
 
     /** [f]'s engine and, where known, its model: "OpenRouter · gemma-4-31b-it", "Murmur server · Parakeet", "Off". */
     fun text(f: Fn, d: DevSettings, server: ServerModelNames = ServerModelNames()): String {
@@ -35,24 +37,37 @@ object FunctionStatus {
     /** The functions that run on [e], in page order. */
     fun usedBy(d: DevSettings, e: Engine): List<Fn> = Fn.entries.filter { engine(d, it) == e }
 
-    private fun where(e: Engine): String? = when (e) {
-        Engine.DEVICE -> "on this phone"
-        Engine.SERVER -> "on the Murmur server"
-        Engine.OPENROUTER -> "by OpenRouter"
-        Engine.OWN_AI, Engine.OFF -> null
+    /**
+     * Where speech becomes text, and Hebrew's place when it differs. Only where it goes: what Murmur keeps is
+     * [recordingsKept], and a third party's storage is never promised.
+     */
+    fun speechGoes(d: DevSettings): String {
+        fun line(f: Fn) = when (val e = engine(d, f)) {
+            Engine.OFF -> "${f.title} is off."
+            Engine.DEVICE -> "${if (f == Fn.SPEECH) "Speech" else f.title} stays on this phone."
+            else -> "${if (f == Fn.SPEECH) "Speech" else f.title} is sent to ${e.inSentence}."
+        }
+        val speech = line(Fn.SPEECH)
+        return if (hebrew(d) == engine(d, Fn.SPEECH)) speech else speech + " " + line(Fn.HEBREW_SPEECH)
     }
 
-    /**
-     * Permissions' mic row: where speech becomes text, from Speech to text's engine, and Hebrew's when it
-     * differs ("…on this phone; Hebrew on the Murmur server"). Storage is promised for Murmur only, never for
-     * a third party it sends audio to.
-     */
-    fun mic(d: DevSettings, keepDebugAudio: Boolean): String {
-        val speech = engine(d, Fn.SPEECH)
-        val hebrew = engine(d, Fn.HEBREW_SPEECH).takeIf { it != speech }?.let(::where)
-        val store = "Murmur never stores it" + if (keepDebugAudio) " (except debug audio)" else ""
-        val main = where(speech)?.let { "Audio is turned into text $it" + (hebrew?.let { h -> "; Hebrew $h" } ?: "") }
-        return if (main == null) "Murmur never stores audio" + if (keepDebugAudio) " (except debug audio)" else "" else "$main. $store"
+    /** The recordings Murmur itself keeps ([RetryLogic.keepsRecording]); [debugAudio] = [dev.murmur.MurmurApp.debugAudioKept]. */
+    fun recordingsKept(s: Settings, debugAudio: Boolean): String {
+        val n = if (s.retention.stores) RetryLogic.keepOf(s.retryAudioKeep) else 0
+        val kept = when (n) {
+            0 -> if (debugAudio) "only debug audio" else return "Murmur keeps no recordings."
+            1 -> "the newest recording"
+            else -> "the newest $n recordings"
+        }
+        return "Murmur keeps $kept${if (debugAudio && n > 0) " and debug audio" else ""} on this phone."
+    }
+
+    /** Permissions' mic row: [speechGoes] and [recordingsKept], shorter when Hebrew speech has a place of its own, so it stays one line. */
+    fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String {
+        val (speech, hebrew) = engine(d, Fn.SPEECH) to hebrew(d)
+        val kept = recordingsKept(s, debugAudio)
+        return if (speech == hebrew) speechGoes(d) + " " + kept
+        else "Speech: ${speech.label}. Hebrew: ${hebrew.label}. " + kept.replace(" on this phone.", ".")
     }
 
     /** The enabled plugins whose output posts to a web address (webhooks): their names, never the host. */
