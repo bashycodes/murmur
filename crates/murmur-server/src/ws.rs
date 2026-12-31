@@ -16,7 +16,7 @@ use murmur_protocol::{
 };
 use tokio::sync::mpsc;
 
-use crate::pool::{Lease, LeaseError};
+use crate::pool::{Lease, LeaseError, QueueSlot};
 use crate::AppState;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -55,6 +55,10 @@ struct Sess {
     last_partial: Option<String>,
     /// The task waiting for a worker while queued (aborted with the session).
     waiter: Option<tokio::task::AbortHandle>,
+    /// Its place in the queue until it has a worker. Held here and not by
+    /// `waiter`: an aborted task is dropped later, and this must be free for
+    /// the next `start` at once.
+    slot: Option<QueueSlot>,
     /// The core running this session's commit, reachable until the job
     /// ends so a cancel or disconnect can abort it (C4).
     inflight: Arc<Mutex<Option<Arc<MurmurCore>>>>,
@@ -573,13 +577,15 @@ impl Conn {
         let peer = self.peer;
         let queue_timeout = Duration::from_millis(self.state.cfg.queue_timeout_ms);
         let t0 = Instant::now();
-        let lease = match pool.try_lease() {
-            Some(l) => Some(l),
-            None if pool.enqueue() => None,
-            None => {
-                self.end.errors += 1;
-                return self.send(&refuse(code::BUSY));
-            }
+        let (lease, slot) = match pool.try_lease() {
+            Some(l) => (Some(l), None),
+            None => match pool.enqueue() {
+                Some(slot) => (None, Some(slot)),
+                None => {
+                    self.end.errors += 1;
+                    return self.send(&refuse(code::BUSY));
+                }
+            },
         };
         tokio::spawn(async move {
             let lease = match lease {
@@ -597,6 +603,7 @@ impl Conn {
                     }
                 },
             };
+            drop(slot); // no longer waiting
             let queue_ms = t0.elapsed().as_millis() as u64;
             let chars = req.text.chars().count();
             let task = req.task.as_str();
@@ -679,6 +686,7 @@ impl Conn {
             committing: false,
             last_partial: None,
             waiter: None,
+            slot: None,
             inflight: Arc::default(),
         };
         if let Some(l) = self.state.pool.try_lease() {
@@ -688,7 +696,7 @@ impl Conn {
             }
             s.lease = Some(l);
             self.send(&ServerMsg::Started { sid, queued: false });
-        } else if self.state.pool.enqueue() {
+        } else if let Some(slot) = self.state.pool.enqueue() {
             let pool = self.state.pool.clone();
             let ev = self.ev.clone();
             let t = Duration::from_millis(self.state.cfg.queue_timeout_ms);
@@ -697,6 +705,7 @@ impl Conn {
                 let _ = ev.send(Event::Leased(sid, r));
             });
             s.waiter = Some(task.abort_handle());
+            s.slot = Some(slot);
             self.send(&ServerMsg::Started { sid, queued: true });
         } else {
             self.session_ended(sid, "busy", Some(&s));
@@ -818,6 +827,7 @@ impl Conn {
                 };
                 match r {
                     Ok(l) => {
+                        s.slot = None;
                         s.queue_ms = s.created.elapsed().as_millis() as u64;
                         let mut cfg = s.cfg.clone();
                         cfg.ring_capacity_samples = cfg
