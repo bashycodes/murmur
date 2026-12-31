@@ -271,6 +271,74 @@ class FunctionsUiTest {
     }
 
     /** The saved AI server key is another server's, so the router gives it nothing: the page says what the pick still needs. */
+    private fun value(a: Activity, title: String) = rowTitled(a, title).contentDescription.toString()
+    private fun ask() = ShadowAlertDialog.getLatestAlertDialog()
+    private fun said() = shadowOf(ask()).message.toString()
+    private fun yes() { ask().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle() }
+
+    /** What a restore leaves: every job where it was, no OK. */
+    private fun restored(vararg jobs: Fn, ok: Set<Fn> = emptySet()) {
+        prefs().edit().putString(KEY, "sealed").commit()
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = Fn.entries.filter { it != Fn.CALLS }.associateWith { if (it in jobs) Engine.OPENROUTER else Engine.SERVER }, openRouterConsent = ok))
+    }
+
+    @Test fun oneOkBringsBackSpeechAndHebrewAfterARestore() {
+        restored(Fn.SPEECH, Fn.HEBREW_SPEECH)
+        app.failures.after(app.dev.load(), dev.murmur.data.HistoryRow(0, 1, null, dev.murmur.core.CommitStatus.ERROR.name, "", "", false, 1, fallbackReason = dev.murmur.data.Functions.needsConsent(Fn.HEBREW_SPEECH)), hebrew = true, nowMs = 1)
+        val a = detail(Fn.SPEECH)
+        assertTrue("Speech to text and Hebrew speech need your OK to send to OpenRouter." in texts(a))
+        UiTestKit.assertTouchTargets(a, "the OK for two jobs")
+        rowTitled(a, FunctionsPage.GIVE_OK).performClick(); idle()
+        assertTrue(said(), said().startsWith("For Speech to text and Hebrew speech: "))
+        yes()
+        assertEquals(setOf(Fn.SPEECH, Fn.HEBREW_SPEECH), app.dev.load().openRouterConsent)
+        assertFalse(FunctionsPage.GIVE_OK in texts(a))
+        assertFalse("the failure was only the missing OK", texts(a).any { "needs your OK" in it })
+    }
+
+    /** Hebrew has no row of its own here, so Speech to text's page asks for it. */
+    @Test fun hebrewAloneWithoutItsOkIsAskedForWhereSpeechRuns() {
+        restored(Fn.SPEECH, Fn.HEBREW_SPEECH, ok = setOf(Fn.SPEECH))
+        val a = detail(Fn.SPEECH)
+        assertFalse("Hebrew" in texts(a))
+        rowTitled(a, FunctionsPage.GIVE_OK).performClick(); idle()
+        assertTrue(said(), said().startsWith("For Hebrew speech: "))
+        yes()
+        assertEquals(setOf(Fn.SPEECH, Fn.HEBREW_SPEECH), app.dev.load().openRouterConsent)
+    }
+
+    @Test fun aJobOnItsOwnPageSaysThereThatItNeedsTheOk() {
+        restored(Fn.HEBREW_SPEECH, Fn.TRANSLATE)
+        assertEquals("Hebrew, Needs your OK", value(detail(Fn.SPEECH), "Hebrew"))
+        val a = detail(Fn.CLEANUP)
+        assertEquals("Translate, Needs your OK", value(a, "Translate"))
+        assertEquals("Commands & plugins, Murmur server", value(a, "Commands & plugins"))
+        assertFalse(FunctionsPage.GIVE_OK in texts(a))
+        rowTitled(detail(Fn.TRANSLATE), FunctionsPage.GIVE_OK).performClick(); idle(); yes()
+        assertEquals("Translate, OpenRouter", value(detail(Fn.CLEANUP), "Translate"))
+    }
+
+    @Test fun oneOkBringsBackTheThreeTextJobsAfterARestore() {
+        restored(Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS)
+        val a = detail(Fn.CLEANUP)
+        rowTitled(a, FunctionsPage.GIVE_OK).performClick(); idle()
+        assertTrue(said(), said().startsWith("For AI cleanup, Translate and Commands & plugins: "))
+        yes()
+        assertEquals(setOf(Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS), app.dev.load().openRouterConsent)
+        assertEquals("Translate, OpenRouter", value(a, "Translate"))
+    }
+
+    /** Else its row, the only way to its OK, would go away when Speech to text joins it. */
+    @Test fun pickingOpenRouterForSpeechAlsoAsksForTheHebrewThatWaitsThere() {
+        restored(Fn.HEBREW_SPEECH)
+        val a = detail(Fn.SPEECH)
+        a.choose("OpenRouter")
+        assertTrue(said(), said().startsWith("For Speech to text and Hebrew speech: "))
+        yes()
+        assertEquals(setOf(Fn.SPEECH, Fn.HEBREW_SPEECH), app.dev.load().openRouterConsent)
+        assertEquals(Engine.OPENROUTER, app.dev.load().functions[Fn.SPEECH])
+    }
+
     @Test fun theAiServerWithAnotherServersKeySaysSo() {
         val check = LiteLLM.check
         FakeCustomAddress.install()

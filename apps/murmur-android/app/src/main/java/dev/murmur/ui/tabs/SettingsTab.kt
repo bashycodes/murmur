@@ -24,6 +24,7 @@ import dev.murmur.ui.settings.ServerCheck
 import dev.murmur.ui.settings.ValueLine
 import dev.murmur.ui.settings.bubbleValue
 import dev.murmur.ui.settings.cantStart
+import dev.murmur.ui.settings.placeOrOk
 import dev.murmur.ui.settings.valueLine
 
 /** Settings tab: one row per page with its current value. */
@@ -66,9 +67,12 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
         values += { _, d ->
             val e = Functions.engine(d, f) ?: Engine.OFF
             val problem = cantStart(d, setup, f) ?: CANT_REACH.takeIf { e in check.engineErrors(d) }
-            r.show(problem ?: e.label)
-            r.value.setTextColor(if (problem != null) ui.p.danger else ui.p.muted)
+            // It works, but a job on its page waits for OpenRouter's OK.
+            val waits = Functions.waiting(d, f).firstOrNull().takeIf { problem == null }
+            r.show(problem ?: placeOrOk(d, waits ?: f))
+            r.value.setTextColor(if (problem != null || waits != null) ui.p.danger else ui.p.muted)
             if (problem != null) r.view.contentDescription = "${f.title}, ${e.label}, ${problem.replaceFirstChar(Char::lowercase)}"
+            if (waits != null) r.view.contentDescription = "${f.title}, ${e.label}, ${waits.title} needs your OK"
         }
     }
 

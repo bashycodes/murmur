@@ -116,7 +116,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         val d = app.dev.load()
         val last = app.failures.speech.value
         show(speech, problem(d, Fn.SPEECH, last) ?: if (hebrewCounts(d)) problem(d, Fn.HEBREW_SPEECH, last)?.let { "${Fn.HEBREW_SPEECH.title}: $it" } else null)
-        show(cleanup, problem(d, Fn.CLEANUP, app.failures.cleanup.value))
+        show(cleanup, problem(d, Fn.CLEANUP, app.failures.cleanup.value) ?: Functions.waiting(d, Fn.CLEANUP).firstOrNull()?.let { "${it.title}: ${problem(d, it, null)}" })
         val missing = SetupChecklist.rows(SetupEntry.state(host)).filter { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
         show(bubble, if (missing.isNotEmpty()) "Needs: " + missing.joinToString(", ") { it.title } else bubbleValue(app).takeIf { it != "On" })
     }
@@ -125,7 +125,8 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
     private fun hebrewCounts(d: DevSettings): Boolean {
         val inUse = (app.keyboardLanguages() + app.settings.load().language).any(HebrewModels::isHebrew)
         val e = Functions.engine(d, Fn.HEBREW_SPEECH) ?: return false // it goes where Speech to text goes
-        return Functions.hebrewShown(d, inUse) && (inUse || e != Engine.OFF)
+        // Waiting for OpenRouter's OK, it fails also where Speech to text works.
+        return Fn.HEBREW_SPEECH in Functions.waiting(d, Fn.SPEECH) || Functions.hebrewShown(d, inUse) && (inUse || e != Engine.OFF)
     }
 
     private fun show(v: TextView, problem: String?) { (problem ?: "Works").let { if (v.text.toString() != it) v.text = it } }

@@ -31,6 +31,7 @@ import dev.murmur.server.ServerDownloads
 import dev.murmur.server.ServerModelPages
 import dev.murmur.service.ReadAloud
 import dev.murmur.ui.settings.ServerCheck
+import dev.murmur.ui.settings.placeOrOk
 
 /**
  * One job's page ([fn]): where it runs, then its own options ([dev.murmur.ui.settings.FunctionPageHost] adds AI
@@ -81,7 +82,7 @@ internal class FunctionsPage(
         shown = key
         progress = null
         box.removeAllViews()
-        box.detail(rows.first { it.f == fn }, rows, d, s, setup)
+        box.detail(rows.first { it.f == fn }, d, s, setup)
         onChange()
     }
 
@@ -93,7 +94,7 @@ internal class FunctionsPage(
     private fun places(d: DevSettings): List<Engine> =
         listOf(Engine.DEVICE) + Engine.entries.filter { EngineStatus.setUp(d, it, app.cloudKeys.has(OpenRouter.ID)) }
 
-    private fun LinearLayout.detail(r: Row, rows: List<Row>, d: DevSettings, s: Settings, setup: Functions.Setup) = with(ui) {
+    private fun LinearLayout.detail(r: Row, d: DevSettings, s: Settings, setup: Functions.Setup) = with(ui) {
         val f = r.f
         val e = r.engine
         failure(d)?.let { why ->
@@ -110,9 +111,11 @@ internal class FunctionsPage(
             }) { }
             // The radio stays where the job is until it has moved.
             choices.forEachIndexed { i, (o, _) -> getChildAt(i).setOnClickListener { tap(f, o, d, setup) } }
-            // D178: on OpenRouter without this function's own OK (a restore, an upgrade): ask it here.
-            if (e == Engine.OPENROUTER && f !in d.openRouterConsent) {
-                navRow(R.drawable.ic_dev_cloud, GIVE_OK, Functions.needsConsent(f)) { move(listOf(f), Engine.OPENROUTER) }
+            // D178: on OpenRouter without a function's own OK (a restore, an upgrade): ask it here, once for all of them.
+            val waiting = Functions.waiting(d, f)
+            if (e == Engine.OPENROUTER && waiting.isNotEmpty()) {
+                val why = waiting.singleOrNull()?.let(Functions::needsConsent) ?: "${Prose.list(waiting.map { it.title })} need your OK to send to OpenRouter."
+                navRow(R.drawable.ic_dev_cloud, GIVE_OK, why) { move(waiting, e, named = waiting != listOf(f)) }
             }
             // The pick is kept, but nothing runs there with another server's key (D121).
             if (e == Engine.OWN_AI) CloudPage.keyElsewhere(d, setup.ownAiKey)?.let {
@@ -133,7 +136,7 @@ internal class FunctionsPage(
                 else progress = note(now ?: text).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
             }
         }
-        val opts = card { options(f, e, rows, d, s) }
+        val opts = card { options(f, e, d, s) }
         if (opts.childCount == 0) removeView(opts)
     }
 
@@ -173,12 +176,12 @@ internal class FunctionsPage(
     }
 
     /** The job's own rows for its place. */
-    private fun LinearLayout.options(f: Fn, e: Engine, rows: List<Row>, d: DevSettings, s: Settings) = with(ui) {
+    private fun LinearLayout.options(f: Fn, e: Engine, d: DevSettings, s: Settings) = with(ui) {
         fun model(id: String, onClick: () -> Unit) = namedValue(this@options, "Model", id.substringAfter('/').ifEmpty { "Not set" }, onClick)
         when (f) {
             Fn.SPEECH -> {
                 if (e == Engine.OPENROUTER) model(d.cloud.stt.model) { ModelPickerActivity.open(activity, CloudCatalog.Use.STT) }
-                if (Functions.hebrewShown(d, hebrewInUse(s))) namedValue(this@options, "Hebrew", rows.first { it.f == Fn.HEBREW_SPEECH }.engine.label) { open(Fn.HEBREW_SPEECH) }
+                if (Functions.hebrewShown(d, hebrewInUse(s))) namedValue(this@options, "Hebrew", placeOrOk(d, Fn.HEBREW_SPEECH)) { open(Fn.HEBREW_SPEECH) }
             }
             Fn.CLEANUP -> when (e) {
                 Engine.OPENROUTER -> model(d.cloud.cleanup.model) { ModelPickerActivity.open(activity, CloudCatalog.Use.CLEANUP) }
@@ -236,7 +239,11 @@ internal class FunctionsPage(
 
     /** Read aloud on the AI server needs its model's name first; the server doesn't say which of its models speak. */
     private fun pick(f: Fn, e: Engine) {
-        if (f != Fn.READ_ALOUD || e != Engine.OWN_AI || app.settings.load().readAloudServerModel.isNotBlank()) return move(listOf(f), e)
+        if (f != Fn.READ_ALOUD || e != Engine.OWN_AI || app.settings.load().readAloudServerModel.isNotBlank()) {
+            // OpenRouter's question also covers the jobs under this one that wait there for its OK.
+            val fs = if (e == Engine.OPENROUTER) listOf(f) + (Functions.waiting(app.dev.load(), f) - f) else listOf(f)
+            return move(fs, e, named = fs.size > 1)
+        }
         ui.textDialog(
             "The model that reads aloud", "", "tts-1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             "As the AI server names it.", { "Type the model's name.".takeIf { _ -> it.isBlank() } },
@@ -268,8 +275,9 @@ internal class FunctionsPage(
         app.dev.save(d)
         if (s != old) update { s }
         app.engine.applyDevSettings(app.dev.load())
-        // Not the place failed any more, for a job that isn't there.
-        for (x in listOfNotNull(app.failures.speech.value, app.failures.cleanup.value)) if (x.fn in fs && x.engine != e) app.failures.clear(x.engine)
+        // Not the place failed any more, for a job that isn't there or only missed its OK.
+        val hadNoOk = Functions.unconsented(stored.functions, stored.openRouterConsent)
+        for (x in listOfNotNull(app.failures.speech.value, app.failures.cleanup.value)) if (x.fn in fs && (x.engine != e || x.fn in hadNoOk)) app.failures.clear(x.engine)
         ui.announce(fs.joinToString { "${it.title}: ${e.label}" })
         val f = fs.first()
         if (f == fn) {

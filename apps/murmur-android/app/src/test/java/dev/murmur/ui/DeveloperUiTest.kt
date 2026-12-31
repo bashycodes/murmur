@@ -126,6 +126,23 @@ class DeveloperUiTest {
         assertEquals("AI cleanup, AI server, needs its key", tab("AI cleanup"))
     }
 
+    /** Hebrew speech, Translate and Commands & plugins have no row here, but without the OK they fail. */
+    @Test fun aJobWithoutARowOfItsOwnIsNamedWhileItNeedsTheOk() {
+        fun tab(title: String) = rowTitled(UiTestKit.settingsTab(), title).contentDescription.toString()
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
+        val all = setOf(Fn.SPEECH, Fn.HEBREW_SPEECH, Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS)
+        fun missing(vararg f: Fn) = app.dev.save(DevSettings.defaults().copy(functions = all.associateWith { Engine.OPENROUTER }, openRouterConsent = all - f.toSet()))
+        missing(Fn.HEBREW_SPEECH, Fn.COMMANDS)
+        assertEquals("Hebrew speech: OpenRouter needs your OK", value(about(), "Speech to text"))
+        assertEquals("Commands & plugins: OpenRouter needs your OK", value(about(), "AI cleanup"))
+        assertEquals("Speech to text, OpenRouter, Hebrew speech needs your OK", tab("Speech to text"))
+        assertEquals("AI cleanup, OpenRouter, Commands & plugins needs your OK", tab("AI cleanup"))
+        assertTrue("Needs your OK" in texts(UiTestKit.settingsTab()))
+        missing()
+        assertEquals("Works" to "Works", about().let { value(it, "Speech to text") to value(it, "AI cleanup") })
+        assertEquals("Speech to text, OpenRouter", tab("Speech to text"))
+    }
+
     @Test fun speechNamesHebrewsPlaceWhenThatOneFails() {
         app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
         fun hebrewOn(e: Engine) = app.dev.save(DevSettings.defaults().copy(

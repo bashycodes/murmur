@@ -75,8 +75,8 @@ internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPag
             val on = Functions.engine(d, Fn.CLEANUP).let { it != null && it != Engine.OFF }
             for (v in listOf(label, strength)) v.visibility = if (on) View.VISIBLE else View.GONE
             // They run by themselves, so they stay while AI cleanup is off.
-            val jobs = listOf(Fn.TRANSLATE, Fn.COMMANDS)
-            val now = listOf(translateInto(app.settings.load().translateTo)) + jobs.map { (Functions.engine(d, it) ?: Engine.OFF).label }
+            val jobs = Functions.under(Fn.CLEANUP)
+            val now = listOf(translateInto(app.settings.load().translateTo)) + jobs.map { placeOrOk(d, it) }
             if (now != shown) {
                 shown = now
                 rows.removeAllViews()
