@@ -27,6 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 /** The dialogs and rows several pages share. */
@@ -78,7 +79,26 @@ class SharedPiecesUiTest {
         assertTrue(b.minimumHeight >= a.dp(48))
     }
 
-    @Test fun messagesStayAtLeastSixSeconds() = assertEquals(6_000, messageMs(ctx))
+    @Test fun messagesStaySixSecondsOrAsLongAsThePhoneSays() {
+        assertEquals(6_000, messageMs(ctx))
+        val am = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        fun phone(ms: Int) = ReflectionHelpers.setField(am, "mInteractiveUiTimeout", ms)
+        try { phone(30_000); assertEquals(30_000, messageMs(ctx)) } finally { phone(0) }
+    }
+
+    /** Turning the switch off leaves the files for up to 72 h. */
+    @Test fun debugAudioIsKeptWhileAFileIsLeft() {
+        app.debugAudio.clear()
+        app.dev.keepDebugAudio = false
+        assertFalse(app.debugAudioKept())
+        app.debugAudio.save(System.currentTimeMillis(), ShortArray(160))
+        assertTrue(app.debugAudioKept())
+        assertTrue(SetupEntry.state(ctx).audio.contains("debug audio"))
+        app.debugAudio.clear()
+        app.dev.keepDebugAudio = true
+        assertTrue("the next dictation will be", app.debugAudioKept())
+        app.dev.keepDebugAudio = false
+    }
 
     // ---- Style in an app ----
 

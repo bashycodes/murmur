@@ -1,6 +1,9 @@
 package dev.murmur.data
 
+import dev.murmur.core.CommandOutcome
+import dev.murmur.core.MurmurCore
 import dev.murmur.core.RouterErrors
+import dev.murmur.core.TranslateOutcome
 import dev.murmur.data.Functions.Fn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +33,24 @@ class UiPathTest {
             assertEquals(Functions.needsConsent(f), ShellPages.uiPath("${f.title} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions."))
         }
         for (s in listOf("Translate is set to the Murmur server, which can't be reached.", "Choose Murmur in Settings › Apps › Default apps.", "")) assertEquals(s, ShellPages.uiPath(s))
+    }
+
+    /** What the bubble says at once, and the History row keeps, after a command, a translation or a plugin's AI step. */
+    @Test fun commandsTranslateAndPluginsSayTheNewText() {
+        fun failed(f: Fn) = """{"ok":false,"kind":"engine","error":"${f.title} has no engine chosen. Pick one in Settings › Functions."}"""
+        fun now(f: Fn) = "${f.title} is off. Choose where it runs in Settings."
+        assertEquals(now(Fn.COMMANDS), (CommandOutcome.decode(failed(Fn.COMMANDS)) as CommandOutcome.Failed).message)
+        assertEquals(now(Fn.TRANSLATE), (TranslateOutcome.decode(failed(Fn.TRANSLATE)) as TranslateOutcome.Failed).message)
+        val old = Plugins.native
+        Plugins.native = object : PluginsNative by FakePluginsNative() {
+            override fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int) = failed(Fn.COMMANDS)
+            override fun route(core: () -> MurmurCore, actionsJson: String, text: String, nowMs: Long, offsetMin: Int) = failed(Fn.COMMANDS)
+        }
+        try {
+            val core: () -> MurmurCore = { error("not used") }
+            assertEquals(now(Fn.COMMANDS), Plugins.interpret(core, "{}", "x", 0).exceptionOrNull()?.message)
+            assertEquals(now(Fn.COMMANDS), Plugins.route(core, "[]", "x", 0).exceptionOrNull()?.message)
+        } finally { Plugins.native = old }
     }
 
     @Test fun anErrorAndASavedRowShowTheNewText() {

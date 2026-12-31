@@ -131,7 +131,7 @@ class HistoryActivity : Activity() {
                 navRow(R.drawable.ic_set_history, "Keep dictations", SettingsSummary.history(retention)) {
                     SettingsActivity.open(this@HistoryActivity, SettingsPages.Page.HISTORY)
                 }
-                infoRow("Saved", HistoryPages.summary(rows.size, FunctionStatus.recordingsKept(app.settings.load(), app.dev.keepDebugAudio)))
+                infoRow("Saved", HistoryPages.summary(rows.size, FunctionStatus.recordingsKept(app.settings.load(), app.debugAudioKept())))
             }
             card {
                 toggleRow("Show the raw transcript", "What the speech engine heard, before cleanup and formatting", raw).onChange { on -> raw = on; fillGroups(retention) }

@@ -185,7 +185,7 @@ class PluginTrampolineActivity : Activity() {
         private const val HOLD_POLL_MS = 250L
 
         /** What the phone allows now; tests swap it. */
-        internal var setup: (Context) -> SetupChecklist.State = PermissionsActivity::setupState
+        internal var setup: (Context) -> SetupChecklist.State = SetupEntry::state
         const val GONE_TITLE = "Plugin not found"
         const val GONE_BODY = "It was deleted. To remove this shortcut, hold it and drag it away."
 

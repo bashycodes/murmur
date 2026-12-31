@@ -11,6 +11,8 @@ import dev.murmur.data.Functions.Fn
  */
 object FunctionStatus {
     private fun engine(d: DevSettings, f: Fn) = Functions.engine(d, f) ?: Engine.OFF
+    /** Without a choice of its own the router sends Hebrew where Speech to text goes. */
+    private fun hebrew(d: DevSettings) = Functions.engine(d, Fn.HEBREW_SPEECH) ?: engine(d, Fn.SPEECH)
 
     /** [f]'s engine and, where known, its model: "OpenRouter · gemma-4-31b-it", "Murmur server · Parakeet", "Off". */
     fun text(f: Fn, d: DevSettings, server: ServerModelNames = ServerModelNames()): String {
@@ -46,22 +48,27 @@ object FunctionStatus {
             else -> "${if (f == Fn.SPEECH) "Speech" else f.title} is sent to ${e.inSentence}."
         }
         val speech = line(Fn.SPEECH)
-        return if (engine(d, Fn.HEBREW_SPEECH) == engine(d, Fn.SPEECH)) speech else speech + " " + line(Fn.HEBREW_SPEECH)
+        return if (hebrew(d) == engine(d, Fn.SPEECH)) speech else speech + " " + line(Fn.HEBREW_SPEECH)
     }
 
-    /** The recordings Murmur itself keeps ([RetryLogic.keepsRecording]); [debugAudio] = "Keep last dictation audio (debug)". */
+    /** The recordings Murmur itself keeps ([RetryLogic.keepsRecording]); [debugAudio] = [dev.murmur.MurmurApp.debugAudioKept]. */
     fun recordingsKept(s: Settings, debugAudio: Boolean): String {
         val n = if (s.retention.stores) RetryLogic.keepOf(s.retryAudioKeep) else 0
         val kept = when (n) {
-            0 -> "Murmur keeps no recordings."
-            1 -> "Murmur keeps the newest recording on this phone."
-            else -> "Murmur keeps the newest $n recordings on this phone."
+            0 -> if (debugAudio) "only debug audio" else return "Murmur keeps no recordings."
+            1 -> "the newest recording"
+            else -> "the newest $n recordings"
         }
-        return if (debugAudio) "$kept Debug audio is kept on this phone." else kept
+        return "Murmur keeps $kept${if (debugAudio && n > 0) " and debug audio" else ""} on this phone."
     }
 
-    /** Permissions' mic row. */
-    fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String = speechGoes(d) + " " + recordingsKept(s, debugAudio)
+    /** Permissions' mic row: [speechGoes] and [recordingsKept], shorter when Hebrew speech has a place of its own, so it stays one line. */
+    fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String {
+        val (speech, hebrew) = engine(d, Fn.SPEECH) to hebrew(d)
+        val kept = recordingsKept(s, debugAudio)
+        return if (speech == hebrew) speechGoes(d) + " " + kept
+        else "Speech: ${speech.label}. Hebrew: ${hebrew.label}. " + kept.replace(" on this phone.", ".")
+    }
 
     /** The enabled plugins whose output posts to a web address (webhooks): their names, never the host. */
     fun webPlugins(rows: List<PluginRow>): List<String> = rows.filter { it.offered && it.sink == "webhook" }.map { it.name }

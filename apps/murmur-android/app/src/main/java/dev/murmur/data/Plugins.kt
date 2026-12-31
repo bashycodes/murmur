@@ -252,7 +252,7 @@ object Plugins {
         if (o.optBoolean("ok")) return Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
         // D187: a long selection that failed for its length names the engine it was too long for.
         if (o.optBoolean("too_long") && engine != null) return Result.failure(IllegalStateException(tooLong(engine)))
-        return Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+        return Result.failure(IllegalStateException(ShellPages.uiPath(o.optString("error", NO_FIELDS))))
     }
 
     fun tooLong(engine: String) = "Too long for $engine: select less text"
@@ -268,7 +268,7 @@ object Plugins {
         val offsetMin = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
         val o = runCatching { JSONObject(native.route(core, actionsJson, text, nowMs, offsetMin)) }
             .getOrElse { e -> return Result.failure(IllegalStateException("$NO_FIELDS: ${e.message ?: "the AI is not ready"}")) }
-        if (!o.optBoolean("ok")) return Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+        if (!o.optBoolean("ok")) return Result.failure(IllegalStateException(ShellPages.uiPath(o.optString("error", NO_FIELDS))))
         if (o.isNull("id")) return Result.success(null)
         return Result.success(o.getString("id") to o.optJSONObject("fields")?.toString())
     }

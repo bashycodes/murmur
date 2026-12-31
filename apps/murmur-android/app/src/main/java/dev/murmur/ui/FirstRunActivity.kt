@@ -126,7 +126,7 @@ class FirstRunActivity : Activity(), DictationScreen {
 
     // ---- the way ----
 
-    private fun rows() = SetupChecklist.rows(PermissionsActivity.setupState(this))
+    private fun rows() = SetupChecklist.rows(SetupEntry.state(this))
     private fun missing(): Set<Item> = rows().filter { it.action != null }.map { it.item }.toSet()
 
     private fun go(to: List<Step>) { way = to; blocked = false; draw() }
@@ -220,7 +220,7 @@ class FirstRunActivity : Activity(), DictationScreen {
         val blockable = blockable(r)
         head(r.title)
         note(if (r.subtitle == SetupChecklist.A11Y_DISCLOSURE) SetupChecklist.A11Y_USE else r.subtitle, sizeSp = TypeScale.ROW)
-        val asks = PermissionsActivity.permission(r.item)
+        val asks = SetupEntry.permission(r.item)
         when {
             blocked && blockable -> note(SetupChecklist.RESTRICTED, p.text, TypeScale.ROW).contentDescription = SetupChecklist.RESTRICTED.replace("⋮", "More options")
             blocked && asks != null -> note("Nothing happens? App info › Permissions.", p.text, TypeScale.ROW)
@@ -228,12 +228,12 @@ class FirstRunActivity : Activity(), DictationScreen {
         }
         space()
         val info = blocked && (blockable || asks != null)
-        if (info) action("Open App info", DevUi.Style.PRIMARY) { away = true; PermissionsActivity.appInfo(this@FirstRunActivity) }
+        if (info) action("Open App info", DevUi.Style.PRIMARY) { away = true; SetupEntry.appInfo(this@FirstRunActivity) }
         r.action?.let { a ->
             action(a, if (info) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
                 if (blockable) away = false
                 if (asks != null) { askedAt = SystemClock.elapsedRealtime(); refused = shouldShowRequestPermissionRationale(asks) }
-                PermissionsActivity.act(this@FirstRunActivity, r.item)
+                SetupEntry.act(this@FirstRunActivity, r.item)
             }.contentDescription = "$a ${r.title}"
         }
         skip(r.title);
@@ -345,7 +345,7 @@ class FirstRunActivity : Activity(), DictationScreen {
             val own = !ready && !app.dev.hasServer() && m != null
             // What still keeps a dictation from working, each with the page that fixes it.
             val org = !ready && !own && app.org.view()?.modelPending == true
-            val permissions = ShellPages.permissionsCallout(PermissionsActivity.setupState(this@FirstRunActivity))
+            val permissions = ShellPages.permissionsCallout(SetupEntry.state(this@FirstRunActivity))
             // A backup brings none.
             val keys = BackupIo(app).missingKeys()
             val plugins = dev.murmur.data.Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions)

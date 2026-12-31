@@ -64,7 +64,7 @@ object SetupEntry {
             a11y = app.accessibilityHealth(),
             batteryExempt = !keepRunningNeeded(ctx),
             notifications = granted(ctx, Manifest.permission.POST_NOTIFICATIONS),
-            audio = FunctionStatus.mic(app.dev.load(), app.settings.load(), app.dev.keepDebugAudio),
+            audio = FunctionStatus.mic(app.dev.load(), app.settings.load(), app.debugAudioKept()),
         )
     }
 

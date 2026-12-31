@@ -16,7 +16,6 @@ import dev.murmur.R
 import dev.murmur.data.FunctionStatus
 import dev.murmur.data.Plugins
 import dev.murmur.data.SetupChecklist
-import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.ShellPages
 import dev.murmur.health.OemGuidance
 
@@ -39,7 +38,7 @@ class PermissionsActivity : Activity() {
 
     private val refresh = object : Runnable {
         override fun run() {
-            val s = setupState(this@PermissionsActivity)
+            val s = SetupEntry.state(this@PermissionsActivity)
             val sig = "$s|${app.engine.state.value}"
             if (sig != shown) { shown = sig; render(s) }
             main.postDelayed(this, 2_000)
@@ -73,7 +72,7 @@ class PermissionsActivity : Activity() {
                 callout(text, lead.ifEmpty { null })
             }
             if (featured != null) featuredCard(featured)
-            for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(this@PermissionsActivity, r.item) } }
+            for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { SetupEntry.act(this@PermissionsActivity, r.item) } }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
                 val ex = expandRow(R.drawable.ic_scr_phone, "Keep it running: ${oem.title}", "Phone-specific steps so Android doesn't stop Murmur", oemOpen) {
@@ -120,7 +119,7 @@ class PermissionsActivity : Activity() {
                 for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             col.addView(head)
-            val btn = filledButton(r.action ?: "") { act(this@PermissionsActivity, r.item) }.apply { contentDescription = "${r.action} ${r.title}" }
+            val btn = filledButton(r.action ?: "") { SetupEntry.act(this@PermissionsActivity, r.item) }.apply { contentDescription = "${r.action} ${r.title}" }
             col.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(12) })
             addView(col)
         }
@@ -135,10 +134,6 @@ class PermissionsActivity : Activity() {
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
 
-        internal fun permission(item: Item): String? = SetupEntry.permission(item)
-        internal fun act(a: Activity, item: Item) = SetupEntry.act(a, item)
-        internal fun openFirst(a: Activity, vararg pages: Intent) = SetupEntry.openFirst(a, *pages)
-        internal fun appInfo(a: Activity) = SetupEntry.appInfo(a)
         internal fun setupState(c: Context): SetupChecklist.State = SetupEntry.state(c)
     }
 }

@@ -121,6 +121,8 @@ class MurmurApp : Application() {
     lateinit var debugLog: DebugLogger; private set
     /** Developer "Keep last dictation audio (debug)" (default off): WAVs in files/debug/audio/. */
     lateinit var debugAudio: DebugAudioStore; private set
+    /** Debug audio is on this phone, or will be: files stay up to 72 h after the switch goes off. */
+    fun debugAudioKept(): Boolean = dev.keepDebugAudio || debugAudio.list().isNotEmpty()
     /** One low-priority writer for [debugAudio]; dictation never waits on it. */
     val debugAudioWriter: java.util.concurrent.ExecutorService by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-debug-audio").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }

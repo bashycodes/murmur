@@ -114,9 +114,9 @@ object EnginePlan {
     fun hasHotwords(dictionary: List<DictEntry>): Boolean =
         dictionary.any { !it.isSnippet && (it.replacement ?: it.word).isNotBlank() }
 
-    /** [asr]: what loaded (null when [core] is null). */
     const val NO_MODEL = "No speech model on this phone. Get one in Settings › Speech to text."
 
+    /** [asr]: what loaded (null when [core] is null). */
     data class Loaded(val core: MurmurCore?, val description: String, val llm: LlmStatus, val error: String? = null, val asr: LoadedAsr? = null)
 
     /**
