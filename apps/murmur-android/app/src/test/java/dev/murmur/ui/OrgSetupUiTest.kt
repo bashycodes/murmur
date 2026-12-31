@@ -410,7 +410,7 @@ class OrgSetupUiTest {
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
         assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
-        field(c.get(), "Time limit for the text (ms)").setText("7000"); idle()
+        field(c.get(), "Time limit for the text (seconds)").setText("7"); idle()
         c.pause()
         val d = app.dev.load()
         assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
