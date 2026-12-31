@@ -1,7 +1,5 @@
 package dev.murmur.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
 import android.widget.ScrollView
 import dev.murmur.MurmurApp
@@ -24,7 +22,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
  * A9 / A16 / A23: the editor's pinned Save and ⋮, the Plugins page's FAB room. Drawn for the owner
@@ -41,13 +38,7 @@ class PluginsLayoutTest {
 
     @After fun restore() { Plugins.native = before; Automation.keys = beforeKeys }
 
-    private val out = File("build/reports/screens/plugins-layout").apply { mkdirs() }
-
-    private fun draw(root: View, name: String) {
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun draw(root: View, name: String) = UiTestKit.draw(root, "plugins-layout", name)
 
     private fun rows() = FakePluginsNative.SAMPLE.map { if (it.id == "va_abcd") it.copy(useWhen = "I ask a question about my notes") else it }
 

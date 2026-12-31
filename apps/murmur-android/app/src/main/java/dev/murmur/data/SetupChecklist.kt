@@ -20,8 +20,8 @@ object SetupChecklist {
         val a11y: AccessibilityHealth.Status,
         val batteryExempt: Boolean,
         val notifications: Boolean,
-        /** The mic row's text: where audio becomes text, from Functions ([FunctionStatus.mic]). */
-        val audio: String = "Audio is never stored",
+        /** The mic row's text: where speech goes and what is kept ([FunctionStatus.mic]). */
+        val audio: String = FunctionStatus.recordingsKept(Settings(), debugAudio = false),
     )
 
     /** [action] null = nothing to do (done, or connecting). */

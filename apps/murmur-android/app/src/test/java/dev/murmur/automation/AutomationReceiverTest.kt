@@ -12,6 +12,7 @@ import dev.murmur.data.FakeVaultKeys
 import dev.murmur.data.Plugins
 import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginsActivity
+import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
@@ -135,12 +136,7 @@ class AutomationReceiverTest {
 
     private val out = File("build/reports/screens/automation").apply { mkdirs() }
 
-    private fun draw(a: android.app.Activity, name: String) {
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun draw(a: android.app.Activity, name: String) = UiTestKit.draw(a.window.decorView, "automation", name)
 
     /** The notification's collapsed system view, as near as Robolectric draws it. */
     private fun shot(n: android.app.Notification) {

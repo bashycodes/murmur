@@ -110,7 +110,7 @@ impl Controller {
                         }
                     }
                 }
-                platform.retry_finished(row, &r.map(|_| ()));
+                platform.retry_finished(row, &r.map(|_| ()).map_err(crate::fail_reason::shown));
             });
         if let Err(e) = spawned {
             self.shared.retrying.store(false, Ordering::SeqCst);

@@ -353,4 +353,15 @@ class DictionaryUiTest {
         val ctl = Robolectric.buildActivity(DictionaryActivity::class.java, DictionaryActivity.editIntent(ctx, Kind.WORDS, "gone")).setup()
         assertTrue(ctl.get().isFinishing)
     }
+
+    /** System Back asks like the arrow: it used to drop what was typed. */
+    @Suppress("DEPRECATION")
+    @Test fun systemBackAsksBeforeTypedTextIsLost() {
+        val a = Robolectric.buildActivity(DictionaryActivity::class.java, DictionaryActivity.editIntent(ctx, Kind.WORDS, null)).setup().visible().get()
+        walk(a.window.decorView).filterIsInstance<EditText>().first().setText("Quillford")
+        a.onBackPressed(); idle()
+        assertFalse(a.isFinishing)
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+        assertTrue(a.isFinishing)
+    }
 }

@@ -194,7 +194,10 @@ async fn create(
     };
     let req: CreateKey = match serde_json::from_slice(&body) {
         Ok(r) => r,
-        Err(e) => return error(StatusCode::BAD_REQUEST, code::BAD_REQUEST, e.to_string()),
+        Err(e) => {
+            let e = crate::ws::clip(&e.to_string());
+            return error(StatusCode::BAD_REQUEST, code::BAD_REQUEST, e);
+        }
     };
     let me_id = me.id.clone();
     let r = tokio::task::spawn_blocking(move || {

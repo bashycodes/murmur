@@ -35,24 +35,8 @@ features="jni,whisper"
 [[ $llm == 1 ]] && features="$features,llm"
 [[ $parakeet == 1 ]] && features="$features,parakeet"
 features="$features,remote,cloud,admin,library"
-out="$app/app/src/main/jniLibs"
-rm -rf "$out/arm64-v8a"; mkdir -p "$out/arm64-v8a"
-echo "features=$features -> $out/arm64-v8a"
-
-export GGML_CPU_ARM_ARCH="${MURMUR_ARM_ARCH:-armv8.2-a+dotprod+fp16}"
-# Android 15 requires 16 KB-aligned LOAD segments; NDK r27 still links 4 KB by default.
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 cd "$repo"
-if [[ $llm == 1 ]]; then
-  # llama-cpp-sys-2 drives the NDK CMake toolchain itself (ANDROID_ABI/PLATFORM from
-  # cargo-ndk) and turns OpenMP off on Android; it must NOT see our whisper wrapper.
-  (unset CMAKE_TOOLCHAIN_FILE
-   cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared -o "$out" \
-     build -p murmur-llm --release --lib)
-fi
-# whisper-rs-sys runs CMake; without the NDK toolchain file CMake 3.18 can't find
-# the NDK ("Neither the NDK or a standalone toolchain was found").
-export CMAKE_TOOLCHAIN_FILE="$app/tools/android-arm64.toolchain.cmake"
+# Before anything is deleted or built.
 if [[ $parakeet == 1 ]]; then
   if [[ -z "${SHERPA_ANDROID_LIBS:-}" || ! -f "$SHERPA_ANDROID_LIBS/libsherpa-onnx-c-api.so" ]]; then
     echo "parakeet needs SHERPA_ANDROID_LIBS=<tools/build-sherpa-android.sh output> (or pass --no-parakeet)" >&2
@@ -63,6 +47,23 @@ if [[ $parakeet == 1 ]]; then
   # Point sherpa-onnx-sys at the prebuilts so it never downloads.
   export SHERPA_ONNX_LIB_DIR="$SHERPA_ANDROID_LIBS"
 fi
+out="$app/app/src/main/jniLibs"
+rm -rf "$out/arm64-v8a"; mkdir -p "$out/arm64-v8a"
+echo "features=$features -> $out/arm64-v8a"
+
+export GGML_CPU_ARM_ARCH="${MURMUR_ARM_ARCH:-armv8.2-a+dotprod+fp16}"
+# Android 15 requires 16 KB-aligned LOAD segments; NDK r27 still links 4 KB by default.
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+if [[ $llm == 1 ]]; then
+  # llama-cpp-sys-2 drives the NDK CMake toolchain itself (ANDROID_ABI/PLATFORM from
+  # cargo-ndk) and turns OpenMP off on Android; it must NOT see our whisper wrapper.
+  (unset CMAKE_TOOLCHAIN_FILE
+   cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared -o "$out" \
+     build -p murmur-llm --release --lib)
+fi
+# whisper-rs-sys runs CMake; without the NDK toolchain file CMake 3.18 can't find
+# the NDK ("Neither the NDK or a standalone toolchain was found").
+export CMAKE_TOOLCHAIN_FILE="$app/tools/android-arm64.toolchain.cmake"
 # --link-libcxx-shared: whisper.cpp is C++ and links libc++_shared.so, which must ship too.
 cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared -o "$out" \
   build -p murmur-ffi --release --features "$features"

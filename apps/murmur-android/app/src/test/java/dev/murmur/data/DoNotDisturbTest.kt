@@ -1,10 +1,9 @@
 package dev.murmur.data
 
 import android.content.pm.PackageInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import dev.murmur.MurmurApp
 import dev.murmur.ui.PluginEditorActivity
+import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.texts
 import org.json.JSONObject
 import org.junit.After
@@ -18,7 +17,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -120,10 +118,6 @@ class DoNotDisturbTest {
         assertTrue("the shared action isn't offered here", t.none { "PLUGIN_RESULT" in it })
         assertTrue(t.any { it.startsWith("I ask to silence or mute my phone") })
         assertTrue(Plugins.TEMPLATES.any { it.id == DoNotDisturb.TEMPLATE && it.sink == "tasker" })
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val dir = File("build/reports/screens/dnd").apply { mkdirs() }
-        File(dir, "01-editor-dnd.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "dnd", "01-editor-dnd")
     }
 }

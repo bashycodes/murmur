@@ -49,7 +49,7 @@ Status meanings:
 * `FORMATTED`: the LLM cleanup ran and its answer was used (no output guard, D59).
 * `RAW_TRANSCRIPT`: post-processed ASR text. This covers LLM off, LLM skipped (raw mode, level `none`, terminal) and LLM failed. `fallback_reason` says why it failed: `llm_timeout`, `llm_error: …` or `llm_empty`. (Before D59 an output guard also gave `llm_unsupported`, `llm_dropped` and, with `divergence_threshold`, `llm_diverged`.)
 * `EMPTY`: nothing to paste. `empty_reason`: `no_audio`; `no_speech` (the VAD found no speech, ASR was skipped); `blank_asr`; `hallucination` (a Whisper silence phrase was suppressed; `asr_text` holds it); `only_filler` (the spoken-cleanup pass removed everything). Blank counts as empty, so a whitespace-only result is never inserted.
-* `ERROR`: ASR error, no session, or the session was cancelled or superseded.
+* `ERROR`: ASR error, no session, or the session was cancelled or superseded. Also a panic on the worker thread or in `refinish` (`dictation failed: internal error at <file:line:column>`): it costs that dictation only. A panic in AI cleanup costs only the cleanup. For these, and for commands and summaries, stderr gets the place and not the panic's own message, which can quote the dictation (`quiet_panic`). The `murmur-llm` and `murmur-whisper` plugins are not covered: they have a panic hook of their own.
 
 Paste fields:
 * `final_text` keeps the in-band `{{BREAK}}`/`{{TAB}}` markers (compatibility).
@@ -66,7 +66,7 @@ shell audio thread ──push_audio──▶ [SPSC ring (rtrb), per session] ─
 shell UI thread ──start/commit/cancel──▶ control channel (mpsc) ──────▶│ partial ASR every N ms
                 ──set_context──▶ Mutex<FieldContext> (read at commit)   │ commit: ASR → LLM → post
 ```
-* **Non-blocking push.** `push_audio` copies into the ring under a mutex that the worker never takes. Only start, commit and cancel take it, so the audio thread never waits on inference. Overflow is counted in `dropped_samples` and never waited on. The default ring holds 30 s, which absorbs a slow partial decode.
+* **Non-blocking push.** `push_audio` copies into the ring under a mutex that the worker takes only after a panic, for one assignment. Otherwise only start, commit, cancel and the endpoint poll take it, so the audio thread never waits on inference. Overflow is counted in `dropped_samples` and never waited on. The default ring holds 30 s, which absorbs a slow partial decode.
 * **Session isolation by construction.** Every `start_session` creates a new ring. `commit` and `cancel` take the producer away synchronously, so audio pushed after that (or before any start) is rejected (`false`, or C `1`). The worker drains a ring to its end after its producer is dropped.
 * **Late context.** `set_context` may arrive at any time before `commit`. Context is read when commit runs, so screen words still reach the Whisper `initial_prompt` and the post-processing.
 * **Partials.** With `partial_interval_ms` set, the worker re-decodes the last 12 s (2026-10-23; was 30 s) of the open audio, shown with a leading `"… "` when the window does not reach back. A preview is skipped once ≥ 400 ms of silence follows speech the last preview already covered. These partials are for preview only. `commit` waits for a decode in flight (`timings.wait_ms`): neither whisper's encoder nor a sherpa decode can be interrupted.

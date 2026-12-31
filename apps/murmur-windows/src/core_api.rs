@@ -957,7 +957,8 @@ pub fn to_outcome(r: &CommitResult) -> crate::dictation::CommitOutcome {
         // dropped, nothing to paste, no error pill.
         CommitStatus::Error if r.error.as_deref() == Some(CANCELLED) => CommitOutcome::Empty,
         CommitStatus::Error => {
-            CommitOutcome::Failed(r.error.clone().unwrap_or_else(|| "core error".into()))
+            let e = r.error.clone().unwrap_or_else(|| "core error".into());
+            CommitOutcome::Failed(crate::fail_reason::shown(e))
         }
         CommitStatus::Empty => match empty_notice(r.empty_reason.as_deref()) {
             Some(n) => CommitOutcome::Notice(n.into()),
@@ -1005,6 +1006,12 @@ mod tests {
     fn outcome_mapping() {
         let mut r = CommitResult::failed("boom");
         assert_eq!(to_outcome(&r), CommitOutcome::Failed("boom".into()));
+        r.error = Some(format!(
+            "{} at crates/x.rs:1:2",
+            murmur_core::INTERNAL_ERROR
+        ));
+        let told = "The speech engine stopped with an error.";
+        assert_eq!(to_outcome(&r), CommitOutcome::Failed(told.into()));
         r.status = CommitStatus::Formatted;
         assert_eq!(to_outcome(&r), CommitOutcome::Empty, "formatted but empty");
     }

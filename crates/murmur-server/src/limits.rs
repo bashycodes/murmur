@@ -20,9 +20,10 @@ pub const MIN_PARTIAL_INTERVAL_MS: u32 = 100;
 pub const MAX_CONTEXT_TEXT_BYTES: usize = 8 * 1024;
 /// `screen_words` + `file_names` entries.
 pub const MAX_CONTEXT_WORDS: usize = 1000;
-/// One WebSocket message or frame (audio frames are at most 64 KiB; the
-/// dictionary travels in `start`).
-pub const MAX_WS_MESSAGE_BYTES: usize = murmur_protocol::MAX_FRAME_BYTES * 2;
+/// One WebSocket message or frame. The dictionary travels in `start`: a full
+/// team list in Hebrew is about 150 KB, and personal words come on top.
+/// Audio frames have their own, lower limit (64 KiB).
+pub const MAX_WS_MESSAGE_BYTES: usize = 512 * 1024;
 
 /// Validate and clamp a client's session config against the server's
 /// sample cap (`max_session_s` × 16 kHz).

@@ -61,10 +61,7 @@ class CleanupTimeoutUiTest {
         val scroll = generateSequence(row.parent as View?) { it.parent as? View }.filterIsInstance<ScrollView>().first()
         val loc = IntArray(2).also { row.getLocationInWindow(it) }
         scroll.scrollTo(0, (scroll.scrollY + loc[1] - a.resources.displayMetrics.heightPixels / 2).coerceAtLeast(0)); idle()
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File(outDir, "android-give-up-after.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "cleanup-timeout", "android-give-up-after")
         rowTitled(a, "8 seconds").performClick(); idle()
         assertEquals(8_000L, app.settings.load().llmTimeoutMs)
         val cloud = app.dev.load().cloud

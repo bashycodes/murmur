@@ -7,6 +7,7 @@ import dev.murmur.admin.TeamDictionary
 import dev.murmur.admin.TeamDictionaryStore
 import dev.murmur.core.DictEntry
 import dev.murmur.core.RouterErrors
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.bubble.DictationScreen
 import dev.murmur.bubble.OwnScreens
 import dev.murmur.debug.DebugAudioStore
@@ -38,6 +39,7 @@ import dev.murmur.data.RouterOpener
 import dev.murmur.data.LoadSet
 import dev.murmur.data.LoadTimingsLog
 import dev.murmur.data.ParakeetFiles
+import dev.murmur.data.PlaceFailures
 import dev.murmur.data.EngineRoute
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
@@ -119,6 +121,8 @@ class MurmurApp : Application() {
     lateinit var debugLog: DebugLogger; private set
     /** Developer "Keep last dictation audio (debug)" (default off): WAVs in files/debug/audio/. */
     lateinit var debugAudio: DebugAudioStore; private set
+    /** Debug audio is on this phone, or will be: files stay up to 72 h after the switch goes off. */
+    fun debugAudioKept(): Boolean = dev.keepDebugAudio || debugAudio.list().isNotEmpty()
     /** One low-priority writer for [debugAudio]; dictation never waits on it. */
     val debugAudioWriter: java.util.concurrent.ExecutorService by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-debug-audio").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
@@ -147,10 +151,16 @@ class MurmurApp : Application() {
     /** Settings → Engines: the own AI server's and OpenRouter's last Test; in-memory only. */
     val engineTests = EngineStatus.Tests()
 
+    /** The places off the phone that failed the last dictation. */
+    val failures = PlaceFailures()
+
+    /** The bubble's service, as it is now (MurmurService sets it). */
+    val bubbleStatus = MutableStateFlow(BubbleStatus())
+
     /** D35: History rows being retried now (their Retry shows busy). */
     val retrying = MutableStateFlow<Set<Long>>(emptySet())
 
-    /** D35: bumped when a retry changed a History row, so open History screens reload. */
+    /** D35: bumped when a History row was added or changed, so open History screens reload. */
     val historyRevision = MutableStateFlow(0L)
 
     /** Which of our screens are in front (activity lifecycle): no bubble over them, except a note editor. */

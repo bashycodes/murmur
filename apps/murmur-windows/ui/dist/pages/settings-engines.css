@@ -9,9 +9,6 @@
   background: var(--background);
   color: var(--foreground);
 }
-.lw-gone {
-  display: none !important;
-}
 /* A group whose first row is hidden (build without that engine): no rule above the next. */
 .fl-group > .fl-row[hidden]:first-child + .fl-row {
   border-top: 0;
@@ -98,14 +95,6 @@ details.lw-fold > summary:focus-visible {
 .lw-title-badge .fl-badge {
   font-weight: 550;
 }
-/* A group for an engine that is off: readable, but clearly not in use. */
-.lw-dim > .fl-row {
-  opacity: 0.62;
-}
-.lw-dim > .fl-row:focus-within,
-.lw-dim > .fl-row:hover {
-  opacity: 1;
-}
 .fl-row-title .pills,
 .fl-row-title .fl-badge {
   vertical-align: middle;
@@ -119,20 +108,6 @@ details.lw-fold > summary:focus-visible {
 .fl-row-desc code.lw-mono {
   color: var(--foreground-tertiary);
   font-size: 12px;
-}
-
-/* Ranked engine rows (Speech to text, AI cleanup) */
-.lw-engine .fl-row-desc .lw-link {
-  font-size: 15px;
-}
-.lw-engine .fl-row-desc.err {
-  color: var(--destructive);
-}
-.lw-foot-row {
-  padding: 12px 0;
-}
-.lw-foot-row .fl-row-desc {
-  font-size: 13px;
 }
 
 /* ---- AI cleanup ---- */

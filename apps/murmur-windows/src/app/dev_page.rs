@@ -102,15 +102,6 @@ pub(super) struct DevView {
     full: &'static str,
     check: DevCheck,
     route: Option<RouteView>,
-    /// D47: the meeting transcription order (setup's; D177 Functions decides).
-    meetings: MeetingOrderView,
-}
-
-#[derive(serde::Serialize)]
-pub(super) struct MeetingOrderView {
-    routes: Vec<crate::dev_settings::MeetingRoute>,
-    /// Never edited: the list is dictation's order and switches.
-    follows_dictation: bool,
 }
 
 pub(super) fn dev_view(state: &AppState) -> DevView {
@@ -137,10 +128,6 @@ pub(super) fn dev_view(state: &AppState) -> DevView {
         build: murmur_build_info::BUILD,
         full: murmur_build_info::FULL,
         route: router.map(|r| r.route_view()),
-        meetings: MeetingOrderView {
-            routes: dev.meeting_order(),
-            follows_dictation: dev.meeting_follows_dictation(),
-        },
     }
 }
 

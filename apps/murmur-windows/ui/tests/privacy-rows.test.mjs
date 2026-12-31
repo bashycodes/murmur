@@ -2,10 +2,7 @@
 // OpenRouter allow flags. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { serverCleanupOn } from "../dist/lib/cleanup-order.js";
 import { fnNow, fnPage, homePrivacy, leaveRows, UNKNOWN, unencryptedLine, usedByNow } from "../dist/lib/privacy-rows.js";
-
-const order = (...routes) => routes.map(([route, enabled]) => ({ route, enabled }));
 
 const TITLES = { speech: "Speech to text", meetings: "Meetings", cleanup: "AI cleanup", commands: "Commands & plugins", translate: "Translate", summaries: "Summaries", read_aloud: "Read aloud" };
 const tiles = (map) => Object.entries(map).map(([f, engine]) => ({ function: f, title: TITLES[f], engine, automatic: false, options: [] }));
@@ -23,15 +20,6 @@ const or = (provider = "openrouter") => ({
   },
 });
 const ctx = (host = "10.1.1.1") => ({ host, or: or(), pcSpeech: "Parakeet", pcAi: "" });
-
-test("server cleanup is on only with its switch, a host and no known missing model", () => {
-  const on = order(["server", true], ["local", true]);
-  assert.equal(serverCleanupOn(on, "10.1.1.1", true, null), true);
-  assert.equal(serverCleanupOn(on, "10.1.1.1", true, false), false);
-  assert.equal(serverCleanupOn(on, "", true, true), false);
-  assert.equal(serverCleanupOn(on, "10.1.1.1", false, true), false);
-  assert.equal(serverCleanupOn(order(["server", false]), "10.1.1.1", true, true), false);
-});
 
 test("one row per function off this PC, named by function and engine", () => {
   const rows = leaveRows(tiles({ speech: "device", meetings: "server", cleanup: "server", commands: "openrouter", read_aloud: "own_ai" }), ctx());

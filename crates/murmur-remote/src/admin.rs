@@ -512,7 +512,7 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
         if size == 0 {
             return Some(out);
         }
-        if b.len() < size + 2 {
+        if b.len() < size.checked_add(2)? {
             return None;
         }
         out.extend_from_slice(&b[..size]);
@@ -587,6 +587,8 @@ mod tests {
         let c = b"HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
         assert_eq!(parse(c, false).unwrap().unwrap(), ok(201, b"abcde"));
         assert!(parse(&c[..c.len() - 7], false).is_none());
+        // A chunk size no body can have.
+        assert_eq!(dechunk(b"ffffffffffffffff\r\nabc\r\n0\r\n\r\n"), None);
         let e = b"HTTP/1.1 404 Not Found\r\n\r\nnope";
         assert!(parse(e, false).is_none());
         assert_eq!(parse(e, true).unwrap().unwrap(), ok(404, b"nope"));

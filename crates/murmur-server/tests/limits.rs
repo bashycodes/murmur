@@ -4,7 +4,8 @@ mod common;
 
 use common::*;
 use murmur_core::config::{FieldContext, SessionConfig, SAMPLE_RATE};
-use murmur_protocol::{code, ClientMsg, ServerMsg};
+use murmur_protocol::dictionary::{TeamEntry, MAX_CHARS, MAX_ENTRIES};
+use murmur_protocol::{code, ClientMsg, ServerMsg, MAX_FRAME_BYTES};
 
 async fn start_with(ws: &mut Ws, sid: u64, config: SessionConfig) -> Option<ServerMsg> {
     send(ws, &ClientMsg::Start { sid, config }).await;
@@ -155,4 +156,46 @@ async fn a_websocket_frame_over_the_limit_closes_the_connection() {
     let mut ws = session(s.addr()).await;
     let _ = ws.send(Message::Text("x".repeat(1 << 20).into())).await;
     assert_eq!(recv(&mut ws).await, None, "server closed on a 1 MiB frame");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_team_dictionary_fits_in_start() {
+    let word = |n: usize| -> String {
+        let letter = |d: usize| char::from_u32('א' as u32 + d as u32).unwrap();
+        let mut w = vec!['ש'; MAX_CHARS];
+        (w[0], w[1], w[2]) = (letter(n / 100), letter(n / 10 % 10), letter(n % 10));
+        w.into_iter().collect()
+    };
+    let mut config = SessionConfig::default();
+    config.dictionary.entries = (0..MAX_ENTRIES)
+        .map(|n| {
+            TeamEntry {
+                word: word(n),
+                replacement: Some(word(n)),
+            }
+            .to_dict_entry()
+        })
+        .collect();
+    let s = start(mock_cfg("x")).await;
+    let mut ws = session(s.addr()).await;
+    assert_eq!(
+        start_with(&mut ws, 1, config).await,
+        Some(ServerMsg::Started {
+            sid: 1,
+            queued: false
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_audio_frame_within_the_message_limit_is_still_capped() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let s = start(mock_cfg("x")).await;
+    let mut ws = session(s.addr()).await;
+    start_with(&mut ws, 1, SessionConfig::default()).await;
+    ws.send(Message::Binary(vec![0; 4 * MAX_FRAME_BYTES].into()))
+        .await
+        .unwrap();
+    too_large(recv(&mut ws).await, 1);
 }

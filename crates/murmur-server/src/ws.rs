@@ -16,7 +16,7 @@ use murmur_protocol::{
 };
 use tokio::sync::mpsc;
 
-use crate::pool::{Lease, LeaseError};
+use crate::pool::{Lease, LeaseError, QueueSlot};
 use crate::AppState;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -55,6 +55,10 @@ struct Sess {
     last_partial: Option<String>,
     /// The task waiting for a worker while queued (aborted with the session).
     waiter: Option<tokio::task::AbortHandle>,
+    /// Its place in the queue until it has a worker. Held here and not by
+    /// `waiter`: an aborted task is dropped later, and this must be free for
+    /// the next `start` at once.
+    slot: Option<QueueSlot>,
     /// The core running this session's commit, reachable until the job
     /// ends so a cancel or disconnect can abort it (C4).
     inflight: Arc<Mutex<Option<Arc<MurmurCore>>>>,
@@ -223,9 +227,10 @@ impl Drop for EndLog {
     }
 }
 
-/// A client-supplied string for the log: at most 64 characters. Log it with
-/// `?` (Debug) so a newline or quote cannot forge a log line.
-fn clip(s: &str) -> String {
+/// A client-supplied string, or an error that quotes one, for the log or a
+/// reply: at most 64 characters. Log it with `?` (Debug) so a newline or
+/// quote cannot forge a log line.
+pub(crate) fn clip(s: &str) -> String {
     s.chars().take(64).collect()
 }
 
@@ -500,7 +505,10 @@ impl Conn {
     fn on_text(&mut self, t: &str) {
         let m = match serde_json::from_str::<ClientMsg>(t) {
             Ok(m) => m,
-            Err(e) => return self.err(None, code::BAD_REQUEST, format!("bad message: {e}")),
+            Err(e) => {
+                let e = clip(&e.to_string());
+                return self.err(None, code::BAD_REQUEST, format!("bad message: {e}"));
+            }
         };
         match m {
             ClientMsg::Hello(_) => self.err(None, code::BAD_REQUEST, "hello already done"),
@@ -573,13 +581,15 @@ impl Conn {
         let peer = self.peer;
         let queue_timeout = Duration::from_millis(self.state.cfg.queue_timeout_ms);
         let t0 = Instant::now();
-        let lease = match pool.try_lease() {
-            Some(l) => Some(l),
-            None if pool.enqueue() => None,
-            None => {
-                self.end.errors += 1;
-                return self.send(&refuse(code::BUSY));
-            }
+        let (lease, slot) = match pool.try_lease() {
+            Some(l) => (Some(l), None),
+            None => match pool.enqueue() {
+                Some(slot) => (None, Some(slot)),
+                None => {
+                    self.end.errors += 1;
+                    return self.send(&refuse(code::BUSY));
+                }
+            },
         };
         tokio::spawn(async move {
             let lease = match lease {
@@ -597,6 +607,7 @@ impl Conn {
                     }
                 },
             };
+            drop(slot); // no longer waiting
             let queue_ms = t0.elapsed().as_millis() as u64;
             let chars = req.text.chars().count();
             let task = req.task.as_str();
@@ -679,6 +690,7 @@ impl Conn {
             committing: false,
             last_partial: None,
             waiter: None,
+            slot: None,
             inflight: Arc::default(),
         };
         if let Some(l) = self.state.pool.try_lease() {
@@ -688,7 +700,7 @@ impl Conn {
             }
             s.lease = Some(l);
             self.send(&ServerMsg::Started { sid, queued: false });
-        } else if self.state.pool.enqueue() {
+        } else if let Some(slot) = self.state.pool.enqueue() {
             let pool = self.state.pool.clone();
             let ev = self.ev.clone();
             let t = Duration::from_millis(self.state.cfg.queue_timeout_ms);
@@ -697,6 +709,7 @@ impl Conn {
                 let _ = ev.send(Event::Leased(sid, r));
             });
             s.waiter = Some(task.abort_handle());
+            s.slot = Some(slot);
             self.send(&ServerMsg::Started { sid, queued: true });
         } else {
             self.session_ended(sid, "busy", Some(&s));
@@ -818,6 +831,7 @@ impl Conn {
                 };
                 match r {
                     Ok(l) => {
+                        s.slot = None;
                         s.queue_ms = s.created.elapsed().as_millis() as u64;
                         let mut cfg = s.cfg.clone();
                         cfg.ring_capacity_samples = cfg
@@ -846,7 +860,7 @@ impl Conn {
                     }
                 }
             }
-            Event::Result(sid, r) => {
+            Event::Result(sid, mut r) => {
                 let Some(mut s) = self.sess.take() else {
                     return;
                 };
@@ -854,6 +868,8 @@ impl Conn {
                     self.sess = Some(s);
                     return;
                 }
+                // An engine may repeat the language the client forced.
+                r.language = r.language.map(|l| clip(&l));
                 log_result(
                     sid,
                     self.peer,
@@ -1009,6 +1025,7 @@ fn log_result(sid: u64, peer: SocketAddr, key: Option<&str>, r: &CommitResult, s
         language = r.language.as_deref(),
         empty_reason = r.empty_reason.as_deref().unwrap_or(""),
         fallback_reason = r.fallback_reason.as_deref().unwrap_or(""),
+        error = r.error.as_deref().unwrap_or(""),
         ctx_screen_words = s.ctx_screen_words,
         hotwords = t.hotwords,
         dict_terms_in_prompt = t.prompt_counts.dict_terms,
@@ -1162,7 +1179,13 @@ pub(crate) mod tests {
         assert!(line.contains("key=\"k-0123456789abcdef\""), "{line}");
         assert!(!line.contains("Some("), "{line}");
         r.language = Some("he".into());
-        assert!(captured(&r).contains("language=\"he\""));
+        r.error = Some("internal error at x.rs:1:2".into());
+        let line = captured(&r);
+        assert!(line.contains("language=\"he\""), "{line}");
+        assert!(
+            line.contains("error=\"internal error at x.rs:1:2\""),
+            "{line}"
+        );
     }
 
     #[test]

@@ -891,7 +891,6 @@ pub fn run() {
             update_state,
             update_install,
             update_cancel,
-            dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,
             dev_or_ack_notice,

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use crate::asr::AbortFlag;
 use crate::config::{AppCategory, CleanupLevel, FieldContext, SessionConfig, Style};
 use crate::dictionary::Dictionary;
+use crate::quiet_panic::quietly;
 use crate::script_lock::{self, Script};
 use crate::Usd;
 use serde::{Deserialize, Serialize};
@@ -652,7 +653,9 @@ pub fn clean_text(
     let (warm, warm_with) = (cleaner.clone(), prompt.clone());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(cleaner.clean_metered(&prompt, deadline, &flag));
+        if let Ok(r) = quietly(|| cleaner.clean_metered(&prompt, deadline, &flag)) {
+            let _ = tx.send(r);
+        }
     });
     let (res, mut usage) = match rx.recv_timeout(timeout) {
         Ok(v) => v,
@@ -857,22 +860,11 @@ pub fn run_cleanup_metered_for(
     (outcome, usage)
 }
 
-/// D30 AI cleanup: [`run_cleanup_metered`] on the **raw** transcript
+/// D30 AI cleanup: [`run_cleanup_metered_for`] on the **raw** transcript
 /// `raw`, with [`blank_line_before_lists`] applied to the answer. The
 /// caller builds the prompt with [`PromptVersion::V6`]. The third value
 /// is the fallback detail for the debug log (timeout, error or empty
 /// answer; `None` when the answer was used).
-pub fn run_ai_cleanup(
-    cleaner: Arc<dyn Cleaner>,
-    prompt: CleanPrompt,
-    raw: &str,
-    timeout: Duration,
-) -> (CleanOutcome, CleanUsage, Option<String>) {
-    run_metered(cleaner, prompt, raw, timeout, true, None)
-}
-
-/// [`run_ai_cleanup`] for a dictation in `language` (see
-/// [`run_cleanup_metered_for`]).
 pub fn run_ai_cleanup_for(
     cleaner: Arc<dyn Cleaner>,
     prompt: CleanPrompt,
@@ -911,7 +903,9 @@ fn run_metered(
     };
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(cleaner.clean_metered(&prompt, deadline, &flag));
+        if let Ok(r) = quietly(|| cleaner.clean_metered(&prompt, deadline, &flag)) {
+            let _ = tx.send(r);
+        }
     });
     let (res, mut usage) = match rx.recv_timeout(timeout) {
         Ok(v) => v,

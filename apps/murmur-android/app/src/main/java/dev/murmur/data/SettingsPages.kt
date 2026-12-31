@@ -63,6 +63,22 @@ object SettingsPages {
         return if (all.any { it.first == stored }) all else all + (stored to LanguageDefault.name(stored))
     }
 
+    /** The Language page's rows as code to name, no language twice: [first] = what is likely wanted, [rest] = every other one by name. */
+    data class LanguageRows(val first: List<Pair<String, String>>, val rest: List<Pair<String, String>>)
+
+    /** [keyboard] = the keyboard's languages, [phone] = the phone's. "Keyboard language" and "Phone language" only while [stored]. */
+    fun languageRows(stored: String, keyboard: List<String>, phone: String?): LanguageRows {
+        val own = (keyboard + listOfNotNull(phone)).mapNotNull(LanguageDefault::normalize).filter { it in LanguageDefault.WHISPER_LANGUAGES }
+        val first = (listOf(Settings.LANGUAGE_AUTO) + own + stored).distinct().map { it to languageName(it) }
+        return LanguageRows(first, (LanguageDefault.WHISPER_LANGUAGES - first.map { it.first }.toSet()).map { it to languageName(it) }.sortedBy { it.second })
+    }
+
+    private fun languageName(code: String) = when (code) {
+        Settings.LANGUAGE_KEYBOARD -> "Keyboard language"
+        Settings.LANGUAGE_UNSET -> "Phone language"
+        else -> LanguageDefault.name(code)
+    }
+
     /** D37: "Keyboard language · now: Hebrew"; [keyboardLanguage] = [KeyboardLanguage.of] (null = unknown). */
     fun keyboardChoice(keyboardLanguage: String?): String =
         "Keyboard language · now: " + (keyboardLanguage?.let(LanguageDefault::name) ?: "unknown (phone language is used)")
@@ -73,7 +89,7 @@ object SettingsPages {
      */
     fun hebrewNote(effective: String, installed: String?): String? = when {
         !HebrewModels.isHebrew(effective) -> null
-        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Engines › This phone."
+        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Settings › Speech to text."
         else -> "Hebrew uses $installed."
     }
 
@@ -225,8 +241,8 @@ object SettingsSummary {
     /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
     const val ENGINE_ROW = "Engine"
 
-    /** That row's line: "Murmur server · chosen in Functions" ("Off" when off or none chosen). */
-    fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
+    /** That row's line: "Murmur server · chosen in Settings" ("Off" when off or none chosen). */
+    fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Settings"
 
     /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Murmur server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
     fun functions(d: DevSettings, server: dev.murmur.core.ServerModelNames = dev.murmur.core.ServerModelNames()): String =

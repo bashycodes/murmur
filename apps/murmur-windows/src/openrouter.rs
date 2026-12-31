@@ -33,15 +33,6 @@ use serde::{Deserialize, Serialize};
 /// Windows names it inside a sentence. "Cloud" means OpenRouter only.
 pub const OWN_AI_SERVER: &str = "the AI server";
 
-/// D96: the own AI server by its host, or by name while no host is set.
-pub fn own_server_or(host: &str) -> String {
-    if host.is_empty() {
-        OWN_AI_SERVER.into()
-    } else {
-        host.into()
-    }
-}
-
 /// D96: the shared router names the own AI server "LiteLLM (host)" in
 /// Command Mode and plugin refusals (`CloudConfig::cleanup_destination`,
 /// kept for Android); Windows says "the AI server (host)".
@@ -703,8 +694,6 @@ mod tests {
         );
         let or = "Command Mode would send the selection to OpenRouter: x".to_string();
         assert_eq!(windows_destination_names(or.clone()), or);
-        assert_eq!(own_server_or(""), "the AI server");
-        assert_eq!(own_server_or("10.0.0.5"), "10.0.0.5");
     }
 
     const ALL: BuildCaps = BuildCaps {
