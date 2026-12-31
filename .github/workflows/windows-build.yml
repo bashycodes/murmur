@@ -2,7 +2,8 @@
 # Tauri installers (MSI + NSIS) for the one shipped build, hybrid = default
 # features (this PC + your murmur-server + opt-in cloud STT) + Parakeet, i.e.
 # `--features app,parakeet`. The client-only feature set (`local,app`) is
-# still tested and gated below but gets no installer (D158).
+# still tested (on Linux, job `linux-tests (client-only)`) and gated below but
+# gets no installer (D158).
 # They bundle whisper.cpp and Parakeet (sherpa-onnx + onnxruntime DLLs next
 # to the exe) and the AI cleanup engine (llama.cpp plugin, D10) twice:
 # murmur_llm_vulkan.dll (GPU through Vulkan; built with the LunarG Vulkan SDK)
@@ -184,9 +185,6 @@ jobs:
 
       - name: cargo test (default features = hybrid + cloud, whisper)
         run: cargo test --locked
-
-      - name: cargo test (client only)
-        run: cargo test --locked --no-default-features --features local
 
       - name: clippy (app, hybrid + Parakeet)
         run: cargo clippy --locked --all-targets --features app,parakeet -- -D warnings
