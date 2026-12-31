@@ -9,11 +9,13 @@ import android.content.Intent
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.View
 import android.widget.Button
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
+import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HebrewModels
-import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.Settings
 import dev.murmur.server.Hub
 import dev.murmur.server.LibraryFailure
@@ -46,8 +48,8 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 
 /**
- * D238: a phone without a Murmur server downloads its speech model from the app's own list. The list
- * is the shared one, as murmur-ffi gives it (fixture); the client is tested in murmur-remote.
+ * "Get a model": a phone gets its models from the Murmur server that is set (D41), else from the app's own list
+ * (D238). That list is the shared one, as murmur-ffi gives it (fixture); the client is tested in murmur-remote.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -95,18 +97,21 @@ class PhoneModelsUiTest {
         ServerDownloads.job == null && Thread.getAllStackTraces().keys.none { it.name == "server-model-download" && it.isAlive }
     }
 
-    private fun intent(s: Screen) = when (s) {
-        Screen.WHISPER -> Intent(ctx, ModelImportActivity::class.java)
-        Screen.PARAKEET -> ModelImportActivity.parakeetIntent(ctx)
-        Screen.HEBREW -> ModelImportActivity.hebrewIntent(ctx)
-        Screen.LLM -> ModelImportActivity.llmIntent(ctx)
+    private fun page(i: Intent = ModelImportActivity.getIntent(ctx)) = Robolectric.buildActivity(ModelImportActivity::class.java, i).setup().visible()
+    private fun open(i: Intent = ModelImportActivity.getIntent(ctx)): Activity = page(i).get()
+
+    /** The row that offers "Get 59 MB, Whisper base English": the button's word, the size its line shows, the model. */
+    private fun button(a: Activity, says: String): View? {
+        val (does, size, title) = Regex("(\\w+)( [\\d.]+ [MG]B)?, (.*)").matchEntire(says)!!.destructured
+        return walk(a.window.decorView).firstOrNull { v ->
+            v.isClickable && v.contentDescription?.toString().orEmpty().let { it.startsWith("$title. ") && it.endsWith(". double-tap to $does") && size in it }
+        }
     }
-
-    private fun page(s: Screen) = Robolectric.buildActivity(ModelImportActivity::class.java, intent(s)).setup().visible()
-    private fun open(s: Screen): Activity = page(s).get()
-
-    private fun button(a: Activity, says: String) = walk(a.window.decorView).filterIsInstance<Button>().firstOrNull { it.contentDescription == says }
-    private fun tap(a: Activity, says: String) { requireNotNull(button(a, says)) { "$says not in ${texts(a)}" }.performClick(); idle() }
+    private fun tap(a: Activity, says: String) {
+        val b = requireNotNull(button(a, says)) { "$says not in ${texts(a)}" }
+        assertTrue(says, b.isEnabled)
+        b.performClick(); idle()
+    }
     private fun dialog() = ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
     private fun answer(which: Int) { dialog()!!.getButton(which).performClick(); idle() }
     private fun shows(a: Activity, text: String) = assertTrue("$text not in ${texts(a)}", texts(a).any { text in it })
@@ -116,33 +121,55 @@ class PhoneModelsUiTest {
 
     // ---- the list ----
 
-    @Test fun theListHasSizesAndLanguagesAndOneModelToBeginWith() {
-        val a = open(Screen.PARAKEET)
+    private fun line(a: Activity, title: String) = texts(a).let { t -> t[t.indexOf(title) + 1] }
+
+    @Test fun onePageHasEveryModelWithItsLanguagesAndItsSize() {
+        val a = open()
         val t = texts(a)
-        for (want in listOf("DOWNLOAD", "Parakeet TDT 0.6B", "English · fastest", "Download 661 MB", "Recommended", "Parakeet unified 0.6B", "Download 663 MB", "Import model folder…")) assertTrue("$want in $t", want in t)
-        assertEquals(1, t.count { it == "Recommended" })
-        assertFalse("no links to copy beside the downloads", "RECOMMENDED" in t || "FROM THE MURMUR SERVER" in t)
-        UiTestKit.assertTouchTargets(a, "parakeet")
-        // Hebrew, with the language-detection file that comes along.
-        val he = texts(open(Screen.HEBREW))
-        for (want in listOf("Zipformer Hebrew", "Hebrew · small and fast", "Download 104 MB", "Parakeet Hebrew", "Recommended")) assertTrue("$want in $he", want in he)
-        assertEquals("said once: $he", 1, he.count { it.contains("recommended", ignoreCase = true) })
-        assertFalse("a download is no import: $he", he.any { "None imported" in it })
-        val whisper = texts(open(Screen.WHISPER))
-        assertEquals(6, whisper.count { it.startsWith("Download ") })
-        assertFalse("it is on the Parakeet page", "Recommended" in whisper)
+        assertEquals("Get a model", a.title.toString())
+        for ((title, says) in listOf(
+            "Parakeet TDT 0.6B" to "Recommended · English · fastest · 661 MB",
+            "Whisper small" to "Many languages · more accurate, slower · 190 MB",
+            // With the language-detection file that comes along.
+            "Zipformer Hebrew" to "Hebrew · small and fast · 104 MB",
+            "Qwen2.5 1.5B Instruct" to "Recommended · Best quality; about 3× slower · 1.1 GB",
+            "Qwen2.5 0.5B Instruct" to "Fastest; misses some corrections · 491 MB",
+        )) assertEquals(title, says, line(a, title))
+        assertEquals("ten speech models and two for AI cleanup", 12, t.count { it == "Get" })
+        assertEquals("one of each kind", 2, t.count { it.startsWith("Recommended") })
+        assertTrue(t.toString(), t.indexOf("Speech") < t.indexOf("Parakeet TDT 0.6B") && t.indexOf("AI cleanup") < t.indexOf("Qwen2.5 1.5B Instruct"))
+        assertEquals("Import a file", t.last { it.isNotEmpty() })
+        // No file names, addresses or engine names, and nothing to say about where it comes from.
+        for (gone in listOf(".bin", ".gguf", "http", "ggml", "sherpa", "llama.cpp", "Hugging", "Murmur server")) assertFalse(gone, t.any { gone in it })
         assertEquals("nothing is fetched before a tap", 0, hub.asked.size)
-        // AI cleanup models are not on the list.
-        assertFalse("DOWNLOAD" in texts(open(Screen.LLM)))
+        UiTestKit.assertTouchTargets(a, "get a model")
+        val ai = texts(open(ModelImportActivity.getIntent(ctx, ai = true)))
+        assertTrue("$ai", ai.indexOf("AI cleanup") in 0 until ai.indexOf("Speech"))
     }
 
     @Test fun onlyWhatThisPhoneRunsIsOffered() {
         ram(3)
-        assertFalse("DOWNLOAD" in texts(open(Screen.PARAKEET)))
-        assertFalse(texts(open(Screen.HEBREW)).any { "Parakeet Hebrew" == it })
-        val t = texts(open(Screen.WHISPER))
-        assertEquals("the recommended one comes first", "Whisper base English", t[t.indexOf("DOWNLOAD") + 1])
-        assertTrue("Recommended" in t)
+        val t = texts(open())
+        assertFalse("$t", t.any { "Parakeet" in it || it == "Qwen2.5 1.5B Instruct" })
+        assertEquals("the recommended one comes first", "Whisper base English", t[t.indexOf("Speech") + 1])
+        assertEquals("no AI model is recommended here", 1, t.count { it.startsWith("Recommended") })
+        // No phone runs Llama 3B, whoever has it.
+        ram(16); setServer()
+        val a = open(); listed(a)
+        assertFalse(texts(a).any { "Llama" in it })
+    }
+
+    @Test fun anAiModelComesFromTheListToo() {
+        val a = open()
+        tap(a, "Get 491 MB, Qwen2.5 0.5B Instruct")
+        assertNull("it replaces nothing", dialog())
+        ended()
+        assertNull("from the app's own list", server)
+        assertEquals("qwen2.5-0.5b-instruct-q4_k_m.gguf", File(app.settings.llmModelPath!!).name)
+        // D178: a model moves no job.
+        assertEquals("Pick This phone on AI cleanup to use it.", line(a, "Qwen2.5 0.5B Instruct"))
+        app.dev.save(app.dev.load().copy(functions = mapOf(Fn.CLEANUP to Engine.DEVICE)))
+        assertEquals("In use", texts(open()).let { it[it.indexOf("Qwen2.5 0.5B Instruct") + 2] })
     }
 
     @Test fun theModelToBeginWithFollowsTheLanguageAndThePhone() {
@@ -159,36 +186,93 @@ class PhoneModelsUiTest {
         assertEquals("whisper-base-q5_1", best("fr"))
     }
 
-    @Test fun withAServerItsLibraryStaysTheOffer() {
-        app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
-        for (s in listOf(Screen.WHISPER, Screen.PARAKEET, Screen.HEBREW)) {
-            val t = texts(open(s))
-            assertTrue("$t", "FROM THE MURMUR SERVER" in t && "Show models on the Murmur server" in t && "RECOMMENDED" in t)
-            assertFalse("$t", "DOWNLOAD" in t)
-            assertTrue(PhoneModels.on(app, s).isEmpty())
-        }
-    }
-
-    /** Get a model: everything there is, what fits the person's languages first. */
-    @Test fun everyModelIsOnOnePageAndTheLanguagesInUseComeFirst() {
+    /** Get a model: what fits the person's languages first. */
+    @Test fun theLanguagesInUseComeFirst() {
         app.settings.save(app.settings.load().copy(language = "he"))
-        val a = Robolectric.buildActivity(ModelImportActivity::class.java, ModelImportActivity.getIntent(ctx)).setup().visible().get()
-        val t = texts(a)
-        val at = listOf("Zipformer Hebrew", "Parakeet TDT 0.6B", "Whisper tiny English", "AI cleanup model").map { t.indexOf(it) }
-        assertTrue("$at in $t", at.first() >= 0 && at == at.sorted())
-        assertEquals("nothing is fetched before a tap", 0, hub.asked.size)
-        UiTestKit.assertTouchTargets(a, "get a model")
-        tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
+        val a = open()
+        fun order(t: List<String>, vararg titles: String) = titles.map { t.indexOf(it) }.let { at -> assertTrue("$at in $t", at.first() >= 0 && at == at.sorted()) }
+        order(texts(a), "Zipformer Hebrew", "Parakeet TDT 0.6B", "Whisper tiny English", "Import a file")
+        // A page asked for French has that first.
+        order(texts(open(ModelImportActivity.getIntent(ctx, "fr"))), "Whisper base q5_1", "Zipformer Hebrew", "Parakeet TDT 0.6B")
+        tap(a, "Get 104 MB, Zipformer Hebrew"); ended()
         assertNull("it replaces nothing", dialog())
         shows(a, "In use")
+    }
+
+    // ---- a Murmur server's library ----
+
+    private fun listed(a: Activity) = waitFor("the server's list") { "Loading…" !in texts(a) }
+
+    @Test fun aServersModelsLoadAtOnceAndReadTheSame() {
+        val go = CountDownLatch(1)
+        val was = hub.library
+        hub.library = { go.await(); was() }
+        setServer()
+        val a = open()
+        assertTrue("Loading…" in texts(a) && "Import a file" in texts(a))
+        assertFalse("not the internet's meanwhile", "Get" in texts(a))
+        go.countDown(); listed(a)
+        val here = texts(a)
+        assertTrue("the server was asked: $server", "murmur.example.com" in server!!)
+        assertEquals("Recommended · English · fastest · 661 MB", line(a, "Parakeet TDT 0.6B"))
+        app.dev.save(app.dev.load().copy(host = ""))
+        assertEquals("the same page without one", texts(open()), here)
+    }
+
+    @Test fun aModelFromTheServerIsInUseOnceItIsHere() {
+        setServer()
+        val a = open(); listed(a)
+        tap(a, "Get 59 MB, Whisper base English")
+        assertNull("Wi-Fi: no question", dialog())
+        ended()
+        assertTrue("from the server: $server", "murmur.example.com" in server!!)
+        assertEquals(baseEn.absolutePath, app.settings.modelPath)
+        assertEquals("In use", texts(a).let { it[it.indexOf("Whisper base English") + 2] })
+        mobileData(app, true)
+        tap(a, "Get 32 MB, Whisper tiny English")
+        assertEquals("Replace Whisper base English?", shadowOf(dialog()).title.toString())
+        answer(AlertDialog.BUTTON_POSITIVE)
+        assertEquals("Download 32 MB?", shadowOf(dialog()).title.toString())
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        assertEquals("no", 1, hub.asked.size)
+    }
+
+    /** D41: a server's models never come from elsewhere. */
+    @Test fun aServerThatDoesNotAnswerSaysSoAndCanBeAskedAgain() {
+        val was = hub.library
+        hub.library = { ListResult.Failed(LibraryFailure("network", "connection refused")) }
+        setServer()
+        val a = open(); listed(a)
+        shows(a, "Couldn't read the Murmur server's models: connection refused")
+        assertFalse("Get" in texts(a))
+        hub.library = was
+        walk(a.window.decorView).first { it is Button && it.text == "Try again" }.performClick(); listed(a)
+        assertTrue("Parakeet TDT 0.6B" in texts(a))
+        assertFalse(texts(a).any { "Couldn't read" in it })
+    }
+
+    @Test fun anOrganizationsOwnModelIsListedAndOneThisAppCannotUseIsNot() {
+        fun custom(id: String, title: String, engine: String, language: String?) = dev.murmur.server.LibraryModel(
+            id, title, dev.murmur.server.ModelKind.STT, "stt", language, engine = engine, files = listOf(LibraryFile("model.bin", 5_000_000, "0".repeat(64))),
+        )
+        hub.library = { ListResult.Ok(listOf(custom("in-house", "In-house speech", "whisper", "fr"), custom("odd", "Odd model", "nemo_speech", null))) }
+        setServer()
+        val a = open(); listed(a)
+        assertEquals("French · 5 MB", line(a, "In-house speech"))
+        assertFalse("Odd model" in texts(a))
+        tap(a, "Get 5 MB, In-house speech"); ended()
+        assertEquals("in-house-model.bin", File(app.settings.modelPath!!).name)
+        hub.library = { ListResult.Ok(emptyList()) }
+        val b = open(); listed(b)
+        shows(b, "The Murmur server has no models for this phone.")
     }
 
     // ---- the download ----
 
     @Test fun aTapOnWifiDownloadsAndTheModelIsInUse() {
         app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.PARAKEET))
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English")
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English")
         assertNull("Wi-Fi: no question", dialog())
         ended()
         assertNull("from the app's own list", server)
@@ -197,11 +281,11 @@ class PhoneModelsUiTest {
         shows(a, "In use")
         assertNull(button(a, "Use, Whisper base English"))
         // A second model, and back to the first: nothing is fetched for that.
-        tap(a, "Download 32 MB, Whisper tiny English")
+        tap(a, "Get 32 MB, Whisper tiny English")
         assertEquals("Whisper tiny English will also replace Whisper base English for English.", shadowOf(dialog()).message.toString())
         answer(AlertDialog.BUTTON_NEGATIVE)
         assertNull("no", ServerDownloads.job)
-        tap(a, "Download 32 MB, Whisper tiny English"); answer(AlertDialog.BUTTON_POSITIVE); ended()
+        tap(a, "Get 32 MB, Whisper tiny English"); answer(AlertDialog.BUTTON_POSITIVE); ended()
         val fetched = hub.asked.size
         tap(a, "Use, Whisper base English"); ended()
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
@@ -210,24 +294,24 @@ class PhoneModelsUiTest {
 
     @Test fun theHebrewModelBringsItsLanguageDetection() {
         app.settings.save(app.settings.load().copy(language = "he"))
-        val a = open(Screen.HEBREW)
-        tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
+        val a = open()
+        tap(a, "Get 104 MB, Zipformer Hebrew"); ended()
         assertEquals(5, hub.asked.size)
         assertTrue("Hebrew is dictated on the phone now", app.engine.phoneSpeechReady())
         assertTrue(HebrewModels.lidPath(app.engine.hebrewDir()) != null)
         // The other one has that file now, which is no try of its own.
-        assertTrue(button(a, "Download 672 MB, Parakeet Hebrew") != null)
+        assertTrue(button(a, "Get 672 MB, Parakeet Hebrew") != null)
     }
 
     @Test fun mobileDataAsksFirst() {
         mobileData(app, true)
-        val a = open(Screen.PARAKEET)
-        tap(a, "Download 661 MB, Parakeet TDT 0.6B")
+        val a = open()
+        tap(a, "Get 661 MB, Parakeet TDT 0.6B")
         assertEquals("Download 661 MB?" to "This is mobile data or a limited connection.", shadowOf(dialog()).run { title.toString() to message.toString() })
         answer(AlertDialog.BUTTON_NEGATIVE)
         assertNull(ServerDownloads.job)
         assertEquals("no", 0, hub.asked.size)
-        tap(a, "Download 661 MB, Parakeet TDT 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
+        tap(a, "Get 661 MB, Parakeet TDT 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
         assertEquals("yes", 4, hub.asked.size)
         assertTrue(app.settings.parakeetPath!!.endsWith("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"))
     }
@@ -235,8 +319,8 @@ class PhoneModelsUiTest {
     /** Wi-Fi was left on the way: the yes to it was not a yes to mobile data. */
     @Test fun itStopsWhenWifiBecomesMobileData() {
         hub.first = { mobileData(app, true) }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English"); ended()
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English"); ended()
         shows(a, "Download stopped: this is mobile data now; tap Resume to continue.")
         assertEquals(BASE_EN / 2, basePart.length())
         tap(a, "Resume 29 MB, Whisper base English")
@@ -250,9 +334,9 @@ class PhoneModelsUiTest {
 
     /** Two models of several files; the second is in use. */
     private fun twoParakeets(): Activity {
-        val a = open(Screen.PARAKEET)
-        tap(a, "Download 661 MB, Parakeet TDT 0.6B"); ended()
-        tap(a, "Download 663 MB, Parakeet unified 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
+        val a = open()
+        tap(a, "Get 661 MB, Parakeet TDT 0.6B"); ended()
+        tap(a, "Get 663 MB, Parakeet unified 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
         mobileData(app, true)
         hub.asked.clear()
         return a
@@ -287,7 +371,7 @@ class PhoneModelsUiTest {
         File(parakeet, "decoder.int8.onnx").delete()
         // The first page is closed.
         ServerDownloads.listeners.clear()
-        val b = open(Screen.PARAKEET)
+        val b = open()
         tap(b, "Resume 7 MB, Parakeet TDT 0.6B")
         // It takes the other model's place, then the mobile data.
         repeat(2) { answer(AlertDialog.BUTTON_POSITIVE) }
@@ -301,19 +385,20 @@ class PhoneModelsUiTest {
     /** Set by hand, by an organization's setup or by a backup: nothing more comes from Hugging Face. */
     @Test fun aServerThatIsSetMeanwhileStopsIt() {
         hub.then = { setServer(); null }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English"); ended()
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English"); ended()
         assertFalse(baseEn.exists())
         assertEquals("what arrived is kept", BASE_EN / 2, basePart.length())
         assertNull(app.settings.modelPath)
         shows(a, "Download stopped: this phone uses your Murmur server now.")
-        shows(a, "FROM THE MURMUR SERVER")
+        listed(a)
+        assertFalse("the server's list now", "murmur.example.com" !in server.orEmpty())
     }
 
     @Test fun aServerThatIsSetAsItEndsKeepsTheModelInUse() {
         app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.PARAKEET))
         hub.done = ::setServer
-        tap(open(Screen.WHISPER), "Download 59 MB, Whisper base English"); ended()
+        tap(open(), "Get 59 MB, Whisper base English"); ended()
         assertTrue(baseEn.exists())
         assertNull(app.settings.modelPath)
         assertEquals(AsrEngine.PARAKEET, app.settings.load().asrEngine)
@@ -333,13 +418,13 @@ class PhoneModelsUiTest {
     @Test fun anImportOfTheSameFileLeavesTheDownloadAlone() {
         val go = CountDownLatch(1)
         hub.then = { go.await(); null }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English")
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English")
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
         Robolectric.buildContentProvider(Documents::class.java).create("documents")
         val uri = Uri.parse("content://documents/${baseEn.name}")
         shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri) { ("lmgg".toByteArray() + ByteArray(2_000_000)).inputStream() }
-        walk(a.window.decorView).filterIsInstance<Button>().first { it.text == "Import model file…" }.performClick()
+        UiTestKit.pickImport(a, folder = false)
         shadowOf(a).receiveResult(shadowOf(a).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(uri))
         waitFor("the import") { !app.importingModel }
         val (part, imported) = basePart.length() to baseEn.length()
@@ -354,7 +439,7 @@ class PhoneModelsUiTest {
         val go = CountDownLatch(1)
         hub.then = { go.await(); null }
         val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.DEVICE)).setup().visible().get()
-        tap(open(Screen.WHISPER), "Download 59 MB, Whisper base English")
+        tap(open(), "Get 59 MB, Whisper base English")
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
         File(app.engine.modelsDir(), "ggml-small-q5_1.bin").writeText("x")
         ServerDownloads.listeners.forEach { it() }
@@ -369,26 +454,26 @@ class PhoneModelsUiTest {
         val m = PhoneModels.recommended(app, "he")!!
         val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
         hub.done = { if (plan.installed) cancel() }
-        val a = open(Screen.HEBREW)
-        tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
+        val a = open()
+        tap(a, "Get 104 MB, Zipformer Hebrew"); ended()
         assertTrue(plan.installed)
         assertEquals(plan.target.absolutePath, app.settings.hebrewModelPath)
         // And while a model that is here is only checked.
         app.settings.hebrewModelPath = null
-        val b = open(Screen.HEBREW)
+        val b = open()
         tap(b, "Use, Zipformer Hebrew"); ServerDownloads.job?.cancel?.set(true); ended()
         assertTrue(plan.installed)
     }
 
     @Test fun itGoesOnAfterABreakAndAfterARestartOfTheApp() {
         hub.then = { LibraryFailure("network", "connection reset") }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English"); ended()
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English"); ended()
         shows(a, "Download stopped: connection reset; tap Resume to continue.")
         assertNull(app.settings.modelPath)
         // All a restart leaves is on the disk.
         ServerDownloads.last = null
-        val b = open(Screen.WHISPER)
+        val b = open()
         assertFalse(texts(b).any { "stopped" in it })
         tap(b, "Resume 29 MB, Whisper base English"); ended()
         assertEquals(listOf(0L, BASE_EN / 2), hub.asked.map { it.second })
@@ -398,12 +483,12 @@ class PhoneModelsUiTest {
 
     @Test fun aWrongFileIsDeletedAndSaidSo() {
         hub.then = { LibraryFailure("mismatch", "SHA-256 differs") }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English"); ended()
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English"); ended()
         shows(a, "The downloaded file was wrong, so it was deleted. Try again.")
         assertFalse(baseEn.exists() || basePart.exists())
         assertNull(app.settings.modelPath)
-        tap(a, "Download 59 MB, Whisper base English"); ended()
+        tap(a, "Get 59 MB, Whisper base English"); ended()
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
     }
 
@@ -412,8 +497,8 @@ class PhoneModelsUiTest {
         val huge = m.copy(id = "huge", title = "Huge", catalogueId = null, files = listOf(LibraryFile("huge.bin", 1L shl 60, "0".repeat(64))))
         PhoneModels.source = { ListResult.Ok(listOf(huge)) }
         mobileData(app, true)
-        val a = open(Screen.WHISPER)
-        walk(a.window.decorView).filterIsInstance<Button>().first { it.text.startsWith("Download ") }.performClick(); idle()
+        val a = open()
+        tap(a, "Get 1152921504.6 GB, Huge")
         shows(a, "Not enough free space: needs 1152921504.6 GB")
         assertNull("not even a question", dialog())
         assertEquals(0, hub.asked.size)
@@ -422,42 +507,42 @@ class PhoneModelsUiTest {
     @Test fun cancelKeepsNothing() {
         val go = CountDownLatch(1)
         hub.then = { go.await(); null }
-        val a = open(Screen.WHISPER)
-        tap(a, "Download 59 MB, Whisper base English")
+        val a = open()
+        tap(a, "Get 59 MB, Whisper base English")
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
-        assertFalse("one at a time", button(a, "Download 32 MB, Whisper tiny English")!!.isEnabled)
-        tap(a, "Cancel downloading Whisper base English"); go.countDown(); ended()
+        assertFalse("one at a time", button(a, "Get 32 MB, Whisper tiny English")!!.isEnabled)
+        tap(a, "Cancel, Whisper base English"); go.countDown(); ended()
         shows(a, "Download cancelled; nothing of the unfinished file was kept.")
         assertFalse(baseEn.exists() || basePart.exists())
-        assertTrue(button(a, "Download 59 MB, Whisper base English")!!.isEnabled)
+        assertTrue(button(a, "Get 59 MB, Whisper base English")!!.isEnabled)
         assertNull(app.settings.modelPath)
     }
 
     @Test fun thePageCanBeLeftAndOpenedAgain() {
         val go = CountDownLatch(1)
         hub.then = { go.await(); null }
-        val first = page(Screen.WHISPER)
-        tap(first.get(), "Download 59 MB, Whisper base English")
+        val first = page()
+        tap(first.get(), "Get 59 MB, Whisper base English")
         waitFor("half of it") { basePart.length() == BASE_EN / 2 }
         first.pause().stop().destroy()
-        val again = page(Screen.WHISPER)
-        shows(again.get(), "Downloading Whisper base English… 29 / 59 MB (49 %)")
-        assertTrue(button(again.get(), "Cancel downloading Whisper base English") != null)
+        val again = page()
+        shows(again.get(), "29 / 59 MB (49 %)")
+        assertTrue(button(again.get(), "Cancel, Whisper base English") != null)
         again.pause().stop().destroy()
         // No page is open when it ends.
         go.countDown(); ended()
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
-        shows(open(Screen.WHISPER), "In use")
+        shows(open(), "In use")
     }
 
     @Test fun aFailureWhileThePageWasAwayIsSaidThere() {
         val go = CountDownLatch(1)
         hub.then = { go.await(); LibraryFailure("network", "connection reset") }
-        val first = page(Screen.WHISPER)
-        tap(first.get(), "Download 59 MB, Whisper base English")
+        val first = page()
+        tap(first.get(), "Get 59 MB, Whisper base English")
         first.pause().stop().destroy()
         go.countDown(); ended()
-        val a = open(Screen.WHISPER)
+        val a = open()
         shows(a, "Download stopped: connection reset; tap Resume to continue.")
         assertTrue("one row says it", texts(a).count { "stopped" in it } == 1)
     }
@@ -475,28 +560,26 @@ class PhoneModelsUiTest {
     // ---- how it looks ----
 
     private fun draw(name: String) {
-        ram(3)
-        fun shot(a: Activity, state: String) { UiTestKit.shot(a, "phone-model-download", "$state-$name.png"); UiTestKit.assertTouchTargets(a, "$state-$name") }
-        val a = open(Screen.WHISPER)
-        shot(a, "1-list")
+        fun shot(a: Activity, state: String) { UiTestKit.shot(a, "get-a-model", "$state-$name.png"); UiTestKit.assertTouchTargets(a, "$state-$name") }
+        val a = open()
+        shot(a, "1-no-server")
         val go = CountDownLatch(1)
         hub.then = { go.await(); LibraryFailure("network", "connection reset") }
-        tap(a, "Download 59 MB, Whisper base English")
-        waitFor("half of it") { basePart.length() == BASE_EN / 2 }
-        shot(open(Screen.WHISPER), "2-downloading")
+        tap(a, "Get 661 MB, Parakeet TDT 0.6B")
+        waitFor("half of it") { (ServerDownloads.job?.done ?: 0) > 300_000_000 }
+        shot(open(), "2-downloading")
         go.countDown(); ended()
         shows(a, "Download stopped")
         shot(a, "3-stopped")
-        hub.then = { LibraryFailure("mismatch", "SHA-256 differs") }
-        tap(a, "Resume 29 MB, Whisper base English"); ended()
-        shows(a, "was wrong")
-        shot(a, "4-wrong-file")
-        tap(a, "Download 59 MB, Whisper base English"); ended()
-        shows(a, "In use")
-        shot(a, "5-done")
-        ram(8)
-        shot(open(Screen.PARAKEET), "6-parakeet")
-        shot(open(Screen.HEBREW), "7-hebrew")
+        tap(a, "Resume, Parakeet TDT 0.6B"); ended()
+        tap(a, "Get 1.1 GB, Qwen2.5 1.5B Instruct"); ended()
+        shot(a, "4-done")
+        setServer()
+        val b = open(); listed(b)
+        shot(b, "5-server")
+        hub.library = { ListResult.Failed(LibraryFailure("network", "connection refused")) }
+        val c = open(); listed(c)
+        shot(c, "6-server-failed")
     }
 
     @Test fun drawLight() = draw("light")

@@ -86,7 +86,7 @@ object HebrewModels {
         val bad = near.pins.first { p -> !fits(p, files.getValue(p.name)) }
         val f = files.getValue(bad.name)
         val why = if (f.size >= 0 && f.size != bad.size) "is ${f.size} bytes, expected ${bad.size}" else "has a different SHA-256 (corrupt or another version)"
-        return Check.Bad("Not a supported Hebrew model: ${bad.name} $why for ${near.label}. Use the pinned files linked below.")
+        return Check.Bad("Not a supported Hebrew model: ${bad.name} $why for ${near.label}.")
     }
 
     /**
@@ -101,7 +101,7 @@ object HebrewModels {
         val f = files[LID.name] ?: return Extras(lid = false, model = model)
         if (!fits(LID, f)) {
             val why = if (f.size >= 0 && f.size != LID.size) "is ${f.size} bytes, expected ${LID.size}" else "has a different SHA-256"
-            return Extras(lid = false, model = model, bad = "${LID.name} $why. Use the pinned file linked below.")
+            return Extras(lid = false, model = model, bad = "${LID.name} $why.")
         }
         return Extras(lid = true, model = model)
     }

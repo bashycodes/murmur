@@ -1,7 +1,6 @@
 package dev.murmur.server
 
 import dev.murmur.data.HebrewModels
-import dev.murmur.data.ModelPages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -98,14 +97,5 @@ class ServerSlotsTest {
         assertEquals(File("/h/${HebrewModels.Kind.ZIPFORMER.dirName}"), plan(model("z", ModelKind.HEBREW, "sherpa_online", he.pins, catalogueId = he.id)).getOrThrow().target)
         // An id this build doesn't know is a custom model.
         assertNull(plan(model("w", ModelKind.STT, "whisper", listOf(f("a.bin")), catalogueId = "whisper-huge")).getOrThrow().catalogue)
-    }
-
-    @Test fun eachScreenListsItsModels() {
-        assertEquals(ModelPages.Screen.WHISPER, ServerSlots.screenOf(model("w", ModelKind.STT, "whisper", listOf(f("a.bin")))))
-        assertEquals(ModelPages.Screen.PARAKEET, ServerSlots.screenOf(model("p", ModelKind.STT, "parakeet", SHERPA)))
-        assertEquals(ModelPages.Screen.HEBREW, ServerSlots.screenOf(model("h", ModelKind.HEBREW, "parakeet", SHERPA)))
-        assertEquals(ModelPages.Screen.HEBREW, ServerSlots.screenOf(model("lid", ModelKind.LID, "whisper", listOf(f("a.bin")))))
-        assertEquals(ModelPages.Screen.LLM, ServerSlots.screenOf(model("q", ModelKind.LLM, "gguf", listOf(f("a.gguf")))))
-        assertEquals(ModelPages.Screen.PARAKEET, ServerSlots.screenOf(model("x", ModelKind.STT, "whisper", listOf(f("a.bin")), catalogueId = "parakeet-tdt-0.6b-v2-int8")))
     }
 }
