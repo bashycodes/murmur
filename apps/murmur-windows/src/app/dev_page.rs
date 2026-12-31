@@ -161,11 +161,10 @@ pub(super) fn save_dev(
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
+    save_and_put(state, &prefs)?;
     ensure_local(state, &prefs);
     sync_on_demand(state, &prefs);
     refresh_debug_secrets(state, &prefs.developer);
-    put_prefs(state, prefs);
     probe_in_background(app);
     // Another server (or none) has another team dictionary.
     start_team_refresh(app);
@@ -221,8 +220,7 @@ pub(super) fn debug_log_set(
 ) -> Result<DebugLogView, String> {
     let mut prefs = state.prefs.read().unwrap().clone();
     prefs.developer.debug_log = enabled;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    put_prefs(&state, prefs);
+    save_and_put(&state, &prefs)?;
     state.debug.set_enabled(enabled);
     Ok(debug_view(&state))
 }

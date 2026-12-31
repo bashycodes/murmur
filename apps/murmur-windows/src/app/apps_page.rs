@@ -131,9 +131,7 @@ fn apply(state: &AppState) -> Result<(), String> {
 fn save_api(state: &AppState, api: local_api::ApiPrefs) -> Result<(), String> {
     let mut prefs = state.prefs.read().unwrap().clone();
     prefs.local_api = api;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    put_prefs(state, prefs);
-    Ok(())
+    save_and_put(state, &prefs)
 }
 
 #[tauri::command]

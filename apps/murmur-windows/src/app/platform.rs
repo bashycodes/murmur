@@ -253,9 +253,7 @@ impl Platform for WinPlatform {
     }
 
     fn save_prefs(&self) {
-        let st = self.app.state::<AppState>();
-        let prefs = st.prefs.read().unwrap().clone();
-        if let Err(e) = prefs.save(&st.path) {
+        if let Err(e) = save_current(&self.app.state::<AppState>()) {
             eprintln!("[prefs] {e}");
         }
     }

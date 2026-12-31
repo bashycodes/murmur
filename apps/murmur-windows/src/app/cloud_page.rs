@@ -26,12 +26,11 @@ pub(super) fn save_cloud(
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
+    save_and_put(state, &prefs)?;
     let now = (
         prefs.developer.cloud_effective(caps),
         prefs.developer.cleanup_effective(caps),
     );
-    put_prefs(state, prefs);
     if (now.0 && !was.0) || (now.1 && !was.1) {
         refresh_catalog_in_background(app, false);
     }
@@ -314,8 +313,7 @@ pub(super) fn dev_meeting_routes_set(
 ) -> Result<DevView, String> {
     let mut prefs = state.prefs.read().unwrap().clone();
     prefs.developer.set_meeting_order(&routes)?;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    put_prefs(&state, prefs);
+    save_and_put(&state, &prefs)?;
     Ok(dev_view(&state))
 }
 

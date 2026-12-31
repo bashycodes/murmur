@@ -308,9 +308,9 @@ fn get_prefs(state: tauri::State<'_, AppState>) -> Prefs {
 /// so the page's cached prefs never overwrite a newer backend change.
 #[tauri::command]
 fn whats_new_seen(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let mut p = state.prefs.write().unwrap();
+    let mut p = state.prefs.read().unwrap().clone();
     p.whats_new_2 = false;
-    p.save(&state.path).map_err(|e| e.to_string())
+    save_and_put(&state, &p)
 }
 
 /// W27: the release notes bundled at build time, newest first.
@@ -331,26 +331,23 @@ fn set_prefs(
 /// Validate, save and apply new prefs (reloads the model when its choice
 /// changed). `set_prefs` and a finished model download use it.
 fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), String> {
-    let prefs = prefs.into_saved(&state.prefs.read().unwrap())?;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
+    let old = state.prefs.read().unwrap().clone();
+    let prefs = prefs.into_saved(&old)?;
+    save_and_put(state, &prefs)?;
     if let Some(h) = state.hook.lock().unwrap().as_ref() {
         h.set_bindings(prefs.hotkey_bindings());
     }
     // A new push-to-talk shortcut: the resting tooltip names it (a model
     // problem's tooltip stays until the model is fixed).
-    if prefs.shortcuts.ptt != state.prefs.read().unwrap().shortcuts.ptt && model_ready(state) {
+    if prefs.shortcuts.ptt != old.shortcuts.ptt && model_ready(state) {
         if let Some(t) = app.tray_by_id("main") {
             let _ = t.set_tooltip(Some(prefs.tray_tip()));
         }
     }
     let _ = autostart::set(prefs.launch_at_login);
-    let (reload, reload_llm) = {
-        let old = state.prefs.read().unwrap();
-        (
-            core_adapter::needs_reload(&old, &prefs) || !model_ready(state),
-            core_adapter::needs_llm_reload(&old, &prefs) || llm_wanted_but_down(state, &prefs),
-        )
-    };
+    let reload = core_adapter::needs_reload(&old, &prefs) || !model_ready(state);
+    let reload_llm =
+        core_adapter::needs_llm_reload(&old, &prefs) || llm_wanted_but_down(state, &prefs);
     if let Some(core) = state.core.get() {
         let ad = state.appdata.as_deref();
         if want_local(&prefs) {
@@ -367,7 +364,7 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
             }
         } else if core.is_ready() {
             // D24: a model loaded on demand follows the new model choice.
-            if core_adapter::needs_reload(&state.prefs.read().unwrap(), &prefs) {
+            if core_adapter::needs_reload(&old, &prefs) {
                 core.load(ModelSpec::from_prefs(&prefs, ad));
             }
             if core_adapter::needs_language_reload(core, &prefs, ad) {
@@ -388,13 +385,10 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
         s.data.pending.len()
     };
     let _ = app.emit_to(OVERLAY, "overlay:theme", prefs.theme);
-    let old = state.prefs.read().unwrap().voice_actions.clone();
-    let plugins = prefs.voice_actions.clone();
-    put_prefs(state, prefs);
+    let (old, plugins) = (&old.voice_actions, &prefs.voice_actions);
     if old != plugins {
-        credentials::forget_webhook_keys(&*state.creds, &old, &plugins);
-        let dev = state.prefs.read().unwrap().developer.clone();
-        refresh_debug_secrets(state, &dev);
+        credentials::forget_webhook_keys(&*state.creds, old, plugins);
+        refresh_debug_secrets(state, &prefs.developer);
     }
     show_suggestion_count(app, pending);
     Ok(())
