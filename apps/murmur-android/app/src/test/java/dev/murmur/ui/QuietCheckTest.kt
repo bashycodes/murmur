@@ -8,7 +8,6 @@ import dev.murmur.data.EngineStatus
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.ServerHealth
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,20 +16,17 @@ class QuietCheckTest {
     private val server = DevSettings.defaults().copy(host = "100.64.0.10")
 
     private class Fake(var saved: DevSettings?) : QuietCheck.Probes {
-        var engineLoaded = false
         var serverReply = HealthReport(ok = true)
         var models = CustomModels(models = listOf("m"))
         var key = CloudKeyInfo()
         var orSetup: String? = "••••1234"
         val calls = ArrayList<String>()
-        override fun ready() = engineLoaded
         override fun savedServer() = saved
         var router: HealthReport? = null
         override fun routerHealth() = router
         override fun server(d: DevSettings) = serverReply.also { calls += "server" }
         override fun ownUrl() = "http://10.0.0.5:4000"
         override fun ownSetup() = "http://10.0.0.5:4000|no key"
-        override fun ownKeyStored() = false
         override fun ownModels(url: String) = models.also { calls += "models" }
         override fun openRouterSetup() = orSetup
         override fun keyInfo() = key.also { calls += "key" }
@@ -49,21 +45,13 @@ class QuietCheckTest {
     private fun own() = tests.result(EnginesActivity.OWN_AI, fake.ownSetup())
     private fun srv() = health.latest(server, null)?.report?.ok
 
-    @Test fun coldStartChecksWhatItCanThenTheRestOnceTheEngineLoads() {
-        val c = checks()
-        assertTrue("OpenRouter waits for the engine", c.start {})
-        assertEquals(listOf("server", "models"), fake.calls)
-        assertEquals(true, srv())
-        assertEquals(true, own())
-        assertEquals(null, or())
-        fake.engineLoaded = true
-        assertFalse(c.start {})
-        assertEquals("only the one still due", listOf("server", "models", "key"), fake.calls)
-        assertEquals(true, or())
+    @Test fun eachSetUpEngineIsAskedOnceWithoutTheSpeechEngine() {
+        checks().start {}
+        assertEquals(listOf("server", "models", "key"), fake.calls)
+        assertEquals(listOf(true, true, true), listOf(srv(), own(), or()))
     }
 
     @Test fun unreachableEnginesShowTheirReason() {
-        fake.engineLoaded = true
         fake.serverReply = HealthReport(ok = false, error = "connect_failed")
         fake.models = CustomModels(error = "connect_failed")
         fake.key = CloudKeyInfo(error = "auth_failed")
@@ -78,7 +66,6 @@ class QuietCheckTest {
     }
 
     @Test fun freshResultsAreReusedThenCheckedAgain() {
-        fake.engineLoaded = true
         val c = checks()
         c.start {}
         fake.calls.clear()
@@ -90,14 +77,11 @@ class QuietCheckTest {
         assertEquals(listOf("server", "models", "key"), fake.calls)
     }
 
-    @Test fun aFailedDictationDoesNotSkipTheCheckAndWaitingDoesNotRepeatIt() {
+    @Test fun aFailedDictationDoesNotSkipTheCheckButALockoutDoes() {
         fake.orSetup = null
         fake.router = HealthReport(ok = false, error = "connect_failed", checkedAtMs = now - 1)
         val c = checks()
         c.start {}
-        assertEquals(listOf("server", "models"), fake.calls)
-        // Polling for the engine doesn't ask a server that is down each second.
-        c.start(again = true) {}
         assertEquals(listOf("server", "models"), fake.calls)
         // A lockout: nothing asks (D112).
         fake.calls.clear()
@@ -107,7 +91,6 @@ class QuietCheckTest {
     }
 
     @Test fun checkingShowsOnlyWhileNothingIsKnown() {
-        fake.engineLoaded = true
         fake.saved = null
         val c = checks(sync = false)
         val seen = ArrayList<Pair<Boolean, Boolean?>>()
@@ -117,7 +100,6 @@ class QuietCheckTest {
     }
 
     @Test fun anOlderCheckNeverReplacesANewerResult() {
-        fake.engineLoaded = true
         fake.saved = null
         val c = checks(sync = false)
         c.start {}

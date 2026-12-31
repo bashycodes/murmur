@@ -155,8 +155,8 @@ class SettingsActivity : Activity() {
             val n = old.f()
             if (n == old) return false
             if (saveSettings(app, n).reloadEngine) app.engine.reload()
-            // Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
-            else if (n.language != old.language) app.engine.ensureLanguage()
+            // Hebrew with a Hebrew model installed loads that model instead (one model in RAM), after a running dictation.
+            else if (n.language != old.language) app.engine.dictionaryChanged()
             if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {
                 Toast.makeText(a, "AI cleanup needs a GGUF model: import one first.", Toast.LENGTH_LONG).show()
             }

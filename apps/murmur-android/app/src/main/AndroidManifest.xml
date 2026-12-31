@@ -145,8 +145,8 @@
              its own sheet, so another app starting it directly can't post anything. -->
         <activity android:name=".ui.PluginShareActivity" android:exported="true" android:label="@string/app_name"
             android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
-            <!-- configChanges: a rotation mid-send must not recreate the sheet, which would forget the send and offer it again. -->
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection">
+            <!-- configChanges: a rotation or a scheduled dark mode mid-send must not recreate the sheet, which would forget the send and offer it again. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

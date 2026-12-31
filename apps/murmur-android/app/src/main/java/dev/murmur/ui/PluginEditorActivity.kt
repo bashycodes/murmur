@@ -355,6 +355,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
         }.start()
     }
 
+    /** D265: [preview] may have loaded the engine with the bubble turned off. */
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) app.engine.letGo() }
+
     private fun readOnlyWhy(r: PluginRow) = when {
         r.problem.isNotEmpty() -> "${r.problem}: change it on your PC."
         else -> "Made on your PC: change it there."

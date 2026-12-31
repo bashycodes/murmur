@@ -99,7 +99,6 @@ import kotlinx.coroutines.withContext
 class MurmurService : Service() {
     companion object {
         const val ACTION_SHOW = "dev.murmur.action.SHOW"
-        const val ACTION_RELOAD_ENGINE = "dev.murmur.action.RELOAD_ENGINE"
         /** Settings → Bubble: "Hide for 15 minutes". */
         const val ACTION_SNOOZE = "dev.murmur.action.SNOOZE"
         const val ACTION_UNSNOOZE = "dev.murmur.action.UNSNOOZE"
@@ -360,6 +359,13 @@ class MurmurService : Service() {
     }
 
     private fun handleStart(intent: Intent?): Int {
+        if (intent?.action == ACTION_STOP) { // also without the overlay permission
+            app.settings.serviceStoppedByUser = true
+            if (::controller.isInitialized) controller.cancel() // before its engine goes
+            app.engine.unload()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!Settings.canDrawOverlays(this)) {
             toast(R.string.toast_no_overlay)
             stopSelf()
@@ -367,12 +373,6 @@ class MurmurService : Service() {
         }
         if (!::controller.isInitialized) return START_NOT_STICKY
         when (intent?.action) {
-            ACTION_STOP -> {
-                app.settings.serviceStoppedByUser = true
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_RELOAD_ENGINE -> { controller.cap = app.settings.load().sessionCap(); app.engine.reload(); updateShakeListener() }
             ACTION_SNOOZE -> snooze(card = false)
             ACTION_UNSNOOZE -> showNow()
             ACTION_COPY_UNSENT -> {
@@ -391,6 +391,7 @@ class MurmurService : Service() {
             }
             ACTION_RUN_PLUGIN -> {
                 overlay.attach() // a "Tap to run" tap may be the cold start
+                app.settings.serviceStoppedByUser = false // which was a tap, and the bubble shows
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
                 if (lockRunGone(assistantRun, isLocked(), Assistant.overLockScreen())) return START_STICKY
                 overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())
@@ -467,6 +468,8 @@ class MurmurService : Service() {
         cues.release()
         speech.stop()
         scope.cancel()
+        // A pre-warm or a retry may have asked for the engine since ACTION_STOP.
+        app.engine.letGo()
         super.onDestroy()
     }
 
@@ -823,8 +826,9 @@ class MurmurService : Service() {
                 Log.w(TAG, "retry: ${e.message}")
                 "Retry failed"
             } finally {
+                if (load != null) app.retryLoad = null // before a change that waited for this one loads
                 app.retrying.value = app.retrying.value - id
-                if (load != null) { app.retryLoad = null; app.engine.dictionaryChanged() } // the next dictation's model again
+                if (load != null) app.engine.dictionaryChanged() // the next dictation's model again
             }
             app.historyRevision.value = app.historyRevision.value + 1
             msg?.let(::toast)
@@ -1263,13 +1267,16 @@ class MurmurService : Service() {
     fun startPlugin(id: String, appLabel: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
-        beforeStart()
-        // Without the microphone type Android hands the recorder silence: say so instead of recording.
-        if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
-            app.debugLog.event("plugin_mic_refused", "")
-            toast(MIC_REFUSED)
-            syncForeground() // nothing starts: drop a fallback `specialUse` promotion
-            return
+        // Only a start gets the engine ready: over a dictation it could free the one in use (D68, D265).
+        if (controller.state.value !is DictationState.Recording && controller.state.value !is DictationState.Processing) {
+            beforeStart()
+            // Without the microphone type Android hands the recorder silence: say so instead of recording.
+            if (hasMic() && !micPromoted) {
+                app.debugLog.event("plugin_mic_refused", "")
+                toast(MIC_REFUSED)
+                syncForeground() // nothing starts: drop a fallback `specialUse` promotion
+                return
+            }
         }
         controller.startPlugin(id, appLabel)
     }
@@ -1297,7 +1304,8 @@ class MurmurService : Service() {
         if (controller.state.value !is DictationState.Processing) { failed = null; app.retryLoad = null }
         controller.cap = app.settings.load().sessionCap()
         // D37: the keyboard may have switched to (or from) Hebrew: load the model it needs.
-        app.engine.ensureLanguage()
+        // Not under History's retry, which lets nothing start: when it ends.
+        if (controller.retrying) app.engine.dictionaryChanged() else app.engine.ensureLanguage()
     }
 
     /** D37: where the last session's language came from (keyboard / phone / fixed), for the debug line. */

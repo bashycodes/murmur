@@ -316,6 +316,7 @@ class UseBubbleTest : LiveBubble() {
         assertEquals(listOf(LoadSet.Language("he") to listOf("he")), built.mapNotNull { (set, core) -> core.lastConfig?.let { set to it.languages } })
         until("the next one's model") { holds(LoadSet.Default) }
         record(s)
+        until("the start, on its own thread") { built.last().second.lastConfig != null }
         assertEquals(listOf("en"), built.last().second.lastConfig?.languages)
         assertTrue(holds(LoadSet.Default))
     }
