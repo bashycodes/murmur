@@ -16,7 +16,7 @@ use crate::backup::patiently;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The Scratchpad's note id (listed as "Quick note"; never deleted).
 pub const SCRATCHPAD: &str = "scratchpad";
@@ -231,17 +231,16 @@ impl NoteStore {
         })
     }
 
-    /// A new empty note (its file exists at once, so it is listed); returns
-    /// its id, `note-<ms>` (`-2`, `-3`… if that is taken).
-    pub fn create(&self) -> Result<String, String> {
+    /// The id of a new note: `note-<ms>` (`-2`, `-3`… if there is a file of
+    /// that, or it is `taken`).
+    fn new_id(&self, taken: impl Fn(&str) -> bool) -> Result<String, String> {
         let base = format!("note-{}", (self.clock)());
         let mut id = base.clone();
         let mut n = 1;
-        while self.path(&id)?.exists() {
+        while self.path(&id)?.exists() || taken(&id) {
             n += 1;
             id = format!("{base}-{n}");
         }
-        self.save(&id, "")?;
         Ok(id)
     }
 
@@ -394,12 +393,13 @@ impl NoteStore {
         Ok(out)
     }
 
-    /// Write a backup's `notes` into this (new) folder.
+    /// Write a backup's `notes` into this (new) folder. The caller syncs it.
     pub fn restore(&self, notes: &[Note]) -> Result<(), String> {
         let mut index = Index::default();
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
         for n in notes {
-            write_file(&self.path(&n.id)?, n.text.as_bytes())?;
+            let path = self.path(&n.id)?;
+            std::fs::write(&path, &n.text).map_err(|e| format!("{}: {e}", path.display()))?;
             let e = IndexEntry {
                 pinned: n.pinned,
                 created_ms: n.created,
@@ -407,7 +407,8 @@ impl NoteStore {
             };
             index.notes.insert(n.id.clone(), e);
         }
-        self.update_index(|ix| *ix = index)
+        let json = serde_json::to_vec_pretty(&index).map_err(|e| e.to_string())?;
+        std::fs::write(self.dir.join(INDEX_FILE), json).map_err(|e| e.to_string())
     }
 
     /// The path of a note that exists (the Quick note always does).
@@ -447,13 +448,17 @@ fn file_ms(path: &Path) -> Option<u64> {
     Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
-/// Debounced writes in front of a [`NoteStore`].
+/// Debounced writes in front of a [`NoteStore`]. Only what changes a file waits
+/// for the disk; [`Self::edit`], [`Self::load`] and [`Self::create`] never do.
 #[derive(Debug)]
 pub struct AutoSave {
     store: NoteStore,
     debounce_ms: u64,
-    /// id → (latest text, time of the last edit).
-    pending: BTreeMap<String, (String, u64)>,
+    /// id → (latest text, time of the last edit). Never held during a write.
+    pending: Mutex<BTreeMap<String, (String, u64)>>,
+    /// Held by whatever changes a file, so writes and deletes keep their
+    /// order. Taken before `pending`.
+    disk: Mutex<()>,
 }
 
 impl AutoSave {
@@ -461,116 +466,137 @@ impl AutoSave {
         AutoSave {
             store,
             debounce_ms,
-            pending: BTreeMap::new(),
+            pending: Mutex::default(),
+            disk: Mutex::default(),
         }
     }
 
+    fn pending(&self) -> MutexGuard<'_, BTreeMap<String, (String, u64)>> {
+        self.pending.lock().unwrap()
+    }
+
     /// The editor changed the note; written by a later [`Self::tick`].
-    pub fn edit(&mut self, id: &str, text: &str, now_ms: u64) -> Result<(), String> {
+    pub fn edit(&self, id: &str, text: &str, now_ms: u64) -> Result<(), String> {
         self.store.path(id)?;
-        self.pending
+        self.pending()
             .insert(id.to_string(), (text.to_string(), now_ms));
         Ok(())
     }
 
     /// What the editor should show: an unsaved edit wins over the file.
     pub fn load(&self, id: &str) -> Result<String, String> {
-        match self.pending.get(id) {
-            Some((text, _)) => Ok(text.clone()),
-            None => self.store.load(id),
-        }
+        let unsaved = self.pending().get(id).map(|(text, _)| text.clone());
+        unsaved.map_or_else(|| self.store.load(id), Ok)
     }
 
     pub fn has_pending(&self) -> bool {
-        !self.pending.is_empty()
+        !self.pending().is_empty()
     }
 
     /// The Notes list, unsaved edits written first so it shows them.
-    pub fn list(&mut self, query: &str) -> Result<Vec<NoteMeta>, String> {
-        self.flush_all();
+    pub fn list(&self, query: &str) -> Result<Vec<NoteMeta>, String> {
+        let _disk = self.disk.lock().unwrap();
+        self.write_all();
         self.store.list(query)
     }
 
     /// The store with the unsaved edits in it, or why one can't be written.
-    pub fn flushed(&mut self) -> Result<NoteStore, String> {
+    pub fn flushed(&self) -> Result<NoteStore, String> {
         for (_, r) in self.flush_all() {
             r?;
         }
         Ok(self.store.clone())
     }
 
-    pub fn create(&mut self) -> Result<String, String> {
-        self.store.create()
+    /// A new empty note; returns its id. Its file comes with the next
+    /// [`Self::tick`] or list: the New note shortcut starts a dictation.
+    pub fn create(&self) -> Result<String, String> {
+        let mut pending = self.pending();
+        let id = self.store.new_id(|id| pending.contains_key(id))?;
+        pending.insert(id.clone(), (String::new(), 0));
+        Ok(id)
     }
 
     /// Delete the note; an edit still waiting for it is dropped, so a
     /// later tick cannot write the note back.
-    pub fn delete(&mut self, id: &str) -> Result<(), String> {
+    pub fn delete(&self, id: &str) -> Result<(), String> {
         self.store.path(id)?;
+        let _disk = self.disk.lock().unwrap();
         if id != SCRATCHPAD {
-            self.pending.remove(id);
+            self.pending().remove(id);
         }
         self.store.delete(id)
     }
 
-    pub fn set_pinned(&mut self, id: &str, pinned: bool) -> Result<(), String> {
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<(), String> {
+        let _disk = self.disk.lock().unwrap();
+        // A new note may have no file yet.
+        self.write(id).unwrap_or(Ok(()))?;
         self.store.set_pinned(id, pinned)
     }
 
     /// Export what the editor shows (its pending edit written first).
-    pub fn export(&mut self, id: &str, ext: &str, dest: &Path) -> Result<PathBuf, String> {
+    pub fn export(&self, id: &str, ext: &str, dest: &Path) -> Result<PathBuf, String> {
         self.store.path(id)?;
-        if let Some(Err(e)) = self.flush(id) {
-            return Err(e);
-        }
+        let _disk = self.disk.lock().unwrap();
+        self.write(id).unwrap_or(Ok(()))?;
         self.store.export(id, ext, dest)
     }
 
     /// Write the notes whose last edit is at least the debounce time old.
     /// A failed write stays pending (retried by a later tick or flush).
-    pub fn tick(&mut self, now_ms: u64) -> Vec<(String, Result<(), String>)> {
-        let due: Vec<String> = self
-            .pending
-            .iter()
-            .filter(|(_, (_, at))| now_ms.saturating_sub(*at) >= self.debounce_ms)
-            .map(|(id, _)| id.clone())
-            .collect();
-        due.into_iter().map(|id| self.write(id)).collect()
+    pub fn tick(&self, now_ms: u64) -> Vec<(String, Result<(), String>)> {
+        let _disk = self.disk.lock().unwrap();
+        self.write_where(|at| now_ms.saturating_sub(at) >= self.debounce_ms)
     }
 
     /// Write one note now (its window closed).
-    pub fn flush(&mut self, id: &str) -> Option<Result<(), String>> {
-        self.pending
-            .contains_key(id)
-            .then(|| self.write(id.to_string()).1)
+    pub fn flush(&self, id: &str) -> Option<Result<(), String>> {
+        let _disk = self.disk.lock().unwrap();
+        self.write(id)
     }
 
     /// The editor left the note (window closed or another note opened):
     /// write it now, and discard it if it is still empty (W22). The Quick
     /// note stays.
-    pub fn leave(&mut self, id: &str) -> Result<(), String> {
-        self.flush(id).unwrap_or(Ok(()))?;
-        if id != SCRATCHPAD && self.store.load(id)?.trim().is_empty() {
-            self.delete(id)?;
+    pub fn leave(&self, id: &str) -> Result<(), String> {
+        let _disk = self.disk.lock().unwrap();
+        self.write(id).unwrap_or(Ok(()))?;
+        // Not [`Self::delete`]: an edit since then is of a note opened again.
+        if id != SCRATCHPAD && self.load(id)?.trim().is_empty() {
+            self.store.delete(id)?;
         }
         Ok(())
     }
 
     /// Write every pending note now (app exit).
-    pub fn flush_all(&mut self) -> Vec<(String, Result<(), String>)> {
-        let ids: Vec<String> = self.pending.keys().cloned().collect();
-        ids.into_iter().map(|id| self.write(id)).collect()
+    pub fn flush_all(&self) -> Vec<(String, Result<(), String>)> {
+        let _disk = self.disk.lock().unwrap();
+        self.write_all()
     }
 
-    fn write(&mut self, id: String) -> (String, Result<(), String>) {
-        let Some((text, at)) = self.pending.remove(&id) else {
-            return (id, Ok(()));
-        };
-        let r = self.store.save(&id, &text);
-        if r.is_err() {
-            self.pending.insert(id.clone(), (text, at));
+    fn write_all(&self) -> Vec<(String, Result<(), String>)> {
+        self.write_where(|_| true)
+    }
+
+    /// Write the pending notes whose last edit was at a `due` time.
+    fn write_where(&self, due: impl Fn(u64) -> bool) -> Vec<(String, Result<(), String>)> {
+        let pending = self.pending().clone();
+        let ids = pending.into_iter().filter(|(_, (_, at))| due(*at));
+        ids.filter_map(|(id, _)| self.write(&id).map(|r| (id, r)))
+            .collect()
+    }
+
+    /// Write the note's pending edit, if any; the caller holds `disk`. The edit
+    /// stays pending until it is in the file, and a newer one stays after that.
+    fn write(&self, id: &str) -> Option<Result<(), String>> {
+        let edit = self.pending().get(id).cloned()?;
+        let r = self.store.save(id, &edit.0);
+        let mut pending = self.pending();
+        if r.is_ok() && pending.get(id) == Some(&edit) {
+            pending.remove(id);
         }
-        (id, r)
+        Some(r)
     }
 }
 
@@ -589,6 +615,14 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    impl NoteStore {
+        /// A new empty note with its file.
+        fn create(&self) -> Result<String, String> {
+            let id = self.new_id(|_| false)?;
+            self.save(&id, "").map(|()| id)
+        }
     }
 
     #[test]
@@ -637,7 +671,7 @@ mod tests {
     #[test]
     fn edits_are_written_once_they_pause() {
         let dir = tmp("debounce");
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         a.edit(SCRATCHPAD, "h", 0).unwrap();
         a.edit(SCRATCHPAD, "he", 500).unwrap();
         assert!(a.tick(1000).is_empty(), "only 500 ms since the last edit");
@@ -657,7 +691,7 @@ mod tests {
     #[test]
     fn close_and_exit_write_pending_edits_at_once() {
         let dir = tmp("flush");
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         assert!(a.flush(SCRATCHPAD).is_none(), "nothing pending");
         a.edit(SCRATCHPAD, "typed then closed", 10).unwrap();
         a.edit("note-2", "other", 10).unwrap();
@@ -677,7 +711,7 @@ mod tests {
         let dir = tmp("fail");
         // A file where the folder should be: every save fails.
         std::fs::write(&dir, "not a folder").unwrap();
-        let mut a = AutoSave::new(NoteStore::new(&dir), 0);
+        let a = AutoSave::new(NoteStore::new(&dir), 0);
         a.edit(SCRATCHPAD, "keep me", 0).unwrap();
         let r = a.tick(1);
         assert!(r[0].1.is_err());
@@ -691,7 +725,7 @@ mod tests {
 
     #[test]
     fn bad_id_is_rejected_on_edit() {
-        let mut a = AutoSave::new(NoteStore::new(tmp("bad")), 750);
+        let a = AutoSave::new(NoteStore::new(tmp("bad")), 750);
         assert!(a.edit("../prefs", "x", 0).is_err());
         assert!(!a.has_pending());
     }
@@ -903,7 +937,7 @@ mod tests {
         let dir = tmp("export");
         let dest = tmp("export-dest");
         std::fs::create_dir_all(&dest).unwrap();
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         let id = a.create().unwrap();
         a.edit(&id, "Plan: Q3/Q4?\nship it", 0).unwrap();
         let p = a.export(&id, "md", &dest).unwrap();
@@ -931,7 +965,7 @@ mod tests {
     #[test]
     fn deleting_drops_a_pending_edit_so_it_is_not_written_back() {
         let dir = tmp("del-pending");
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         let id = a.create().unwrap();
         a.edit(&id, "typed", 0).unwrap();
         a.delete(&id).unwrap();
@@ -941,10 +975,77 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// `at_save` runs in the middle of every save (it is its clock).
+    fn interrupted(
+        tag: &str,
+        at_save: impl Fn(&Arc<AutoSave>) + Send + Sync + 'static,
+    ) -> (PathBuf, Arc<AutoSave>) {
+        let dir = tmp(tag);
+        let a = Arc::new(std::sync::OnceLock::<std::sync::Weak<AutoSave>>::new());
+        let b = a.clone();
+        let clock: WallClock = Arc::new(move || {
+            at_save(&b.get().unwrap().upgrade().unwrap());
+            1_000
+        });
+        let notes = Arc::new(AutoSave::new(NoteStore::with_clock(&dir, clock), 0));
+        a.set(Arc::downgrade(&notes)).unwrap();
+        (dir, notes)
+    }
+
+    #[test]
+    fn typing_during_a_save_does_not_wait_and_is_written_next() {
+        let (dir, a) = interrupted("typing", |a| {
+            assert!(a.load("n").unwrap().starts_with("one"));
+            a.edit("n", "one two", 2).unwrap();
+        });
+        a.edit("n", "one", 1).unwrap();
+        assert!(a.tick(5)[0].1.is_ok());
+        assert_eq!(NoteStore::new(&dir).load("n").unwrap(), "one");
+        assert_eq!(a.load("n").unwrap(), "one two");
+        assert_eq!(a.tick(5).len(), 1);
+        assert_eq!(NoteStore::new(&dir).load("n").unwrap(), "one two");
+        assert!(!a.has_pending());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_note_deleted_during_its_save_stays_deleted() {
+        let deleted = Arc::new(Mutex::new(None));
+        let d = deleted.clone();
+        let (dir, a) = interrupted("del-saving", move |a| {
+            let a = a.clone();
+            let mut d = d.lock().unwrap();
+            let delete = d.get_or_insert_with(|| std::thread::spawn(move || a.delete("n")));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(!delete.is_finished(), "it waits for the save");
+        });
+        a.edit("n", "typed", 1).unwrap();
+        assert!(a.tick(5)[0].1.is_ok());
+        let delete = deleted.lock().unwrap().take().unwrap();
+        delete.join().unwrap().unwrap();
+        assert!(!a.has_pending() && !dir.join("n.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_note_touches_no_file_until_the_next_tick() {
+        let dir = tmp("new");
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
+        let (one, two) = (a.create().unwrap(), a.create().unwrap());
+        assert_ne!(one, two);
+        assert!(!dir.exists());
+        assert_eq!(a.load(&one).unwrap(), "");
+        a.set_pinned(&one, true).unwrap();
+        assert_eq!(a.tick(1_000).len(), 1, "the other one");
+        let list = a.list("").unwrap();
+        assert_eq!((list.len(), &list[0].id, list[0].pinned), (3, &one, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn leaving_an_empty_note_discards_it_but_keeps_the_rest() {
         let dir = tmp("leave");
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         let empty = a.create().unwrap();
         let blank = a.create().unwrap();
         a.edit(&blank, " \n ", 0).unwrap();
@@ -962,7 +1063,7 @@ mod tests {
     #[test]
     fn list_shows_unsaved_edits() {
         let dir = tmp("list-pending");
-        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let a = AutoSave::new(NoteStore::new(&dir), 750);
         a.edit(SCRATCHPAD, "not yet written", 0).unwrap();
         let list = a.list("written").unwrap();
         assert_eq!(list[0].preview, "not yet written");

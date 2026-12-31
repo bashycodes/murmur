@@ -9,7 +9,7 @@ pub(super) fn notes_now(state: &AppState) -> u64 {
 /// The note's text (an edit not yet written included); `""` if never saved.
 #[tauri::command]
 pub(super) fn note_load(state: tauri::State<'_, AppState>, id: String) -> Result<String, String> {
-    state.notes.lock().unwrap().load(&id)
+    state.notes.load(&id)
 }
 
 /// Every change of the editor; written after a pause (`notes::SAVE_DEBOUNCE_MS`).
@@ -20,56 +20,71 @@ pub(super) fn note_edit(
     text: String,
 ) -> Result<(), String> {
     let now = notes_now(&state);
-    state.notes.lock().unwrap().edit(&id, &text, now)
+    state.notes.edit(&id, &text, now)
 }
 
 /// Write the note now (the page is going away); a note still empty is
 /// discarded.
 #[tauri::command]
-pub(super) fn note_flush(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.notes.lock().unwrap().leave(&id)
+pub(super) async fn note_flush(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let notes = state.notes.clone();
+    blocking(move || notes.leave(&id)).await
 }
 
 /// The Notes list (content search; pinned first, then newest).
 #[tauri::command]
-pub(super) fn note_list(
+pub(super) async fn note_list(
     state: tauri::State<'_, AppState>,
     query: String,
 ) -> Result<Vec<notes::NoteMeta>, String> {
-    state.notes.lock().unwrap().list(&query)
+    let notes = state.notes.clone();
+    blocking(move || notes.list(&query)).await
 }
 
 /// A new empty note; returns its id (the page then opens it).
 #[tauri::command]
 pub(super) fn note_create(state: tauri::State<'_, AppState>) -> Result<String, String> {
-    state.notes.lock().unwrap().create()
+    state.notes.create()
 }
 
 /// The page asked first (second click on Delete).
 #[tauri::command]
-pub(super) fn note_delete(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.notes.lock().unwrap().delete(&id)
+pub(super) async fn note_delete(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let notes = state.notes.clone();
+    blocking(move || notes.delete(&id)).await
 }
 
 #[tauri::command]
-pub(super) fn note_set_pinned(
+pub(super) async fn note_set_pinned(
     state: tauri::State<'_, AppState>,
     id: String,
     pinned: bool,
 ) -> Result<(), String> {
-    state.notes.lock().unwrap().set_pinned(&id, pinned)
+    let notes = state.notes.clone();
+    blocking(move || notes.set_pinned(&id, pinned)).await
 }
 
 /// Write the note to Downloads as `<title>.txt` / `.md`; returns the path.
 #[tauri::command]
-pub(super) fn note_export(
+pub(super) async fn note_export(
     state: tauri::State<'_, AppState>,
     id: String,
     ext: String,
 ) -> Result<String, String> {
     let dir = downloads_dir()?;
-    let path = state.notes.lock().unwrap().export(&id, &ext, &dir)?;
-    Ok(path.display().to_string())
+    let notes = state.notes.clone();
+    blocking(move || {
+        notes
+            .export(&id, &ext, &dir)
+            .map(|p| p.display().to_string())
+    })
+    .await
 }
 
 /// The app window's Scratchpad page: show `id` in the notes window (an
@@ -100,7 +115,7 @@ pub(super) fn spawn_note_saver(app: AppHandle) {
             std::thread::sleep(Duration::from_millis(250));
             let st = app.state::<AppState>();
             let now = notes_now(&st);
-            let done = st.notes.lock().unwrap().tick(now);
+            let done = st.notes.tick(now);
             log_note_writes(done);
         });
     if let Err(e) = spawned {

@@ -270,7 +270,7 @@ impl Platform for WinPlatform {
 
     fn open_new_note(&self) -> bool {
         let st = self.app.state::<AppState>();
-        let created = st.notes.lock().unwrap().create();
+        let created = st.notes.create();
         let id = match created {
             Ok(id) => id,
             Err(e) => {

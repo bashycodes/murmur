@@ -168,7 +168,7 @@ struct AppState {
     debug: Arc<DebugLog>,
     debug_path: PathBuf,
     /// Notes (Scratchpad = Quick note): debounced writes to `notes\<id>.txt`.
-    notes: Arc<Mutex<AutoSave>>,
+    notes: Arc<AutoSave>,
     /// Clock of `notes` (ms since start).
     started: Instant,
     /// The speech-model download the user started (at most one, D31).
@@ -728,10 +728,10 @@ pub fn run() {
             usage_path,
             debug: debug.clone(),
             debug_path,
-            notes: Arc::new(Mutex::new(AutoSave::new(
+            notes: Arc::new(AutoSave::new(
                 NoteStore::new(notes_dir),
                 notes::SAVE_DEBOUNCE_MS,
-            ))),
+            )),
             started: Instant::now(),
             downloads: Arc::new(crate::model_download::Downloads::default()),
             meetings: OnceLock::new(),
@@ -913,7 +913,8 @@ pub fn run() {
             if window.label() == SCRATCHPAD && matches!(event, WindowEvent::Destroyed) {
                 let st = window.app_handle().state::<AppState>();
                 // Whichever note it showed (one window, one note at a time).
-                log_note_writes(st.notes.lock().unwrap().flush_all());
+                let notes = st.notes.clone();
+                std::thread::spawn(move || log_note_writes(notes.flush_all()));
             }
         })
         .setup(move |app| {
@@ -1028,7 +1029,7 @@ pub fn run() {
                         persist_usage(&st, r);
                     }
                     // Quit with the Scratchpad open: its last edits.
-                    log_note_writes(st.notes.lock().unwrap().flush_all());
+                    log_note_writes(st.notes.flush_all());
                     // Nothing listens once the app is gone (D201).
                     crate::local_api::remove_discovery(&crate::local_api::discovery_path(
                         st.appdata.as_deref(),
