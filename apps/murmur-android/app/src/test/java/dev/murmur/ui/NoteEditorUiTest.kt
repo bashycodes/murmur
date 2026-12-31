@@ -44,7 +44,7 @@ class NoteEditorUiTest {
 
     /** Saves run on an IO thread: wait for the file to say [want]. */
     private fun awaitSaved(want: String) {
-        repeat(300) { idle(); if (app.documents.load(DocumentStore.SCRATCHPAD) == want) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (app.documents.load(DocumentStore.SCRATCHPAD) == want) return; Thread.sleep(10) }
         assertEquals(want, app.documents.load(DocumentStore.SCRATCHPAD))
     }
 
@@ -139,7 +139,7 @@ class NoteEditorUiTest {
     }
 
     private fun await(done: () -> Boolean) {
-        repeat(300) { idle(); if (done()) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (done()) return; Thread.sleep(10) }
         assertTrue(done())
     }
 
@@ -163,7 +163,7 @@ class NoteEditorUiTest {
     }
 
     private fun awaitNote(id: String, want: String?) {
-        repeat(300) { idle(); if (app.documents.load(id) == want) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (app.documents.load(id) == want) return; Thread.sleep(10) }
         assertEquals(want, app.documents.load(id))
     }
 

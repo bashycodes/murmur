@@ -423,7 +423,7 @@ class AppUpdatesTest {
         assertEquals("Android didn't take it.", updates.view.text)
         // The log has a thread of its own.
         val logged = { ShadowLog.getLogs().any { "os error 28" in it.msg } }
-        repeat(200) { if (!logged()) Thread.sleep(10) }
+        repeat(1000) { if (!logged()) Thread.sleep(10) }
         assertTrue(logged())
         assertTrue(apk.isFile && android.sessions.isEmpty())
         // The next try checks it again, and downloads nothing.

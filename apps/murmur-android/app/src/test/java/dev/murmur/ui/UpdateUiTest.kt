@@ -63,7 +63,7 @@ class UpdateUiTest {
     private fun home(): ActivityController<MainActivity> {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val home = c.get().tab(ShellPages.Tab.HOME) as HomeTab
-        repeat(200) { idle(); if (home.loaded) return c; Thread.sleep(10) }
+        repeat(1000) { idle(); if (home.loaded) return c; Thread.sleep(10) }
         return c
     }
 

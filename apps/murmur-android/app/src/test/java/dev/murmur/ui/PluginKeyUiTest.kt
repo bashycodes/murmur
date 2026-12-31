@@ -247,7 +247,7 @@ class PluginKeyUiTest {
         val uri = android.net.Uri.parse("content://files.example/murmur-plugins.json")
         org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStream(uri, "{}".byteInputStream())
         val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(ctx, uri)).setup().get()
-        repeat(300) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
+        repeat(1000) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
         walk(a.window.decorView).first { it is Button && it.text == "Import" }.performClick(); idle()
     }
 

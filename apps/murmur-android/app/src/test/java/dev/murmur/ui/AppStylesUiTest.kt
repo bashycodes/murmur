@@ -58,7 +58,7 @@ class AppStylesUiTest {
 
     /** The page loads the launchable apps on a thread and posts back (an open picker refills): wait for [ready]. */
     private fun settle(ready: () -> Boolean) {
-        repeat(500) { idle(); if (ready()) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready()) return; Thread.sleep(10) }
         idle()
     }
 

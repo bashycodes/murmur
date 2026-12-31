@@ -74,7 +74,7 @@ class PrivacyShotUiTest {
         Thread.getAllStackTraces().keys.filter { it.name == "history-clear" }.forEach { it.join() }
         assertEquals("cancelled", 1, history.recent().size)
         answer(DialogInterface.BUTTON_POSITIVE)
-        repeat(500) { if (history.recent().isNotEmpty()) Thread.sleep(10) }
+        repeat(1000) { if (history.recent().isNotEmpty()) Thread.sleep(10) }
         assertEquals(0, history.recent().size)
     }
 

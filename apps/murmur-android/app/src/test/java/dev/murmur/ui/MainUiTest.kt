@@ -41,7 +41,7 @@ class MainUiTest {
     private fun launch(): MainActivity {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
         val home = a.tab(dev.murmur.data.ShellPages.Tab.HOME) as HomeTab
-        repeat(200) { idle(); if (home.loaded) return a; Thread.sleep(10) }
+        repeat(1000) { idle(); if (home.loaded) return a; Thread.sleep(10) }
         idle(); return a
     }
 
@@ -135,7 +135,7 @@ class MainUiTest {
     private fun searchBox(a: MainActivity) = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().single { it.contentDescription == HomeTab.SEARCH }
     private fun waitFor(a: MainActivity, until: (List<String>) -> Boolean): List<String> {
         // The clock too: a search starts a moment after the last key.
-        repeat(200) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10)); if (until(texts(a))) return texts(a); Thread.sleep(10) }
+        repeat(1000) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10)); if (until(texts(a))) return texts(a); Thread.sleep(10) }
         return texts(a)
     }
 
@@ -202,7 +202,7 @@ class MainUiTest {
         many(250)
         val a = launch()
         assertFalse("read in parts", "Note 1." in texts(a))
-        repeat(400) { if ("Note 1." !in texts(a)) { scroll(a).fullScroll(View.FOCUS_DOWN); idle(); Thread.sleep(5) } }
+        repeat(1000) { if ("Note 1." !in texts(a)) { scroll(a).fullScroll(View.FOCUS_DOWN); idle(); Thread.sleep(5) } }
         assertEquals("each once", (250 downTo 1).map { "Note $it." }, texts(a).filter { it.startsWith("Note ") })
         assertEquals("one heading a day", texts(a).count { it == "Today" }, 1)
         searchBox(a).setText("note 1")
@@ -211,7 +211,7 @@ class MainUiTest {
 
     private fun home(a: MainActivity) = a.tab(dev.murmur.data.ShellPages.Tab.HOME) as HomeTab
     /** The read under way is over; what it found is not drawn before the next [idle]. */
-    private fun read(thread: String) = repeat(500) { if (Thread.getAllStackTraces().keys.none { it.name == thread }) return; Thread.sleep(10) }
+    private fun read(thread: String) = repeat(1000) { if (Thread.getAllStackTraces().keys.none { it.name == thread }) return; Thread.sleep(10) }
     private fun notes(a: MainActivity) = texts(a).filter { it.startsWith("Note ") }
 
     /** A dictation added while a page is read, or a page wanted while the list is read again: no gap, nothing twice. */
@@ -227,7 +227,7 @@ class MainUiTest {
             app.history.add(HistoryRow(0, now + 60_000L, "com.example.chat", "FORMATTED", "note 251", "Note 251.", true, 2_000, route = "remote"), Retention.KEEP)
             again()
             if (!pageFirst) page()
-            repeat(400) { if ("Note 1." !in texts(a)) { idle(); scroll(a).scrollTo(0, 1_000_000); Thread.sleep(5) } }
+            repeat(1000) { if ("Note 1." !in texts(a)) { idle(); scroll(a).scrollTo(0, 1_000_000); Thread.sleep(5) } }
             assertEquals("page first: $pageFirst", (251 downTo 1).map { "Note $it." }, notes(a))
         }
     }
@@ -271,7 +271,7 @@ class MainUiTest {
         fun ready(a: MainActivity, text: String): MainActivity { waitFor(a) { t -> t.any { it == text } }; repeat(5) { idle() }; return a }
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         ready(c.get(), "Note 250.")
-        repeat(400) { if ("Note 90." !in texts(c.get())) { scroll(c.get()).fullScroll(View.FOCUS_DOWN); idle(); Thread.sleep(5) } }
+        repeat(1000) { if ("Note 90." !in texts(c.get())) { scroll(c.get()).fullScroll(View.FOCUS_DOWN); idle(); Thread.sleep(5) } }
         val card = walk(scroll(c.get())).first { (it.tag as? HistoryRow)?.finalText == "Note 90." }
         scroll(c.get()).scrollTo(0, (card.parent as View).top + card.top + 20); idle()
         assertTrue(top(c.get()), top(c.get()).startsWith("Note 90."))

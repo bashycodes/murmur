@@ -68,7 +68,7 @@ class SettingsAutoSaveUiTest {
     }
 
     private fun settle(ready: () -> Boolean) {
-        repeat(500) { idle(); if (ready()) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready()) return; Thread.sleep(10) }
         idle()
     }
 

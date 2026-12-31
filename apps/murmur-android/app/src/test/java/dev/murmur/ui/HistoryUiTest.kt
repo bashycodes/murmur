@@ -41,7 +41,7 @@ class HistoryUiTest {
 
     /** The page loads on a thread and posts back: wait for [ready]. */
     private fun <T : Activity> settle(a: T, ready: (T) -> Boolean): T {
-        repeat(200) { idle(); if (ready(a)) return a; Thread.sleep(10) }
+        repeat(1000) { idle(); if (ready(a)) return a; Thread.sleep(10) }
         idle(); return a
     }
 

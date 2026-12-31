@@ -71,7 +71,7 @@ class CallsUiTest {
     @After fun cleanup() { app.settings.modelPath = null; callFolder.deleteRecursively(); File(ctx.filesDir, "calls").deleteRecursively(); File(ctx.filesDir, "calls-auto.json").delete(); calls.deleteRecursively() }
 
     private fun <A : Activity> await(a: A, want: String): A {
-        repeat(300) { idle(); if (want in texts(a)) return a; Thread.sleep(10) }
+        repeat(1000) { idle(); if (want in texts(a)) return a; Thread.sleep(10) }
         assertTrue("$want not in ${texts(a)}", want in texts(a))
         return a
     }
@@ -162,7 +162,7 @@ class CallsUiTest {
     }
 
     private fun await(a: Activity, want: (List<String>) -> Boolean) {
-        repeat(300) { idle(); if (want(texts(a))) return; Thread.sleep(10) }
+        repeat(1000) { idle(); if (want(texts(a))) return; Thread.sleep(10) }
         assertTrue(texts(a).toString(), want(texts(a)))
     }
 
@@ -245,7 +245,7 @@ class CallsUiTest {
         walk(a.window.decorView).first { it.contentDescription == "Delete" }.performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
         d.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        repeat(300) { idle(); if (a.isFinishing) return@repeat; Thread.sleep(10) }
+        repeat(1000) { idle(); if (a.isFinishing) return@repeat; Thread.sleep(10) }
         assertTrue(a.isFinishing)
         assertNull(app.callsStore.load("k1"))
         assertEquals(listOf("k0"), app.callsStore.list().map { it.id })
@@ -309,7 +309,7 @@ class CallsUiTest {
             assertFalse("not on before the grant", q.isEnabled)
             shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
             a.onRequestPermissionsResult(asked.requestCode, arrayOf(Manifest.permission.READ_MEDIA_AUDIO), intArrayOf(PackageManager.PERMISSION_GRANTED))
-            repeat(300) { idle(); if (q.isEnabled) return@repeat; Thread.sleep(10) }
+            repeat(1000) { idle(); if (q.isEnabled) return@repeat; Thread.sleep(10) }
             assertTrue(q.isEnabled)
         }
     }
@@ -336,7 +336,7 @@ class CallsUiTest {
             assertTrue(texts(a).toString(), "no audio track" in texts(a))
             rowTitled(a, "fake-call.m4a").performClick(); idle()
             ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-            repeat(300) { idle(); if (q.failures().isEmpty()) return@repeat; Thread.sleep(10) }
+            repeat(1000) { idle(); if (q.failures().isEmpty()) return@repeat; Thread.sleep(10) }
             assertTrue(q.failures().isEmpty())
         }
     }

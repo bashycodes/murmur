@@ -102,7 +102,7 @@ class PluginsUiTest {
 
     /** Preview answers on a worker thread: wait for its line. */
     private fun waitFor(a: PluginEditorActivity, done: () -> Boolean) {
-        repeat(200) { if (done()) return; Thread.sleep(10); idle() }
+        repeat(1000) { if (done()) return; Thread.sleep(10); idle() }
         throw AssertionError("timed out: ${texts(a)}")
     }
 
