@@ -119,6 +119,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: an AI server key that can't be saved for a new AI server address leaves the old address and its key as they were.
 - Windows: when you change your AI server's address from https:// to http://, the saved key is no longer sent there; the app asks for the key.
 - Windows: after you remove an AI server key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
+- Windows, Android and murmur-server: when Murmur's speech engine hits an internal error, only that dictation fails. Before, every dictation after it failed too, until a restart.
 
 ## [2.6.3] - 2026-12-20
 

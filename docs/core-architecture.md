@@ -49,7 +49,7 @@ Status meanings:
 * `FORMATTED`: the LLM cleanup ran and its answer was used (no output guard, D59).
 * `RAW_TRANSCRIPT`: post-processed ASR text. This covers LLM off, LLM skipped (raw mode, level `none`, terminal) and LLM failed. `fallback_reason` says why it failed: `llm_timeout`, `llm_error: …` or `llm_empty`. (Before D59 an output guard also gave `llm_unsupported`, `llm_dropped` and, with `divergence_threshold`, `llm_diverged`.)
 * `EMPTY`: nothing to paste. `empty_reason`: `no_audio`; `no_speech` (the VAD found no speech, ASR was skipped); `blank_asr`; `hallucination` (a Whisper silence phrase was suppressed; `asr_text` holds it); `only_filler` (the spoken-cleanup pass removed everything). Blank counts as empty, so a whitespace-only result is never inserted.
-* `ERROR`: ASR error, no session, or the session was cancelled or superseded.
+* `ERROR`: ASR error, no session, or the session was cancelled or superseded. Also a panic on the worker thread (`dictation failed: internal error at <file:line:column>`): it costs that dictation only, and stderr gets the same place. The panic's own message is never logged: it can quote the dictation.
 
 Paste fields:
 * `final_text` keeps the in-band `{{BREAK}}`/`{{TAB}}` markers (compatibility).

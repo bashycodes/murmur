@@ -2,6 +2,7 @@
 //! pipeline (ASR -> optional LLM -> deterministic post-processing).
 
 use std::ops::Range;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -35,6 +36,7 @@ use crate::{hallucination, vad};
 mod finish;
 mod language;
 mod load;
+mod worker_panic;
 
 pub use finish::*;
 use language::*;
@@ -780,17 +782,19 @@ impl MurmurCore {
             session_abort: Mutex::new(Arc::new(AtomicBool::new(false))),
             wanted: Mutex::new(None),
         });
+        worker_panic::install_hook();
         let (tx, rx) = mpsc::channel();
         let ws = shared.clone();
         let cleaner_info = cleaner.clone();
         let worker = std::thread::Builder::new()
-            .name("murmur-core-worker".into())
+            .name(worker_panic::WORKER_THREAD.into())
             .spawn(move || {
                 Worker {
                     shared: ws,
                     routes,
                     cleaner,
                     session: None,
+                    failed: None,
                     dict_cache: None,
                 }
                 .run(rx)
@@ -1390,111 +1394,168 @@ struct Worker {
     routes: AsrRoutes,
     cleaner: Option<Arc<dyn Cleaner>>,
     session: Option<Session>,
+    /// The last session a panic ended, and the error its commit gets.
+    failed: Option<(u64, String)>,
     dict_cache: Option<(Dictionary, Arc<DictMatcher>)>,
 }
 
 impl Worker {
     fn run(mut self, rx: mpsc::Receiver<Ctrl>) {
         loop {
-            match rx.recv_timeout(WORKER_TICK) {
-                Ok(Ctrl::Start {
+            let msg = match rx.recv_timeout(WORKER_TICK) {
+                Ok(Ctrl::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+            };
+            // Whose dictation a panic in this step ends, and who waits for it.
+            let (id, reply) = match &msg {
+                Some(Ctrl::Commit { id, reply, .. }) => (Some(*id), Some(reply.clone())),
+                Some(Ctrl::Start { id, .. }) => (Some(*id), None),
+                _ => (self.session.as_ref().map(|s| s.id), None),
+            };
+            // Unwind safe: `drop_failed` drops what the step was changing.
+            if catch_unwind(AssertUnwindSafe(|| self.step(msg))).is_err() {
+                self.drop_failed(id, reply);
+            }
+        }
+    }
+
+    /// End session `id` after a caught panic: one bad input costs one
+    /// dictation, not the engine. What the next one meets:
+    ///
+    /// * Audio, pieces, language ID and abort flag live in the `Session`,
+    ///   dropped here; a new one starts with its own ring and spill.
+    /// * `Shared`: the worker holds no lock of it while it runs code that
+    ///   can panic, so none is poisoned here; the values are reset by
+    ///   `start_session` or belong to a session id.
+    /// * `routes` never changes; `cleaner` and `dict_cache` are replaced
+    ///   whole, with values built before.
+    /// * An engine that keeps native state behind a lock must take the lock
+    ///   back after a panic (see `WhisperEngine::decode`).
+    fn drop_failed(&mut self, id: Option<u64>, reply: Option<mpsc::Sender<CommitResult>>) {
+        let why = worker_panic::error_text();
+        self.session = None;
+        let Some(id) = id else { return };
+        self.shared.clear_partial(id);
+        if let Some(reply) = reply {
+            let _ = reply.send(CommitResult::error(why));
+            return;
+        }
+        // Still recording: the producer stays, so that the hands-free
+        // endpoint still comes and `commit` gets `why`; it keeps no more
+        // audio than its ring holds.
+        if let Some(p) = self.shared.producer.lock().unwrap().as_mut() {
+            if p.id == id {
+                p.max_samples = 0;
+            }
+        }
+        self.failed = Some((id, why));
+    }
+
+    /// One control message, or a tick (`None`).
+    fn step(&mut self, msg: Option<Ctrl>) {
+        match msg {
+            Some(Ctrl::Start {
+                id,
+                cfg,
+                consumer,
+                spill,
+                abort,
+            }) => {
+                let matcher = self.matcher_for(&cfg.dictionary);
+                let (asr, route_language) = self.routes.pick(&cfg);
+                let (seg, track) = listeners(&cfg, &*asr);
+                let lid = LidState {
+                    pending: self.routes.needs_lid(&cfg),
+                    checked: 0,
+                    ms: 0,
+                    windows: Vec::new(),
+                    next: 0,
+                    candidates: self.routes.lid_candidates(&cfg),
+                    own_languages: cfg.languages.clone(),
+                    wanted: None,
+                };
+                self.session = Some(Session {
                     id,
-                    cfg,
+                    cfg: *cfg,
+                    asr,
+                    route_language,
+                    lid,
                     consumer,
                     spill,
+                    buf: Vec::new(),
+                    truncated: false,
+                    last_partial_len: 0,
+                    partial_upto: 0,
+                    track,
+                    seg,
+                    done: Vec::new(),
+                    bridges: Vec::new(),
+                    seg_failed: false,
                     abort,
-                }) => {
-                    let matcher = self.matcher_for(&cfg.dictionary);
-                    let (asr, route_language) = self.routes.pick(&cfg);
-                    let (seg, track) = listeners(&cfg, &*asr);
-                    let lid = LidState {
-                        pending: self.routes.needs_lid(&cfg),
-                        checked: 0,
-                        ms: 0,
-                        windows: Vec::new(),
-                        next: 0,
-                        candidates: self.routes.lid_candidates(&cfg),
-                        own_languages: cfg.languages.clone(),
-                        wanted: None,
-                    };
-                    self.session = Some(Session {
-                        id,
-                        cfg: *cfg,
-                        asr,
-                        route_language,
-                        lid,
-                        consumer,
-                        spill,
-                        buf: Vec::new(),
-                        truncated: false,
-                        last_partial_len: 0,
-                        partial_upto: 0,
-                        track,
-                        seg,
-                        done: Vec::new(),
-                        bridges: Vec::new(),
-                        seg_failed: false,
-                        abort,
-                        matcher,
-                        prefilled: None,
-                    });
-                    self.maybe_prefill();
-                }
-                Ok(Ctrl::Commit {
-                    id,
-                    ctx,
-                    reply,
-                    abort,
-                    sent,
-                }) => {
-                    let wait_ms = sent.elapsed().as_millis() as u64;
-                    let mut r = match self.session.take() {
-                        Some(mut s) if s.id == id => {
-                            if let Some(cl) = &self.cleaner {
-                                cl.cancel_prefill();
-                            }
-                            s.drain();
-                            if s.lid.pending {
-                                identify_language(&self.routes, &mut s, true);
-                            }
-                            identify_at_commit(&self.routes, &mut s, &abort);
-                            let mut r = self.finalize(&mut s, &ctx, &abort);
-                            if r.empty_reason.as_deref() == Some("blank_asr") {
-                                let other = try_other_language(&self.routes, &mut s, &abort);
-                                // D119: a one-model core can only ask for it.
-                                if other && s.lid.wanted.is_none() {
-                                    let blank_ms = r.timings.asr_ms;
-                                    r = self.finalize(&mut s, &ctx, &abort);
-                                    r.timings.asr_ms += blank_ms;
-                                }
-                                r.language_wanted = s.lid.wanted.take();
-                                r.timings.lid_ms = s.lid.ms;
-                            }
-                            if abort.load(Ordering::SeqCst) {
-                                CommitResult::error("cancelled")
-                            } else {
-                                r
-                            }
+                    matcher,
+                    prefilled: None,
+                });
+                self.maybe_prefill();
+            }
+            Some(Ctrl::Commit {
+                id,
+                ctx,
+                reply,
+                abort,
+                sent,
+            }) => {
+                let wait_ms = sent.elapsed().as_millis() as u64;
+                let mut r = match self.session.take() {
+                    Some(mut s) if s.id == id => {
+                        if let Some(cl) = &self.cleaner {
+                            cl.cancel_prefill();
                         }
-                        other => {
-                            self.session = other;
-                            CommitResult::error("session superseded")
+                        s.drain();
+                        if s.lid.pending {
+                            identify_language(&self.routes, &mut s, true);
                         }
-                    };
-                    r.timings.wait_ms = wait_ms;
-                    let _ = reply.send(r);
-                }
-                Ok(Ctrl::SetCleaner(c)) => self.cleaner = c,
-                Ok(Ctrl::Cancel { id }) => {
-                    if self.session.as_ref().is_some_and(|s| s.id == id) {
-                        self.session = None;
+                        identify_at_commit(&self.routes, &mut s, &abort);
+                        let mut r = self.finalize(&mut s, &ctx, &abort);
+                        if r.empty_reason.as_deref() == Some("blank_asr") {
+                            let other = try_other_language(&self.routes, &mut s, &abort);
+                            // D119: a one-model core can only ask for it.
+                            if other && s.lid.wanted.is_none() {
+                                let blank_ms = r.timings.asr_ms;
+                                r = self.finalize(&mut s, &ctx, &abort);
+                                r.timings.asr_ms += blank_ms;
+                            }
+                            r.language_wanted = s.lid.wanted.take();
+                            r.timings.lid_ms = s.lid.ms;
+                        }
+                        if abort.load(Ordering::SeqCst) {
+                            CommitResult::error("cancelled")
+                        } else {
+                            r
+                        }
                     }
+                    other => {
+                        self.session = other;
+                        match self.failed.take() {
+                            Some((f, why)) if f == id => CommitResult::error(why),
+                            _ => CommitResult::error("session superseded"),
+                        }
+                    }
+                };
+                r.timings.wait_ms = wait_ms;
+                let _ = reply.send(r);
+            }
+            Some(Ctrl::SetCleaner(c)) => self.cleaner = c,
+            Some(Ctrl::Cancel { id }) => {
+                if self.session.as_ref().is_some_and(|s| s.id == id) {
+                    self.session = None;
                 }
-                Ok(Ctrl::Shutdown) | Err(RecvTimeoutError::Disconnected) => return,
-                Err(RecvTimeoutError::Timeout) => {
-                    self.tick();
-                    self.maybe_prefill();
-                }
+            }
+            // Handled by `run`.
+            Some(Ctrl::Shutdown) => {}
+            None => {
+                self.tick();
+                self.maybe_prefill();
             }
         }
     }
