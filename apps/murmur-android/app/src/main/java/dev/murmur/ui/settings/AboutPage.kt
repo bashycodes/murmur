@@ -69,7 +69,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         col.action(COPY_REPORT) { copy(report()) }
         col.card {
             insights = valueLine(this, InsightsActivity.TITLE) { host.startActivity(Intent(host, InsightsActivity::class.java)) }
-            // Only a brand with steps of its own: Android's own permission is on Permissions.
+            // Only a brand with steps of its own: Android's own permission is in the setup.
             if (SetupEntry.hasMakerSteps()) navRow(null, "Keep Murmur running") { SetupEntry.keepRunning(host, ui) }
             navRow(null, "Help", endIcon = R.drawable.ic_lw_external) { host.openInBrowser(ShellPages.PROJECT_URL) }
         }

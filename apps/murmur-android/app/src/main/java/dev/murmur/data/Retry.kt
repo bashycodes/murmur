@@ -128,12 +128,6 @@ object RetryLogic {
 
     fun keepOf(n: Int): Int = n.coerceIn(0, MAX_KEEP)
 
-    fun keepLabel(n: Int): String = when (n) {
-        0 -> "Off"
-        1 -> "Newest dictation"
-        else -> "Newest $n dictations"
-    }
-
     /** The row ids whose recording stays: the newest [keep] rows ([newestFirst] = every row, newest first). */
     fun keepIds(newestFirst: List<Long>, keep: Int): Set<Long> = newestFirst.take(keepOf(keep)).toSet()
 

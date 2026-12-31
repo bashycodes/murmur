@@ -24,10 +24,10 @@ import dev.murmur.ui.namedValue
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** One job's page: where it runs and its model ([FunctionsPage]), then the rest of its settings; without a job, the list. */
+/** One job's page: where it runs and its model ([FunctionsPage]), then the rest of its settings. */
 internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
-    private val fn = FunctionsPage.fnOf(host.intent)
-    override val title = fn?.title ?: SettingsPages.TITLES.getValue(Page.FUNCTIONS)
+    private val fn = FunctionsPage.fnOf(host.intent)!!
+    override val title = fn.title
     /** The rows below the place that follow what is stored. */
     private var below: () -> Unit = {}
     private val place = FunctionsPage(host, ui, update = { f -> host.applyNow(f) }, fn = fn, onChange = { below() })

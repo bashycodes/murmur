@@ -34,9 +34,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
      */
     fun release(): Long = lease.release()
 
-    /** True until [unload] / [release]. */
-    val isLoaded: Boolean get() = lease.isOpen
-
     /** Wait (off Main) until a previous [unload] really freed the native engine. */
     fun awaitFreed(timeoutMs: Long): Boolean = lease.awaitFreed(timeoutMs)
 

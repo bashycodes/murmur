@@ -84,11 +84,6 @@ class RetryLogicTest {
         assertEquals("b", HistoryVersion(1, 2, "FORMATTED", "b", "").text)
     }
 
-    @Test fun keptRecordingsAreCounted() {
-        assertEquals("Off", RetryLogic.keepLabel(0))
-        assertEquals("Newest 20 dictations", RetryLogic.keepLabel(20))
-    }
-
     @Test fun insightsMoveToTheNewestVersion() {
         val day = 20_000L
         val a = Insights.Aggregates().add(day, 4, 2_000, "app")

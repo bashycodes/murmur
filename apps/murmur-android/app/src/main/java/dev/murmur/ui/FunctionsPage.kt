@@ -34,7 +34,7 @@ import dev.murmur.ui.settings.ServerCheck
 
 /**
  * One job's page ([fn]): where it runs, then its own options ([dev.murmur.ui.settings.FunctionPageHost] adds AI
- * cleanup's and Read aloud's below). Without [fn], the list of jobs with their places.
+ * cleanup's and Read aloud's below).
  * A tap on a place that is ready moves this job there at once ([Functions.set]; OpenRouter's consent first); on one
  * that isn't, it opens that place's page, and the job moves when that worked. D200: a pick never moves another job; a
  * line offers it. Opening the page changes nothing.
@@ -44,8 +44,7 @@ internal class FunctionsPage(
     private val ui: DevUi,
     /** SettingsActivity.applyNow: writes [Settings] and runs its effects (the AI model loads or unloads). */
     private val update: (Settings.() -> Settings) -> Unit,
-    /** null: the list; else this function's page. */
-    private val fn: Fn? = null,
+    private val fn: Fn,
     /** The page was drawn again: the job moved, or something was saved elsewhere. */
     private val onChange: () -> Unit = {},
 ) {
@@ -64,10 +63,9 @@ internal class FunctionsPage(
     private class Row(val f: Fn, val engine: Engine, val opts: List<Pair<Engine, String?>>)
 
     fun render(col: LinearLayout) = with(ui) {
-        if (fn == null) col.note(INTRO)
         box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }.also(col::addView)
         refresh()
-        if (fn != null) check.checkServer()
+        check.checkServer()
     }
 
     fun refresh() {
@@ -77,29 +75,19 @@ internal class FunctionsPage(
         val rows = (Fn.entries - Fn.CALLS).map { f -> Row(f, Functions.engine(d, f) ?: Engine.OFF, Functions.offered(f).map { it to Functions.needs(d, setup, f, it) }) }
         val key = rows.joinToString("|") { "${it.f}${it.engine}${it.opts}" } + d.functions + d.openRouterConsent + s.readAloudMurmurVoice +
             CloudPage.keyElsewhere(d, setup.ownAiKey) + d.cloud.stt.model + d.cloud.cleanup.model + d.cloud.customCleanup.model +
-            places(d) + cameFrom + undo?.first + fn?.let { failure(d) } + PhoneFallback.offered(app) + hebrewInUse(s) + (downloading() != null) + speechModel()
+            places(d) + cameFrom + undo?.first + failure(d) + PhoneFallback.offered(app) + hebrewInUse(s) + (downloading() != null) + speechModel()
         downloading()?.let { progress?.text = it }
         if (key == shown) return
         shown = key
         progress = null
         box.removeAllViews()
-        if (fn != null) box.detail(rows.first { it.f == fn }, rows, d, s, setup)
-        else with(ui) {
-            box.card { for (r in rows) valueRow(ICONS.getValue(r.f), r.f.title, value(r)) { open(r.f) } }
-        }
+        box.detail(rows.first { it.f == fn }, rows, d, s, setup)
         onChange()
     }
 
     private fun redraw() { shown = null; refresh() }
 
     private fun open(f: Fn) = activity.startActivity(intent(activity, f))
-
-    /** The list's trailing value: the place, "Set up" when it (or every place, while Off) can't run, else "Off". */
-    private fun value(r: Row): String = when {
-        r.engine != Engine.OFF -> if (r.opts.any { it.first == r.engine && it.second != null }) SET_UP else r.engine.label
-        r.opts.none { it.second == null } -> SET_UP
-        else -> Engine.OFF.label
-    }
 
     /** The places with something to change on their page: This phone always, the others once they are set up. */
     private fun places(d: DevSettings): List<Engine> =
@@ -156,7 +144,7 @@ internal class FunctionsPage(
         val here = f != null && Functions.engine(d, f.fn) == f.engine &&
             (f.fn == fn || f.fn == Fn.HEBREW_SPEECH && fn == Fn.SPEECH && f.engine == Functions.engine(d, Fn.SPEECH))
         if (here) return f!!.reason
-        val e = fn?.let { Functions.engine(d, it) } ?: return null
+        val e = Functions.engine(d, fn) ?: return null
         return check.engineErrors(d)[e]?.let { EngineStatus.sentence(e, it) }
     }
 
@@ -242,9 +230,8 @@ internal class FunctionsPage(
     /** Back from a place's page: this job moves there when it can run there now, and Connect said so. */
     fun onResult(req: Int, ok: Boolean) {
         val e = Engine.entries.getOrNull(req - REQUEST) ?: return
-        val f = fn ?: return
         // The phone's page has no Connect: a model in use is the answer.
-        if ((ok || e == Engine.DEVICE) && Functions.missing(app.dev.load(), app.functionsSetup(), f, e) == null) pick(f, e)
+        if ((ok || e == Engine.DEVICE) && Functions.missing(app.dev.load(), app.functionsSetup(), fn, e) == null) pick(fn, e)
     }
 
     /** Read aloud on the AI server needs its model's name first; the server doesn't say which of its models speak. */
@@ -294,7 +281,7 @@ internal class FunctionsPage(
     }
 
     companion object {
-        /** The function ([Fn.wire]) a Functions page opens on. */
+        /** The function ([Fn.wire]) the page opens on. */
         const val EXTRA_FN = "fn"
         fun intent(c: android.content.Context, f: Fn) = SettingsActivity.intent(c, Page.FUNCTIONS).putExtra(EXTRA_FN, f.wire)
         fun fnOf(i: android.content.Intent): Fn? = i.getStringExtra(EXTRA_FN)?.let { w -> Fn.entries.firstOrNull { it.wire == w } }
@@ -302,14 +289,8 @@ internal class FunctionsPage(
         const val GIVE_OK = "Give OpenRouter your OK"
         /** The row that leads to the AI server's key, when the saved one is for another address. */
         const val OWN_AI_KEY = "AI server key"
-        const val INTRO = "Tap one to choose where it runs."
         const val RUNS_ON = "Runs on"
         private const val REQUEST = 100
-        const val SET_UP = "Set up"
-        private val ICONS = mapOf(
-            Fn.SPEECH to R.drawable.ic_set_mic, Fn.HEBREW_SPEECH to R.drawable.ic_set_language, Fn.CLEANUP to R.drawable.ic_set_sparkle,
-            Fn.COMMANDS to R.drawable.ic_set_code, Fn.TRANSLATE to R.drawable.ic_set_language, Fn.READ_ALOUD to R.drawable.ic_scr_play,
-        )
     }
 }
 

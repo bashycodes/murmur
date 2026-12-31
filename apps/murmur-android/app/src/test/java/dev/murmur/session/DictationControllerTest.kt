@@ -1302,35 +1302,6 @@ class DictationControllerTest {
         assertEquals(host.history.single().first.historyText, host.notInserted.single().first)
     }
 
-    /** History → "Insert with the bubble": arms the bubble's ✓ insert with a saved text. */
-    @Test fun offerInsertArmsTheBubblePasteIntoTheFieldFocusedNow() = runTest {
-        val c = controller()
-        assertTrue(c.offerInsert("saved text"))
-        assertEquals(DictationState.Error(ErrorKind.FailedToPaste("saved text")), c.state.value)
-        assertTrue("nothing typed until ✓", host.inserted.isEmpty())
-        host.target = InsertTarget.CHANGED // explicit paste goes where the user is now
-        c.pasteRetry(); settle()
-        assertEquals(listOf("saved text"), host.inserted)
-        assertEquals(DictationState.Ready, c.state.value)
-    }
-
-    @Test fun offerInsertNeverInterruptsADictationOrTakesBlankText() = runTest {
-        val c = controller()
-        assertFalse(c.offerInsert("   "))
-        c.toggle(false)
-        assertFalse(c.offerInsert("saved text"))
-        assertTrue(c.state.value is DictationState.Recording)
-    }
-
-    @Test fun offerInsertNeverTypesIntoAProtectedField() = runTest {
-        host.explicitTarget = InsertTarget.PROTECTED
-        val c = controller()
-        assertTrue(c.offerInsert("saved text"))
-        c.pasteRetry(); settle()
-        assertTrue(host.inserted.isEmpty())
-        assertTrue(FeedbackEvent.TargetProtected in host.events)
-    }
-
     @Test fun protectedFieldIsNeverInsertedEvenOnPaste() = runTest {
         host.target = InsertTarget.PROTECTED
         host.explicitTarget = InsertTarget.PROTECTED

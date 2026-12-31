@@ -405,7 +405,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putString(CLEANUP_OFF, full.filter { it in off || (it == DevSettings.CleanupRoute.CLOUD && !allowCloudCleanup) }.joinToString(",") { it.wire })
     }
 
-    /** Only the cloud part (Engines, consent dialogs, migration), leaving unsaved form fields alone. */
+    /** Only the cloud part (the places' pages, consent dialogs, migration), leaving unsaved form fields alone. */
     fun saveCloud(
         allowCloud: Boolean? = null, cloud: CloudSettings, routeOrder: List<DevSettings.Route>? = null,
         allowCloudCleanup: Boolean? = null, cleanupOrder: List<DevSettings.CleanupRoute>? = null,
@@ -501,7 +501,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         get() = kv.getString(TILE_PLUGIN)
         set(v) = kv.edit { putString(TILE_PLUGIN, v) }
 
-    /** True once: the first hold after hold-to-talk became the mode wheel (D154) shows [dev.murmur.bubble.ModeWheel.NOTICE]. */
+    /** True once: for someone who never opened the wheel, the hint about holding the bubble. */
     fun takeWheelNotice(): Boolean {
         if (kv.getBoolean(WHEEL_NOTICE, false)) return false
         kv.edit { putBoolean(WHEEL_NOTICE, true) }
@@ -511,7 +511,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
     /** True once: the first dictation whose AI cleanup timed out shows [dev.murmur.bubble.PreviewContent.CLEANUP_TIMED_OUT]. */
     fun takeCleanupTimeoutHint(): Boolean = once(CLEANUP_TIMEOUT_HINT)
 
-    /** True once: AI cleanup › Give up after becomes the one limit (the cloud's own limits follow it). */
+    /** True once: Give up on AI cleanup after becomes the one limit (the cloud's own limits follow it). */
     fun takeGiveUpAfterMigration(): Boolean = once(GIVE_UP_AFTER_MIGRATED)
 
     private fun once(key: String): Boolean {

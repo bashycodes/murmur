@@ -6,7 +6,7 @@ import dev.murmur.data.DevSettings.Route
 import org.json.JSONObject
 
 /**
- * Settings → Functions (D178): each function's one engine (D167), chosen on that page only. Stored
+ * Each function's one engine (D167, D178), chosen on its own page. Stored
  * in the `dev` prefs as [DevSettings.functions] and sent to the router as `RouterConfig.functions`,
  * where it wins over the old ranked lists and switches (D171, D173). Read aloud's choice is the
  * phone's ([dev.murmur.service.ReadAloud]); Calls always run on this phone (D46) and store nothing.

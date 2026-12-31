@@ -5,7 +5,6 @@ import dev.murmur.core.CustomModels
 import dev.murmur.core.HealthReport
 import dev.murmur.data.DevSettings
 import dev.murmur.data.EngineStatus
-import dev.murmur.data.EngineStatus.Badge
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.ServerHealth
 import org.junit.Assert.assertEquals
@@ -45,21 +44,22 @@ class QuietCheckTest {
     /** [sync]: checks run inline; else they wait in [queued]. */
     private fun checks(sync: Boolean = true) = QuietCheck(tests, health, fake, { now }, { f -> if (sync) f() else queued += f })
 
-    private fun or() = EngineStatus.of(fake.orSetup != null, tests.result(OpenRouter.NAME, fake.orSetup.orEmpty()), tests.checking(OpenRouter.NAME))
-    private fun own() = EngineStatus.of(true, tests.result(EnginesActivity.OWN_AI, fake.ownSetup()), tests.checking(EnginesActivity.OWN_AI))
-    private fun srv() = EngineStatus.of(true, health.latest(server, null)?.report?.ok)
+    /** What its last check said: null = not known. */
+    private fun or() = tests.result(OpenRouter.NAME, fake.orSetup.orEmpty())
+    private fun own() = tests.result(EnginesActivity.OWN_AI, fake.ownSetup())
+    private fun srv() = health.latest(server, null)?.report?.ok
 
     @Test fun coldStartChecksWhatItCanThenTheRestOnceTheEngineLoads() {
         val c = checks()
         assertTrue("OpenRouter waits for the engine", c.start {})
         assertEquals(listOf("server", "models"), fake.calls)
-        assertEquals(Badge.CONNECTED, srv())
-        assertEquals(Badge.CONNECTED, own())
-        assertEquals(Badge.NOT_TESTED, or())
+        assertEquals(true, srv())
+        assertEquals(true, own())
+        assertEquals(null, or())
         fake.engineLoaded = true
         assertFalse(c.start {})
         assertEquals("only the one still due", listOf("server", "models", "key"), fake.calls)
-        assertEquals(Badge.CONNECTED, or())
+        assertEquals(true, or())
     }
 
     @Test fun unreachableEnginesShowTheirReason() {
@@ -68,10 +68,10 @@ class QuietCheckTest {
         fake.models = CustomModels(error = "connect_failed")
         fake.key = CloudKeyInfo(error = "auth_failed")
         checks().start {}
-        assertEquals(Badge.ERROR, srv())
-        assertEquals(Badge.ERROR, own())
+        assertEquals(false, srv())
+        assertEquals(false, own())
         assertTrue(tests.cause(EnginesActivity.OWN_AI, fake.ownSetup())!!.isNotBlank())
-        assertEquals(Badge.ERROR, or())
+        assertEquals(false, or())
         assertTrue(tests.cause(OpenRouter.NAME, fake.orSetup!!)!!.isNotBlank())
         assertEquals("connect_failed", tests.error(EnginesActivity.OWN_AI, fake.ownSetup(), now))
         assertEquals("auth_failed", tests.error(OpenRouter.NAME, fake.orSetup!!, now))
@@ -110,10 +110,10 @@ class QuietCheckTest {
         fake.engineLoaded = true
         fake.saved = null
         val c = checks(sync = false)
-        val seen = ArrayList<Badge>()
-        c.start { seen += or() }
+        val seen = ArrayList<Pair<Boolean, Boolean?>>()
+        c.start { seen += tests.checking(OpenRouter.NAME) to or() }
         queued.forEach { it() }
-        assertEquals(listOf(Badge.CHECKING, Badge.CONNECTED), seen.distinct().takeLast(2))
+        assertEquals(listOf(true to null, false to true), seen.distinct().takeLast(2))
     }
 
     @Test fun anOlderCheckNeverReplacesANewerResult() {
@@ -124,14 +124,14 @@ class QuietCheckTest {
         // A Test that started later fails first; the quiet check that started earlier lands after it.
         c.keyResult(fake.orSetup!!, now + 1, CloudKeyInfo(error = "auth_failed"))
         queued.forEach { it() }
-        assertEquals(Badge.ERROR, or())
+        assertEquals(false, or())
         // A key saved while a check ran: its result was for the old key.
         queued.clear(); now += EngineStatus.CHECK_MAX_AGE_MS + 10
         c.start {}
         val old = fake.orSetup
         fake.orSetup = "••••9999"
         queued.forEach { it() }
-        assertEquals(Badge.NOT_TESTED, or())
+        assertEquals(null, or())
         assertEquals("the old key keeps its old result", false, tests.result(OpenRouter.NAME, old!!))
     }
 }

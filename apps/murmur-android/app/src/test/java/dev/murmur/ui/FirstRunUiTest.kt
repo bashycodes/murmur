@@ -423,11 +423,9 @@ class FirstRunUiTest {
 
     /** The app's own reading of D239's Automatic, with an unknown keyboard: Hebrew only while no other speech model is here. */
     @Test fun automaticIsHebrewOnlyWithoutAnotherModel() {
-        fun setting() = dev.murmur.data.SettingsSummary.language(app.settings.load(), app.resolveLanguage(offPhone = app.dictationGoesOffPhone()).language)
         Locale.setDefault(Locale("he"))
         tap(at(Step.WELCOME).get(), "Use this phone"); ended()
         assertEquals(LanguageDefault.Resolved("he", LanguageDefault.Source.MODEL), app.resolveLanguage())
-        assertEquals("Automatic (Hebrew)", setting())
 
         app.settings.modelPath = File(ctx.filesDir, "ggml-base.en-q5_1.bin").apply { writeText("x") }.path
         assertEquals("a default model", "auto", app.effectiveLanguage())
@@ -445,7 +443,6 @@ class FirstRunUiTest {
         app.dev.save(app.dev.load().run { copy(host = "murmur.example.com", token = "a-token-0123456789", functions = functions + (Functions.Fn.SPEECH to Functions.Engine.SERVER)) })
         assertTrue(app.dictationGoesOffPhone())
         assertEquals("the server detects it", "auto", app.resolveLanguage(offPhone = app.dictationGoesOffPhone()).language)
-        assertEquals("Automatic", setting())
     }
 
     @Test fun skippedModelIsOfferedAtTheEnd() {

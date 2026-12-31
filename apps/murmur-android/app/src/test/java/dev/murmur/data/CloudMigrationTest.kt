@@ -49,7 +49,7 @@ class CloudMigrationTest {
             val v2 = JSONObject(fixture("$c.v2.json"))
             val report = JSONObject(fixture("$c.report.json"))
             val e = legacyEnv(v1)
-            val usageBefore = CloudUsage.decode(e.store.cloudUsageJson).totalCostUsd
+            val usageBefore = CloudUsage.decode(e.store.cloudUsageJson).providers.sumOf { it.costUsd }
             assertNotNull(c, e.store.legacyCloudJson())
             var sent: String? = null
             val r = CloudMigration.run(e.store, e.keys) { json ->
@@ -84,7 +84,7 @@ class CloudMigrationTest {
 
             // Usage: same month total (budget stays honest); old ids renamed / folded into "removed".
             val u = CloudUsage.decode(e.store.cloudUsageJson)
-            assertEquals(c, usageBefore, u.totalCostUsd, 1e-12)
+            assertEquals(c, usageBefore, u.providers.sumOf { it.costUsd }, 1e-12)
             assertTrue(c, u.providers.all { it.providerId == OpenRouter.ID || it.providerId == CloudUsage.REMOVED_ID })
 
             // Notice: kept for the one-time banner.
@@ -138,7 +138,7 @@ class CloudMigrationTest {
         val after = CloudUsage.decode(CloudMigration.migrateUsage(before.toJson().toString(), r))
         assertEquals(listOf(CloudUsage.ProviderUsage(OpenRouter.ID, 1, 1000, 0.1), CloudUsage.ProviderUsage(CloudUsage.REMOVED_ID, 5, 5000, 0.5, true)).map { it.providerId to it.requests },
             after.providers.map { it.providerId to it.requests })
-        assertEquals(0.6, after.totalCostUsd, 1e-12)
+        assertEquals(0.6, after.providers.sumOf { it.costUsd }, 1e-12)
         assertTrue(after.providers.last().costEstimated)
         assertNull(CloudMigration.migrateUsage(null, r))
     }

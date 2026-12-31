@@ -67,31 +67,4 @@ class SetupChecklistTest {
         assertEquals("Murmur keeps the newest 20 recordings on this phone.", SetupChecklist.rows(allOk).first().subtitle)
         assertEquals("X", SetupChecklist.rows(allOk.copy(audio = "X")).first().subtitle)
     }
-
-    @Test fun bannerNamesRequiredStepsFirstThenRecommended() {
-        val s = allOk.copy(mic = false, a11y = Status.DISABLED, batteryExempt = false, notifications = false)
-        val b = SetupChecklist.banner(s)!!
-        assertTrue(b.blocking)
-        assertEquals("Dictation can't start yet: allow Microphone and Accessibility service below.", b.text)
-        assertTrue(SetupChecklist.setupFirst(s))
-        val onlyBattery = SetupChecklist.banner(allOk.copy(batteryExempt = false))!!
-        assertFalse(onlyBattery.blocking)
-        assertTrue(onlyBattery.text, onlyBattery.text.startsWith("Recommended: Battery optimisation"))
-        assertFalse(SetupChecklist.setupFirst(allOk.copy(batteryExempt = false)))
-        // Notifications are optional: no banner for them alone.
-        assertNull(SetupChecklist.banner(allOk.copy(notifications = false)))
-    }
-
-    @Test fun ghostBannerSaysItStopped() {
-        val b = SetupChecklist.banner(allOk.copy(a11y = Status.GHOST))!!
-        assertTrue(b.blocking)
-        assertTrue(b.text, "isn't responding" in b.text)
-    }
-
-    @Test fun announcementsOnlyForNewlyGrantedItems() {
-        val before = allOk.copy(mic = false, overlay = false)
-        assertEquals(listOf("Microphone granted"), SetupChecklist.newlyDone(before, before.copy(mic = true)))
-        assertEquals(emptyList<String>(), SetupChecklist.newlyDone(null, allOk))
-        assertEquals(emptyList<String>(), SetupChecklist.newlyDone(allOk, before))
-    }
 }

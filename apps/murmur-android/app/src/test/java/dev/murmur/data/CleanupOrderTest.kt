@@ -91,15 +91,15 @@ class CleanupOrderTest {
         assertEquals("[\"local\"]", j.getJSONArray("cleanup_off").toString())
         assertTrue(j.getBoolean("allow_cloud_cleanup"))
         // The cloud switched off: in `cleanup_off`, and `allow_cloud_cleanup` false.
-        val noCloud = JSONObject(CloudPage.disableCleanup(s).routerConfig())
+        val noCloud = JSONObject(s.copy(allowCloudCleanup = false).routerConfig())
         assertEquals("[\"cloud\",\"local\"]", noCloud.getJSONArray("cleanup_off").toString())
         assertFalse(noCloud.getBoolean("allow_cloud_cleanup"))
         // Everything off is still the whole list (not the empty, pre-D36 order).
-        val allOff = JSONObject(CloudPage.disableCleanup(s).withCleanup(SERVER, false).routerConfig())
+        val allOff = JSONObject(s.copy(allowCloudCleanup = false).withCleanup(SERVER, false).routerConfig())
         assertEquals(3, allOff.getJSONArray("cleanup_order").length()); assertEquals(3, allOff.getJSONArray("cleanup_off").length())
         // …and parses back to the same settings.
         assertEquals(s, DevSettings.fromRouterConfigJson(s.toRouterConfigJson().toString()))
-        assertEquals(CloudPage.disableCleanup(s), DevSettings.fromRouterConfigJson(CloudPage.disableCleanup(s).toRouterConfigJson().toString()))
+        assertEquals(s.copy(allowCloudCleanup = false), DevSettings.fromRouterConfigJson(s.copy(allowCloudCleanup = false).toRouterConfigJson().toString()))
     }
 
     @Test fun anEngineOffThePhoneRunsTheLlmStepWithThePhoneAiOff() {

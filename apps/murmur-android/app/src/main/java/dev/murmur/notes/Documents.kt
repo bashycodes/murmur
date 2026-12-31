@@ -111,11 +111,3 @@ class Autosaver(
         const val DEFAULT_DELAY_MS = 800L
     }
 }
-
-/** Word count for the editor's status line. */
-object TextStats {
-    /** Whitespace-separated tokens that contain a letter or digit (a lone "-" is not a word). */
-    fun words(text: String): Int = text.split(Regex("\\s+")).count { t -> t.any { it.isLetterOrDigit() } }
-
-    fun label(text: String): String = words(text).let { if (it == 1) "1 word" else "$it words" }
-}

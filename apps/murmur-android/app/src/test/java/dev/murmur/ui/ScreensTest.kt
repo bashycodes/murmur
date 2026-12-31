@@ -142,7 +142,7 @@ class ScreensTest {
     private class Screen(val barTitle: Boolean, val opens: () -> Activity)
 
     /** The activities that show no screen of the app: they start something else and finish, or are in a debug build only. */
-    private val noScreen = setOf("ui.PluginTrampolineActivity", "ui.PermissionsActivity", "ui.DeveloperActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
+    private val noScreen = setOf("ui.PluginTrampolineActivity", "ui.PermissionsActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
 
     /** The name of each screen's pictures, and what opens it on the phone [phone] sets up. */
     private fun screens(): Map<String, Screen> = buildMap {
@@ -164,10 +164,8 @@ class ScreensTest {
         screen("calls-transcript") { open(CallsActivity.detailIntent(ctx, "c1")) }
 
         for (p in Page.entries - Page.FUNCTIONS) screen("settings-" + wire(p)) { open(SettingsActivity.intent(ctx, p).putExtra(SettingsActivity.EXTRA_LANG, "en")) }
-        screen("functions") { open(SettingsActivity.intent(ctx, Page.FUNCTIONS)) }
         // Calls run on the phone only: its row on the list opens nothing.
         for (f in Fn.entries - Fn.CALLS) screen("functions-" + wire(f)) { open(FunctionsPage.intent(ctx, f)) }
-        screen("engines") { open(EnginesActivity.intent(ctx)) }
         for (e in Engine.entries - Engine.OFF) screen("engines-" + wire(e)) { open(EnginesActivity.intent(ctx, e)) }
         screen("users-keys") { open<UsersKeysActivity>() }
 

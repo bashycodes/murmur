@@ -1,7 +1,6 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -11,14 +10,12 @@ import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.data.AppTheme
 import dev.murmur.data.CloudPage
-import dev.murmur.data.LanguageDefault
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.settings.AboutPage
 import dev.murmur.ui.settings.AdvancedPage
-import dev.murmur.ui.settings.AppGroupsPage
 import dev.murmur.ui.settings.BubblePage
 import dev.murmur.ui.settings.FunctionPageHost
 import dev.murmur.ui.settings.HiddenAppsPage
@@ -44,7 +41,8 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val p = SettingsPages.pageOf(intent.getStringExtra(EXTRA_PAGE))
-        if (p == null) {
+        // The list of functions is the Settings tab now.
+        if (p == null || p == Page.FUNCTIONS && FunctionsPage.fnOf(intent) == null) {
             startActivity(MainActivity.intent(this, Tab.SETTINGS))
             finish()
             return
@@ -56,7 +54,6 @@ class SettingsActivity : Activity() {
     private fun create(p: Page, ui: DevUi): SettingsPage = when (p) {
         Page.LANGUAGE -> LanguagePage(this, ui)
         Page.STYLE -> StylePage(this, ui)
-        Page.APP_STYLES -> AppGroupsPage(this, ui)
         Page.BUBBLE -> BubblePage(this, ui)
         Page.HOLD -> HoldPage(this, ui)
         Page.APPS -> HiddenAppsPage(this, ui)
@@ -118,22 +115,6 @@ class SettingsActivity : Activity() {
         app.engine.applyDevSettings(app.dev.load())
     }
 
-    internal fun translateName(code: String) = TRANSLATE_INTO.firstOrNull { it.first == code }?.second ?: LanguageDefault.name(code)
-
-    /** "Translate into" (D90), on the hold page's Translate row, AI cleanup's page and Functions › Translate; [done] redraws. */
-    internal fun pickTranslateTo(done: () -> Unit) {
-        val now = TRANSLATE_INTO.indexOfFirst { it.first == app.settings.load().translateTo }
-        AlertDialog.Builder(this)
-            .setTitle("Translate into")
-            .setSingleChoiceItems(TRANSLATE_INTO.map { it.second }.toTypedArray(), now) { d, w ->
-                applyNow { copy(translateTo = TRANSLATE_INTO[w].first) }
-                d.dismiss()
-                done()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     companion object {
         const val EXTRA_PAGE = "page"
         const val SAVED = "Saved"
@@ -144,11 +125,6 @@ class SettingsActivity : Activity() {
             DevUi.Choice(AppTheme.DARK, "Dark"),
             DevUi.Choice(AppTheme.LIGHT, "Light"),
             DevUi.Choice(AppTheme.SYSTEM, "System", "Follows the phone's dark theme setting"),
-        )
-        /** "Translate into" choices (D90): "" = the other keyboard language. */
-        val TRANSLATE_INTO = listOf(
-            "" to "Your other keyboard language", "en" to "English", "he" to "Hebrew", "ar" to "Arabic",
-            "ru" to "Russian", "fr" to "French", "de" to "German", "es" to "Spanish",
         )
 
         fun intent(ctx: Context, p: Page): Intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_PAGE, p.name)

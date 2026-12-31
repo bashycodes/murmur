@@ -57,7 +57,7 @@ data class PluginTrace(
             })
         }
 
-        /** The engine Commands & plugins is set to on Settings → Functions (D178: also Auto's), as History names it; null = none chosen. */
+        /** The engine Commands & plugins is set to (D178: also Auto's), as History names it; null = none chosen. */
         fun engineName(d: DevSettings): String? = d.functions[Functions.Fn.COMMANDS]?.label
 
         /** An AI step's `fields` object (Rust's answer) as name → shown value, kept as read but for URLs and tokens ([redactLinks]); null values show "—". */

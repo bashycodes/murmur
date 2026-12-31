@@ -34,7 +34,7 @@ class CloudUiTest {
     private val app get() = MurmurApp.of(ctx)
 
 
-    private fun launch() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
+    private fun launch() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible().get()
 
     private fun switchOf(a: android.app.Activity, title: String) =
         walk(rowTitled(a, title)).filterIsInstance<android.widget.Switch>().single()
@@ -48,7 +48,7 @@ class CloudUiTest {
             "Provider choice", "Language", "Send dictionary words", "What is sent",
             OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), OpenRouter.DEFAULT_CLEANUP_MODEL.substringAfter('/'))) assertTrue("$want in $t", want in t)
         assertTrue(t.any { it.startsWith("Speech: your voice and your dictionary words. AI: ") && it.contains("words on your screen") && it.contains("your plugins' text") })
-        for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", dev.murmur.data.SettingsSummary.ENGINE_ROW, "CLOUD PROVIDER")) assertFalse(gone, gone in t)
+        for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", "Engine", "CLOUD PROVIDER")) assertFalse(gone, gone in t)
         assertFalse(t.any { "Consent" in it })
         UiTestKit.assertTouchTargets(a, "openrouter")
         for ((row, use) in listOf("Speech model" to CloudCatalog.Use.STT, "AI model" to CloudCatalog.Use.CLEANUP)) {
@@ -115,28 +115,19 @@ class CloudUiTest {
                 cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
                 customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
             ))
-            val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible()
+            val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible()
             calls = 0
             c.pause().resume()
             assertTrue("at most once (D200: OpenRouter's page needs none), was $calls", calls <= 1)
         } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 
-    /** D193: Settings → Engines → OpenRouter is the way in (the hub's Cloud row is gone). */
-    @Test fun theEnginesListOpensThisPage() {
-        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
-        rowTitled(a, OpenRouter.NAME).performClick()
-        assertEquals(dev.murmur.data.Functions.Engine.OPENROUTER, EnginesActivity.engineOf(org.robolectric.Shadows.shadowOf(a).nextStartedActivity))
-    }
-
     /** D200: no provider switch; Models & limits is OpenRouter's whatever AI cleanup runs on, and cloud speech stays on. */
     @Test fun noProviderSwitchAndOpenRoutersPageStaysWhole() {
         val cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1), cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM)
         app.dev.saveCloud(allowCloud = true, cloud = cloud)
-        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
-        val lt = texts(list)
-        assertFalse(lt.toString(), lt.any { it.equals("CLOUD PROVIDER", ignoreCase = true) })
         val t = texts(launch())
+        assertFalse(t.toString(), t.any { it.equals("CLOUD PROVIDER", ignoreCase = true) })
         for (want in listOf("Speech model", both)) assertTrue(want, want in t)
         assertTrue(app.dev.load().allowCloud)
     }

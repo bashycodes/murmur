@@ -5,8 +5,7 @@ import dev.murmur.health.AccessibilityHealth
 /**
  * What the phone has to allow, in onboarding order:
  * mic → overlay → accessibility (prominent disclosure, ghost check) → battery → notifications.
- * Each row shows its state ("Granted") or the action that fixes it ("Grant"); [banner] is the
- * problem line (Home notice) while a step is missing.
+ * Each row shows its state ("Granted") or the action that fixes it ("Grant").
  */
 object SetupChecklist {
     enum class Item { MIC, OVERLAY, ACCESSIBILITY, BATTERY, NOTIFICATIONS }
@@ -26,8 +25,6 @@ object SetupChecklist {
 
     /** [action] null = nothing to do (done, or connecting). */
     data class Row(val item: Item, val title: String, val subtitle: String, val state: String, val ok: Boolean, val action: String?, val need: Need)
-
-    data class Banner(val text: String, val blocking: Boolean)
 
     const val A11Y_USE =
         "Reads the text around the cursor and types your words there. Never password or banking fields; " +
@@ -63,40 +60,5 @@ object SetupChecklist {
             if (s.notifications) Row(Item.NOTIFICATIONS, "Notifications", "Status, session limit and Accessibility alerts", "Allowed", true, null, Need.OPTIONAL)
             else Row(Item.NOTIFICATIONS, "Notifications", "Status, session limit and Accessibility alerts", "Off", false, "Allow", Need.OPTIONAL),
         )
-    }
-
-    /** Missing steps that block dictation (a connecting service is not one). */
-    private fun blocking(s: State) = rows(s).filter { !it.ok && it.need == Need.REQUIRED && it.action != null }
-
-    /** Card header counter: "3 of 5 done" / "All 5 done". */
-    fun progress(s: State): String {
-        val r = rows(s)
-        val done = r.count { it.ok }
-        return if (done == r.size) "All ${r.size} done" else "$done of ${r.size} done"
-    }
-
-    /** While a required step is missing the SETUP card comes first, right under the banner. */
-    fun setupFirst(s: State) = blocking(s).isNotEmpty()
-
-    fun banner(s: State): Banner? {
-        val b = blocking(s)
-        if (b.isNotEmpty()) {
-            if (b.size == 1 && s.a11y == AccessibilityHealth.Status.GHOST) {
-                return Banner("Dictation stopped: Accessibility isn't responding. Fix it below.", true)
-            }
-            val names = b.map { it.title }
-            val list = Prose.list(names)
-            return Banner("Dictation can't start yet: allow $list below.", true)
-        }
-        val rec = rows(s).filter { !it.ok && it.need == Need.RECOMMENDED }
-        if (rec.isNotEmpty()) return Banner("Recommended: ${rec.joinToString { it.title }}", false)
-        return null
-    }
-
-    /** TalkBack announcements after returning from a system screen: "Microphone granted". */
-    fun newlyDone(before: State?, now: State): List<String> {
-        if (before == null) return emptyList()
-        val was = rows(before).associateBy { it.item }
-        return rows(now).filter { it.ok && was[it.item]?.ok == false }.map { "${it.title} ${it.state.lowercase()}" }
     }
 }

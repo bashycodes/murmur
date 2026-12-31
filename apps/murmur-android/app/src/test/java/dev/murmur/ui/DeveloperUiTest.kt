@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** What Server & diagnostics held, on About Murmur: the status, the report, the debug log and audio, the reset. And its old links. */
+/** What Server & diagnostics held, on About Murmur: the status, the report, the debug log and audio, the reset. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class DeveloperUiTest {
@@ -81,16 +81,6 @@ class DeveloperUiTest {
     private fun answer(button: Int) { ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); worked(); worked() }
     /** The text under the label [title]. */
     private fun value(a: Activity, title: String) = texts(a).let { it[it.indexOf(title) + 1] }
-
-    @Test fun oldLinksOpenAboutAndTheServerPageOpensEngines() {
-        for (p in DevPages.Page.entries.map { it.name } + null) {
-            val a = Robolectric.buildActivity(DeveloperActivity::class.java, Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, p)).create().get()
-            val i = shadowOf(a).nextStartedActivity
-            if (p == "SERVER") assertEquals(EnginesActivity::class.java.name, i.component?.className)
-            else assertEquals("$p", Page.ABOUT.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-            assertTrue(a.isFinishing)
-        }
-    }
 
     // ---- status ----
 

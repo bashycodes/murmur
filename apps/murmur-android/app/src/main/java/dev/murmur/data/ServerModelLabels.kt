@@ -8,7 +8,7 @@ import dev.murmur.core.cut
 /*
  * D98: how the models a server names read: on its engine rows (Speech to text, AI cleanup, the
  * Settings tab), which keep their plain label when an older server
- * names none, and on Engines' Murmur server page, which then shows its `asr_model`.
+ * names none, and on the Murmur server's page, which then shows its `asr_model`.
  */
 
 /** The speech models, the default then each per-language one by its language's name: "Parakeet · Hebrew: Zipformer"; cut when very long; null = none. */
@@ -17,7 +17,7 @@ fun ServerModelNames.speechLabel(): String? =
         .takeIf { it.isNotEmpty() }?.joinToString(" · ")?.cut(300)
 
 /**
- * Engines' Murmur server page: the speech models of the server that gave this answer; an older server
+ * The Murmur server's page: the speech models of the server that gave this answer; an older server
  * names no `models`: its `asr_model`. null = none named, or it didn't answer.
  */
 fun HealthReport?.speechInUse(): String? {

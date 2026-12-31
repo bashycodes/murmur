@@ -272,12 +272,6 @@ data class Settings(
             !migrated && stored == OLD_DEFAULT_ENDPOINT_SILENCE_MS -> RECOMMENDED_ENDPOINT_SILENCE_MS
             else -> stored
         }
-
-        /** The Settings field: blank / 0 = off; anything else is clamped to [ENDPOINT_RANGE_MS]. */
-        fun parseEndpointMs(text: String): Int {
-            val v = text.trim().toIntOrNull() ?: return 0
-            return if (v <= 0) 0 else v.coerceIn(ENDPOINT_RANGE_MS)
-        }
     }
 
     /** `SessionConfig.endpoint_silence_ms` for a hands-free session; null = off. */

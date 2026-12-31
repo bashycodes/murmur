@@ -23,10 +23,10 @@ object DictionaryEdit {
     /** Null when [e] may be saved (as a new entry, or replacing [original]). */
     fun validate(all: List<DictEntry>, original: String?, e: DictEntry, wantSnippet: Boolean = e.isSnippet): String? {
         val w = oneSpaced(e.word)
-        if (w.isEmpty()) return "Enter a word or trigger phrase."
+        if (w.isEmpty()) return "Type a word."
         if (w.length > MAX_WORD) return "Keep it to $MAX_WORD characters or fewer."
-        if (wantSnippet && e.replacement.isNullOrBlank()) return "A snippet needs the text it expands to."
-        if ((e.replacement?.length ?: 0) > MAX_EXPANSION) return "Expansion is limited to $MAX_EXPANSION characters."
+        if (wantSnippet && e.replacement.isNullOrBlank()) return "Type the text to insert."
+        if ((e.replacement?.length ?: 0) > MAX_EXPANSION) return "Keep it to $MAX_EXPANSION characters or fewer."
         val clash = all.any { oneSpaced(it.word).equals(w, ignoreCase = true) && !it.word.equals(original, ignoreCase = true) }
         if (clash) return "\"$w\" is already in the dictionary."
         return null

@@ -63,6 +63,3 @@ internal class StylePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
 
     private fun set(b: WritingStyle.Bucket, style: Style) = host.applyNow { copy(styles = b.set(styles, style)) }
 }
-
-/** Old links to the list of apps open the page that holds it now. */
-internal typealias AppGroupsPage = StylePage

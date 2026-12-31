@@ -30,7 +30,6 @@ import dev.murmur.core.DictEntry
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Carousel
-import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DictionaryPages.Kind
 import dev.murmur.data.FakeAndroidKeystore
@@ -91,7 +90,8 @@ internal class UxPhone {
     fun screens(): Map<String, Intent> = buildMap {
         for (c in activities()) {
             val name = c.simpleName.removeSuffix("Activity")
-            put(name, Intent(ctx, c))
+            // Its bare link goes on to the Settings tab.
+            if (c != EnginesActivity::class.java) put(name, Intent(ctx, c))
             for ((page, i) in pages(c)) put("$name $page", i)
         }
     }
@@ -104,12 +104,9 @@ internal class UxPhone {
     /** The pages an activity shows besides the one it opens on. */
     private fun pages(c: Class<*>): Map<String, Intent> = when (c) {
         MainActivity::class.java -> ShellPages.Tab.entries.associate { it.name to MainActivity.intent(ctx, it) }
-        SettingsActivity::class.java -> SettingsPages.Page.entries.associate { it.name to SettingsActivity.intent(ctx, it).putExtra(SettingsActivity.EXTRA_LANG, "en") } +
+        SettingsActivity::class.java -> (SettingsPages.Page.entries - SettingsPages.Page.FUNCTIONS).associate { it.name to SettingsActivity.intent(ctx, it).putExtra(SettingsActivity.EXTRA_LANG, "en") } +
             Fn.entries.filter { it != Fn.CALLS }.associate { "function ${it.name}" to FunctionsPage.intent(ctx, it) }
-        EnginesActivity::class.java -> Engine.entries.filter { it != Engine.OFF }.associate { it.name to EnginesActivity.intent(ctx, it) } +
-            ("models and limits" to EnginesActivity.modelsAndLimits(ctx))
-        DeveloperActivity::class.java -> DevPages.Page.entries.filter { it != DevPages.Page.SERVER }
-            .associate { it.name to Intent(ctx, c).putExtra(DeveloperActivity.EXTRA_PAGE, it.name) }
+        EnginesActivity::class.java -> Engine.entries.filter { it != Engine.OFF }.associate { it.name to EnginesActivity.intent(ctx, it) }
         DictionaryActivity::class.java -> mapOf(
             "word" to DictionaryActivity.editIntent(ctx, Kind.WORDS, "Quillford"), "snippet" to DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "my address"),
         )

@@ -15,10 +15,8 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
-import dev.murmur.data.SettingsSummary
 import dev.murmur.ui.CallsActivity
 import dev.murmur.ui.DevUi
-import dev.murmur.ui.EnginesActivity
 import dev.murmur.ui.FunctionsPage
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.ShellTab
@@ -60,18 +58,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
             page(Page.ADVANCED)
             page(Page.ABOUT) { _, _ -> AppVersion.current.version }
         }
-        // Remove when Speech to text, AI cleanup and Read aloud hold everything these two lists do.
-        card {
-            val functions = navRow(null, SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { SettingsActivity.open(activity, Page.FUNCTIONS) }
-            val engines = navRow(null, EnginesActivity.TITLE) { EnginesActivity.open(activity) }
-            values += { s, d ->
-                functions.update(SettingsSummary.functions(d, app.serverModels(d)))
-                engines.update(SettingsSummary.engines(d, setup, check.engineErrors(d)))
-            }
-        }
     }
-
-    private fun DevUi.NavRow.update(text: String) { if (subtitle.text.toString() != text) setSubtitle(text) }
 
     /** Where [f] runs, or why it doesn't (About Murmur names the cause). */
     private fun LinearLayout.place(f: Fn) {

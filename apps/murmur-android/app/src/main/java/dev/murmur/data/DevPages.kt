@@ -2,54 +2,25 @@ package dev.murmur.data
 
 import dev.murmur.core.CommitResult
 import dev.murmur.data.DevSettings.Route
-import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.DevSettingsForm.Input
 
 /**
  * The Murmur server's form (ui/EnginesActivity) edits its slice of the one [DevSettingsForm.Input];
- * Save validates and writes the whole [DevSettings]. The other pages are About Murmur now.
+ * Save validates and writes the whole [DevSettings].
  *
- * Which engine each function uses is chosen on Settings → Functions (D178); [engines] and
+ * Which engine each function uses is chosen on its own page (D178); [engines] and
  * [engineOn] read the old speech list for a function with no choice.
  */
 object DevPages {
-    /** D28: the cloud has its own section (ui/CloudSection, on Engines › OpenRouter), not a sub-page of this form. */
-    enum class Page { HUB, ENGINES, SERVER, DEBUG, STATUS }
+    /** D28: the cloud has its own section (ui/CloudSection, on OpenRouter's page), not a sub-page of this form. */
+    enum class Page { SERVER }
 
-    private val SERVER_FIELDS = setOf(
-        Field.HOST, Field.PORT, Field.PIN, Field.TOKEN, Field.CONNECT_TIMEOUT, Field.COMMIT_TIMEOUT,
-    )
-
-    /** Form fields (with inline errors) shown on [p]. */
-    fun fields(p: Page): Set<Field> = when (p) {
-        Page.SERVER -> SERVER_FIELDS
-        else -> emptySet()
-    }
-
-    fun pageOf(@Suppress("UNUSED_PARAMETER") f: Field): Page = Page.SERVER
-
-    /** Errors this page cannot show inline (e.g. an out-of-range stored value on another page). */
-    fun offPageErrors(r: DevSettingsForm.Result, p: Page): Map<Field, String> = r.errors.filterKeys { it !in fields(p) }
-
-    private val SERVER_WARNINGS = setOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN)
-    /**
-     * The form's warnings that belong on [p]: the server's on the Server page. The rest (engines, cloud
-     * consent and position) are on Speech to text ([speechWarnings]).
-     */
-    fun warningsFor(p: Page, warnings: List<String>): List<String> = warnings.filter { w ->
-        when (p) {
-            Page.SERVER -> w in SERVER_WARNINGS
-            else -> false
-        }
-    }
-
-    /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Engines). */
+    /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned. */
     fun merge(base: Input, edits: Input, p: Page): Input = when (p) {
         Page.SERVER -> base.copy(
             host = edits.host, port = edits.port, pin = edits.pin, token = edits.token,
             connectTimeoutMs = edits.connectTimeoutMs, commitTimeoutBaseMs = edits.commitTimeoutBaseMs,
         )
-        else -> base
     }
 
     /**
@@ -92,7 +63,7 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 
     enum class Leave { CLOSE, SAVE, ASK }
 
-    /** The store changed under the page (Engines, consent, the organization's setup): keep this page's edits. */
+    /** The store changed under the page (consent, the organization's setup): keep this page's edits. */
     fun rebase(stored: DevSettings): DevDraft {
         val s = Input.of(stored)
         if (!dirty) return DevDraft(s, s, page)
