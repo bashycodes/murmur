@@ -540,7 +540,7 @@ class MurmurService : Service() {
 
     private fun limitNotification() {
         val n = Notification.Builder(this, CHANNEL_LIMIT)
-            .setContentTitle(getString(R.string.notif_limit_open_title, app.settings.load().capMinutes))
+            .setContentTitle(app.settings.load().capMinutes.let { resources.getQuantityString(R.plurals.notif_limit_open_title, it, it) })
             .setContentText(getString(R.string.notif_limit_open_text))
             .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)

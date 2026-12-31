@@ -330,3 +330,4 @@ class UseBubbleTest : LiveBubble() {
     @Test fun drawDark() = draw("dark", dark = true)
     @Config(qualifiers = "w360dp-h640dp-xhdpi") @Test fun drawLargest() = draw("dark-largest", dark = true, font = 2f)
 }
+        assertEquals("Stopped at 1 minute", ctx.resources.getQuantityString(R.plurals.notif_limit_open_title, 1, 1))
