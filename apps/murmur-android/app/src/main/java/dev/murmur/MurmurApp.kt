@@ -746,7 +746,7 @@ class EngineHolder(
     /** Native library status, for the UI. */
     fun libraryState(): NativeMurmurCore.LibraryState = NativeMurmurCore.loadLibrary()
 
-    /** D265: [reload] was called while a load ran, which may have read the old settings. */
+    /** D265: [reload] was called while a load or a dictation ran: the engine may have the old settings. */
     @Volatile private var outdated = false
     /** D265: [unload] was called while a load ran, and nothing has needed the engine since. Guarded by this. */
     private var unwanted = false
@@ -790,10 +790,26 @@ class EngineHolder(
         (core as? NativeMurmurCore)?.let { unloading = it }
     }
 
+    /**
+     * Settings changed. D265: never under a running dictation, which would lose its engine: at its end,
+     * once for all changes. With the bubble turned off it only frees: the next need loads the new settings.
+     */
     @Synchronized
     fun reload() {
-        if (_state.value == State.Loading) outdated = true else unload()
-        ensureLoaded()
+        val off = app.settings.serviceStoppedByUser
+        when {
+            _state.value == State.Loading -> outdated = true
+            _state.value is State.Ready && app.dictationBusy.value -> {
+                outdated = true
+                scope.launch {
+                    app.dictationBusy.first { !it }
+                    synchronized(this@EngineHolder) { if (outdated && _state.value is State.Ready) reload() }
+                }
+                return
+            }
+            else -> unload()
+        }
+        if (!off) ensureLoaded()
     }
 
     /** The engine [unload] let go of; [load] waits until its native memory is really freed. */
@@ -911,8 +927,8 @@ class EngineHolder(
     fun modelDirs() = ModelDirs(modelsDir(), parakeetDir(), hebrewDir(), llmDir())
 
     /**
-     * Points [slot] at the installed model [target], and loads it if the next dictation would: after a
-     * running one, which would lose its engine (a download ends whenever it does; D68).
+     * Points [slot] at the installed model [target], and loads it if the next dictation would
+     * ([reload]: after a running one; a download ends whenever it does, D68).
      */
     fun use(slot: Slot, target: File) {
         val path = target.absolutePath
@@ -931,11 +947,7 @@ class EngineHolder(
                 if (!HebrewModels.isHebrew(app.loadLanguage()) && lidPath() == null) return
             }
         }
-        if (!app.dictationBusy.value) return reload()
-        scope.launch {
-            app.dictationBusy.first { !it }
-            reload()
-        }
+        reload()
     }
 
     /** [use] for a model that was downloaded to dictate with: whisper is then the engine too, as Parakeet always is. */

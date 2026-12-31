@@ -23,6 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -599,6 +600,76 @@ class EngineHolderTest {
         assertTrue("never the first engine", got.isActive)
         ends[1].countDown()
         assertSame(loads[1], runBlocking { got.await() }.core)
+    }
+
+    /** A settings page, an organization setup whose network step ends, a download: whenever they come. */
+    @Test fun aReloadUnderADictationWaitsForItsEndAndLoadsOnce() {
+        val h = loadingHolder()
+        ends.forEach { it.countDown() }
+        waitForReady(h, "old")
+        app.dictationBusy.value = true
+        setting = "new"
+        h.reload()
+        h.applyDevSettings(app.dev.load())
+        h.use(Slot.STT_WHISPER, File(app.filesDir, "new.bin"))
+        Thread.sleep(100)
+        assertEquals("the dictation's engine", listOf("old"), inMemory())
+        assertSame(loads[0], h.current())
+        app.dictationBusy.value = false
+        waitForReady(h, "new")
+        Thread.sleep(100)
+        assertEquals("one load for all of them", 2, loads.size)
+        assertEquals(listOf("new"), inMemory())
+    }
+
+    // ---- D265: the bubble is turned off ----
+
+    @After fun bubbleOn() { app.settings.serviceStoppedByUser = false; app.dictationBusy.value = false }
+
+    /** MurmurService's ACTION_STOP. */
+    private fun stop(h: EngineHolder) { app.settings.serviceStoppedByUser = true; h.unload() }
+
+    @Test fun aReloadAfterStopLoadsNothingUntilTheEngineIsNeeded() {
+        val h = loadingHolder()
+        ends.forEach { it.countDown() }
+        waitForReady(h, "old")
+        stop(h)
+        setting = "new"
+        h.reload()
+        h.applyDevSettings(app.dev.load())
+        Thread.sleep(100)
+        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
+        assertEquals(1, loads.size)
+        assertTrue(runCatching { h.current() }.exceptionOrNull() is CoreException) // a plugin's test, a share
+        waitForReady(h, "new")
+        setting = "newest"
+        h.reload()
+        assertEquals("nor is the one that was needed kept", emptyList<String>(), inMemory())
+        Thread.sleep(100)
+        assertEquals(2, loads.size)
+    }
+
+    @Test fun aReloadAfterStopDuringALoadDoesNotTakeTheUnloadBack() {
+        val h = loadingHolder()
+        stop(h)
+        h.reload()
+        ends.forEach { it.countDown() }
+        waitFor("the engine freed") { h.state.value == EngineHolder.State.NotLoaded && loads.all { it.unloaded } }
+        Thread.sleep(100)
+        assertEquals(1, loads.size)
+    }
+
+    @Test fun aReloadThatWaitedForTheDictationDoesNotLoadAfterStop() {
+        val h = loadingHolder()
+        ends.forEach { it.countDown() }
+        waitForReady(h, "old")
+        app.dictationBusy.value = true
+        h.use(Slot.STT_WHISPER, File(app.filesDir, "new.bin"))
+        stop(h)
+        app.dictationBusy.value = false
+        Thread.sleep(100)
+        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
+        assertEquals(1, loads.size)
     }
 
     @Test fun aReloadDuringAFailingLanguageSwitchFreesTheKeptLlm() {
