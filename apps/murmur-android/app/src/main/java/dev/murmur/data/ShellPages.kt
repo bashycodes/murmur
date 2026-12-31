@@ -89,7 +89,7 @@ object ShellPages {
     private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
     private val MONTH_DAY_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
-    /** Card time: "9:37am" today, "Oct 28, 6:55pm" before; [time] is the clock time as the phone formats it. */
+    /** The time of a dictation's version: "9:37am" today, "Oct 28, 6:55pm" before; [time] is the clock time as the phone formats it. */
     fun cardTime(createdAt: Long, now: Long, time: String, zone: ZoneId = ZoneId.systemDefault()): String {
         val day = Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()

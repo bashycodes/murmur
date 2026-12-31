@@ -281,7 +281,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             for (r in g.rows) {
                 // A4: the route tag only when it is not the usual one.
                 val c = Card(r, r.id in look.audio, r.id in look.retrying, routeOf(ShellPages.route(r).takeIf { it != usual }), look.clock)
-                new[c] = old[c] ?: card(c, now)
+                new[c] = old[c] ?: card(c)
             }
         }
         cards = new
@@ -307,10 +307,10 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         list.requestLayout()
     }
 
-    private fun card(c: Card, now: Long): View = with(ui) {
+    private fun card(c: Card): View = with(ui) {
         val (r, audio, retrying, route) = c
         val text = HistoryPages.shown(r)
-        val whenText = ShellPages.cardTime(r.createdAt, now, time(r))
+        val whenText = time(r) // its heading says the day
         val flag = HistoryPages.flag(r)
         val canRetry = RetryLogic.canRetry(r, audio) && !retrying
         val failed = r.status == CommitStatus.ERROR.name && !HistoryPages.hasText(r)
