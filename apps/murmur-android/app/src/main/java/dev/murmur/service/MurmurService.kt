@@ -364,6 +364,13 @@ class MurmurService : Service() {
     }
 
     private fun handleStart(intent: Intent?): Int {
+        if (intent?.action == ACTION_STOP) { // also without the overlay permission
+            app.settings.serviceStoppedByUser = true
+            if (::controller.isInitialized) controller.cancel() // before its engine goes
+            app.engine.unload()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!Settings.canDrawOverlays(this)) {
             toast(R.string.toast_no_overlay)
             stopSelf()
@@ -371,13 +378,6 @@ class MurmurService : Service() {
         }
         if (!::controller.isInitialized) return START_NOT_STICKY
         when (intent?.action) {
-            ACTION_STOP -> {
-                app.settings.serviceStoppedByUser = true
-                controller.cancel() // before its engine goes
-                app.engine.unload()
-                stopSelf()
-                return START_NOT_STICKY
-            }
             ACTION_SNOOZE -> snooze(card = false)
             ACTION_UNSNOOZE -> showNow()
             ACTION_COPY_UNSENT -> {
@@ -484,6 +484,8 @@ class MurmurService : Service() {
         cues.release()
         speech.stop()
         scope.cancel()
+        // A pre-warm or a retry may have asked for the engine since ACTION_STOP.
+        if (app.settings.serviceStoppedByUser) app.engine.unload()
         super.onDestroy()
     }
 

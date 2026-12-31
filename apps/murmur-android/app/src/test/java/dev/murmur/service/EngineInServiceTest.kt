@@ -1,12 +1,16 @@
 package dev.murmur.service
 
 import android.Manifest
+import android.content.Intent
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.audio.AudioSwitch
+import dev.murmur.core.CommitStatus
 import dev.murmur.core.FakeMurmurCore
 import dev.murmur.core.ParakeetDecoding
+import dev.murmur.data.HistoryRow
 import dev.murmur.data.LoadSet
+import dev.murmur.data.Retention
 import dev.murmur.session.AudioSource
 import dev.murmur.session.DictationController
 import dev.murmur.session.DictationState
@@ -21,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
@@ -52,6 +57,7 @@ class EngineInServiceTest : LiveBubble() {
         service?.destroy(); service = null
         app.engine.unload(); ReflectionHelpers.setField(app, "engine", real)
         app.settings.serviceStoppedByUser = false
+        app.history.clear()
     }
 
     private val MurmurService.now get() = field<DictationController>(this, "controller").state.value
@@ -63,7 +69,7 @@ class EngineInServiceTest : LiveBubble() {
 
     private fun ready() = start().also { until("engine") { app.engine.state.value is EngineHolder.State.Ready } }
 
-    @Test fun aPluginStartWhileRecordingLeavesTheEngineAlone() {
+    private fun recording(): MurmurService {
         val s = ready()
         looper.idleFor(Duration.ofMillis(600))
         healthy(s); s.state(DictationState.Ready)
@@ -73,6 +79,11 @@ class EngineInServiceTest : LiveBubble() {
         })
         send(MurmurService.ACTION_DICTATE)
         assertTrue("${s.now}", s.now is DictationState.Recording)
+        return s
+    }
+
+    @Test fun aPluginStartWhileRecordingLeavesTheEngineAlone() {
+        val s = recording()
         search = ParakeetDecoding.BEAM
         s.startPlugin("example"); looper.idle() // too soon after the start to stop it
         assertTrue("${s.now}", s.now is DictationState.Recording)
@@ -122,5 +133,60 @@ class EngineInServiceTest : LiveBubble() {
         service!!.destroy(); service = null
         g.countDown()
         until("unloaded") { built.single().unloaded && app.engine.state.value == EngineHolder.State.NotLoaded }
+    }
+
+    private fun stopped() {
+        service!!.destroy(); service = null
+        until("unloaded") { app.engine.state.value == EngineHolder.State.NotLoaded && built.all { it.unloaded } }
+    }
+
+    @Test fun stopEndsTheDictationAndUnloads() {
+        val s = recording()
+        send(MurmurService.ACTION_STOP)
+        assertTrue("${s.now}", s.now == DictationState.Idle || s.now == DictationState.Ready)
+        stopped()
+        assertEquals(1, built.size)
+        assertEquals("nothing of it is kept", 0, app.history.recent().size)
+    }
+
+    /** A row of History whose recording is kept, asked for again. */
+    private fun retry() {
+        val row = HistoryRow(0, System.currentTimeMillis(), "com.example.notes", CommitStatus.ERROR.name, "", "", false, 1_000)
+        val id = app.history.add(row, Retention.KEEP)!!
+        app.history.recordAudio(id, ShortArray(16_000) { 3000 }, 5)
+        service!!.get().onStartCommand(Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_RETRY).putExtra(MurmurService.EXTRA_HISTORY_ID, id), 0, 2)
+    }
+
+    @Test fun stopDuringARetryLeavesNoEngine() {
+        ready()
+        val stuck = CountDownLatch(1)
+        built[0].shapeResult = { r -> stuck.await(5, TimeUnit.SECONDS); r }
+        try {
+            retry()
+            until("at work") { built[0].samplesPushed > 0 }
+            send(MurmurService.ACTION_STOP)
+            stopped()
+        } finally { stuck.countDown() }
+        until("over") { app.retrying.value.isEmpty() }
+        assertEquals(EngineHolder.State.NotLoaded, app.engine.state.value)
+        assertEquals(1, built.size)
+    }
+
+    /** It asks for the engine after Stop, while Android hasn't ended the service yet. */
+    @Test fun aRetryThatOnlyBeginsAfterStopLeavesNoEngine() {
+        ready()
+        retry()
+        send(MurmurService.ACTION_STOP)
+        until("the retry's load") { built.size == 2 }
+        stopped()
+    }
+
+    @Test fun stopWithoutTheOverlayPermissionStillStops() {
+        ready()
+        ShadowSettings.setCanDrawOverlays(false)
+        send(MurmurService.ACTION_STOP)
+        assertTrue("it doesn't come back with the permission", app.settings.serviceStoppedByUser)
+        assertTrue(built.single().unloaded)
+        assertEquals(EngineHolder.State.NotLoaded, app.engine.state.value)
     }
 }
