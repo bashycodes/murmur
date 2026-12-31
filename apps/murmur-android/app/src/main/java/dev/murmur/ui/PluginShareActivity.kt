@@ -112,7 +112,7 @@ class PluginShareActivity : Activity() {
                     note("This text has ${"%,d".format(s.chars)} characters. Nothing was sent.")
                     buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
                 }
-                is Sheet.Running -> { title(s.name); note(s.note) }
+                is Sheet.Running -> { title(s.name); note(s.note); if (s.waits) buttons("Cancel" to { finish() }) }
                 is Sheet.ByVoice -> { title(s.name); note(BY_VOICE); buttons("Close" to { finish() }) }
                 is Sheet.Sent -> {
                     title("✓ ${s.message}")
@@ -202,11 +202,8 @@ class PluginShareActivity : Activity() {
         } else go(send, id = r.id, output = Plugins.does(r))
     }
 
-    /** D265: with the bubble turned off, only a share needs the engine: gone with the sheet and its last send. */
-    override fun onDestroy() {
-        super.onDestroy()
-        if (!isChangingConfigurations && sends.get() == 0) app.engine.letGo()
-    }
+    /** D265: with the bubble turned off, only a send needs the engine: the last one lets go of it. On the main thread, as [go]. */
+    private fun ended() { if (sends.decrementAndGet() == 0) app.engine.letGo() }
 
     /** Runs [send] off the main thread; the first run counts as a use and goes into History, Send again marks it sent. */
     private fun go(send: PluginSend, id: String = "", again: Boolean = false, output: String? = null) {
@@ -214,7 +211,13 @@ class PluginShareActivity : Activity() {
         sends.incrementAndGet()
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
-            if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
+            if (send.ai.isNotEmpty() && send.fields == null) {
+                var waited = false
+                awaitEngine(app) { waited = true; runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…", waits = true)) } }
+                // Closed while it waited: cancelled. Once it is being sent, closing changes nothing.
+                if (isFinishing) return@io runOnUiThread(::ended)
+                if (waited) runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Reading fields…")) }
+            }
             val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), ask = false, run = Plugins::run) }
                 .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
             // D187: only an answer to the whole selection replaces it, never one to its first 10,000 characters.
@@ -229,7 +232,7 @@ class PluginShareActivity : Activity() {
             val trace = PluginTrace(send.name, engine = if (send.ai.isNotEmpty()) PluginTrace.engineName(app.dev.load()) else null, steps = steps)
             runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
             runOnUiThread {
-                if (sends.decrementAndGet() == 0 && isDestroyed) app.engine.letGo()
+                ended()
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (replaces) {
                     val selected = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) }.getOrNull()?.toString().orEmpty()
@@ -263,7 +266,8 @@ class PluginShareActivity : Activity() {
         data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?) : Sheet
         data object Empty : Sheet
         data class TooLong(val text: String, val chars: Int) : Sheet
-        data class Running(val name: String, val note: String) : Sheet
+        /** [waits]: for the engine; nothing is sent yet, so it can be cancelled. */
+        data class Running(val name: String, val note: String, val waits: Boolean = false) : Sheet
         data class Sent(val message: String) : Sheet
         data class Shown(val name: String, val text: String) : Sheet
         data class Failed(val send: PluginSend, val message: String) : Sheet
