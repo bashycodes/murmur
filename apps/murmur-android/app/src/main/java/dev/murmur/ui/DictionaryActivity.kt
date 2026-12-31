@@ -17,6 +17,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import dev.murmur.MurmurApp
+import dev.murmur.R
 import dev.murmur.core.DictEntry
 import dev.murmur.data.DictionaryForm
 import dev.murmur.data.DictionaryPages.Kind
@@ -25,7 +26,7 @@ import java.util.Locale
 /**
  * Add / edit one dictionary entry, opened from the Dictionary tab ([dev.murmur.ui.tabs.DictionaryTab]):
  * a top bar with Back and Save (enabled when changed + valid, [DictionaryForm]), the word or text, what is
- * said for it, the snippet switch while something is, and Delete (existing entries; asks first). Back on a
+ * said for it, and the snippet switch while something is. Delete (existing entries; asks first) is in the bar. Back on a
  * changed form asks to discard.
  *
  * [PAGE_IMPORT] / [PAGE_EXPORT]: no page of their own. They run the system file picker for the
@@ -90,7 +91,9 @@ class DictionaryActivity : Activity() {
         val f = saved?.getString(TEXT)?.let { stored.copy(text = it, say = saved.getString(SAY).orEmpty(), exact = saved.getBoolean(EXACT)) } ?: stored
         form = f
         title = if (existing == null) "New entry" else "Edit entry"
-        screen(t.bgSettings, header = { saveButton = saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() })) { onSave() } }) {
+        screen(t.bgSettings, header = { saveButton = saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() }, listOfNotNull(
+            existing?.let { e -> DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { confirmDelete(e) { delete(e) } } },
+        ))) { onSave() } }) {
             card {
                 textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Tailscale") { validate() }
                 sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "tail scale") { validate() }
@@ -103,7 +106,6 @@ class DictionaryActivity : Activity() {
                 }
                 exactRow = toggleRow("Insert exactly as written", "", f.exact).also { it.onChange { validate() } }
             }
-            if (existing != null) action("Delete", DevUi.Style.DANGER) { confirmDelete(existing) { delete(existing) } }
         }
         window.setSoftInputMode(
             LayoutParams.SOFT_INPUT_ADJUST_RESIZE or if (existing == null) LayoutParams.SOFT_INPUT_STATE_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED,
@@ -243,14 +245,14 @@ internal fun DevUi.saveBar(bar: DevUi.TopBar, onSave: () -> Unit): Button {
     save.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
     bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
     (bar.actions.firstOrNull()?.parent as? View)?.let { (it.layoutParams as FrameLayout.LayoutParams).marginEnd = save.measuredWidth + dp(8) }
-    val end = save.measuredWidth + dp(16) + dp(48) * bar.actions.size
-    (bar.title.layoutParams as FrameLayout.LayoutParams).apply {
-        marginEnd = end
-        // Centred while there is room for it.
-        val fits = bar.title.paint.measureText(bar.title.text.toString()) <= ctx.resources.displayMetrics.widthPixels - 2 * end - dp(8)
-        marginStart = if (fits) end else dp(56)
-    }
+    placeTitle(bar, save.measuredWidth + dp(16) + dp(48) * bar.actions.size)
     return save
+}
+
+/** [bar]'s title in the room beside what takes [end] px at its end: centred on the page while that fits. */
+internal fun DevUi.placeTitle(bar: DevUi.TopBar, end: Int) {
+    val fits = bar.title.paint.measureText(bar.title.text.toString()) <= ctx.resources.displayMetrics.widthPixels - 2 * end - dp(8)
+    bar.title.layoutParams = (bar.title.layoutParams as FrameLayout.LayoutParams).apply { marginEnd = end; marginStart = if (fits) end else dp(56) }
 }
 
 /** [text], a person's own words in any language, inside an English sentence: a Hebrew "!" stays at the end of the Hebrew. */
