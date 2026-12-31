@@ -12,6 +12,7 @@ import dev.murmur.data.AppTheme
  * system's badge / route / segment colours; dark = derived from the `.lw-dark` block (the design
  * has no dark Android artboard, so the Android roles take the desktop dark values).
  * [DevPalette] maps its older role names onto these, so every screen follows them.
+ * A few light texts and the off switch are darker than the design's, to be readable (KitUiTest computes the ratios).
  */
 internal class Tokens private constructor(
     val night: Boolean,
@@ -61,14 +62,14 @@ internal class Tokens private constructor(
 
         val LIGHT = Tokens(
             night = false,
-            bg = c("#eeeef0"), bgSettings = c("#f5f5f5"), card = c("#ffffff"), ink = c("#1a1a1a"), ink2 = c("#79767d"),
+            bg = c("#eeeef0"), bgSettings = c("#f5f5f5"), card = c("#ffffff"), ink = c("#1a1a1a"), ink2 = c("#6e6b72"),
             outline = c("#cac4d0"), selected = c("#dcdcdc"), divider = c("#dae0dc"), button = c("#48454e"), onButton = c("#ffffff"),
             peach = c("#fdd8ac"), onPeach = c("#1a1a1a"), bubble = c("#f8f7ff"),
-            trackOff = c("#f3ebfa"), trackOffBorder = c("#e4d8ef"), thumbOff = c("#ffffff"), trackOn = c("#1a1a1a"), thumbOn = c("#ffffff"),
+            trackOff = c("#f3ebfa"), trackOffBorder = c("#8b888f"), thumbOff = c("#8b888f"), trackOn = c("#1a1a1a"), thumbOn = c("#ffffff"),
             fab = c("#1a1a1a"), onFab = c("#ffffff"), field = c("#ffffff"),
-            danger = c("#dc2626"), dangerBg = c("#fee2e2"), ok = c("#059669"), warnBg = c("#ffedd5"),
+            danger = c("#cb2323"), dangerBg = c("#fee2e2"), ok = c("#047c57"), warnBg = c("#ffedd5"),
             badgeOkBg = c("#d1fae5"), badgeOkFg = c("#065f46"), badgeWarnBg = c("#ffedd5"), badgeWarnFg = c("#9a3412"),
-            badgeNeutralBg = c("#f5f4f0"), badgeNeutralFg = c("#71716e"),
+            badgeNeutralBg = c("#f5f4f0"), badgeNeutralFg = c("#70706d"),
             routePhoneBg = c("#ceedea"), routePhoneFg = c("#034f46"), routeServerBg = c("#f7ebff"), routeServerFg = c("#502b66"),
             routeCloudBg = c("#fce5d1"), routeCloudFg = c("#3c2407"),
             rankBg = c("#eeebe3"), rankFg = c("#30302f"),

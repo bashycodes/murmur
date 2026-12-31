@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -76,7 +77,9 @@ class PluginShareActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply { setColor(ui.t.bgSettings); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
             setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16))
             setOnApplyWindowInsetsListener { v, i ->
-                v.setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16) + i.getInsets(WindowInsets.Type.systemBars()).bottom); i
+                val bars = i.getInsets(WindowInsets.Type.systemBars())
+                (v.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top
+                v.setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16) + bars.bottom); i
             }
         }
         setContentView(FrameLayout(this).apply {
@@ -99,10 +102,16 @@ class PluginShareActivity : Activity() {
                     title(s.picked?.name ?: if (selection) SELECTION else SHARED)
                     preview(s.text)
                     val list = s.picked?.let { listOf(it) } ?: s.plugins
-                    card {
-                        if (s.picked == null) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
-                        for (r in list) row(r) { pick(s.text, r) }
-                    }
+                    // The list scrolls when it is taller than the screen; the buttons under it stay.
+                    addView(ScrollView(context).apply {
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            card {
+                                if (s.picked == null) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
+                                for (r in list) row(r) { pick(s.text, r) }
+                            }
+                        })
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     if (s.picked != null) buttons("Other plugin" to { show(s.copy(picked = null)) }, "Send to ${s.picked.name}" to { pick(s.text, s.picked) })
                     else buttons("Cancel" to { finish() })
                 }
@@ -162,7 +171,7 @@ class PluginShareActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 addView(tv(name, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                addView(tv(does, TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+                addView(tv(does, TypeScale.SUB, p.muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
     }
