@@ -39,7 +39,6 @@ import dev.murmur.core.ServerModelNames
 import dev.murmur.data.AppTheme
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.CustomCleanupSettings
-import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DictionaryPages.Kind
 import dev.murmur.data.FakeAndroidKeystore
@@ -143,7 +142,7 @@ class ScreensTest {
     private class Screen(val barTitle: Boolean, val opens: () -> Activity)
 
     /** The activities that show no screen of the app: they start something else and finish, or are in a debug build only. */
-    private val noScreen = setOf("ui.PluginTrampolineActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
+    private val noScreen = setOf("ui.PluginTrampolineActivity", "ui.DeveloperActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
 
     /** The name of each screen's pictures, and what opens it on the phone [phone] sets up. */
     private fun screens(): Map<String, Screen> = buildMap {
@@ -174,10 +173,6 @@ class ScreensTest {
         screen("engines-openrouter-models-and-limits") { open(EnginesActivity.modelsAndLimits(ctx)) }
         screen("permissions") { open(PermissionsActivity.intent(ctx)) }
         screen("permissions-missing") { unset(); open(PermissionsActivity.intent(ctx)) }
-        // SERVER is Engines › Murmur server now.
-        for (p in DevPages.Page.entries - DevPages.Page.SERVER) screen(if (p == DevPages.Page.HUB) "developer" else "developer-" + wire(p)) {
-            open(Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, p.name))
-        }
         screen("users-keys") { open<UsersKeysActivity>() }
 
         // The tab's list in a window of its own, for the Quick Settings tile and automation apps.
