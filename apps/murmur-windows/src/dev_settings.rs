@@ -515,11 +515,6 @@ impl DevSettings {
         v
     }
 
-    /// The meeting order still follows dictation's (never edited).
-    pub fn meeting_follows_dictation(&self) -> bool {
-        self.meeting_routes.is_empty()
-    }
-
     /// Store `list` as the meeting order (completed as
     /// [`DevSettings::meeting_order`]). Turning OpenRouter on needs the
     /// speech-to-text consent for openrouter.ai: meeting audio goes there.
@@ -1755,7 +1750,7 @@ mod tests {
             r#"{"allow_server":true,"allow_client":false,"route_order":["client","server"]}"#,
         )
         .unwrap();
-        assert!(d.meeting_follows_dictation());
+        assert!(d.meeting_routes.is_empty());
         assert_eq!(
             d.meeting_order(),
             vec![
@@ -1802,7 +1797,7 @@ mod tests {
             ],
             "deduplicated, completed with dictation's switches"
         );
-        assert!(!d.meeting_follows_dictation());
+        assert!(!d.meeting_routes.is_empty());
         // Dictation is unaffected, and dictation edits no longer move it.
         assert_eq!(d.order()[0], Route::Server);
         d.allow_server = false;
@@ -1825,7 +1820,7 @@ mod tests {
         let mut d = DevSettings::for_build(BOTH);
         let e = d.set_meeting_order(&[mr(Route::Cloud, true)]).unwrap_err();
         assert_eq!(e, MEETING_CLOUD_CONSENT_MSG);
-        assert!(d.meeting_follows_dictation(), "nothing stored on error");
+        assert!(d.meeting_routes.is_empty(), "nothing stored on error");
         let mut ok = openrouter_on();
         ok.set_meeting_order(&[mr(Route::Cloud, true), mr(Route::Client, true)])
             .unwrap();
@@ -1871,7 +1866,7 @@ mod tests {
         let mut saved = DevSettings::for_build(BOTH);
         saved.set_meeting_order(&[mr(Route::Client, true)]).unwrap();
         let (mut next, _) = form().validate(BOTH).unwrap();
-        assert!(next.meeting_follows_dictation());
+        assert!(next.meeting_routes.is_empty());
         next.keep_cloud(&saved);
         assert_eq!(next.meeting_order(), saved.meeting_order());
     }

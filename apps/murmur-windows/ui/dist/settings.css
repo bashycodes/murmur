@@ -330,10 +330,6 @@ dialog::backdrop {
 .lw-section > .fl-group-title {
   margin: 0 0 8px;
 }
-/* A locked provider card's banner (lib/cloud-lock.ts), above its rows. */
-.lw-section > .lw-optout {
-  margin: 0 0 8px;
-}
 .lw-group-help {
   margin: 8px 0 0;
 }
@@ -378,51 +374,12 @@ dialog::backdrop {
   outline: 2px solid var(--foreground);
 }
 
-/* Engine order (Speech to text) */
-.lw-engine.is-off .lw-tile,
-.lw-engine.is-off .fl-row-title {
-  opacity: 0.55;
-}
-.lw-move {
-  display: flex;
-  flex-direction: column;
-}
-.lw-move .fl-iconbtn {
-  height: 18px;
-}
-.lw-move .fl-iconbtn:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-/* OpenRouter model rows, picker */
+/* OpenRouter model badges */
 .pills {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
   vertical-align: middle;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--background-secondary);
-  color: var(--neutral-600);
-  font: 550 11px/18px var(--font-sans);
-}
-.pill.rec {
-  background: var(--fathom-100);
-  color: var(--fathom-950);
-}
-.pill.warn {
-  background: var(--orange-100);
-  color: var(--orange-800);
-}
-.pill.err {
-  background: var(--red-100);
-  color: var(--red-800);
 }
 .chips {
   display: flex;
@@ -434,54 +391,6 @@ dialog::backdrop {
   background: var(--primary);
   border-color: var(--primary);
   color: var(--primary-foreground);
-}
-dialog.picker {
-  width: min(640px, 92vw);
-  max-width: 640px;
-}
-ul.models {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 46vh;
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-ul.models li + li {
-  border-top: 1px solid var(--border);
-}
-button.model {
-  display: block;
-  width: 100%;
-  padding: 10px 14px;
-  border: 0;
-  background: transparent;
-  color: var(--foreground);
-  font: 400 14px/20px var(--font-sans);
-  text-align: left;
-  cursor: pointer;
-}
-button.model:hover,
-button.model:focus-visible {
-  background: var(--background-tertiary);
-}
-button.model.current {
-  background: var(--dawn-200);
-  box-shadow: inset 3px 0 0 var(--dawn-600);
-}
-.model-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.model-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font: 400 12px/20px var(--font-sans);
-  color: var(--foreground-tertiary);
 }
 
 /* ---- main pages ---- */
@@ -641,82 +550,11 @@ p.diff ins {
   font: 400 15px/20px var(--font-sans);
   color: var(--foreground-tertiary);
 }
-.chart {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-top: 8px;
-}
-.chart .bar {
-  fill: var(--fathom-500);
-}
-.chart .bar.today {
-  fill: var(--fathom-900);
-}
-.chart .base {
-  stroke: var(--border);
-}
-.chart text {
-  fill: var(--foreground-tertiary);
-  font: 400 11px var(--font-sans);
-  text-anchor: middle;
-  font-variant-numeric: tabular-nums;
-}
-.lw-apps {
-  margin-top: 8px;
-}
-.lw-apps li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  padding: 6px 0;
-  font: 400 14px/20px var(--font-sans);
-}
-.lw-app-words {
-  color: var(--foreground-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.lw-app-bar {
-  grid-column: 1 / -1;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--fathom-500);
-}
 
 /* Dictionary, Snippets */
 .lw-dict-row {
   gap: 12px;
   padding: 8px 12px;
-}
-.lw-cell {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  outline: none;
-  background: transparent;
-  color: var(--foreground);
-  font: 400 15px/20px var(--font-sans);
-}
-.lw-cell:hover {
-  background: var(--background-tertiary);
-}
-.lw-cell:focus {
-  background: var(--shade-white);
-  outline: 2px solid var(--neutral-500);
-}
-.lw-cell::placeholder {
-  color: var(--foreground-tertiary);
-}
-.lw-cell-word {
-  flex: none;
-  width: 220px;
-  font-weight: 550;
-}
-textarea.lw-cell {
-  min-height: 32px;
-  resize: vertical;
 }
 .lw-arrow {
   color: var(--foreground-tertiary);
@@ -737,11 +575,6 @@ textarea.lw-cell {
 }
 
 /* Style */
-.lw-preview {
-  display: block;
-  font-style: italic;
-  color: var(--foreground-tertiary);
-}
 table.apps {
   width: 100%;
   border-collapse: collapse;
@@ -791,22 +624,15 @@ details.defaults summary {
 
 /* ---- dark-only adjustments (tokens without a dark value in the design) ---- */
 
-:root.lw-dark .pill.rec {
-  background: var(--fathom-950);
-  color: var(--fathom-200);
-}
-:root.lw-dark .pill.warn,
 :root.lw-dark .fl-badge-warning {
   background: rgba(249, 115, 22, 0.15);
   color: var(--warning);
 }
-:root.lw-dark .pill.err,
 :root.lw-dark .fl-badge-destructive {
   background: rgba(255, 87, 87, 0.15);
   color: var(--destructive);
 }
-:root.lw-dark .fl-badge-brandLight,
-:root.lw-dark button.model.current {
+:root.lw-dark .fl-badge-brandLight {
   background: var(--dawn-950);
   color: var(--dawn-500);
 }

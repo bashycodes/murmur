@@ -114,7 +114,6 @@
     "allow-dev-cleanup-set-engines",
     "allow-dev-functions-get",
     "allow-dev-function-set",
-    "allow-dev-meeting-routes-set",
     "allow-dev-or-set-privacy",
     "allow-dev-or-set-budget",
     "allow-dev-or-ack-notice",
