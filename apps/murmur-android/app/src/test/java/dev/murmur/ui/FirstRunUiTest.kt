@@ -155,6 +155,7 @@ class FirstRunUiTest {
     private fun tap(a: Activity, text: String) { requireNotNull(button(a, text)) { "$text not in ${texts(a)}" }.performClick(); idle() }
     private fun shows(a: Activity, text: String) = assertTrue("$text not in ${texts(a)}", texts(a).any { text in it })
     private fun showsNot(a: Activity, text: String) = assertFalse("$text in ${texts(a)}", texts(a).any { text in it })
+    private fun mainButtons(a: Activity) = walk(a.window.decorView).filterIsInstance<Button>().filter { visible(it) && it.currentTextColor == DevUi(a).t.onButton }.map { it.text.toString() }
     private fun heading(a: Activity) = walk(a.window.decorView).filterIsInstance<TextView>().first { it.isAccessibilityHeading && it.text.isNotEmpty() }
     private fun aSecond() = shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
 
@@ -446,11 +447,14 @@ class FirstRunUiTest {
     }
 
     @Test fun skippedModelIsOfferedAtTheEnd() {
+        grant(*Item.entries.toTypedArray())
         val a = at(Step.WELCOME, Step.TRY).get()
         val get = button(a, "Get 661 MB")!!
         assertEquals("Get 661 MB, Parakeet TDT 0.6B", get.contentDescription)
+        assertEquals(listOf("Get 661 MB"), mainButtons(a))
         tap(a, "Get 661 MB"); ended()
         assertNull(button(a, "Get 661 MB"))
+        assertEquals(listOf("Done"), mainButtons(a))
     }
 
     /** Back from the organization's setup, then this phone only: its server has the models now. */
@@ -508,12 +512,15 @@ class FirstRunUiTest {
             tap(a, "Skip")
         }
         grant(Item.MIC); aSecond()
-        shows(a, "Dictation isn't ready. Finish setup")
-        walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Dictation isn't ready") }.performClick(); idle()
+        shows(a, "Dictation isn't ready.")
+        assertEquals("what is missing is the main button, Done is not", listOf("Finish setup"), mainButtons(a))
+        assertNotNull(button(a, "Done"))
+        tap(a, "Finish setup")
         assertEquals("the first one missing", "Show the bubble over other apps", heading(a).text)
         grant(Item.OVERLAY, Item.ACCESSIBILITY); aSecond()
         assertEquals("Try it", heading(a).text)
-        showsNot(a, "Dictation isn't ready")
+        showsNot(a, "Dictation isn't ready"); assertNull(button(a, "Finish setup"))
+        assertEquals(listOf("Done"), mainButtons(a))
         tap(a, "Done")
         assertEquals(emptyList<Step>(), app.settings.firstRun)
     }
@@ -737,7 +744,7 @@ class FirstRunUiTest {
         app.settings.firstRun = listOf(Step.WELCOME, Step.TRY); aSecond()
         shows(a, "Keys are missing. Enter in Settings: Murmur key.")
         walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Keys are missing") }.performClick()
-        assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        assertEquals(dev.murmur.data.Functions.Engine.SERVER, EnginesActivity.engineOf(shadowOf(a).nextStartedActivity))
         app.dev.save(app.dev.load().copy(token = "a-token-0123456789")); aSecond()
         showsNot(a, "Keys are missing")
     }
@@ -783,7 +790,7 @@ class FirstRunUiTest {
             if (back != null) assertEquals("Back is read after it", heading(a).id, back.accessibilityTraversalAfter)
             for (b in walk(a.window.decorView).filterIsInstance<Button>().filter(::visible)) assertTrue("$s ${b.text}", !(b.contentDescription ?: b.text).isNullOrBlank())
             button(a, "Skip")?.let { assertTrue(it.contentDescription.toString(), it.contentDescription.length > "Skip ".length) }
-            assertEquals("one main button, but two ways to start", if (s == Step.WELCOME) 2 else 1, walk(a.window.decorView).filterIsInstance<Button>().count { visible(it) && it.currentTextColor == DevUi(a).t.onButton })
+            assertEquals("one main button, but two ways to start", if (s == Step.WELCOME) 2 else 1, mainButtons(a).size)
             UiTestKit.assertTouchTargets(a, "$s")
         }
         val org = Robolectric.buildActivity(OrgSetupActivity::class.java, OrgSetupActivity.intent(ctx, firstRun = true)).setup().visible().get(); idle()
