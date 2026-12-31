@@ -145,6 +145,27 @@ class SpeechUiTest {
         assertFalse(he.exists() || HebrewModels.lidFile(app.engine.hebrewDir()).exists())
     }
 
+    @Test fun deletingNamesEveryJobThatStops() {
+        val he = hebrew(); val q = ai("qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        use(parakeet()); app.settings.hebrewModelPath = he.path; app.settings.llmModelPath = q.path
+        fun asked(name: String, vararg on: Pair<Fn, Engine>): String {
+            app.dev.save(app.dev.load().copy(functions = mapOf(*on)))
+            bin(launch(), name).performClick()
+            return said().second.substringAfter("MB.").also { dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle() }
+        }
+        val hebrew = "Zipformer Hebrew (ivrit.ai)"; val qwen = "Qwen2.5 0.5B Instruct"
+        assertEquals(" Hebrew speech stops until you pick another.", asked(hebrew, Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE))
+        assertEquals("it goes along with speech", " Hebrew speech stops until you pick another.", asked(hebrew, Fn.SPEECH to Engine.DEVICE))
+        assertEquals("", asked(hebrew, Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER))
+        assertEquals(" Translate stops until you pick another.", asked(qwen, Fn.CLEANUP to Engine.SERVER, Fn.TRANSLATE to Engine.DEVICE))
+        assertEquals(" AI cleanup and Commands & plugins stop until you pick another.", asked(qwen, Fn.CLEANUP to Engine.DEVICE, Fn.COMMANDS to Engine.DEVICE))
+        assertEquals("", asked(qwen, Fn.CLEANUP to Engine.SERVER))
+        // A Whisper model for many languages takes Hebrew over.
+        app.settings.modelPath = whisper("ggml-small-q5_1.bin").path
+        app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.WHISPER))
+        assertEquals("", asked(hebrew, Fn.SPEECH to Engine.DEVICE))
+    }
+
     @Test fun aFileIsImportedAsTheModelItIs() {
         val a = launch()
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Import a file" }.performClick(); idle()

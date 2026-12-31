@@ -8,12 +8,14 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.LanguageDefault
 import dev.murmur.data.LoadedAsr
 import dev.murmur.data.ModelPages
 import dev.murmur.data.ParakeetFiles
 import dev.murmur.data.PhoneLanguages
+import dev.murmur.data.Prose
 import dev.murmur.data.SettingsSummary
 import dev.murmur.server.ServerCatalog
 import dev.murmur.server.ServerDownloads
@@ -33,7 +35,9 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     private var speech: DevUi.ChoiceGroup<File>? = null
     private var ai: DevUi.ChoiceGroup<File>? = null
     private lateinit var progress: TextView
-    private val listener: () -> Unit = ::refresh
+    /** The download the list was drawn beside: until it ends only its progress changes, and reading every model's folder is slow. */
+    private var drawnFor: ServerDownloads.Job? = null
+    private val listener: () -> Unit = { ServerDownloads.job.let { if (it == null || it !== drawnFor) refresh() else showProgress() } }
 
     fun render(col: LinearLayout) = with(ui) {
         box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }.also(col::addView)
@@ -52,6 +56,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     fun pause() = ServerDownloads.unlisten(listener)
 
     fun refresh() {
+        drawnFor = ServerDownloads.job
         val models = models(app)
         val used = PhoneLanguages.current(app)?.file
         val hebrew = app.settings.hebrewModelPath
@@ -64,6 +69,10 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
         }
         speech?.select(used)
         ai?.select(llm)
+        showProgress()
+    }
+
+    private fun showProgress() {
         val said = ServerDownloads.job?.let { ServerModelPages.progress(it.title, it.done, it.total) } ?: failed.orEmpty()
         if (progress.text.toString() != said) progress.text = said
         progress.visibility = if (said.isEmpty()) View.GONE else View.VISIBLE
@@ -132,13 +141,18 @@ internal fun DevUi.deleteModel(m: PhoneModel, done: () -> Unit) {
     val st = app.settings
     val path = m.file.absolutePath
     val dev = app.dev.load()
-    // Parakeet's place is taken by the Whisper model that is set; nothing takes a Whisper model's.
-    val speechStops = PhoneLanguages.current(app)?.file == m.file && !(m.slot == Slot.STT_PARAKEET && st.modelPath?.let { File(it).isFile } == true)
-    val stops = when {
-        m.slot == Slot.LLM -> "AI cleanup".takeIf { st.llmModelPath == path && Functions.engine(dev, Functions.Fn.CLEANUP) == Functions.Engine.DEVICE }
-        else -> "Speech to text".takeIf { speechStops && Functions.engine(dev, Functions.Fn.SPEECH) == Functions.Engine.DEVICE }
-    }
-    confirm("Delete ${m.name}?", "It frees ${ModelPages.size(m.bytes)}." + stops?.let { " $it stops until you pick another." }.orEmpty(), "Delete", onYes = {
+    val current = PhoneLanguages.current(app)
+    val jobs = when {
+        m.slot == Slot.LLM -> if (st.llmModelPath == path) listOf(Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS) else emptyList()
+        // A Whisper model for many languages takes Hebrew over.
+        m.hebrew -> if (st.hebrewModelPath == path && current?.runs(HebrewModels.LANGUAGE) != true) listOf(Fn.HEBREW_SPEECH) else emptyList()
+        // Parakeet's place is taken by the Whisper model that is set; nothing takes a Whisper model's.
+        current?.file != m.file || m.slot == Slot.STT_PARAKEET && st.modelPath?.let { File(it).isFile } == true -> emptyList()
+        else -> listOf(Fn.SPEECH)
+    // Without a place of its own Hebrew speech goes along with Speech to text.
+    }.filter { (Functions.engine(dev, it) ?: Functions.engine(dev, Fn.SPEECH).takeIf { _ -> it == Fn.HEBREW_SPEECH }) == Functions.Engine.DEVICE }
+    val stops = if (jobs.isEmpty()) "" else " ${Prose.list(jobs.map { it.title })} stop${if (jobs.size == 1) "s" else ""} until you pick another."
+    confirm("Delete ${m.name}?", "It frees ${ModelPages.size(m.bytes)}.$stops", "Delete", onYes = {
         val used = when (m.slot) {
             Slot.STT_WHISPER -> (st.modelPath == path).also { if (it) st.modelPath = null }
             Slot.STT_PARAKEET -> (st.parakeetPath == path).also { if (it) st.parakeetPath = null }

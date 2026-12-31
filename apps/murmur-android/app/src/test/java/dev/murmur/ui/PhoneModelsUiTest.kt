@@ -349,6 +349,21 @@ class PhoneModelsUiTest {
         assertEquals("the checked file is the last one", BASE_EN, baseEn.length())
     }
 
+    /** Reading every model's folder twice a second would make the page stutter. */
+    @Test fun theModelListIsReadAgainOnlyWhenADownloadEnds() {
+        val go = CountDownLatch(1)
+        hub.then = { go.await(); null }
+        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.DEVICE)).setup().visible().get()
+        tap(open(Screen.WHISPER), "Download 59 MB, Whisper base English")
+        waitFor("half of it") { basePart.length() == BASE_EN / 2 }
+        File(app.engine.modelsDir(), "ggml-small-q5_1.bin").writeText("x")
+        ServerDownloads.listeners.forEach { it() }
+        val during = texts(list)
+        go.countDown(); ended()
+        assertTrue("$during", during.any { "Whisper base English" in it } && "Whisper small" !in during)
+        assertTrue("Whisper small" in texts(list) && "Whisper base English" in texts(list))
+    }
+
     @Test fun aCancelAsTheLastFileCompletesLeavesAWholeModel() {
         fun cancel() { ServerDownloads.job!!.cancel.set(true) }
         val m = PhoneModels.recommended(app, "he")!!
