@@ -213,16 +213,23 @@ class DeveloperUiTest {
         assertTrue(described(a, AboutPage.CLEAR_AUDIO).isEmpty())
     }
 
+    @Test fun openingThePageDeletesAudioOlderThanItSays() {
+        app.debugAudio.save(System.currentTimeMillis(), ShortArray(160))
+        app.debugAudio.dir.listFiles()!!.single().setLastModified(System.currentTimeMillis() - 73 * 3_600_000L)
+        about()
+        assertTrue(app.debugAudio.list().isEmpty())
+    }
+
     // ---- reset ----
 
     /** Every key the reset can delete, by the group of the question that names it. A new key in the store needs a line here. */
     private val groups = mapOf(
         "Where things run" to setOf(
-            "allow_server", "allow_client", "allow_cloud", "route_order", "keep_local_warm", "allow_cloud_cleanup", "cleanup_order", "cleanup_off", "command_route",
+            "allow_server", "allow_client", "allow_cloud", "route_order", "allow_cloud_cleanup", "cleanup_order", "cleanup_off", "command_route",
             "functions", "functions_migrated", "functions_openrouter_consent", "setup_cleanup_dismissed",
         ),
         // The AI server's address is in "cloud", with OpenRouter's settings.
-        "Server and AI server addresses" to setOf(
+        "Server and AI server addresses, and the server's time limits" to setOf(
             "server.host", "server.port", "server.tls", "tls_in_host_scheme", "server.tls_pin_sha256", "server.connect_timeout_ms", "server.commit_timeout_base_ms",
             "connect_timeout_default_2500", "server.last_asr_model", "update_checked_at", "update_server", "cloud",
         ),
@@ -233,6 +240,8 @@ class DeveloperUiTest {
     )
     /** Nothing the user set: that a tip was shown once. */
     private val tips = setOf("wheel_notice_shown", "cleanup_timeout_hint_shown")
+    /** The reset puts it back. */
+    private val stays = "keep_local_warm"
 
     @Test fun everyKeyTheResetDeletesIsInAGroupItNames() {
         assertEquals(AboutPage.RESET_GROUPS, groups.keys.toList())
@@ -241,7 +250,7 @@ class DeveloperUiTest {
         val keys = Regex("""\b(?:get|put)(?:Boolean|Long|Int|String|Float)\("([^"]+)"""").findAll(store).map { it.groupValues[1] } +
             Regex("""const val \w+ = "([a-z_.0-9]+)"""").findAll(store.substringAfter("class DevStore")).map { it.groupValues[1] } + "cloud.key_sealed." +
             Regex(""""(automation\.\w+)"""").findAll(src.resolve("automation/Automation.kt").readText()).map { it.groupValues[1] }
-        assertEquals(emptySet<String>(), keys.toSet() - groups.values.flatten().toSet() - tips - DevStore.FILE - DevStore.USAGE)
+        assertEquals(emptySet<String>(), keys.toSet() - groups.values.flatten().toSet() - tips - stays - DevStore.FILE - DevStore.USAGE)
     }
 
     @Test fun theResetNamesItsGroupsAndCancelDeletesNothing() {
@@ -251,9 +260,11 @@ class DeveloperUiTest {
         app.cloudKeys.set(id, "example-key", hook.url)
         app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
         app.settings.voiceActions = hook.json
-        app.dev.save(app.dev.load().copy(host = "murmur.example.com", token = "tok_0123456789abcdef", functions = mapOf(Fn.SPEECH to Engine.SERVER)))
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", token = "tok_0123456789abcdef", functions = mapOf(Fn.SPEECH to Engine.SERVER), keepLocalWarm = false))
         app.dev.debugLog = true; app.dev.tilePlugin = hook.id; app.dev.cloudUsageJson = """{"month":"2026-01"}"""
-        val organization = File(ctx.filesDir, "organization.json")
+        val organization = File(ctx.filesDir, "organization.json").apply { writeText("{}") }
+        OrgNative.linked = { true }
+        OrgNative.call = { r -> JSONObject(r).let { if (it.getString("do") == "forget") File(it.getString("state")).delete() }; """{"ok":true,"value":{}}""" }
         app.history.add(HistoryRow(0, 1, null, "FORMATTED", "a", "A.", true, 800), Retention.KEEP)
         fun prefs() = ctx.getSharedPreferences(DevStore.FILE, 0).all.toMap()
         val before = prefs()
@@ -263,11 +274,13 @@ class DeveloperUiTest {
         for (g in AboutPage.RESET_GROUPS + AboutPage.RESET_KEEPS) assertTrue("$g in $said", g in said)
         answer(DialogInterface.BUTTON_NEGATIVE)
         assertEquals(before, prefs())
+        assertTrue(organization.exists())
         assertTrue(app.cloudKeys.has(id) && app.cloudKeys.has(OpenRouter.ID))
         rowTitled(a, AboutPage.RESET).performClick(); answer(DialogInterface.BUTTON_POSITIVE)
         assertFalse(app.cloudKeys.has(id) || app.cloudKeys.has(OpenRouter.ID))
         assertEquals("" to "", app.dev.load().let { it.host to it.token })
         assertFalse(app.dev.debugLog)
+        assertFalse("not a place or a key", app.dev.load().keepLocalWarm)
         assertEquals("this month's costs stay", """{"month":"2026-01"}""", app.dev.cloudUsageJson)
         assertFalse(organization.exists())
         assertEquals("dictations stay", 1, app.history.recent().size)

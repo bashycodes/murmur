@@ -212,7 +212,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         audio.isChecked = app.dev.keepDebugAudio
         thread(name = "about-debug") {
             val entries = runCatching { app.debugFile.size() }.getOrDefault(0)
-            val files = runCatching { app.debugAudio.list().size }.getOrDefault(0)
+            val files = runCatching { app.debugAudio.prune(); app.debugAudio.list().size }.getOrDefault(0)
             host.runOnUiThread {
                 logActions.visibility = if (app.dev.debugLog || entries > 0) View.VISIBLE else View.GONE
                 if (BuildConfig.DEBUG || app.dev.keepDebugAudio || files > 0) audioItem.visibility = View.VISIBLE
@@ -280,9 +280,12 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
     private fun reset() {
         for (id in listOf(OpenRouter.ID, LiteLLM.ID)) { app.cloudKeys.remove(id); app.engine.keyChanged(id) }
         Plugins.keyed(app.settings.voiceActions)?.forEach { app.cloudKeys.remove(Plugins.keyId(it.id)) }
+        val warm = app.dev.load().keepLocalWarm
         app.dev.reset()
         app.org.forget()
         app.migrateFunctions() // D178: the defaults' engines become the explicit choices again
+        // Neither a place nor a key.
+        if (!warm) app.dev.save(app.dev.load().copy(keepLocalWarm = false))
         app.engine.applyDevSettings(app.dev.load())
         host.rebuild()
         ui.announce("Places and keys are reset")
@@ -294,7 +297,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         const val CLEAR_AUDIO = "Delete the kept audio"
         const val RESET = "Reset places and keys"
         val RESET_GROUPS = listOf(
-            "Where things run", "Server and AI server addresses", "All keys, also those of plugins and automation apps", "OpenRouter settings",
+            "Where things run", "Server and AI server addresses, and the server's time limits", "All keys, also those of plugins and automation apps", "OpenRouter settings",
             "Your organization's setup", "Tile plugin, debug log and debug audio switches",
         )
         const val RESET_KEEPS = "Dictations, dictionary, notes and plugins stay."
