@@ -12,10 +12,12 @@ import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.data.AppVersion
 import dev.murmur.data.DevPages
+import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
@@ -37,11 +39,12 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
     private var view: View? = null
     private lateinit var warnings: TextView
     /** The rows that show a value, each with how to read it. */
-    private val values = ArrayList<() -> Unit>()
+    private val values = ArrayList<(Settings, DevSettings) -> Unit>()
+    private lateinit var bubble: (Settings, DevSettings) -> Unit
     private val main = Handler(Looper.getMainLooper())
-    /** The engine loads or reloads, and the bubble starts or stops, while the tab is open. */
+    /** The engine loads or reloads, and the bubble starts or stops, while the tab is open. The other rows change on their pages only. */
     private val poll = object : Runnable {
-        override fun run() { refresh(); main.postDelayed(this, 2_000) }
+        override fun run() { status(app.settings.load(), app.dev.load()); main.postDelayed(this, POLL_MS) }
     }
 
     override fun createView(): View = view ?: ui.scrollColumn(ui.t.bg) { rows() }.first.also { view = it }
@@ -50,54 +53,56 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
         warnings = callout("").apply { visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         card {
             for (f in listOf(Fn.SPEECH, Fn.CLEANUP, Fn.READ_ALOUD))
-                row(f.title, { (Functions.engine(app.dev.load(), f) ?: Engine.OFF).label }) { activity.startActivity(FunctionsPage.intent(activity, f)) }
+                row(f.title, { _, d -> (Functions.engine(d, f) ?: Engine.OFF).label }) { activity.startActivity(FunctionsPage.intent(activity, f)) }
         }
         card {
-            page(Page.LANGUAGE) {
-                val s = app.settings.load()
-                SettingsSummary.language(s, app.resolveLanguage(s, app.dictationGoesOffPhone()).language)
-            }
+            // Its value is a sentence, too long for the end of the row.
+            page(Page.LANGUAGE, under = true) { s, _ -> SettingsSummary.language(s, app.resolveLanguage(s, app.dictationGoesOffPhone()).language) }
             page(Page.STYLE)
-            page(Page.BUBBLE) { if (MurmurService.running) "On" else "Off" }
+            bubble = page(Page.BUBBLE) { _, _ -> if (MurmurService.running) "On" else "Off" }
             row("Call recordings") { activity.startActivity(Intent(activity, CallsActivity::class.java)) }
         }
         card {
-            row(THEME, { SettingsActivity.THEMES.first { it.value == app.settings.load().theme }.title }) { pickTheme() }
+            row(THEME, { s, _ -> SettingsActivity.THEMES.first { it.value == s.theme }.title }) { pickTheme() }
             page(Page.PRIVACY)
             page(Page.ADVANCED)
-            page(Page.ABOUT) { AppVersion.current.version }
+            page(Page.ABOUT) { _, _ -> AppVersion.current.version }
         }
-        // ux-2027: remove in WP8
+        // Remove when Speech to text, AI cleanup and Read aloud hold everything these two lists do.
         card {
             val functions = navRow(null, SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { SettingsActivity.open(activity, Page.FUNCTIONS) }
             val engines = navRow(null, EnginesActivity.TITLE) { EnginesActivity.open(activity) }
-            values += {
-                val d = app.dev.load()
+            values += { s, d ->
                 functions.update(SettingsSummary.functions(d, app.serverModels(d)))
-                engines.update(SettingsSummary.engines(d, app.functionsSetup(app.settings.load()), check.engineErrors(d)))
+                engines.update(SettingsSummary.engines(d, app.functionsSetup(s), check.engineErrors(d)))
             }
         }
     }
 
     private fun DevUi.NavRow.update(text: String) { if (subtitle.text.toString() != text) setSubtitle(text) }
 
-    private fun LinearLayout.page(p: Page, value: () -> String = { "" }) =
-        row(SettingsPages.TITLES.getValue(p), value) { SettingsActivity.open(activity, p) }
+    private fun LinearLayout.page(p: Page, under: Boolean = false, value: (Settings, DevSettings) -> String = { _, _ -> "" }) =
+        row(SettingsPages.TITLES.getValue(p), value, under) { SettingsActivity.open(activity, p) }
 
-    private fun LinearLayout.row(title: String, value: () -> String = { "" }, onClick: () -> Unit) = with(ui) {
-        // Beside a value at a large font the title breaks inside a word: the value goes under it.
-        if (activity.resources.configuration.fontScale > 1.3f) {
-            val r = navRow(null, title, onClick = onClick)
-            values += { r.update(value()) }
+    /** Returns what shows the row's value again. [under]: the value stands under the title, not at the end of the row. */
+    private fun LinearLayout.row(
+        title: String, value: (Settings, DevSettings) -> String = { _, _ -> "" }, under: Boolean = false, onClick: () -> Unit,
+    ): (Settings, DevSettings) -> Unit = with(ui) {
+        // Beside a value at a large font the title breaks inside a word.
+        val show: (Settings, DevSettings) -> Unit = if (under || activity.resources.configuration.fontScale > 1.3f) {
+            val r = navRow(null, title, onClick = onClick);
+            { s, d -> r.update(value(s, d)) }
         } else {
-            val r = valueRow(null, title, "", onClick = onClick)
-            values += { value().let { if (r.value.text.toString() != it) r.set(it) } }
+            val r = valueRow(null, title, "", onClick = onClick);
+            { s, d -> value(s, d).let { if (r.value.text.toString() != it) r.set(it) } }
         }
+        show.also { values += it }
     }
 
     override fun onShow() {
+        refresh()
         main.removeCallbacks(poll)
-        poll.run()
+        main.postDelayed(poll, POLL_MS)
         check.checkServer()
         // The team dictionary may have changed on the server, or the server itself.
         app.team.refresh()
@@ -105,14 +110,20 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
 
     override fun onHide() = main.removeCallbacks(poll)
 
-    /** Only touches a view whose text changed: TalkBack's place and the scroll stay put while polling. */
     private fun refresh() {
-        for (v in values) v()
         val s = app.settings.load()
+        val d = app.dev.load()
+        for (v in values) v(s, d)
+        status(s, d)
+    }
+
+    /** Only touches a view whose text changed: TalkBack's place and the scroll stay put while polling. */
+    private fun status(s: Settings, d: DevSettings) {
+        bubble(s, d)
         fun name(path: String?) = path?.let { File(it).name }
         val w = SettingsSummary.warnings(s, parakeet = name(app.settings.parakeetPath), llm = name(app.settings.llmModelPath)) +
             listOfNotNull((app.engine.state.value as? EngineHolder.State.Failed)?.message) +
-            DevPages.warningsFor(DevPages.Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(app.dev.load())).warnings).map { DevPages.NO_ENGINE }
+            DevPages.warningsFor(DevPages.Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(d)).warnings).map { DevPages.NO_ENGINE }
         val text = w.joinToString("\n")
         if (warnings.text.toString() != text) warnings.text = text
         warnings.visibility = if (w.isEmpty()) View.GONE else View.VISIBLE
@@ -126,7 +137,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
                 themes.indexOfFirst { it.value == app.settings.load().theme },
             ) { d, i ->
                 d.dismiss()
-                SettingsActivity.applySettings(activity) { copy(theme = themes[i].value) }
+                SettingsActivity.applyAndSay(activity) { copy(theme = themes[i].value) }
                 refresh()
             }
             .setNegativeButton("Cancel", null).show()
@@ -134,5 +145,6 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
 
     companion object {
         const val THEME = "Theme"
+        private const val POLL_MS = 2_000L
     }
 }

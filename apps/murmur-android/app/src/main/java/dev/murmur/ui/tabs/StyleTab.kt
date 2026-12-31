@@ -70,9 +70,7 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) {
     }
 
     private fun update(f: Settings.() -> Settings) {
-        val old = app.settings.load()
-        val n = old.f()
-        if (n != old) app.settings.save(n)
+        SettingsActivity.applyAndSay(activity, f)
         render()
     }
 

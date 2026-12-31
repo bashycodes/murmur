@@ -31,8 +31,7 @@ import dev.murmur.ui.settings.VoicePage
 import kotlin.concurrent.thread
 
 /**
- * The host of one settings page ([EXTRA_PAGE]; the pages are in `ui/settings`): a top bar (back, title, the
- * page's actions) over the page's scrolling column. The Settings tab opens them.
+ * The host of one settings page ([EXTRA_PAGE]; the pages are in `ui/settings`): a top bar (back, title) over the page's scrolling column. The Settings tab opens them.
  * Save rule ([SettingsPages]): every change applies at once, then a short "Saved".
  */
 class SettingsActivity : Activity() {
@@ -68,13 +67,11 @@ class SettingsActivity : Activity() {
         Page.FUNCTIONS -> FunctionPageHost(this, ui)
     }
 
-    /** Draws the page again from what is stored; the scroll position stays. */
+    /** Draws the page again from what is stored. */
     internal fun rebuild() {
         val page = page ?: return
         title = page.title
-        val y = page.ui.currentScroll()?.scrollY ?: 0
-        page.ui.screen(header = { with(page.ui) { topBar(page.title, DevUi.TopNav.BACK, ::back, page.actions()) } }) { page.build(this) }
-        if (y > 0) page.ui.currentScroll()?.let { s -> s.post { s.scrollTo(0, y) } }
+        page.ui.screen(header = { with(page.ui) { topBar(page.title, DevUi.TopNav.BACK, ::finish) } }) { page.build(this) }
         if (resumed) page.refresh()
     }
 
@@ -94,12 +91,6 @@ class SettingsActivity : Activity() {
         main.removeCallbacks(showSaved)
         super.onDestroy()
     }
-
-    /** The arrow and the system's back do the same. */
-    private fun back() { if (page?.onBack() != true) finish() }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() = back()
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -174,6 +165,11 @@ class SettingsActivity : Activity() {
             if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
             if (n.theme != old.theme) ThemeMode.apply(app, n.theme)
             return e
+        }
+
+        /** [applySettings], then "Saved": for a tab, which has no [applyNow]. */
+        internal fun applyAndSay(a: Activity, f: Settings.() -> Settings) {
+            if (applySettings(a, f)) Toast.makeText(a, SAVED, Toast.LENGTH_SHORT).show()
         }
 
         /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects; false if nothing changed. */

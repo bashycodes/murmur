@@ -43,7 +43,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
         team(col, query)
         col.card {
             toggleRow(LEARN, "Suggest words you correct after dictating", app.settings.load().learnFromEdits)
-                .onChange { on -> SettingsActivity.applySettings(activity) { copy(learnFromEdits = on) } }
+                .onChange { on -> SettingsActivity.applyAndSay(activity) { copy(learnFromEdits = on) } }
         }
     }
 
@@ -63,7 +63,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
         }
     }
 
-    override fun above(col: LinearLayout): Unit = with(ui) {
+    override fun above(col: LinearLayout, heading: Boolean): Unit = with(ui) {
         if (beforeDismissAll != null) col.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(12), 0, 0)
@@ -90,7 +90,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
                 ) { suggestionDialog(s) }
             }
         }
-        col.sectionLabel("Words")
+        if (heading) col.sectionLabel("Words")
     }
 
     override fun words(col: LinearLayout, entries: List<DictEntry>): Unit = with(ui) {

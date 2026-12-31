@@ -69,10 +69,11 @@ internal abstract class EntryTab(protected val activity: Activity, protected val
     fun fill(): Unit = with(ui) {
         if (view == null) createView()
         content.removeAllViews()
-        above(content)
         val all = app.dictionary.all()
         val words = DictionaryPages.entries(all, Kind.WORDS, query)
         val snippets = DictionaryPages.entries(all, Kind.SNIPPETS, query)
+        // With only snippets found, nothing stands under a heading for the words.
+        above(content, heading = words.isNotEmpty() || snippets.isEmpty())
         if (words.isEmpty() && snippets.isEmpty()) {
             val e = DictionaryPages.empty(Kind.WORDS, query, all.size)
             content.card { emptyState(e.title, e.hint) }
@@ -85,8 +86,8 @@ internal abstract class EntryTab(protected val activity: Activity, protected val
         below(content, query)
     }
 
-    /** Anything shown above the list (the learn-from-edits suggestions). */
-    protected open fun above(col: LinearLayout) {}
+    /** Anything shown above the list (the learn-from-edits suggestions), which then gets a [heading] of its own. */
+    protected open fun above(col: LinearLayout, heading: Boolean) {}
 
     /** Anything shown below the list (the server's team words, filtered by [query]). */
     protected open fun below(col: LinearLayout, query: String) {}
