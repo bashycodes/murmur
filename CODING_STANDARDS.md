@@ -1,8 +1,8 @@
 # Coding standards
 
-Read at review time by the reviewer (`/mattpocock-skills:code-review` on a
-`feat/` branch against `origin/main`), not by implementers. Only
-judgement calls live here; anything a script can decide is a check in CI
+Read by implementers before writing code and by the reviewer
+(`/mattpocock-skills:code-review` on a `feat/` branch against `origin/main`).
+Only judgement calls live here; anything a script can decide is a check in CI
 (`tools/checks/`, `tools/check-*.sh`, clippy `-D warnings`, the Windows UI's
 browser checks in `apps/murmur-windows/tools/settings_mock/run_checks.py`), and
 the reviewer skips it.
@@ -38,8 +38,9 @@ Each rule comes from a problem a review caught before merge.
 
 ## UI copy
 
-- **One short line per setting**, both apps: at most one line (about 100
-  characters) of description, or none. Page intros: one short sentence.
+- **One short line per setting**, both apps: about 60 characters of
+  description, or none when the label says it all. Page intros: one short
+  sentence at most. No paragraphs explaining fallbacks, timings or storage.
 
 ## Shared code
 
@@ -60,9 +61,6 @@ Each rule comes from a problem a review caught before merge.
   merge must not bring back a line main deliberately removed.
 - **Decisions** get the next free `D` number on the rebased branch; a
   renumber updates every reference to the old id.
-- **UI copy** is one short line per setting (about 60 characters) in both
-  apps, or none when the label says it all; page intros one short sentence
-  at most. No paragraphs explaining fallbacks, timings or storage.
 
 ## Tests
 

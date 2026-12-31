@@ -1,5 +1,5 @@
-//! Additive API surface requested by the shells (docs/core-change-requests.md):
-//! distinct load errors (CR-1) and structured paste segments (CR-2).
+//! Additive API surface requested by the shells: distinct load errors (CR-1)
+//! and structured paste segments (CR-2).
 
 use std::sync::Arc;
 

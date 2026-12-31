@@ -1,6 +1,6 @@
 # Decisions (defaults chosen autonomously 2026-10-20; user may override)
 
-User goal: a private push-to-talk dictation app (Windows + Android), all STT/LLM local, zero third-party network traffic.
+User goal: a private push-to-talk dictation app (Windows + Android); speech to text and AI cleanup run on the device or the user's own server, and in the cloud only when the user turns it on (D18, D28). Look rows up with `tools/decisions.py`.
 
 | # | Question | Default | Why |
 |---|---|---|---|
