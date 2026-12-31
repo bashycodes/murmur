@@ -32,6 +32,10 @@ on:
     tags: ["v*"]
     paths:
       - "apps/murmur-windows/**"
+      # Not in the build; windows-ui-checks runs the mock. The same two are in
+      # tools/colleague-bundle.sh (find_run windows-build).
+      - "!apps/murmur-windows/tools/settings_mock/**"
+      - "!apps/murmur-windows/README.md"
       - "crates/**"
       - "Cargo.lock"
       - "VERSION"

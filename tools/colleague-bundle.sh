@@ -195,7 +195,9 @@ find_run() {
 APP_PATHS=(crates Cargo.lock VERSION)
 A_RUN="$ANDROID_RUN" W_RUN="$WINDOWS_RUN"
 [ -n "$A_RUN" ] || A_RUN=$(find_run android-build apps/murmur-android "${APP_PATHS[@]}") || exit 1
-[ -n "$W_RUN" ] || W_RUN=$(find_run windows-build apps/murmur-windows "${APP_PATHS[@]}") || exit 1
+# The two that start no windows-build (its `paths`).
+W_SKIP=(":(top,exclude)apps/murmur-windows/tools/settings_mock" ":(top,exclude)apps/murmur-windows/README.md")
+[ -n "$W_RUN" ] || W_RUN=$(find_run windows-build apps/murmur-windows "${APP_PATHS[@]}" "${W_SKIP[@]}") || exit 1
 artifact() { # RUN PREFIX -> "name<TAB>bytes"
   gh api "repos/{owner}/{repo}/actions/runs/$1/artifacts" \
     -q ".artifacts[] | select(.expired | not) | select(.name | startswith(\"$2\")) | \"\(.name)\t\(.size_in_bytes)\"" | head -1
