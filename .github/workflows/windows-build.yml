@@ -248,9 +248,12 @@ jobs:
           ls -la "$out"/murmur_whisper_vulkan.dll
           apps/murmur-windows/tools/ci/check-ggml-opt.sh "$CARGO_TARGET_DIR/release"
 
+      # `tauri build` adds the feature tauri/custom-protocol, so this is the exe
+      # that ships: the checks here and the host scan below look at that one,
+      # and the installer step only packs it. The exact CLI, as there.
       - name: Release build (hybrid + Parakeet) and the DLL bundle overlay
         run: |
-          cargo build --locked --release --features app,parakeet
+          npx --yes @tauri-apps/cli@2.13.1 build --ci --no-bundle --features app,parakeet -- --locked
           # The exe's built-in (CPU) whisper.cpp must be optimised too.
           tools/ci/check-ggml-opt.sh target/release
           # sherpa-onnx-sys copies its DLLs into target/release only when its
@@ -346,10 +349,11 @@ jobs:
 
       # The exact CLI: its NSIS template decides what the flags of an update do
       # (src/updates.rs start_installer); "An update over a running Murmur"
-      # below checks them.
+      # below checks them. `bundle` compiles nothing: it packs the exe of
+      # "Release build", changing only its installer-type marker (MSI or NSIS).
       - name: Installers (hybrid + cloud, whisper + Parakeet)
         run: |
-          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles msi,nsis \
+          npx --yes @tauri-apps/cli@2.13.1 bundle --ci --bundles msi,nsis \
             --features app,parakeet --config tauri.parakeet.conf.json
           tools/ci/collect-bundle.sh hybrid
 
@@ -366,17 +370,17 @@ jobs:
           MURMUR_TEST_SETUP="$(cygpath -wa dist-ci/hybrid/*-setup_hybrid.exe)" \
             cargo test --locked --test updates -- --ignored --nocapture
 
-      # The installers run `tauri build`, which may rewrite Cargo.toml (it
-      # added `features = []` to tauri-build, so 1.0.0's CI exes said
-      # "-dirty"), and rebuild the exe after the check above. Same check
-      # again, after the last build.
+      # `tauri build` ("Release build") and `tauri bundle` may rewrite
+      # Cargo.toml: it added `features = []` to tauri-build before it compiled,
+      # so 1.0.0's CI exes said "-dirty". Both run after the check above, so
+      # the same check again, after the last of them.
       - name: Clean tree after the installers (fails on tags)
         run: |
           if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
             git --no-pager diff --stat
             git --no-pager diff | head -c 4000 | cat -A | head -60
             if [ "$GITHUB_REF_TYPE" = tag ]; then exit 1; fi
-            echo "::warning::the installer build modified tracked files; the exe says -dirty"
+            echo "::warning::the release build or the installers modified tracked files; the exe may say -dirty"
           fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
