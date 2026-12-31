@@ -62,6 +62,7 @@ import dev.murmur.session.LoadWait
 import dev.murmur.session.LoadedEngine
 import dev.murmur.ui.PluginShortcuts
 import dev.murmur.ui.ThemeMode
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.CustomModels
@@ -674,16 +675,19 @@ class EngineHolder(
     /**
      * D68: the dictionary (or the language setting) was saved, so another engine may be wanted. The switch
      * frees the loaded core, so it never runs on the caller's (UI) thread nor while a dictation
-     * records or processes: it waits until [MurmurApp.dictationBusy] is false, then [ensureLanguage]
+     * records or processes, nor under a retry: it waits for them ([untilFree]), then [ensureLanguage]
      * (a no-op when the search did not change). A dictation started first applies it itself at
      * its start (MurmurService.beforeStart → [ensureLanguage]), before it records.
      */
     fun dictionaryChanged() {
         scope.launch {
-            app.dictationBusy.first { !it }
+            untilFree()
             ensureLanguage()
         }
     }
+
+    /** Waits until no dictation and no retry (also one of History's, which [MurmurApp.dictationBusy] doesn't show) uses the engine. */
+    private suspend fun untilFree() { combine(app.dictationBusy, app.retrying) { busy, ids -> !busy && ids.isEmpty() }.first { it } }
 
     /** The next dictation needs a different engine than the loaded (or loading) one. */
     private fun stale(want: LoadSet = wantedSet()): Boolean = want != loadedSet || wantedDecoding(set = want) != loadedDecoding
@@ -791,7 +795,7 @@ class EngineHolder(
     }
 
     /**
-     * Settings changed. D265: never under a running dictation, which would lose its engine: at its end,
+     * Settings changed. D265: never under a running dictation or retry, which would lose its engine: at its end,
      * once for all changes. With the bubble turned off it only frees: the next need loads the new settings.
      */
     @Synchronized
@@ -799,10 +803,10 @@ class EngineHolder(
         val off = app.settings.serviceStoppedByUser
         when {
             _state.value == State.Loading -> outdated = true
-            _state.value is State.Ready && app.dictationBusy.value -> {
+            _state.value is State.Ready && (app.dictationBusy.value || app.retrying.value.isNotEmpty()) -> {
                 outdated = true
                 scope.launch {
-                    app.dictationBusy.first { !it }
+                    untilFree()
                     synchronized(this@EngineHolder) { if (outdated && _state.value is State.Ready) reload() }
                 }
                 return

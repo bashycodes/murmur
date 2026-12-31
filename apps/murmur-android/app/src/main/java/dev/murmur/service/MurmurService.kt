@@ -842,8 +842,9 @@ class MurmurService : Service() {
                 Log.w(TAG, "retry: ${e.message}")
                 "Retry failed: ${e.message}"
             } finally {
+                if (load != null) app.retryLoad = null // before a change that waited for this one loads
                 app.retrying.value = app.retrying.value - id
-                if (load != null) { app.retryLoad = null; app.engine.dictionaryChanged() } // the next dictation's model again
+                if (load != null) app.engine.dictionaryChanged() // the next dictation's model again
             }
             app.historyRevision.value = app.historyRevision.value + 1
             msg?.let(::toast)
@@ -1319,7 +1320,8 @@ class MurmurService : Service() {
         if (controller.state.value !is DictationState.Processing) { failed = null; app.retryLoad = null }
         controller.cap = app.settings.load().sessionCap()
         // D37: the keyboard may have switched to (or from) Hebrew: load the model it needs.
-        app.engine.ensureLanguage()
+        // Not under History's retry, which lets nothing start: when it ends.
+        if (controller.retrying) app.engine.dictionaryChanged() else app.engine.ensureLanguage()
     }
 
     /** D37: where the last session's language came from (keyboard / phone / fixed), for the debug line. */

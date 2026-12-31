@@ -622,9 +622,30 @@ class EngineHolderTest {
         assertEquals(listOf("new"), inMemory())
     }
 
+    /** One of History's, which the dictation's state doesn't show; then a dictation. */
+    @Test fun aSettingOrADictionaryChangeWaitsForARetry() {
+        val h = loadingHolder()
+        ends.forEach { it.countDown() }
+        waitForReady(h, "old")
+        app.retrying.value = setOf(7)
+        setting = "new"; want = LoadSet.Default
+        h.reload()
+        h.dictionaryChanged()
+        Thread.sleep(100)
+        app.dictationBusy.value = true
+        app.retrying.value = emptySet()
+        Thread.sleep(100)
+        assertEquals("their engine", listOf("old"), inMemory())
+        app.dictationBusy.value = false
+        waitForReady(h, "new")
+        Thread.sleep(100)
+        assertEquals(2, loads.size)
+        assertEquals(listOf("new"), inMemory())
+    }
+
     // ---- D265: the bubble is turned off ----
 
-    @After fun bubbleOn() { app.settings.serviceStoppedByUser = false; app.dictationBusy.value = false }
+    @After fun bubbleOn() { app.settings.serviceStoppedByUser = false; app.dictationBusy.value = false; app.retrying.value = emptySet() }
 
     /** MurmurService's ACTION_STOP. */
     private fun stop(h: EngineHolder) { app.settings.serviceStoppedByUser = true; h.unload() }
