@@ -41,7 +41,7 @@ class ReadAloudUiTest {
         assertEquals(0.5f, app.settings.load().readAloudSpeed)
         assertEquals("English, Automatic", rowTitled(a, "English").contentDescription)
         assertEquals("Hebrew, Automatic", rowTitled(a, "Hebrew").contentDescription)
-        assertTrue(FunctionsPage.ENGINE in texts(a))
+        assertTrue(FunctionsPage.RUNS_ON in texts(a))
         rowTitled(a, "Hebrew").performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(Page.VOICE.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))

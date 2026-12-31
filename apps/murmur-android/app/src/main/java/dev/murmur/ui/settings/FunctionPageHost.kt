@@ -1,13 +1,16 @@
 package dev.murmur.ui.settings
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.widget.LinearLayout
 import dev.murmur.core.CleanupLevel
+import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.LanguageDefault
-import dev.murmur.data.LlmOutcome
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
@@ -16,25 +19,25 @@ import dev.murmur.service.SpeechPlayer
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.FunctionsPage
 import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.namedValue
+import java.util.Locale
 import kotlin.math.roundToInt
 
-/** One function's page: its engine and its options ([FunctionsPage]), then the rest of its settings (D193); without a function, the list. */
+/** One job's page: where it runs and its model ([FunctionsPage]), then the rest of its settings; without a job, the list. */
 internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
     private val fn = FunctionsPage.fnOf(host.intent)
     override val title = fn?.title ?: SettingsPages.TITLES.getValue(Page.FUNCTIONS)
-    private val engine = FunctionsPage(
-        host, ui, update = { f -> host.applyNow(f) }, pickTranslateTo = host::pickTranslateTo, translateName = host::translateName, fn = fn,
-    )
-    /** The rows below the engine that follow what is stored. */
+    /** The rows below the place that follow what is stored. */
     private var below: () -> Unit = {}
+    private val place = FunctionsPage(host, ui, update = { f -> host.applyNow(f) }, fn = fn, onChange = { below() })
     private val main = Handler(Looper.getMainLooper())
     /** A model loads, or a key or address is saved elsewhere, while the page is open. */
     private val poll = object : Runnable {
-        override fun run() { engine.refresh(); main.postDelayed(this, 2_000) }
+        override fun run() { place.refresh(); main.postDelayed(this, 2_000) }
     }
 
     override fun build(col: LinearLayout) {
-        engine.render(col)
+        place.render(col)
         when (fn) {
             Fn.CLEANUP -> col.cleanupSections()
             Fn.READ_ALOUD -> col.readAloudSections()
@@ -50,35 +53,48 @@ internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPag
 
     override fun onPause() = main.removeCallbacks(poll)
 
+    override fun onResult(req: Int, result: Int, data: Intent?) = place.onResult(req, result == Activity.RESULT_OK)
+
     private fun LinearLayout.cleanupSections() = with(ui) {
-        val s = app.settings.load()
-        sectionLabel("STRENGTH")
-        lateinit var strength: DevUi.ChoiceGroup<CleanupLevel>
-        card {
-            strength = choiceRows(
+        val label = sectionLabel("STRENGTH")
+        val strength = card {
+            choiceRows(
                 listOf(
                     DevUi.Choice(CleanupLevel.LIGHT, "Light", "Punctuation and fillers"),
                     DevUi.Choice(CleanupLevel.MEDIUM, "Medium"),
                     DevUi.Choice(CleanupLevel.HIGH, "High", "Rewrite for clarity"),
                 ),
-                SettingsPages.shownStrength(s.cleanup),
+                SettingsPages.shownStrength(app.settings.load().cleanup),
             ) { l -> host.applyNow { copy(cleanup = l) } }
         }
-        // One limit for every engine, the cloud's own limits included.
-        sectionLabel("GIVE UP AFTER")
-        card {
-            choiceRows(
-                // Plus a stored one that is none of these (an organization's, D225).
-                (Settings.GIVE_UP_AFTER_MS + s.llmTimeoutMs).distinct().sorted().map { DevUi.Choice(it, "${LlmOutcome.seconds(it)} seconds") },
-                s.llmTimeoutMs, onPick = host::saveGiveUpAfter,
-            )
-        }
-        lateinit var translate: DevUi.NavRow
-        card { translate = navRow(null, "Translate into") { host.pickTranslateTo { refresh() } } }
+        val rows = card { }
+        var shown: List<String>? = null
         below = {
-            strength.isEnabled = app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup
-            translate.setSubtitle(host.translateName(app.settings.load().translateTo))
+            val d = app.dev.load()
+            val on = Functions.engine(d, Fn.CLEANUP).let { it != null && it != Engine.OFF }
+            for (v in listOf(label, strength)) v.visibility = if (on) View.VISIBLE else View.GONE
+            // They run by themselves, so they stay while AI cleanup is off.
+            val jobs = listOf(Fn.TRANSLATE, Fn.COMMANDS)
+            val now = listOf(translateInto(app.settings.load().translateTo)) + jobs.map { (Functions.engine(d, it) ?: Engine.OFF).label }
+            if (now != shown) {
+                shown = now
+                rows.removeAllViews()
+                namedValue(rows, "Translate into", now[0]) { pickTranslateInto() }
+                jobs.forEachIndexed { i, f -> namedValue(rows, f.title, now[i + 1]) { host.startActivity(FunctionsPage.intent(host, f)) } }
+            }
         }
+    }
+
+    private fun translateInto(code: String) = if (code.isEmpty()) "Automatic" else LanguageDefault.name(code)
+
+    /** The languages as the Language page orders them: the person's own first. */
+    private fun pickTranslateInto() {
+        val now = app.settings.load().translateTo
+        val l = SettingsPages.languageRows(now, app.keyboardLanguages(), Locale.getDefault().language)
+        val codes = (l.first + l.rest).filter { it.first.isNotEmpty() && it.first != Settings.LANGUAGE_AUTO }
+        ui.choose(
+            "Translate into", listOf(DevUi.Choice("", "Automatic", "Your other keyboard language")) + codes.map { DevUi.Choice(it.first, it.second) }, now,
+        ) { code -> host.applyNow { copy(translateTo = code) } }
     }
 
     private fun LinearLayout.readAloudSections() = with(ui) {

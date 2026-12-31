@@ -39,6 +39,13 @@ object EngineStatus {
         else -> "error"
     }
 
+    /** A job's page, first line: its place [e] failed its last check with [error]. */
+    fun sentence(e: Functions.Engine, error: String): String = when (short(error)) {
+        "locked out" -> Lockout.LEAD
+        "key rejected" -> "${e.inSentence.replaceFirstChar(Char::uppercase)} doesn't accept the key."
+        else -> if (e == Functions.Engine.OPENROUTER) "OpenRouter isn't answering." else "Can't reach ${e.inSentence}."
+    }
+
     /** This phone: ready once it has a speech model to dictate with. */
     fun phone(speechReady: Boolean): Badge = if (speechReady) Badge.READY else Badge.NOT_SET_UP
 

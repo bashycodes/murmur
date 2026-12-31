@@ -425,9 +425,9 @@ class EnginesUiTest {
         val o = launch(Engine.OPENROUTER)
         rowTitled(o, EnginesActivity.MODELS_AND_LIMITS).performClick()
         assertEquals(EnginesActivity.MODELS_AND_LIMITS, Robolectric.buildActivity(EnginesActivity::class.java, shadowOf(o).nextStartedActivity).setup().get().title.toString())
-        // A function's page with an engine not set up (D178).
+        // A job's page with a place that isn't set up.
         val f = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
-        rowTitled(f, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(f)
+        rowTitled(f, EnginesActivity.SERVER).performClick(); opens(f)
         // Server & diagnostics → Server (an old link).
         DeveloperActivity.open(s, DevPages.Page.SERVER)
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(s).nextStartedActivity))

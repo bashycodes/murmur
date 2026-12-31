@@ -58,7 +58,7 @@ class CloudUiTest {
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_CLEANUP_MODEL) })
         // D193: the key is on Engines › OpenRouter; D200: no provider switch anywhere.
-        for (gone in listOf("API KEY", "Check key", "Save key", "CLOUD PROVIDER", EnginesActivity.SET_UP_IN_ENGINES)) assertFalse(gone, gone in t)
+        for (gone in listOf("API KEY", "Check key", "Save key", "CLOUD PROVIDER")) assertFalse(gone, gone in t)
         assertEquals(EnginesActivity.MODELS_AND_LIMITS, a.title.toString())
         UiTestKit.assertTouchTargets(a, "openrouter")
     }

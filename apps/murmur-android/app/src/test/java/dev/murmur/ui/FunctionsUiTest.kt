@@ -34,10 +34,8 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 
 /**
- * D178 Settings → Functions: a compact list (one row per function, its engine on the right); a
- * row opens that function's own page with the engine choice and its own options; engines not set
- * up disabled with a link to Engines; a pick saved at once (OpenRouter after its consent); the old
- * ways in landing here. Draws the list and two function pages to app/build/reports/screens/functions/.
+ * A compact list (one row per job, its place on the right); a row opens that job's page: a pick is saved at
+ * once (OpenRouter after its consent), a place that isn't set up opens its own page first; the old ways in landing here. Draws the list and two function pages to app/build/reports/screens/functions/.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h900dp-xxhdpi")
@@ -73,14 +71,12 @@ class FunctionsUiTest {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OFF)))
         val a = launch()
         val t = texts(a)
-        for (f in Fn.entries) assertTrue(f.title, f.title in t)
+        for (f in Fn.entries - Fn.CALLS) assertTrue(f.title, f.title in t)
         assertTrue("no dropdowns or options on the list", walk(a.window.decorView).none { it is Spinner })
         assertFalse("options live on each function's page", "STRENGTH" in t)
         assertEquals("Speech to text, Murmur server", listValue(a, Fn.SPEECH))
         assertEquals("AI cleanup, Off", listValue(a, Fn.CLEANUP))
-        val calls = walk(a.window.decorView).first { it.contentDescription?.startsWith("Calls,") == true }
-        assertFalse("calls run on this phone only", calls.isClickable)
-        assertTrue(FunctionsPage.CALLS_NOTE in t)
+        assertFalse("calls run on this phone only: nothing to choose", Fn.CALLS.title in t)
         UiTestKit.assertTouchTargets(a, "functions")
     }
 
@@ -90,24 +86,178 @@ class FunctionsUiTest {
         val cleanup = detail(a, Fn.CLEANUP)
         assertEquals("AI cleanup", cleanup.title.toString())
         val t = texts(cleanup)
-        assertTrue(FunctionsPage.ENGINE in t)
+        assertTrue(FunctionsPage.RUNS_ON in t)
         assertTrue("STRENGTH" in t)
         assertTrue("the AI that cleans up translates too", "Translate into" in t)
-        assertFalse("Reading speed" in t)
+        assertFalse("Speed" in t)
         assertFalse("not the list", FunctionsPage.INTRO in t)
-        UiTestKit.assertShows(cleanup, "GIVE UP AFTER")
         for (f in Fn.entries - Fn.CALLS) UiTestKit.assertTouchTargets(detail(a, f), f.title)
-        assertTrue("Translate into" in texts(detail(a, Fn.TRANSLATE)))
+        assertFalse("only where it runs", "Translate into" in texts(detail(a, Fn.TRANSLATE)))
     }
 
-    @Test fun anEngineNotSetUpIsDisabledWithALinkToEngines() {
+    private fun places(d: DevSettings) = d.functions to d.openRouterConsent
+    private fun gears(a: Activity) = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }.filter { it.endsWith(" settings") }.toList()
+
+    /** Taps [label], a place that isn't set up; returns the request its page was opened with. */
+    private fun opensPlace(d: Activity, label: String, e: Engine): Intent {
+        assertTrue("$label can be tapped", rowTitled(d, label).isEnabled)
+        d.choose(label)
+        val i = shadowOf(d).nextStartedActivityForResult.intent
+        assertEquals(EnginesActivity::class.java.name, i.component?.className)
+        assertEquals(e, EnginesActivity.engineOf(i))
+        return i
+    }
+
+    @Test fun aPlaceThatIsNotSetUpOpensItsPageAndIsPickedOnlyWhenThatWorked() {
         val a = launch()
         assertEquals("nothing set up for it", "Translate, ${FunctionsPage.SET_UP}", listValue(a, Fn.TRANSLATE))
         val d = detail(a, Fn.CLEANUP)
-        assertFalse(rowTitled(d, "OpenRouter").isEnabled)
-        assertTrue("Not set up" in texts(d))
-        rowTitled(d, EnginesActivity.SET_UP_IN_ENGINES).performClick()
-        assertEquals(EnginesActivity::class.java.name, shadowOf(d).nextStartedActivity.component?.className)
+        assertEquals("only This phone has something to set", listOf("This phone settings"), gears(d))
+        assertTrue("Needs a model" in texts(d) && "Set up" in texts(d))
+        opensPlace(d, "This phone", Engine.DEVICE); opensPlace(d, EnginesActivity.OWN_AI_FULL, Engine.OWN_AI); opensPlace(d, "OpenRouter", Engine.OPENROUTER)
+        val before = places(app.dev.load())
+        val back = opensPlace(d, "Murmur server", Engine.SERVER)
+        // Back, with an address saved but nothing that answered.
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5"))
+        shadowOf(d).receiveResult(back, Activity.RESULT_CANCELED, null); idle()
+        assertEquals("Back picks nothing", before, places(app.dev.load()))
+        assertEquals(null, ShadowAlertDialog.getLatestAlertDialog())
+        app.dev.save(app.dev.load().copy(host = ""))
+        val again = opensPlace(detail(launch(), Fn.CLEANUP).also { kept = it }, "Murmur server", Engine.SERVER)
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5"))
+        shadowOf(kept).receiveResult(again, Activity.RESULT_OK, null); idle()
+        assertEquals(Engine.SERVER, app.dev.load().functions[Fn.CLEANUP])
+    }
+    private lateinit var kept: Activity
+
+    @Test fun everyPlaceThatIsSetUpHasAGearPickedOrNot() {
+        val check = LiteLLM.check
+        FakeCustomAddress.install()
+        try {
+            prefs().edit().putString(KEY, "sealed").commit()
+            app.dev.save(app.dev.load().let { it.copy(host = "203.0.113.5", cloud = it.cloud.copy(customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "")), functions = mapOf(Fn.CLEANUP to Engine.OFF)) })
+            val d = detail(launch(), Fn.CLEANUP)
+            assertEquals(listOf("This phone", "Murmur server", EnginesActivity.OWN_AI_FULL, "OpenRouter").map { "$it settings" }, gears(d))
+            assertTrue("an address without a model", "Needs a model" in texts(d))
+            assertFalse("Set up" in texts(d))
+            walk(d.window.decorView).first { it.contentDescription == "OpenRouter settings" }.performClick()
+            assertEquals(Engine.OPENROUTER, EnginesActivity.engineOf(shadowOf(d).nextStartedActivity))
+            assertEquals(Engine.OFF, app.dev.load().functions[Fn.CLEANUP])
+        } finally { LiteLLM.check = check }
+    }
+
+    private fun button(a: Activity, text: String) = walk(a.window.decorView).filterIsInstance<android.widget.Button>().firstOrNull { it.text.toString() == text }
+    private fun ai(e: Engine) = mapOf(Fn.CLEANUP to e, Fn.TRANSLATE to e, Fn.COMMANDS to e)
+
+    @Test fun theOtherJobsCanFollowToThePlacesThatCanRunThem() {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = ai(Engine.DEVICE)))
+        val d = detail(launch(), Fn.CLEANUP)
+        assertEquals("nothing moved yet", null, button(d, "Move it too"))
+        d.choose("Murmur server")
+        assertEquals("only AI cleanup", ai(Engine.DEVICE) + (Fn.CLEANUP to Engine.SERVER), app.dev.load().functions)
+        assertEquals("no question", null, ShadowAlertDialog.getLatestAlertDialog())
+        assertTrue("the server runs no commands", "Translate still runs on This phone." in texts(d))
+        UiTestKit.assertTouchTargets(d, "move too")
+        button(d, "Move it too")!!.performClick(); idle()
+        assertEquals(mapOf(Fn.CLEANUP to Engine.SERVER, Fn.TRANSLATE to Engine.SERVER, Fn.COMMANDS to Engine.DEVICE), app.dev.load().functions)
+        assertFalse(texts(d).any { "still run" in it })
+    }
+
+    @Test fun movingTheOthersToOpenRouterAsksOnceForAllOfThem() {
+        prefs().edit().putString(KEY, "sealed").commit()
+        app.dev.save(app.dev.load().copy(functions = ai(Engine.DEVICE)))
+        val d = detail(launch(), Fn.CLEANUP)
+        fun answer(which: Int) { ShadowAlertDialog.getLatestAlertDialog().getButton(which).performClick(); idle() }
+        d.choose("OpenRouter"); answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals(setOf(Fn.CLEANUP), app.dev.load().openRouterConsent)
+        assertTrue("Translate and Commands & plugins still run on This phone." in texts(d))
+        val before = places(app.dev.load())
+        button(d, "Move them too")!!.performClick(); idle()
+        val said = shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
+        for (want in listOf("Translate", "Commands & plugins", "goes to OpenRouter (openrouter.ai)", "translations, commands, plugin text")) assertTrue(want, want in said)
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        assertEquals("Cancel stores nothing", before, places(app.dev.load()))
+        button(d, "Move them too")!!.performClick(); idle(); answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals(ai(Engine.OPENROUTER) to ai(Engine.OPENROUTER).keys, places(app.dev.load()))
+    }
+
+    @Test fun offShowsForReadAloudOnlyWhileItIsStoredAndComesBackWithUndo() {
+        app.dev.save(app.dev.load().copy(functions = mapOf(Fn.READ_ALOUD to Engine.OFF)))
+        val d = detail(launch(), Fn.READ_ALOUD)
+        d.choose("This phone")
+        assertFalse("Off" in texts(d))
+        button(d, "Undo")!!.performClick(); idle()
+        assertEquals(Engine.OFF, app.dev.load().functions[Fn.READ_ALOUD])
+        assertTrue("Off" in texts(d))
+        assertEquals(null, button(d, "Undo"))
+    }
+
+    // ---- Speech to text ----
+
+    private fun speech(speech: Engine, hebrew: Engine, language: String = "en"): Activity {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.SPEECH to speech, Fn.HEBREW_SPEECH to hebrew)))
+        app.settings.save(app.settings.load().copy(language = language))
+        return detail(launch(), Fn.SPEECH)
+    }
+
+    /** Hebrew speech keeps its place; it is named only when it differs and matters. */
+    @Test fun hebrewHasARowOnlyWhereItDiffersAndMatters() {
+        val keyboard = shadowOf(ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java))
+        fun type(tag: String) = keyboard.setCurrentInputMethodSubtype(android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder().setLanguageTag(tag).build())
+        try {
+            type("en-US")
+            val english = speech(Engine.DEVICE, Engine.DEVICE)
+            english.choose("Murmur server")
+            assertEquals(Engine.DEVICE, app.dev.load().functions[Fn.HEBREW_SPEECH])
+            assertFalse("Hebrew" in texts(english)); assertFalse(texts(english).any { "still run" in it })
+            val away = speech(Engine.DEVICE, Engine.SERVER)
+            assertEquals("Hebrew, Murmur server", rowTitled(away, "Hebrew").contentDescription)
+            rowTitled(away, "Hebrew").performClick()
+            assertEquals(Fn.HEBREW_SPEECH, FunctionsPage.fnOf(shadowOf(away).nextStartedActivity))
+            assertFalse("the same place", "Hebrew" in texts(speech(Engine.SERVER, Engine.SERVER)))
+            // Hebrew is chosen.
+            assertTrue("Hebrew" in texts(speech(Engine.SERVER, Engine.DEVICE, "he")))
+            assertFalse("Hebrew" in texts(speech(Engine.SERVER, Engine.SERVER, "he")))
+        } finally { app.settings.save(app.settings.load().copy(language = dev.murmur.data.Settings().language)) }
+    }
+
+    @Test fun hebrewSpeechCanFollowSpeechToText() {
+        try {
+            val a = speech(Engine.OPENROUTER, Engine.OPENROUTER, "he")
+            a.choose("Murmur server")
+            assertTrue("Hebrew speech still runs on OpenRouter." in texts(a))
+            button(a, "Move it too")!!.performClick(); idle()
+            assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), app.dev.load().functions)
+        } finally { app.settings.save(app.settings.load().copy(language = dev.murmur.data.Settings().language)) }
+    }
+
+    @Test fun onlyAChosenLanguageNeedsAModel() {
+        fun needs(a: Activity) = texts(a).firstOrNull { it.endsWith("needs a speech model.") }
+        try {
+            assertEquals("a guess needs nothing", null, needs(speech(Engine.DEVICE, Engine.DEVICE, "auto")))
+            assertEquals("Hebrew needs a speech model.", needs(speech(Engine.DEVICE, Engine.DEVICE, "he")))
+            assertEquals("it runs elsewhere", null, needs(speech(Engine.SERVER, Engine.SERVER, "he")))
+        } finally { app.settings.save(app.settings.load().copy(language = dev.murmur.data.Settings().language)) }
+    }
+
+    @Test fun aFailingPlaceIsSaidFirstWithTheWayOut() {
+        val was = app.settings.modelPath
+        try {
+            app.settings.modelPath = File(app.engine.modelsDir(), "ggml-base-q5_1.bin").apply { parentFile!!.mkdirs(); writeText("x") }.path
+            app.settings.save(app.settings.load().copy(asrEngine = dev.murmur.core.AsrEngine.WHISPER))
+            app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE)))
+            app.failures.after(app.dev.load(), dev.murmur.data.HistoryRow(0, 1, null, dev.murmur.core.CommitStatus.ERROR.name, "", "", false, 1, fallbackReason = "The server didn't answer."), hebrew = false, nowMs = 1)
+            val a = detail(launch(), Fn.SPEECH)
+            assertTrue("The server didn't answer." in texts(a))
+            button(a, "Use this phone")!!.performClick(); idle()
+            assertEquals(Engine.DEVICE, app.dev.load().functions[Fn.SPEECH])
+            assertTrue("Speech now runs on this phone." in texts(a))
+            assertFalse("The server didn't answer." in texts(a))
+            button(a, "Undo")!!.performClick(); idle()
+            assertEquals(Engine.SERVER, app.dev.load().functions[Fn.SPEECH])
+            app.serverHealth.record(app.dev.load().effective(), dev.murmur.core.HealthReport(ok = false, error = "connect_failed"), System.currentTimeMillis())
+            assertTrue("Can't reach the Murmur server." in texts(detail(launch(), Fn.SPEECH)))
+        } finally { app.settings.modelPath = was; app.failures.clear(Engine.SERVER) }
     }
 
     @Test fun aPickIsSavedAtOnceAndTheOldListFollows() {

@@ -654,7 +654,8 @@ class EnginesActivity : Activity() {
         refresh()
         when {
             CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
-            Engine.OWN_AI !in now.functions.values -> customResult.show("$line. Saved. Pick it in Functions to use it.", Tone.OK)
+            forPlace -> { setResult(RESULT_OK); finish() }
+            Engine.OWN_AI !in now.functions.values -> customResult.show("$line. Saved.", Tone.OK)
         }
     }
 
@@ -716,6 +717,7 @@ class EnginesActivity : Activity() {
         keyField.setText("")
         keyResult.show("Key saved on this phone.", Tone.OK)
         refresh()
+        if (forPlace) { setResult(RESULT_OK); finish() }
     }
 
     private fun confirmClearKey() {
@@ -776,10 +778,8 @@ class EnginesActivity : Activity() {
         const val PHONE = "This phone"
         const val SERVER = "Murmur server"
         const val OWN_AI = "AI server"
-        /** D198: its name in Functions' pickers, next to the Murmur server (the Engines row is too narrow). */
-        const val OWN_AI_FULL = "AI server (OpenAI-compatible)"
-        /** Where a credential used to be: a row that opens this page. */
-        const val SET_UP_IN_ENGINES = "Set up in Engines →"
+        /** Its name among a job's places. */
+        const val OWN_AI_FULL = OWN_AI
         /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
         const val TOKEN_HELP = "From `murmur-server keys add <name>` on the Murmur server."
         const val CONNECT = "Connect"

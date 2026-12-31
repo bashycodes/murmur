@@ -454,6 +454,17 @@ object CloudText {
     fun cleanupConsent(): Triple<String, String, String> =
         Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(), CLEANUP_CONSENT_BUTTON)
 
+    /** One OpenRouter consent for [jobs] that move there together, named; [audio]: they send your voice, not text. */
+    fun moveConsent(jobs: List<String>, audio: Boolean, stt: SttSettings): Triple<String, String, String> {
+        val who = "For " + Prose.list(jobs) + ": "
+        if (audio) return Triple(STT_CONSENT_TITLE, who + sttConsentBody(stt).replaceFirstChar(Char::lowercase), STT_CONSENT_BUTTON)
+        return Triple("Send this text to OpenRouter?",
+            who + "the text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
+                "unless cloud speech is on. Zero-retention providers only, by default.\n\n" +
+                "Sent: translations, commands, plugin text, " + cleanupSends() + ".",
+            CLEANUP_CONSENT_BUTTON)
+    }
+
     /** "Load models" / "Test connection" result: the count, or the error's hint and the server's message. */
     fun customModelsLine(m: dev.murmur.core.CustomModels): String = when {
         m.error == null -> if (m.models.isEmpty()) "Connected: the server lists no models" else
