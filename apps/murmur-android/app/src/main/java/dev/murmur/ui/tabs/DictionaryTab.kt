@@ -69,7 +69,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
         val (s, col) = scrollColumn {
             suggested = column().also(::addView)
             search = searchField("Search") { q -> query = q; fill() }.apply {
-                contentDescription = DictionaryPages.searchLabel(Kind.WORDS)
+                contentDescription = "Search dictionary"
                 // Under a long list of suggestions the keyboard would cover it.
                 setOnFocusChangeListener { v, on -> if (on) v.post { scroll.smoothScrollTo(0, v.top) } }
             }
@@ -109,7 +109,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
                 }
             }
         }
-        if (searching && own.isEmpty() && shared.isEmpty()) list.line(DictionaryPages.empty(Kind.WORDS, inEnglish(query.trim()), all.size + team.size).title)
+        if (searching && own.isEmpty() && shared.isEmpty()) list.line(DictionaryPages.noMatch(inEnglish(query.trim())))
         if (shared.isNotEmpty()) {
             list.sectionLabel(TEAM)
             list.card { for (e in shared) entryRow(e, null) }

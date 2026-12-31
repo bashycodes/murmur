@@ -39,22 +39,8 @@ object DictionaryPages {
         return if (f.length > 80) f.take(80) + "…" else f
     }
 
-    data class Empty(val title: String, val hint: String)
-
-    fun empty(k: Kind, query: String, total: Int): Empty {
-        val q = query.trim()
-        if (total > 0 && q.isNotEmpty()) return Empty("Nothing matches “$q”", "Try another word.")
-        return if (k == Kind.SNIPPETS) Empty("No snippets yet", "Tap + to add one.")
-        else Empty("No words yet", "Tap + to add names and jargon.")
-    }
-
-    /** Search box's TalkBack label (the placeholder is just "Search"). */
-    fun searchLabel(k: Kind) = if (k == Kind.SNIPPETS) "Search snippets" else "Search dictionary"
-
-    fun addLabel(k: Kind) = if (k == Kind.SNIPPETS) "Add a snippet" else "Add a word"
-
-    /** Edit page title: "Add word", "Edit snippet", … */
-    fun editTitle(isNew: Boolean, snippet: Boolean) = (if (isNew) "Add " else "Edit ") + if (snippet) "snippet" else "word"
+    /** In place of the list; [query] as the page writes it. */
+    fun noMatch(query: String) = "Nothing matches “$query”"
 }
 
 /** The edit page: a new entry ([original] null) or an existing one. Fields as typed. */
@@ -83,7 +69,6 @@ data class DictionaryDraft(val original: DictEntry?, val word: String, val repla
     fun save(all: List<DictEntry>): List<DictEntry> = DictionaryEdit.apply(all, original?.word, entry())
 
     companion object {
-        fun new(k: DictionaryPages.Kind) = DictionaryDraft(null, "", "", k == DictionaryPages.Kind.SNIPPETS)
         fun of(e: DictEntry) = DictionaryDraft(e, e.word, e.replacement.orEmpty(), e.isSnippet)
     }
 }

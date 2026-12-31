@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Dictionary & Snippets tabs (rows, labels, empty states) and the edit form (Save when changed + valid). */
+/** The Dictionary tab's rows and the edit form (Save when changed + valid). */
 class DictionaryPagesTest {
     private val tailscale = DictEntry("tailscail", "Tailscale", false)
     private val kubectl = DictEntry("kubectl", null, false)
@@ -35,25 +35,10 @@ class DictionaryPagesTest {
         assertTrue(long.endsWith("…"))
     }
 
-    @Test fun labels() {
-        assertEquals("Search dictionary", DictionaryPages.searchLabel(Kind.WORDS))
-        assertEquals("Search snippets", DictionaryPages.searchLabel(Kind.SNIPPETS))
-        assertEquals("Add a word", DictionaryPages.addLabel(Kind.WORDS))
-        assertEquals("Add a snippet", DictionaryPages.addLabel(Kind.SNIPPETS))
-        assertEquals("Add word", DictionaryPages.editTitle(true, false))
-        assertEquals("Edit snippet", DictionaryPages.editTitle(false, true))
-    }
-
-    @Test fun emptyStates() {
-        assertEquals("No words yet", DictionaryPages.empty(Kind.WORDS, "", 0).title)
-        assertTrue(DictionaryPages.empty(Kind.SNIPPETS, "", 0).hint.startsWith("Tap + to add one."))
-        assertEquals("Nothing matches “zz”", DictionaryPages.empty(Kind.WORDS, " zz ", 4).title)
-    }
-
     // ---- edit form ----
 
     @Test fun newFormIsCleanAndShowsNoErrorsUntilTyped() {
-        val d = DictionaryDraft.new(Kind.WORDS)
+        val d = DictionaryDraft(null, "", "", false)
         assertFalse(d.dirty)
         assertFalse(d.canSave(all))
         assertEquals(emptyMap<Field, String>(), d.visibleErrors(all))
@@ -62,23 +47,23 @@ class DictionaryPagesTest {
     }
 
     @Test fun validNewWordCanBeSavedAndAppends() {
-        val d = DictionaryDraft.new(Kind.WORDS).copy(word = "  Kubernetes ")
+        val d = DictionaryDraft(null, "", "", false).copy(word = "  Kubernetes ")
         assertTrue(d.dirty); assertTrue(d.canSave(all))
         assertEquals(all + DictEntry("Kubernetes", null, false), d.save(all))
     }
 
     @Test fun duplicateWordIsAnInlineWordError() {
-        val d = DictionaryDraft.new(Kind.WORDS).copy(word = "TAILSCAIL")
+        val d = DictionaryDraft(null, "", "", false).copy(word = "TAILSCAIL")
         assertEquals("\"TAILSCAIL\" is already in the dictionary.", d.visibleErrors(all)[Field.WORD])
         assertFalse(d.canSave(all))
     }
 
     @Test fun snippetNeedsItsExpansionAndBothErrorsShowAtOnce() {
-        val d = DictionaryDraft.new(Kind.SNIPPETS).copy(word = "x".repeat(61))
+        val d = DictionaryDraft(null, "", "", true).copy(word = "x".repeat(61))
         val e = d.visibleErrors(all)
         assertEquals("Keep it to 60 characters or fewer.", e[Field.WORD])
         assertEquals("A snippet needs the text it expands to.", e[Field.REPLACEMENT])
-        val tooLong = DictionaryDraft.new(Kind.SNIPPETS).copy(word = "sig2", replacement = "y".repeat(DictionaryEdit.MAX_EXPANSION + 1))
+        val tooLong = DictionaryDraft(null, "", "", true).copy(word = "sig2", replacement = "y".repeat(DictionaryEdit.MAX_EXPANSION + 1))
         assertEquals("Expansion is limited to 2000 characters.", tooLong.visibleErrors(all)[Field.REPLACEMENT])
         assertNull(tooLong.visibleErrors(all)[Field.WORD])
     }
@@ -107,10 +92,10 @@ class DictionaryPagesTest {
     @Test fun saveRuleMatchesTheOldValidator() {
         // Whatever the form allows, DictionaryEdit.validate (the old single-page editor) allows too.
         val cases = listOf(
-            DictionaryDraft.new(Kind.WORDS).copy(word = "a"),
-            DictionaryDraft.new(Kind.WORDS).copy(word = ""),
-            DictionaryDraft.new(Kind.SNIPPETS).copy(word = "b", replacement = " "),
-            DictionaryDraft.new(Kind.SNIPPETS).copy(word = "b", replacement = "text"),
+            DictionaryDraft(null, "", "", false).copy(word = "a"),
+            DictionaryDraft(null, "", "", false).copy(word = ""),
+            DictionaryDraft(null, "", "", true).copy(word = "b", replacement = " "),
+            DictionaryDraft(null, "", "", true).copy(word = "b", replacement = "text"),
             DictionaryDraft.of(sig).copy(word = "tailscail"),
         )
         for (c in cases) {

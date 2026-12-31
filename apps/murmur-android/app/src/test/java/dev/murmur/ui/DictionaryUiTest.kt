@@ -397,6 +397,33 @@ class DictionaryUiTest {
         assertEquals(listOf(DictEntry("my address", "12 Elm Road", true)), store.all())
     }
 
+    /** Rotation, a theme change, or Android ending the app in the background. */
+    @Test fun whatIsTypedOutlivesTheWindow() {
+        store.replaceAll(listOf(DictEntry("kubectl"), DictEntry("sign off", "Best,\nAlex", true)))
+        fun again(word: String?, type: (android.app.Activity) -> Unit): DictionaryActivity {
+            val c = Robolectric.buildActivity(DictionaryActivity::class.java, DictionaryActivity.editIntent(ctx, Kind.WORDS, word)).setup().visible()
+            type(c.get()); idle()
+            return c.recreate().get().also { idle() }
+        }
+        val a = again(null) { fields(it).first.setText("Best,"); fields(it).second.setText("bye now"); rowTitled(it, "Insert exactly as written").performClick(); fields(it).first.append("\nAlex"); fields(it).second.requestFocus() }
+        assertEquals("Best,\nAlex" to "bye now", fields(a).let { (t, s) -> t.text.toString() to s.text.toString() })
+        assertTrue(rowTitled(a, "Insert exactly as written").createAccessibilityNodeInfo().isChecked)
+        assertTrue("typing goes on where it was", fields(a).second.isFocused && fields(a).second.selectionEnd == "bye now".length)
+        byDescription(a, "Back").performClick()
+        assertFalse(a.isFinishing)
+        assertEquals("Discard your change?", shadowOf(ShadowAlertDialog.getLatestAlertDialog()).title)
+        a.saveButton!!.performClick()
+        assertEquals(DictEntry("bye now", "Best,\nAlex", true), store.all().last())
+
+        val edited = again("kubectl") { fields(it).second.setText("cube control") }
+        edited.saveButton!!.performClick()
+        assertEquals(DictEntry("cube control", "kubectl"), store.all().first())
+        val untouched = again("sign off") { }
+        assertFalse(untouched.saveButton!!.isEnabled)
+        byDescription(untouched, "Back").performClick()
+        assertTrue(untouched.isFinishing)
+    }
+
     @Test fun backOnACleanFormLeaves() {
         store.replaceAll(listOf(DictEntry("kubectl", null, false)))
         val a = launch(DictionaryActivity.editIntent(ctx, Kind.WORDS, "kubectl"))
@@ -432,33 +459,6 @@ class DictionaryUiTest {
         t.search.setText("quil")
         assertTrue("Quillon" in texts(a)); assertFalse("becomes Brixwell" in texts(a) || "Yours" in texts(a) || "Nothing matches “quil”" in texts(a))
         UiTestKit.assertTouchTargets(a, "dictionary tab with team words")
-    /** Rotation, a theme change, or Android ending the app in the background. */
-    @Test fun whatIsTypedOutlivesTheWindow() {
-        store.replaceAll(listOf(DictEntry("kubectl"), DictEntry("sign off", "Best,\nAlex", true)))
-        fun again(word: String?, type: (android.app.Activity) -> Unit): DictionaryActivity {
-            val c = Robolectric.buildActivity(DictionaryActivity::class.java, DictionaryActivity.editIntent(ctx, Kind.WORDS, word)).setup().visible()
-            type(c.get()); idle()
-            return c.recreate().get().also { idle() }
-        }
-        val a = again(null) { fields(it).first.setText("Best,"); fields(it).second.setText("bye now"); rowTitled(it, "Insert exactly as written").performClick(); fields(it).first.append("\nAlex"); fields(it).second.requestFocus() }
-        assertEquals("Best,\nAlex" to "bye now", fields(a).let { (t, s) -> t.text.toString() to s.text.toString() })
-        assertTrue(rowTitled(a, "Insert exactly as written").createAccessibilityNodeInfo().isChecked)
-        assertTrue("typing goes on where it was", fields(a).second.isFocused && fields(a).second.selectionEnd == "bye now".length)
-        byDescription(a, "Back").performClick()
-        assertFalse(a.isFinishing)
-        assertEquals("Discard your change?", shadowOf(ShadowAlertDialog.getLatestAlertDialog()).title)
-        a.saveButton!!.performClick()
-        assertEquals(DictEntry("bye now", "Best,\nAlex", true), store.all().last())
-
-        val edited = again("kubectl") { fields(it).second.setText("cube control") }
-        edited.saveButton!!.performClick()
-        assertEquals(DictEntry("cube control", "kubectl"), store.all().first())
-        val untouched = again("sign off") { }
-        assertFalse(untouched.saveButton!!.isEnabled)
-        byDescription(untouched, "Back").performClick()
-        assertTrue(untouched.isFinishing)
-    }
-
     }
 
     @Test fun aRefreshWhileTheTabShowsRedraws() {
@@ -573,6 +573,22 @@ class DictionaryUiTest {
         assertEquals(listOf(DictEntry("ארומה 2 Go")), store.all())
     }
 
+    /** The sentence is English: its full stop ends it at the right, whatever word it starts with. */
+    @Test fun aHebrewWordIsRefusedInAnEnglishSentence() {
+        store.replaceAll(hebrew)
+        val a = launch(DictionaryActivity.editIntent(ctx, Kind.WORDS, null))
+        val refusal = "\"קוברנטיס\" is already in the dictionary."
+        fun check() {
+            idle()
+            val e = text(a, refusal)
+            assertFalse(rtl(e))
+            assertEquals("the full stop is last", e.layout.getLineRight(e.lineCount - 1), e.layout.getSecondaryHorizontal(refusal.length), 1f)
+            assertTrue(e.layout.getPrimaryHorizontal(refusal.length - 1) > e.layout.getPrimaryHorizontal(refusal.length - 5))
+        }
+        fields(a).first.setText("קוברנטיס"); check()
+        fields(a).first.setText("Kubernetes"); fields(a).second.setText("קוברנטיס"); check()
+    }
+
     private fun fullDictionary() {
         store.replaceAll(hebrew)
         app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L), Suggestion("רמת גן", "רמתגן", "pkg", 1L))) }
@@ -608,21 +624,5 @@ class DictionaryUiTest {
             clear()
             page(tab(Tab.DICTIONARY).first, "dictionary-empty")
         }
-    /** The sentence is English: its full stop ends it at the right, whatever word it starts with. */
-    @Test fun aHebrewWordIsRefusedInAnEnglishSentence() {
-        store.replaceAll(hebrew)
-        val a = launch(DictionaryActivity.editIntent(ctx, Kind.WORDS, null))
-        val refusal = "\"קוברנטיס\" is already in the dictionary."
-        fun check() {
-            idle()
-            val e = text(a, refusal)
-            assertFalse(rtl(e))
-            assertEquals("the full stop is last", e.layout.getLineRight(e.lineCount - 1), e.layout.getSecondaryHorizontal(refusal.length), 1f)
-            assertTrue(e.layout.getPrimaryHorizontal(refusal.length - 1) > e.layout.getPrimaryHorizontal(refusal.length - 5))
-        }
-        fields(a).first.setText("קוברנטיס"); check()
-        fields(a).first.setText("Kubernetes"); fields(a).second.setText("קוברנטיס"); check()
-    }
-
     }
 }
