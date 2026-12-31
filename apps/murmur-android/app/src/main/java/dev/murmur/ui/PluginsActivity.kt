@@ -57,6 +57,12 @@ class PluginsActivity : Activity() {
         add?.load()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Left, not turned: what it added is no longer news, and its template can be added again.
+        if (!isChangingConfigurations) add?.hideAdded()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_WAITING, waiting)

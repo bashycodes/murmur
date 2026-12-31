@@ -2,7 +2,9 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.Dialog
+import android.os.SystemClock
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
@@ -20,22 +22,24 @@ internal class AddPluginPage(private val activity: Activity, private val ui: Dev
     val view = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val needsAi: View
     private val server: LinearLayout
-    /** Above each one-tap template's row, where [showAdded] says what it did. */
+    /** Under each one-tap template's row, where [showAdded] says what it did: the row stays under the finger. */
     private val lines = HashMap<String, LinearLayout>()
     /** The template whose line shows, and the plugin it made. */
     var added: Pair<String, String>? = null
         private set
+    /** Until then a tap may be the second one of a double tap, on what has just moved under the finger. */
+    private var settled = 0L
 
     init {
         with(ui) {
             val templates = Plugins.picker(TaskerOutput.installed(activity) != null)
             fun LinearLayout.template(t: Plugins.Template, go: () -> Unit) =
-                navRow(PluginIcons.res(t.icon) ?: dev.murmur.R.drawable.ic_lw_plus, t.title, t.description, chevron = !t.ready) { go() }
+                navRow(PluginIcons.res(t.icon) ?: dev.murmur.R.drawable.ic_lw_plus, t.title, t.description, chevron = !t.ready) { tap(go) }
             needsAi = view.card { navRow(null, NEEDS_PLACE, NEEDS_PLACE_LINE) { activity.startActivity(FunctionsPage.intent(activity, Functions.Fn.COMMANDS)) } }
             view.card {
                 for (t in templates.filter { it.ready }) {
-                    lines[t.id] = item { visibility = View.GONE }
                     template(t) { add(t) }
+                    lines[t.id] = item { visibility = View.GONE }
                 }
             }
             lateinit var fromServer: LinearLayout
@@ -58,6 +62,8 @@ internal class AddPluginPage(private val activity: Activity, private val ui: Dev
 
     // ---- one tap ----
 
+    private fun tap(go: () -> Unit) { if (SystemClock.uptimeMillis() >= settled) go() }
+
     private fun add(t: Plugins.Template) {
         // Its line is there: a second tap would make a second one.
         if (added?.first == t.id) return
@@ -67,23 +73,23 @@ internal class AddPluginPage(private val activity: Activity, private val ui: Dev
             .onFailure { Toast.makeText(activity, it.message, Toast.LENGTH_LONG).show() }
     }
 
-    /** Says above [template]'s row that it made plugin [id]; the last one's line goes. */
+    /** Says under [template]'s row that it made plugin [id]; the last one's line goes. */
     fun showAdded(template: String, id: String) {
         hideAdded()
         val line = lines[template] ?: return
         added = template to id
         val name = Plugins.TEMPLATES.first { it.id == template }.title
         with(ui) {
-            line.actionLine("$name added. Hold the bubble to use it.", "Undo" to { undo(id) }, "Edit" to {
-                hideAdded()
-                activity.startActivity(PluginEditorActivity.edit(activity, id))
-            })
+            line.actionLine("$name added. Hold the bubble to use it.", "Undo" to { tap { undo(id) } },
+                "Edit" to { tap { activity.startActivity(PluginEditorActivity.edit(activity, id)) } })
         }
         line.visibility = View.VISIBLE
     }
 
-    private fun hideAdded() {
+    /** Also for the host, when the page is left. */
+    fun hideAdded() {
         added = null
+        settled = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout()
         for (l in lines.values) { l.removeAllViews(); l.visibility = View.GONE }
     }
 
@@ -125,7 +131,7 @@ internal class AddPluginPage(private val activity: Activity, private val ui: Dev
         val n = rows.count { it.match == "same_id" && it.choices.first() == "replace" }
         server.removeAllViews()
         server.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-        if (rows.isNotEmpty()) server.navRow(dev.murmur.R.drawable.ic_scr_import, PluginsActivity.FROM_SERVER, if (n == 0) "" else if (n == 1) "1 update" else "$n updates") { pickFromServer(rows) }
+        if (rows.isNotEmpty()) server.navRow(dev.murmur.R.drawable.ic_scr_import, PluginsActivity.FROM_SERVER, if (n == 0) "" else if (n == 1) "1 update" else "$n updates") { tap { pickFromServer(rows) } }
     }
 
     private fun pickFromServer(rows: List<ImportRow>) = with(ui) {

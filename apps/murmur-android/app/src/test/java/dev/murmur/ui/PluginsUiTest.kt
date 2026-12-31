@@ -327,18 +327,55 @@ class PluginsUiTest {
         val said = "Calendar event added. Hold the bubble to use it."
         assertTrue(said in texts(c.get()))
         UiTestKit.rowTitled(c.get(), "Calendar event").performClick(); idle()
-        assertEquals("a double tap adds one", 1, fake.edits.size)
+        assertEquals("no second one while its line is there", 1, fake.edits.size)
         UiTestKit.assertTouchTargets(c.get(), "added line")
         c.recreate()
         assertTrue("still there after a rotation", said in texts(c.get()))
-        fun tap(b: String) { walk(c.get().window.decorView).first { it is android.widget.Button && it.text == b }.performClick(); idle() }
+        fun tap(b: String) { later(400); walk(c.get().window.decorView).first { it is android.widget.Button && it.text == b }.performClick(); idle() }
         tap("Undo")
         assertEquals("delete" to "va_new", fake.edits.last().let { it.getString("op") to it.getString("id") })
         assertFalse(said in texts(c.get()))
-        UiTestKit.rowTitled(c.get(), "Timer").performClick(); idle()
+        later(400); UiTestKit.rowTitled(c.get(), "Timer").performClick(); idle()
         tap("Edit")
         assertEquals("va_new", org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivity.getStringExtra(PluginEditorActivity.EXTRA_ID))
+        c.pause().stop(); c.start().resume(); idle()
         assertFalse("the line went with the page", "Timer added. Hold the bubble to use it." in texts(c.get()))
+        fake.edits.clear(); later(400)
+        UiTestKit.rowTitled(c.get(), "Timer").performClick(); idle()
+        assertEquals("so it can be added again", 1, fake.edits.size)
+    }
+
+    private fun later(ms: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    /** Two taps on the same spot of the glass, 100 ms apart. */
+    private fun doubleTap(a: android.app.Activity, v: android.view.View) {
+        val at = android.graphics.Rect().also { assertTrue(v.getGlobalVisibleRect(it)) }
+        repeat(2) {
+            val t = android.os.SystemClock.uptimeMillis()
+            for (what in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP))
+                android.view.MotionEvent.obtain(t, t, what, at.exactCenterX(), at.exactCenterY(), 0).let { e -> a.window.decorView.dispatchTouchEvent(e); e.recycle() }
+            later(100)
+        }
+        later(400)
+    }
+
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test fun aDoubleTapDoesWhatOneTapDoes() {
+        val a = addPage().get()
+        fun top(v: android.view.View) = IntArray(2).also(v::getLocationOnScreen)[1]
+        fun button(b: String) = walk(a.window.decorView).first { it is android.widget.Button && it.text == b }
+        fun did() = fake.edits.map { it.getString("op") }.also { fake.edits.clear(); org.junit.Assert.assertNull(org.robolectric.Shadows.shadowOf(a).nextStartedActivity) }
+        val timer = UiTestKit.rowTitled(a, "Timer")
+        val was = top(timer)
+        doubleTap(a, timer)
+        assertEquals(listOf("put"), did())
+        assertEquals("the row stays under the finger", was, top(timer))
+        assertTrue(top(button("Undo")) >= was + timer.height)
+        // The line above goes, so what is under the finger moves up.
+        doubleTap(a, UiTestKit.rowTitled(a, "Contact"))
+        assertEquals(listOf("put"), did())
+        doubleTap(a, button("Undo"))
+        assertEquals("and no row under it is added", listOf("delete"), did())
     }
 
     @Test fun withoutAPlaceForAiThePageAndTheListSaySo() {
