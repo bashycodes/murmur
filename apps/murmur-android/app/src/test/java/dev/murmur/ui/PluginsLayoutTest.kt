@@ -107,6 +107,7 @@ class PluginsLayoutTest {
         val picker = android.content.Intent(ctx, ModelPickerActivity::class.java)
             .putExtra(ModelPickerActivity.EXTRA_USE, dev.murmur.data.CloudCatalog.Use.STT.wire)
         val a = Robolectric.buildActivity(ModelPickerActivity::class.java, picker).setup().visible().get()
+        walk(a.window.decorView).first { it.contentDescription == "Filters" }.performClick(); idle()
         assertChipsFit(a, "model picker")
         draw(a.window.decorView, "model-picker-font-2.0")
     }
