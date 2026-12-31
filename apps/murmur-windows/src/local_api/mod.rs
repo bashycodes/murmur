@@ -22,7 +22,7 @@ pub use media::available as media_available;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use murmur_core::meeting::{
@@ -128,6 +128,7 @@ struct KeysFile {
 
 /// The keys, in `%APPDATA%\Murmur\api_keys.json` (`path` `None` = memory
 /// only, for tests).
+#[derive(Clone)]
 pub struct KeyStore {
     path: Option<PathBuf>,
     keys: Vec<AppKey>,
@@ -155,7 +156,38 @@ pub fn remove_discovery(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
+/// Held while the keys are saved, so an older list never lands after a newer
+/// one. Never the store's own lock: every request waits for that.
+static SAVING: Mutex<()> = Mutex::new(());
+
 impl KeyStore {
+    /// Make or remove a key ([`Self::create`], [`Self::remove`]) in `keys`. It
+    /// is in use once it is saved.
+    pub fn change<T>(
+        keys: &Mutex<Self>,
+        f: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = keys.lock().unwrap().clone();
+        let done = f(&mut next)?;
+        let mut now = keys.lock().unwrap();
+        for k in &mut next.keys {
+            // Used meanwhile.
+            if let Some(old) = now.keys.iter().find(|o| o.id == k.id) {
+                k.last_used_ms = old.last_used_ms;
+            }
+        }
+        *now = next;
+        Ok(done)
+    }
+
+    /// Save the times [`Self::verify`] set. A failed write refuses no key.
+    pub fn save_used(keys: &Mutex<Self>) {
+        let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let now = keys.lock().unwrap().clone();
+        let _ = now.save();
+    }
+
     pub fn memory() -> Self {
         KeyStore {
             path: None,
@@ -226,9 +258,9 @@ impl KeyStore {
         self.keys.iter().any(|k| k.id == id)
     }
 
-    /// The id of the key `secret` is, and marks it used. Compares every
-    /// key's hash in constant time.
-    pub fn verify(&mut self, secret: &str, now_ms: i64) -> Option<String> {
+    /// The id of the key `secret` is, marked used, and whether that is to be
+    /// saved ([`Self::save_used`]). Compares every key's hash in constant time.
+    pub fn verify(&mut self, secret: &str, now_ms: i64) -> Option<(String, bool)> {
         let h = sha256_hex(secret);
         let mut hit = None;
         for (i, k) in self.keys.iter().enumerate() {
@@ -238,13 +270,12 @@ impl KeyStore {
         }
         let k = &mut self.keys[hit?];
         let id = k.id.clone();
-        // Last used is to the minute: at most one write a minute per key, and
-        // a failed write never refuses the key.
-        if k.last_used_ms.is_none_or(|t| now_ms - t >= 60_000) {
+        // Last used is to the minute: at most one write a minute per key.
+        let save = k.last_used_ms.is_none_or(|t| now_ms - t >= 60_000);
+        if save {
             k.last_used_ms = Some(now_ms);
-            let _ = self.save();
         }
-        Some(id)
+        Some((id, save))
     }
 
     fn save(&self) -> Result<(), String> {
@@ -608,16 +639,20 @@ mod tests {
         assert!(!file.contains(&secret));
         assert!(file.contains(&sha256_hex(&secret)));
         // Reopened, it still verifies and records the use.
-        let mut s = KeyStore::open(path.clone());
-        assert_eq!(s.verify(&secret, 9).as_deref(), Some(v.id.as_str()));
-        assert_eq!(s.views()[0].last_used_ms, Some(9));
-        // Within the minute the stored time (and the file) stay as they are.
-        assert!(s.verify(&secret, 50_000).is_some());
+        let s = Mutex::new(KeyStore::open(path.clone()));
+        let used = |ms| s.lock().unwrap().verify(&secret, ms);
+        assert_eq!(used(9), Some((v.id.clone(), true)));
+        KeyStore::save_used(&s);
         assert_eq!(
             KeyStore::open(path.clone()).views()[0].last_used_ms,
             Some(9)
         );
-        assert!(s.verify(&secret, 70_000).is_some());
+        // Within the minute the stored time stays as it is.
+        assert_eq!(used(50_000), Some((v.id.clone(), false)));
+        assert_eq!(s.lock().unwrap().views()[0].last_used_ms, Some(9));
+        assert_eq!(used(70_000), Some((v.id.clone(), true)));
+        KeyStore::save_used(&s);
+        let mut s = s.into_inner().unwrap();
         assert_eq!(
             KeyStore::open(path.clone()).views()[0].last_used_ms,
             Some(70_000)
@@ -627,6 +662,22 @@ mod tests {
         assert_eq!(s.verify(&secret, 10), None);
         assert!(s.create("  ", 1).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A request comes in while the disk still writes a new key.
+    #[test]
+    fn a_request_does_not_wait_for_a_key_being_saved() {
+        let keys = Mutex::new(KeyStore::memory());
+        let (a, secret) = KeyStore::change(&keys, |k| k.create("a", 0)).unwrap();
+        KeyStore::change(&keys, |k| {
+            assert!(keys.lock().unwrap().verify(&secret, 9).is_some());
+            k.create("b", 1)
+        })
+        .unwrap();
+        let views = keys.lock().unwrap().views();
+        assert_eq!((views.len(), views[0].last_used_ms), (2, Some(9)));
+        KeyStore::change(&keys, |k| k.remove(&a.id)).unwrap();
+        assert!(!keys.lock().unwrap().contains(&a.id));
     }
 
     #[test]

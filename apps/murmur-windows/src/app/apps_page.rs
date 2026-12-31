@@ -162,23 +162,25 @@ pub(super) fn local_api_set(
 }
 
 #[tauri::command]
-pub(super) fn local_api_create_key(
+pub(super) async fn local_api_create_key(
     state: tauri::State<'_, AppState>,
     name: String,
 ) -> Result<CreatedApiKey, String> {
-    let (key, secret) = state
-        .api_keys
-        .lock()
-        .unwrap()
-        .create(&name, history::now_ms())?;
-    Ok(CreatedApiKey { key, secret })
+    let keys = state.api_keys.clone();
+    blocking(move || {
+        let (key, secret) =
+            local_api::KeyStore::change(&keys, |k| k.create(&name, history::now_ms()))?;
+        Ok(CreatedApiKey { key, secret })
+    })
+    .await
 }
 
 #[tauri::command]
-pub(super) fn local_api_remove_key(
+pub(super) async fn local_api_remove_key(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<ApiView, String> {
-    state.api_keys.lock().unwrap().remove(&id)?;
+    let keys = state.api_keys.clone();
+    blocking(move || local_api::KeyStore::change(&keys, |k| k.remove(&id))).await?;
     Ok(view(&state))
 }
