@@ -16,11 +16,14 @@ class DictionaryPagesTest {
     private val sig = DictEntry("my signature", "Best,\nAlex", true)
     private val all = listOf(tailscale, kubectl, sig)
 
-    @Test fun listPagesShowOnlyTheirKindSortedAndFiltered() {
-        assertEquals(listOf(kubectl, tailscale), DictionaryPages.entries(all, Kind.WORDS, ""))
-        assertEquals(listOf(sig), DictionaryPages.entries(all, Kind.SNIPPETS, ""))
-        assertEquals(listOf(tailscale), DictionaryPages.entries(all, Kind.WORDS, "tai"))
-        assertEquals(listOf(sig), DictionaryPages.entries(all, Kind.SNIPPETS, "alex"))
+    @Test fun wordsFixesAndSnippetsAreOneListSortedAndFiltered() {
+        assertEquals(listOf(kubectl, sig, tailscale), DictionaryPages.entries(all, ""))
+        assertEquals(listOf(tailscale), DictionaryPages.entries(all, "tai"))
+        assertEquals("by the text it inserts", listOf(sig), DictionaryPages.entries(all, "alex"))
+        // By the letter, not by its code: É is an E, and Hebrew comes after Latin.
+        val names = listOf("זברה", "zebra", "Émile", "אלמוג", "delta", "Fjord").map { DictEntry(it) }
+        assertEquals(listOf("delta", "Émile", "Fjord", "zebra", "אלמוג", "זברה"), DictionaryPages.entries(names, "").map { it.word })
+        assertEquals(listOf("אלמוג"), DictionaryPages.entries(names, "למו").map { it.word })
     }
 
     @Test fun tabRowsShowHeardArrowWordAndSnippetText() {
@@ -114,5 +117,51 @@ class DictionaryPagesTest {
             val old = DictionaryEdit.validate(all, c.original?.word, c.entry(), wantSnippet = c.snippet)
             assertEquals(c.toString(), old == null, c.errors(all).isEmpty())
         }
+    }
+
+    // ---- its two fields as typed ----
+
+    private val new = DictionaryForm.new(Kind.WORDS)
+
+    @Test fun theTextAloneIsTheWordAndWithWhenISayItIsWhatThatBecomes() {
+        assertEquals(DictEntry("Kubernetes"), new.copy(text = " Kubernetes ").save(emptyList()).single())
+        assertEquals(DictEntry("tail scale", "Tailscale"), new.copy(text = "Tailscale", say = "tail scale").save(emptyList()).single())
+        assertEquals(DictEntry("my address", "12 Elm Road,\n4th floor", true), new.copy(text = "12 Elm Road,\n4th floor", say = "my address", exact = true).save(emptyList()).single())
+        assertEquals(DictEntry("טייל סקייל", "Tailscale"), new.copy(text = "Tailscale", say = "טייל סקייל").save(emptyList()).single())
+    }
+
+    @Test fun anEmptyTextCannotBeSaved() {
+        for (f in listOf(new, new.copy(say = "tail scale"), DictionaryForm.of(tailscale).copy(text = " "), DictionaryForm.of(kubectl).copy(text = ""))) {
+            assertFalse("$f", f.canSave(all))
+            assertNull("$f", f.textError(all))
+        }
+    }
+
+    @Test fun aTakenWordIsRefusedUnderTheFieldThatHoldsIt() {
+        val refusal = "\"Kubectl\" is already in the dictionary."
+        new.copy(text = "Kubectl").let { assertEquals(refusal to null, it.textError(all) to it.sayError(all)); assertFalse(it.canSave(all)) }
+        new.copy(text = "kube control", say = "Kubectl").let { assertEquals(null to refusal, it.textError(all) to it.sayError(all)); assertFalse(it.canSave(all)) }
+    }
+
+    @Test fun anEntryOpensUnchangedAsItWasStored() {
+        val odd = listOf(tailscale, kubectl, sig, DictEntry("zephyr", "Zephyr", uses = 14), DictEntry("two  spaces", "Two spaces ", uses = 2), DictEntry("bare", "", true))
+        for (e in odd) DictionaryForm.of(e).let { assertFalse("$e", it.dirty); assertFalse("$e", it.canSave(odd)) }
+        assertTrue(DictionaryForm.of(sig).exact)
+    }
+
+    @Test fun anEditKeepsTheUseCountAndASnippetStaysOne() {
+        val used = listOf(DictEntry("zephyr", "Zephyr", uses = 14), sig.copy(uses = 5))
+        assertEquals(DictEntry("zefir", "Zephyr", uses = 14), DictionaryForm.of(used[0]).copy(say = "zefir").save(used)[0])
+        assertEquals(DictEntry("my signature", "Best,\nAlexandra", true, 5), DictionaryForm.of(used[1]).copy(text = "Best,\nAlexandra").save(used)[1])
+        // A word that gets a "When I say" is still the same entry.
+        assertEquals(DictEntry("zed", "zephyr", uses = 3), DictionaryForm.of(DictEntry("zephyr", uses = 3)).copy(say = "zed").save(listOf(DictEntry("zephyr", uses = 3))).single())
+    }
+
+    @Test fun aSnippetWithoutWhatIsSaidIsRefused() {
+        val f = DictionaryForm.of(sig).copy(say = "")
+        assertEquals(DictionaryForm.NEEDS_SAY, f.sayError(all))
+        assertNull(f.textError(all))
+        assertFalse(f.canSave(all))
+        assertTrue("switched off it is a word", f.copy(exact = false).canSave(all))
     }
 }

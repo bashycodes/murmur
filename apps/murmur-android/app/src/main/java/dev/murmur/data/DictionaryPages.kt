@@ -3,8 +3,7 @@ package dev.murmur.data
 import dev.murmur.core.DictEntry
 
 /**
- * Dictionary & snippets: the Dictionary and Snippets tabs (ui/tabs, AndroidDictionary /
- * AndroidSnippets.dc.html: search, card list, FAB) and the add / edit page (ui/DictionaryActivity).
+ * The Dictionary tab (ui/tabs/DictionaryTab) and the add / edit page (ui/DictionaryActivity).
  * The list and edit logic reuses [DictionaryEdit] (normalise, validate, apply, filter); this adds
  * the page texts and the edit form's Save rule (same as Settings: Save is enabled only when
  * something changed and the form validates; leaving dirty asks first).
@@ -12,18 +11,14 @@ import dev.murmur.core.DictEntry
 object DictionaryPages {
     enum class Kind { WORDS, SNIPPETS }
 
-    /** Lists this long get a search field (History; the dictionary tabs always show theirs). */
+    /** Lists this long get a search field. */
     const val SEARCH_FROM = 8
 
-    fun tab(k: Kind) = if (k == Kind.SNIPPETS) DictionaryEdit.Tab.SNIPPETS else DictionaryEdit.Tab.WORDS
-
-    fun of(all: List<DictEntry>, k: Kind) = all.filter { it.isSnippet == (k == Kind.SNIPPETS) }
-
-    /** One kind, sorted by word, filtered by [query] (word or what it becomes). */
-    fun entries(all: List<DictEntry>, k: Kind, query: String) = DictionaryEdit.filter(all, query, tab(k))
+    /** Words, fixes and snippets together, sorted by word, filtered by [query] (word or what it becomes). */
+    fun entries(all: List<DictEntry>, query: String) = DictionaryEdit.filter(all, query, DictionaryEdit.Tab.ALL)
 
     /**
-     * A tab row. Dictionary: "[heard] → [word]" when the entry replaces what the engine hears
+     * A tab row. "[heard] becomes [word]" when the entry replaces what the engine hears
      * (heard null for a plain spelling word). Snippets: [word] is what you say, [detail] the text
      * it inserts on one line.
      */
@@ -53,8 +48,6 @@ object DictionaryPages {
         else Empty("No words yet", "Tap + to add names and jargon.")
     }
 
-    fun title(k: Kind) = if (k == Kind.SNIPPETS) "Snippets" else "Dictionary"
-
     /** Search box's TalkBack label (the placeholder is just "Search"). */
     fun searchLabel(k: Kind) = if (k == Kind.SNIPPETS) "Search snippets" else "Search dictionary"
 
@@ -70,7 +63,8 @@ data class DictionaryDraft(val original: DictEntry?, val word: String, val repla
 
     fun entry(): DictEntry = DictionaryEdit.normalize(word, replacement, snippet)
 
-    val dirty: Boolean get() = original?.let { entry() != it || snippet != it.isSnippet } ?: (word.isNotBlank() || replacement.isNotBlank())
+    /** Compared as both would be saved: an entry stored with a double space, or used often, opens unchanged. */
+    val dirty: Boolean get() = original?.let { entry() != of(it).entry() || snippet != it.isSnippet } ?: (word.isNotBlank() || replacement.isNotBlank())
 
     /** Both fields checked independently, so both errors can show at once (same rules as [DictionaryEdit.validate]). */
     fun errors(all: List<DictEntry>): Map<Field, String> {
@@ -91,5 +85,41 @@ data class DictionaryDraft(val original: DictEntry?, val word: String, val repla
     companion object {
         fun new(k: DictionaryPages.Kind) = DictionaryDraft(null, "", "", k == DictionaryPages.Kind.SNIPPETS)
         fun of(e: DictEntry) = DictionaryDraft(e, e.word, e.replacement.orEmpty(), e.isSnippet)
+    }
+}
+
+/**
+ * The add / edit page's fields as typed. With [say] filled, [say] is what is heard and [text] what it becomes; alone,
+ * [text] is the word to spell. [exact]: a snippet, inserted as written when [say] is all that was said.
+ */
+data class DictionaryForm(val original: DictEntry?, val text: String, val say: String, val exact: Boolean) {
+    private val said get() = say.isNotBlank()
+    private val draft get() = DictionaryDraft(original, if (said) say else text, if (said) text else "", exact)
+
+    val dirty get() = draft.dirty
+
+    /** Under [text]. An empty one says nothing: Save is off. */
+    fun textError(all: List<DictEntry>): String? =
+        if (text.isBlank() || exact && !said) null else draft.visibleErrors(all)[if (said) DictionaryDraft.Field.REPLACEMENT else DictionaryDraft.Field.WORD]
+
+    /** Under [say]. Without it a snippet would turn into a word that long. */
+    fun sayError(all: List<DictEntry>): String? = when {
+        said -> draft.visibleErrors(all)[DictionaryDraft.Field.WORD]
+        exact && dirty -> NEEDS_SAY
+        else -> null
+    }
+
+    fun canSave(all: List<DictEntry>) = text.isNotBlank() && draft.canSave(all)
+
+    fun save(all: List<DictEntry>) = draft.save(all)
+
+    companion object {
+        const val NEEDS_SAY = "Text inserted as written needs this."
+
+        fun new(k: DictionaryPages.Kind) = DictionaryForm(null, "", "", k == DictionaryPages.Kind.SNIPPETS)
+
+        fun of(e: DictEntry): DictionaryForm = e.replacement.let {
+            if (it.isNullOrBlank()) DictionaryForm(e, e.word, "", e.isSnippet) else DictionaryForm(e, it, e.word, e.isSnippet)
+        }
     }
 }

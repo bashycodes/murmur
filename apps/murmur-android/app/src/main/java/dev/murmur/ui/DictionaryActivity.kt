@@ -5,27 +5,28 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.text.BidiFormatter
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
-import android.widget.TextView
+import android.view.WindowManager.LayoutParams
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import dev.murmur.MurmurApp
-import dev.murmur.R
 import dev.murmur.core.DictEntry
-import dev.murmur.data.DictionaryDraft
-import dev.murmur.data.DictionaryEdit
-import dev.murmur.data.DictionaryPages
+import dev.murmur.data.DictionaryForm
 import dev.murmur.data.DictionaryPages.Kind
+import java.util.Locale
 
 /**
- * Add / edit one dictionary word or snippet, opened from the Dictionary and Snippets tabs
- * ([dev.murmur.ui.tabs.DictionaryTab]): a top bar with Back and, trailing, Save (enabled when
- * changed + valid, [DictionaryDraft]) and Delete (existing entries; asks first); word / trigger,
- * replacement / expansion and the snippet switch, with inline errors. Back on a changed form asks
- * to discard.
+ * Add / edit one dictionary entry, opened from the Dictionary tab ([dev.murmur.ui.tabs.DictionaryTab]):
+ * a top bar with Back and Save (enabled when changed + valid, [DictionaryForm]), the word or text, what is
+ * said for it, the snippet switch while something is, and Delete (existing entries; asks first). Back on a
+ * changed form asks to discard.
  *
  * [PAGE_IMPORT] / [PAGE_EXPORT]: no page of their own. They run the system file picker for the
  * shared JSON `[{word, replacement, isSnippet}]` (the file the Windows clone reads), report in a
@@ -37,14 +38,13 @@ class DictionaryActivity : Activity() {
     private var page = PAGE_EDIT
     private var kind = Kind.WORDS
 
-    private var existing: DictEntry? = null
-    private var draft: DictionaryDraft? = null
-    private var titleView: TextView? = null
-    private var wordRow: DevUi.FieldRow? = null
-    private var replRow: DevUi.FieldRow? = null
-    private var snippetToggle: DevUi.ToggleRow? = null
+    /** As typed; null once saved or deleted. */
+    private var form: DictionaryForm? = null
+    private var textRow: DevUi.FieldRow? = null
+    private var sayRow: DevUi.FieldRow? = null
+    private var exactRow: DevUi.ToggleRow? = null
     /** Top-bar Save (tests). */
-    internal var saveButton: ImageButton? = null; private set
+    internal var saveButton: Button? = null; private set
     private var backCallback: OnBackInvokedCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,35 +76,23 @@ class DictionaryActivity : Activity() {
     /** False when the entry to edit no longer exists. */
     private fun renderEdit(): Boolean = with(ui) {
         val word = intent.getStringExtra(EXTRA_WORD)
-        existing = word?.let { w -> app.dictionary.all().firstOrNull { it.word.equals(w, ignoreCase = true) } }
-        if (word != null && existing == null) return false
-        val ex = existing
-        val d = ex?.let(DictionaryDraft::of) ?: DictionaryDraft.new(kind)
-        draft = d
-        title = DictionaryPages.editTitle(ex == null, d.snippet)
-        screen(t.bgSettings) {
-            val actions = ArrayList<DevUi.TopAction>()
-            actions += DevUi.TopAction(R.drawable.ic_lw_check, saveLabel(d.snippet)) { onSave() }
-            if (ex != null) actions += DevUi.TopAction(R.drawable.ic_lw_delete, deleteLabel(ex.isSnippet)) { confirmDelete(ex) }
-            val bar = topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() }, actions)
-            titleView = bar.title
-            saveButton = bar.actions.first()
+        val existing = word?.let { w -> app.dictionary.all().firstOrNull { it.word.equals(w, ignoreCase = true) } ?: return false }
+        val f = existing?.let(DictionaryForm::of) ?: DictionaryForm.new(kind)
+        form = f
+        title = if (existing == null) "New entry" else "Edit entry"
+        screen(t.bgSettings, header = { saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() })) }) {
             card {
-                wordRow = fieldRow(
-                    if (d.snippet) "Trigger phrase" else "Word or name", d.word,
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Up to ${DictionaryEdit.MAX_WORD} characters", hint = if (d.snippet) "my address" else "Tailscale",
-                ) { validate() }
-                replRow = fieldRow(
-                    replLabel(d.snippet), d.replacement,
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-                    help = replHelp(d.snippet), minLines = if (d.snippet) 3 else 1,
-                ) { validate() }
-                snippetToggle = toggleRow("Snippet", "Saying the trigger on its own inserts the text", d.snippet).also {
-                    it.onChange { on -> relabel(on); validate() }
-                }
+                textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Tailscale") { validate() }
+                sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "tail scale") { validate() }
+                imeChain(textRow!!, sayRow!!)
+                exactRow = toggleRow("Insert exactly as written", "", f.exact).also { it.onChange { validate() } }
             }
+            if (existing != null) action("Delete", DevUi.Style.DANGER) { confirmDelete(existing) { delete(existing) } }
         }
+        window.setSoftInputMode(
+            LayoutParams.SOFT_INPUT_ADJUST_RESIZE or if (existing == null) LayoutParams.SOFT_INPUT_STATE_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED,
+        )
+        if (existing == null) textRow?.edit?.requestFocus()
         backCallback = OnBackInvokedCallback { confirmLeave() }.also {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
@@ -112,63 +100,70 @@ class DictionaryActivity : Activity() {
         true
     }
 
-    private fun saveLabel(snippet: Boolean) = "Save " + if (snippet) "snippet" else "word"
-    private fun deleteLabel(snippet: Boolean) = "Delete " + if (snippet) "snippet" else "word"
-    private fun replLabel(snippet: Boolean) = if (snippet) "Expands to" else "Replace with (optional)"
-    private fun replHelp(snippet: Boolean) =
-        if (snippet) "Up to ${DictionaryEdit.MAX_EXPANSION} characters; line breaks are kept"
-        else "Empty = only teach the spelling"
-
-    private fun DevUi.FieldRow.label(): TextView = (edit.parent as ViewGroup).getChildAt(0) as TextView
-
-    private fun relabel(snippet: Boolean) {
-        wordRow?.label()?.text = if (snippet) "Trigger phrase" else "Word or name"
-        replRow?.let { it.label().text = replLabel(snippet); it.help.text = replHelp(snippet) }
-        title = DictionaryPages.editTitle(existing == null, snippet)
-        titleView?.text = title
-        saveButton?.contentDescription = saveLabel(snippet)
+    /** Save at the end of [bar], and the title between the two buttons. */
+    private fun saveBar(bar: DevUi.TopBar): Unit = with(ui) {
+        val save = filledButton("Save") { onSave() }.apply { minWidth = 0; minimumWidth = 0; setPadding(dp(16), 0, dp(16), 0) }
+        saveButton = save
+        save.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val end = save.measuredWidth + dp(16)
+        bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
+        (bar.title.layoutParams as FrameLayout.LayoutParams).apply {
+            marginEnd = end
+            // Centred while there is room for it.
+            marginStart = if (resources.configuration.fontScale > 1.3f) dp(56) else end
+        }
     }
 
-    private fun read(): DictionaryDraft? = draft?.copy(
-        word = wordRow?.text ?: "", replacement = replRow?.text ?: "", snippet = snippetToggle?.isChecked ?: false,
-    )
+    /** A snippet's text has lines and sentences; a word is one line the keyboard must not correct. */
+    private fun shape(text: DevUi.FieldRow, say: DevUi.FieldRow, exact: Boolean) {
+        val type = if (exact) SENTENCES else PLAIN
+        if (text.edit.inputType == type) return
+        text.edit.inputType = type
+        text.edit.minLines = if (exact) 3 else 1
+        text.edit.gravity = Gravity.START or if (exact) Gravity.TOP else Gravity.CENTER_VERTICAL
+        ui.imeChain(text, say)
+        // Enter starts a line.
+        if (exact) text.edit.setOnEditorActionListener(null)
+    }
 
     private fun validate() {
-        val d = read() ?: return
-        draft = d
+        val text = textRow ?: return
+        val say = sayRow ?: return
+        val exact = exactRow ?: return
+        val old = form ?: return
+        exact.row.visibility = if (say.text.isNotBlank() || old.original?.isSnippet == true) View.VISIBLE else View.GONE
+        val f = old.copy(text = text.text, say = say.text, exact = exact.isChecked && exact.row.visibility == View.VISIBLE)
+        form = f
+        shape(text, say, f.exact)
         val all = app.dictionary.all()
-        val e = d.visibleErrors(all)
-        wordRow?.setError(e[DictionaryDraft.Field.WORD])
-        replRow?.setError(e[DictionaryDraft.Field.REPLACEMENT])
-        val can = d.canSave(all)
+        text.setError(f.textError(all))
+        say.setError(f.sayError(all))
+        val can = f.canSave(all)
         saveButton?.let { it.isEnabled = can; it.alpha = if (can) 1f else 0.38f }
     }
 
     private fun onSave() {
         validate()
-        val d = draft ?: return
+        val f = form ?: return
         val all = app.dictionary.all()
-        if (!d.canSave(all)) return
-        app.dictionary.replaceAll(d.save(all))
+        if (!f.canSave(all)) return
+        app.dictionary.replaceAll(f.save(all))
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-        draft = null
+        form = null
         finish()
     }
 
-    private fun confirmDelete(e: DictEntry) {
-        ui.confirm("Delete “${e.word}”?", if (e.isSnippet) "The snippet and its text are removed." else "The word is removed from the dictionary.", "Delete", onYes = {
-            app.dictionary.remove(e.word)
-            Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
-            draft = null
-            finish()
-        })
+    private fun delete(e: DictEntry) {
+        app.dictionary.remove(e.word)
+        Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
+        form = null
+        finish()
     }
 
     private fun confirmLeave() {
-        if (draft?.dirty != true) { finish(); return }
+        if (form?.dirty != true) { finish(); return }
         AlertDialog.Builder(this)
-            .setTitle("Discard changes?")
-            .setMessage("Your changes on this page are not saved.")
+            .setTitle("Discard your change?")
             .setNegativeButton("Keep editing", null)
             .setPositiveButton("Discard") { _, _ -> finish() }
             .show()
@@ -212,6 +207,8 @@ class DictionaryActivity : Activity() {
     }
 
     companion object {
+        private const val PLAIN = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        private const val SENTENCES = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         private const val REQ_IMPORT = 20
         private const val REQ_EXPORT = 21
         const val EXTRA_PAGE = "page"
@@ -233,3 +230,9 @@ class DictionaryActivity : Activity() {
         fun transfer(c: Context, import: Boolean) = c.startActivity(intent(c, if (import) PAGE_IMPORT else PAGE_EXPORT))
     }
 }
+
+/** [text], a person's own words in any language, inside an English sentence: a Hebrew "!" stays at the end of the Hebrew. */
+internal fun inEnglish(text: String): String = BidiFormatter.getInstance(Locale.ENGLISH).unicodeWrap(text)
+
+internal fun DevUi.confirmDelete(e: DictEntry, onYes: () -> Unit) =
+    confirm("Delete “${inEnglish(e.word)}”?", "It is removed from your dictionary.", "Delete", onYes)

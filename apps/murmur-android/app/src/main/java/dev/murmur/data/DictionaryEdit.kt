@@ -1,6 +1,7 @@
 package dev.murmur.data
 
 import dev.murmur.core.DictEntry
+import java.text.Collator
 
 /** Dictionary / snippet editor rules (03: words and snippet triggers ≤ 60 chars). */
 object DictionaryEdit {
@@ -28,11 +29,11 @@ object DictionaryEdit {
         return null
     }
 
-    /** Replace [original] in place (keeps order), or append. */
+    /** Replace [original] in place (keeps its order and its use count, D213), or append. */
     fun apply(all: List<DictEntry>, original: String?, e: DictEntry): List<DictEntry> {
         val i = if (original == null) -1 else all.indexOfFirst { it.word.equals(original, ignoreCase = true) }
         if (i < 0) return all.filterNot { it.word.equals(e.word, ignoreCase = true) } + e
-        return all.toMutableList().also { it[i] = e }
+        return all.toMutableList().also { it[i] = e.copy(uses = it[i].uses) }
     }
 
     fun filter(all: List<DictEntry>, query: String, tab: Tab): List<DictEntry> {
@@ -40,7 +41,7 @@ object DictionaryEdit {
         return all.asSequence()
             .filter { when (tab) { Tab.ALL -> true; Tab.WORDS -> !it.isSnippet; Tab.SNIPPETS -> it.isSnippet } }
             .filter { q.isEmpty() || it.word.contains(q, true) || it.replacement?.contains(q, true) == true }
-            .sortedBy { it.word.lowercase() }
+            .sortedWith(compareBy<DictEntry, String>(Collator.getInstance()) { it.word })
             .toList()
     }
 }
