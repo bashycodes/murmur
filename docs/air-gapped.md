@@ -319,7 +319,7 @@ come from it (Download models from: **Murmur server**, the default; setup's
 model steps offer it too, D79) and the app never contacts Hugging Face.
 
 **Android.** Settings → Speech to text, the gear beside *This phone*, **Get
-another model** lists the server's models that fit the phone. Tap *Get*. A
+a model** lists the server's models that fit the phone, for speech and AI cleanup. Tap *Get*. A
 cut-off download resumes.
 With a server set, the app never contacts Hugging Face.
 

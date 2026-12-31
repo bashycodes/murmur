@@ -97,7 +97,7 @@ need the other participants' consent where you are; ask them.
    ⋮ → *Allow restricted settings*, and turn it on. What you skipped is
    behind **Finish setup** on Home.
 4. Import a speech model: Settings → **Speech to text**, the gear beside
-   *This phone*, **Get another model**, and at the end of the list
+   *This phone*, **Get a model**, and at the end of the list
    **Import a file**: *A folder* (Parakeet, Hebrew) or *A file* (whisper),
    from the unzipped models. With a server set (below) that list has the
    server's models instead: tap *Get*.
@@ -387,8 +387,8 @@ and the key. Press **Test connection** (Windows) or **Connect** (Android).
 Where each job runs is chosen under Settings → Functions (Windows) or on the
 job's page (Android). When the server can't be reached, the app says so and
 keeps the recording; nothing else takes over by itself. The server's library
-is in *Models on your server* on the same page (Windows) or in *Get another
-model* (Android).
+is in *Models on your server* on the same page (Windows) or in *Get a
+model* (Android: the gear beside *This phone*).
 
 * `auth_failed`: wrong or revoked key.
 * `connect_failed`: server not running, wrong address, or the firewall.
