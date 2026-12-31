@@ -119,11 +119,15 @@ jobs:
             . -> target
             . -> ../../../fw
           cache-on-failure: true
-          # Bump when apps/murmur-windows/.cargo/config.toml's GGML_* env or
-          # the CMAKE_*_FLAGS_RELEASE env above changes: whisper-rs-sys'
+          # Bump when apps/murmur-windows/.cargo/config.toml's GGML_* env, the
+          # GGML_NATIVE of the step "AI cleanup engine" below or the
+          # CMAKE_*_FLAGS_RELEASE env above changes: whisper-rs-sys'
           # build script does not track them, so a restored cache would keep
           # the old whisper.cpp objects.
           key: ggml-native-off-o2
+          # Added to the action's own list (CARGO, CMAKE, RUST...): the Vulkan
+          # DLLs are built with this SDK.
+          env-vars: VULKAN_VERSION
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -432,7 +436,8 @@ jobs:
   # here or by android-build, whichever finishes first). Unsigned, as above.
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    # linux-tests: the only job that tests the client-only feature set.
+    needs: [build, linux-tests]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
