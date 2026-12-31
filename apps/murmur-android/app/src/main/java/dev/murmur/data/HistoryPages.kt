@@ -193,7 +193,7 @@ object HistoryPages {
         t.auto?.let { a ->
             add("Auto picked" to listOfNotNull(
                 when {
-                    a.error != null -> "Failed: ${a.error}"
+                    a.error != null -> "Failed: ${ShellPages.uiPath(a.error)}"
                     a.picked != null -> a.picked
                     else -> "No plugin fitted: typed as a dictation"
                 },
@@ -202,7 +202,7 @@ object HistoryPages {
         }
         t.engine?.let { add("AI engine" to it) }
         for (s in t.steps) {
-            add(s.label to listOfNotNull(if (s.ok) "OK" else "Failed" + (s.error?.let { ": $it" } ?: ""), seconds(s.ms)).joinToString(" · "))
+            add(s.label to listOfNotNull(if (s.ok) "OK" else "Failed" + (s.error?.let { ": ${ShellPages.uiPath(it)}" } ?: ""), seconds(s.ms)).joinToString(" · "))
             for ((k, v) in s.fields) add("· $k" to v)
         }
     }
@@ -210,11 +210,12 @@ object HistoryPages {
     /** "0.8 s"; null for 0 (not timed). */
     private fun seconds(ms: Long): String? = if (ms <= 0) null else "${ms / 100 / 10.0} s"
 
-    fun summary(count: Int): String = when (count) {
+    /** [kept]: [FunctionStatus.recordingsKept]. */
+    fun summary(count: Int, kept: String): String = when (count) {
         0 -> "No dictations saved"
         1 -> "1 dictation"
         else -> "$count dictations"
-    } + " · audio is never stored"
+    } + ". $kept"
 
     data class Empty(val title: String, val hint: String)
 

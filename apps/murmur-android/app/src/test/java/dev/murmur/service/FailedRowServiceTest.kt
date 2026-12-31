@@ -63,6 +63,13 @@ class FailedRowServiceTest {
         assertEquals("no route: the bubble keeps the last one", cloud, app.lastRoute.value)
     }
 
+    /** An open Home reloads on [MurmurApp.historyRevision]. */
+    @Test fun openScreensHearOfANewRow() {
+        val before = app.historyRevision.value
+        timeOut(Retention.KEEP)
+        assertEquals(before + 1, app.historyRevision.value)
+    }
+
     @Test fun withHistoryOffNothingIsSaved() {
         timeOut(Retention.NEVER)
         assertTrue(app.history.recent().isEmpty())

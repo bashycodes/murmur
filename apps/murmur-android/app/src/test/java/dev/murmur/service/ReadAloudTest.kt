@@ -64,7 +64,7 @@ class ReadAloudTest {
         var ended: String? = "not yet"
         speak(own) { ended = it }
         runJobs()
-        assertEquals("Read aloud has no engine chosen. Pick one in Settings › Functions.", ended)
+        assertEquals("Read aloud is off. Choose where it runs in Settings.", ended)
         assertEquals(emptyList<String>(), log)
     }
 

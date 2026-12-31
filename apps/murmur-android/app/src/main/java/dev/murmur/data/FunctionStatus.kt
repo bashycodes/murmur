@@ -35,25 +35,33 @@ object FunctionStatus {
     /** The functions that run on [e], in page order. */
     fun usedBy(d: DevSettings, e: Engine): List<Fn> = Fn.entries.filter { engine(d, it) == e }
 
-    private fun where(e: Engine): String? = when (e) {
-        Engine.DEVICE -> "on this phone"
-        Engine.SERVER -> "on the Murmur server"
-        Engine.OPENROUTER -> "by OpenRouter"
-        Engine.OWN_AI, Engine.OFF -> null
+    /**
+     * Where speech becomes text, and Hebrew's place when it differs. Only where it goes: what Murmur keeps is
+     * [recordingsKept], and a third party's storage is never promised.
+     */
+    fun speechGoes(d: DevSettings): String {
+        fun line(f: Fn) = when (val e = engine(d, f)) {
+            Engine.OFF -> "${f.title} is off."
+            Engine.DEVICE -> "${if (f == Fn.SPEECH) "Speech" else f.title} stays on this phone."
+            else -> "${if (f == Fn.SPEECH) "Speech" else f.title} is sent to ${e.inSentence}."
+        }
+        val speech = line(Fn.SPEECH)
+        return if (engine(d, Fn.HEBREW_SPEECH) == engine(d, Fn.SPEECH)) speech else speech + " " + line(Fn.HEBREW_SPEECH)
     }
 
-    /**
-     * Permissions' mic row: where speech becomes text, from Speech to text's engine, and Hebrew's when it
-     * differs ("…on this phone; Hebrew on the Murmur server"). Storage is promised for Murmur only, never for
-     * a third party it sends audio to.
-     */
-    fun mic(d: DevSettings, keepDebugAudio: Boolean): String {
-        val speech = engine(d, Fn.SPEECH)
-        val hebrew = engine(d, Fn.HEBREW_SPEECH).takeIf { it != speech }?.let(::where)
-        val store = "Murmur never stores it" + if (keepDebugAudio) " (except debug audio)" else ""
-        val main = where(speech)?.let { "Audio is turned into text $it" + (hebrew?.let { h -> "; Hebrew $h" } ?: "") }
-        return if (main == null) "Murmur never stores audio" + if (keepDebugAudio) " (except debug audio)" else "" else "$main. $store"
+    /** The recordings Murmur itself keeps ([RetryLogic.keepsRecording]); [debugAudio] = "Keep last dictation audio (debug)". */
+    fun recordingsKept(s: Settings, debugAudio: Boolean): String {
+        val n = if (s.retention.stores) RetryLogic.keepOf(s.retryAudioKeep) else 0
+        val kept = when (n) {
+            0 -> "Murmur keeps no recordings."
+            1 -> "Murmur keeps the newest recording on this phone."
+            else -> "Murmur keeps the newest $n recordings on this phone."
+        }
+        return if (debugAudio) "$kept Debug audio is kept on this phone." else kept
     }
+
+    /** Permissions' mic row. */
+    fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String = speechGoes(d) + " " + recordingsKept(s, debugAudio)
 
     /** The enabled plugins whose output posts to a web address (webhooks): their names, never the host. */
     fun webPlugins(rows: List<PluginRow>): List<String> = rows.filter { it.offered && it.sink == "webhook" }.map { it.name }

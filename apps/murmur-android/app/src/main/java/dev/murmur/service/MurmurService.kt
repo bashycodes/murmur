@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -936,6 +937,7 @@ class MurmurService : Service() {
                     val id = app.history.add(row, retention)
                     if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
                     if (id != null && keep != null) app.history.recordAudio(id, keep.pcm, settings.retryAudioKeep)
+                    app.historyRevision.update { it + 1 }
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
         }
@@ -957,7 +959,7 @@ class MurmurService : Service() {
         override fun recordCommand(record: dev.murmur.command.CommandRecord) {
             val retention = app.settings.load().retention
             val row = HistoryRow.ofCommand(record, System.currentTimeMillis())
-            scope.launch(Dispatchers.IO) { runCatching { app.history.add(row, retention) } }
+            scope.launch(Dispatchers.IO) { runCatching { app.history.add(row, retention); app.historyRevision.update { it + 1 } } }
         }
 
 
@@ -1242,6 +1244,7 @@ class MurmurService : Service() {
                 runCatching {
                     val id = app.history.add(row, app.settings.load().retention)
                     if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
+                    app.historyRevision.update { it + 1 }
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
         }

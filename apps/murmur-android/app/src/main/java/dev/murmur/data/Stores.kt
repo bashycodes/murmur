@@ -622,13 +622,16 @@ class HistoryStore(
     /**
      * D68: the user corrected row [id]'s text to [text]. Kept like a retry (D35): version 0 holds
      * the text as it was (first change only), the correction becomes the next version and the
-     * row's text. Returns the row as it was, or null when the row is gone or [text] is no change.
+     * row's text. A translation, which is not the corrected text's, first becomes a version of its own.
+     * Returns the row as it was, or null when the row is gone or [text] is no change.
      */
     fun applyCorrection(id: Long, text: String, now: Long = System.currentTimeMillis()): HistoryRow? =
-        addVersion(id, now) { old -> old.copy(finalText = text, transform = null, transformed = null).takeIf { text.isNotBlank() && text != old.finalText } }?.first
+        addVersion(id, now, first = { it.transformed?.ifBlank { null } }) { old ->
+            old.copy(finalText = text, transform = null, transformed = null).takeIf { text.isNotBlank() && text != old.finalText }
+        }?.first
 
-    /** [applyRetry] / [applyCorrection]: [next] turns the row into its new version (null = no change). */
-    private fun addVersion(id: Long, now: Long, next: (HistoryRow) -> HistoryRow?): Pair<HistoryRow, Int>? {
+    /** [applyRetry] / [applyCorrection]: [next] turns the row into its new version (null = no change); [first]: a text kept as the version before it. */
+    private fun addVersion(id: Long, now: Long, first: (HistoryRow) -> String? = { null }, next: (HistoryRow) -> HistoryRow?): Pair<HistoryRow, Int>? {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -636,7 +639,8 @@ class HistoryStore(
             val new = next(old) ?: return null
             val vs = versions(id)
             if (vs.isEmpty()) db.insertOrThrow("history_versions", null, versionValues(id, RetryLogic.original(old)))
-            val n = (vs.maxOfOrNull { it.n } ?: 0) + 1
+            var n = (vs.maxOfOrNull { it.n } ?: 0) + 1
+            first(old)?.let { db.insertOrThrow("history_versions", null, versionValues(id, RetryLogic.original(old).copy(n = n++, finalText = it))) }
             db.insertOrThrow("history_versions", null, versionValues(id, HistoryVersion(n, now, new.status, new.asrText, new.finalText, new.route)))
             db.update("history", values(new), "id = ?", arrayOf(id.toString()))
             db.setTransactionSuccessful()

@@ -33,20 +33,28 @@ class FunctionStatusTest {
         assertEquals(listOf(Fn.SPEECH, Fn.CALLS), FunctionStatus.usedBy(m, Engine.DEVICE))
     }
 
-    @Test fun micSaysWhereAudioBecomesText() {
-        assertEquals("Audio is turned into text on this phone. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE), false))
-        assertEquals("Audio is turned into text on the Murmur server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
-        // A third party's storage is never promised: only Murmur's.
-        assertEquals("Audio is turned into text by OpenRouter. Murmur never stores it (except debug audio)", FunctionStatus.mic(d(Fn.SPEECH to Engine.OPENROUTER), true))
-        assertEquals("Murmur never stores audio", FunctionStatus.mic(d(), false))
+    /** Every place, number of recordings, "keep nothing" and debug audio: each sentence is true for its row. */
+    @Test fun whereSpeechGoesAndWhatIsKeptAreTwoFacts() {
+        val goes = mapOf(
+            null to "Speech to text is off.", Engine.OFF to "Speech to text is off.", Engine.DEVICE to "Speech stays on this phone.",
+            Engine.SERVER to "Speech is sent to the Murmur server.", Engine.OPENROUTER to "Speech is sent to OpenRouter.",
+        )
+        for ((e, where) in goes) for (n in listOf(0, 20)) for (keep in Retention.entries) for (debug in listOf(false, true)) {
+            val m = if (e == null) d() else d(Fn.SPEECH to e, Fn.HEBREW_SPEECH to e)
+            val s = Settings(retryAudioKeep = n, retention = keep)
+            val kept = if (n == 0 || keep == Retention.NEVER) "Murmur keeps no recordings." else "Murmur keeps the newest 20 recordings on this phone."
+            assertEquals(where, FunctionStatus.speechGoes(m))
+            assertEquals(kept + if (debug) " Debug audio is kept on this phone." else "", FunctionStatus.recordingsKept(s, debug))
+            assertEquals(FunctionStatus.speechGoes(m) + " " + FunctionStatus.recordingsKept(s, debug), FunctionStatus.mic(m, s, debug))
+        }
     }
 
-    @Test fun micNamesHebrewWhenItRunsElsewhere() {
-        assertEquals(
-            "Audio is turned into text on this phone; Hebrew on the Murmur server. Murmur never stores it",
-            FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER), false),
-        )
-        assertEquals("Audio is turned into text on the Murmur server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), false))
+    @Test fun hebrewIsNamedOnlyWhenItGoesElsewhere() {
+        fun goes(speech: Engine, hebrew: Engine) = FunctionStatus.speechGoes(d(Fn.SPEECH to speech, Fn.HEBREW_SPEECH to hebrew))
+        assertEquals("Speech stays on this phone. Hebrew speech is sent to the Murmur server.", goes(Engine.DEVICE, Engine.SERVER))
+        assertEquals("Speech is sent to OpenRouter. Hebrew speech stays on this phone.", goes(Engine.OPENROUTER, Engine.DEVICE))
+        assertEquals("Speech is sent to the Murmur server. Hebrew speech is off.", goes(Engine.SERVER, Engine.OFF))
+        assertEquals("Speech is sent to the Murmur server.", goes(Engine.SERVER, Engine.SERVER))
     }
 
     @Test fun footerListsWhatLeavesThePhone() {

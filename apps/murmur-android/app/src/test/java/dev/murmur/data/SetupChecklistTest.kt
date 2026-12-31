@@ -64,7 +64,7 @@ class SetupChecklistTest {
     }
 
     @Test fun micSubtitleIsTheStateText() {
-        assertEquals("Audio is never stored", SetupChecklist.rows(allOk).first().subtitle)
+        assertEquals("Murmur keeps the newest 20 recordings on this phone.", SetupChecklist.rows(allOk).first().subtitle)
         assertEquals("X", SetupChecklist.rows(allOk.copy(audio = "X")).first().subtitle)
     }
 

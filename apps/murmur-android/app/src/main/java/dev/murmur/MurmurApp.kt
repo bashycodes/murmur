@@ -150,7 +150,7 @@ class MurmurApp : Application() {
     /** D35: History rows being retried now (their Retry shows busy). */
     val retrying = MutableStateFlow<Set<Long>>(emptySet())
 
-    /** D35: bumped when a retry changed a History row, so open History screens reload. */
+    /** D35: bumped when a History row was added or changed, so open History screens reload. */
     val historyRevision = MutableStateFlow(0L)
 
     /** Which of our screens are in front (activity lifecycle): no bubble over them, except a note editor. */

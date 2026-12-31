@@ -73,7 +73,7 @@ object SettingsPages {
      */
     fun hebrewNote(effective: String, installed: String?): String? = when {
         !HebrewModels.isHebrew(effective) -> null
-        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Engines › This phone."
+        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Settings › Speech to text."
         else -> "Hebrew uses $installed."
     }
 
@@ -225,8 +225,8 @@ object SettingsSummary {
     /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
     const val ENGINE_ROW = "Engine"
 
-    /** That row's line: "Murmur server · chosen in Functions" ("Off" when off or none chosen). */
-    fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
+    /** That row's line: "Murmur server · chosen in Settings" ("Off" when off or none chosen). */
+    fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Settings"
 
     /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Murmur server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
     fun functions(d: DevSettings, server: dev.murmur.core.ServerModelNames = dev.murmur.core.ServerModelNames()): String =

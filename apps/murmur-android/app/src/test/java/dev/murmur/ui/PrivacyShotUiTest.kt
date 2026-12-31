@@ -63,7 +63,7 @@ class PrivacyShotUiTest {
         mixed()
         val a = Robolectric.buildActivity(PermissionsActivity::class.java).setup().visible().get()
         val t = texts(a)
-        assertTrue(t.toString(), t.any { it.startsWith("Audio is turned into text on the Murmur server") })
+        assertTrue(t.toString(), t.any { it.startsWith("Speech is sent to the Murmur server.") })
         assertTrue(t.toString(), "Sent to the Murmur server: Speech to text and Read aloud\nSent to OpenRouter: AI cleanup and Commands & plugins" in t)
         shot(a, "permissions")
     }

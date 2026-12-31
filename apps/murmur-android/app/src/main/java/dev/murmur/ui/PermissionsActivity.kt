@@ -191,7 +191,7 @@ class PermissionsActivity : Activity() {
                 a11y = app.accessibilityHealth(),
                 batteryExempt = c.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(c.packageName) == true,
                 notifications = granted(c, Manifest.permission.POST_NOTIFICATIONS),
-                audio = FunctionStatus.mic(app.dev.load(), app.dev.keepDebugAudio),
+                audio = FunctionStatus.mic(app.dev.load(), app.settings.load(), app.dev.keepDebugAudio),
             )
         }
     }

@@ -40,8 +40,8 @@ object Functions {
         OFF("off", "Off", "off"),
     }
 
-    /** `murmur_core::engines::no_engine`: [f] is [Engine.OFF] (or has no choice). */
-    fun noEngine(f: Fn) = "${f.title} has no engine chosen. Pick one in Settings › Functions."
+    /** `murmur_core::engines::no_engine` as [ShellPages.uiPath] writes it: [f] is [Engine.OFF] (or has no choice). */
+    fun noEngine(f: Fn) = "${f.title} is off. Choose where it runs in Settings."
 
     /** What the page knows of the setup besides [DevSettings] and [Settings] (never a key itself). */
     data class Setup(
@@ -231,7 +231,7 @@ object Functions {
             return Outcome.Done(Change(n, s.copy(llmEnabled = phoneAiUsed(fns))))
         }
         if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.inSentence}.")
-        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.inSentence} in Engines first.")
+        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.inSentence} in Settings first.")
         // D200: AI cleanup's cloud engine is kept as the stored provider (the old cleanup order's cloud entry).
         val p = when {
             f == Fn.CLEANUP && e == Engine.OWN_AI -> CleanupProvider.CUSTOM
@@ -327,8 +327,8 @@ object Functions {
     fun unconsented(m: Map<Fn, Engine>, consented: Set<Fn>): Set<Fn> =
         m.filter { (f, e) -> f != Fn.CALLS && e == Engine.OPENROUTER && f !in consented }.keys
 
-    /** `murmur_core::engines::needs_consent`. */
-    fun needsConsent(f: Fn) = "${f.title} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions."
+    /** `murmur_core::engines::needs_consent` as [ShellPages.uiPath] writes it. */
+    fun needsConsent(f: Fn) = "${f.title} needs your OK to send to OpenRouter. Pick it again in Settings."
 
     fun forRouter(m: Map<Fn, Engine>, c: CloudSettings, consented: Set<Fn>): Map<Fn, Engine> {
         return m.filterKeys { it != Fn.CALLS }.mapValues { (f, e) ->

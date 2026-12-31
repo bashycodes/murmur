@@ -1,5 +1,7 @@
 package dev.murmur.core
 
+import dev.murmur.data.ShellPages
+
 /**
  * Kotlin mirror of the shared Rust core API (crates/murmur-core,
  * docs/core-architecture.md). One loaded [MurmurCore] = one core `Handle`; one active session at a time.
@@ -216,16 +218,16 @@ object RouterErrors {
     fun cloudNeedsTls(message: String?) = message?.contains("https:// is required", ignoreCase = true) == true
 
     /** User-facing text for the bubble / main screen (§5 "Errors in normal UI"). */
-    fun userMessage(kind: String?, message: String): String = when (kind) {
-        NO_ENGINE_ENABLED -> "Dictation disabled — set up an engine in Settings → Engines and choose it in Settings → Functions"
+    fun userMessage(kind: String?, message: String): String = ShellPages.uiPath(when (kind) {
+        NO_ENGINE_ENABLED -> "Dictation disabled — choose where it runs in Settings"
         // D171: the router's sentence naming speech to text's engine.
         SERVER_UNAVAILABLE -> message.substringAfter(':', message).trim()
         THROTTLED -> message.ifBlank { Lockout.text(null) }
-        SERVER_NOT_CONFIGURED -> "No server configured — set it up in Settings → Engines"
+        SERVER_NOT_CONFIGURED -> "No server configured — set it up in Settings"
         LOCAL_NOT_READY -> "On-device speech model is not ready"
         "model_not_found" -> "Speech model file is missing (${message.substringAfter(':').trim()}). Re-import it."
         else -> message
-    }
+    })
 }
 
 /**

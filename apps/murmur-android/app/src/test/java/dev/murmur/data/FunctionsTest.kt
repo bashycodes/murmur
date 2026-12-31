@@ -191,7 +191,7 @@ class FunctionsTest {
         assertTrue(Functions.set(bare, Settings(), all, Fn.CALLS, SERVER, false, now) is Functions.Outcome.Refused)
         // D198: refusals name the engine in a sentence, never a lowercased label.
         assertEquals("Commands & plugins can't run on the Murmur server.", (Functions.set(bare, Settings(), all, Fn.COMMANDS, SERVER, false, now) as Functions.Outcome.Refused).message)
-        assertEquals("Set up the Murmur server in Engines first.", (Functions.set(bare, Settings(), none, Fn.SPEECH, SERVER, false, now) as Functions.Outcome.Refused).message)
+        assertEquals("Set up the Murmur server in Settings first.", (Functions.set(bare, Settings(), none, Fn.SPEECH, SERVER, false, now) as Functions.Outcome.Refused).message)
         assertEquals(Functions.Outcome.Confirm(Functions.Plan(audio = true)), Functions.set(bare, Settings(), all, Fn.SPEECH, OPENROUTER, false, now))
         assertEquals(Functions.Outcome.Confirm(Functions.Plan(text = true)), Functions.set(bare, Settings(), all, Fn.TRANSLATE, OPENROUTER, false, now))
         // An older stored consent never covers a new use: it asks again.

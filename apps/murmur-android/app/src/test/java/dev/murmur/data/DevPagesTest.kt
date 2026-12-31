@@ -109,7 +109,7 @@ class DevPagesTest {
         assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
         assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
         // D78: the consent warning names the page by its umbrella name, not one provider.
-        assertEquals("Cloud speech has no consent yet (Engines › OpenRouter).", DevSettingsForm.CLOUD_NO_CONSENT)
+        assertEquals("Cloud speech has no consent yet. Pick OpenRouter again in Settings › Speech to text.", DevSettingsForm.CLOUD_NO_CONSENT)
     }
 
     // ---- route order ----
