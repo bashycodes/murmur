@@ -408,6 +408,7 @@ class MurmurService : Service() {
             }
             ACTION_RUN_PLUGIN -> {
                 overlay.attach() // a "Tap to run" tap may be the cold start
+                app.settings.serviceStoppedByUser = false // which was a tap, and the bubble shows
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
                 if (lockRunGone(assistantRun, isLocked(), Assistant.overLockScreen())) return START_STICKY
                 overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())

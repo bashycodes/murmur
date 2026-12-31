@@ -15,6 +15,7 @@ import dev.murmur.data.Retention
 import dev.murmur.session.AudioSource
 import dev.murmur.session.DictationController
 import dev.murmur.session.DictationState
+import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.SettingsActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -171,7 +172,10 @@ class EngineInServiceTest : LiveBubble() {
         } finally { app.settings.save(before) }
     }
 
-    /** The side button works with the bubble turned off, and turns nothing on. */
+    /**
+     * One that comes as Stop ends the service, which still counts as running: nothing sends ACTION_SHOW first, as the side
+     * button does once it has ended (PluginTrampolineActivity).
+     */
     @Test fun aDictationAfterStopKeepsItsEngineToItsEnd() {
         val before = app.settings.load()
         app.settings.serviceStoppedByUser = true
@@ -193,6 +197,56 @@ class EngineInServiceTest : LiveBubble() {
             assertTrue("with a text: ${s.now}", (s.now as? DictationState.Error)?.kind.let { it is DictationState.ErrorKind.CommandAnswer || it is DictationState.ErrorKind.FailedToPaste })
             stopped()
         } finally { app.settings.save(before) }
+    }
+
+    /** The editor's Test run and an automation's "Tap to run": a tap started the service, whose bubble shows. */
+    @Test fun aPluginRunThatStartsTheServiceTurnsTheBubbleOn() {
+        for (automation in listOf(false, true)) {
+            app.settings.serviceStoppedByUser = true
+            inFront(VIDEO)
+            val c = Robolectric.buildService(MurmurService::class.java).create().also { service = it }
+            until("engine") { app.engine.state.value is EngineHolder.State.Ready }
+            c.get().onStartCommand(
+                Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN)
+                    .putExtra(MurmurService.EXTRA_PLUGIN_ID, "example").putExtra(MurmurService.EXTRA_AUTOMATION, automation), 0, 1,
+            )
+            looper.idle()
+            assertFalse("automation=$automation", app.settings.serviceStoppedByUser)
+            app.engine.letGo()
+            assertFalse("its engine stays", built.last().unloaded)
+            c.destroy(); service = null
+        }
+    }
+
+    @Test fun thePluginEditorLetsGoOfTheEngineItsTrialLoaded() {
+        app.settings.serviceStoppedByUser = true
+        val c = Robolectric.buildActivity(PluginEditorActivity::class.java, Intent()).setup()
+        app.engine.ensureLoaded() // as the trial does
+        until("engine") { app.engine.state.value is EngineHolder.State.Ready }
+        c.recreate()
+        assertFalse("a rotation keeps it", built.single().unloaded)
+        c.pause().stop()
+        assertTrue(built.single().unloaded)
+        assertEquals(EngineHolder.State.NotLoaded, app.engine.state.value)
+    }
+
+    /** The bubble rests during one, so a tap on it asks for the next dictation's engine. */
+    @Test fun aTapDuringAHistoryRetryLeavesItsEngineAlone() {
+        val s = ready()
+        healthy(s); s.state(DictationState.Ready)
+        val stuck = CountDownLatch(1)
+        built[0].shapeResult = { r -> stuck.await(5, TimeUnit.SECONDS); r }
+        try {
+            retry()
+            until("at work") { built[0].samplesPushed > 0 }
+            search = ParakeetDecoding.BEAM
+            send(MurmurService.ACTION_DICTATE)
+            Thread.sleep(100); looper.idle()
+            assertFalse("still loaded", built.single().unloaded)
+        } finally { stuck.countDown() }
+        until("then the other engine") { built.size == 2 && app.engine.state.value is EngineHolder.State.Ready }
+        assertTrue(app.retrying.value.isEmpty())
+        assertTrue(built[0].unloaded)
     }
 
     /** A row of History whose recording is kept, asked for again. */
