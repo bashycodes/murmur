@@ -197,6 +197,9 @@ class CloudPageTest {
         assertEquals("AI cleanup stays Off", Functions.Engine.OFF, t.functions[Functions.Fn.CLEANUP])
         val again = CloudPage.ownServerTested(t, "http://10.0.0.5:4000/v1", listOf("llama3"), now + 1)
         assertEquals("consent time kept for the same host", now, again.cloud.customCleanup.consentAtMs)
+        val typed = CloudPage.withCustom(t) { copy(model = "in-house") }
+        assertEquals("a typed model the server doesn't list stays", typed, CloudPage.ownServerTested(typed, "http://10.0.0.5:4000/v1", listOf("llama3"), now + 1))
+        assertEquals("but not at another server", "llama3", CloudPage.ownServerTested(typed, "http://10.0.0.6:4000/v1", listOf("llama3"), now).cloud.customCleanup.model)
     }
 
     @Test fun theCloudPagesSetupLineNamesNoKey() {

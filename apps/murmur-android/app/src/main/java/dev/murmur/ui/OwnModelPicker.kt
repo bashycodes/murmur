@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 internal class OwnModelPicker(private val a: Activity, private val ui: DevUi, private val save: (String) -> Unit) {
     private val app get() = MurmurApp.of(a)
     private val current get() = app.dev.load().cloud.customCleanup.model
-    /** What Connect just read. */
+    /** What Connect just read from the saved address. */
     var models: List<String> = emptyList()
 
     fun open() {

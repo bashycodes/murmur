@@ -901,6 +901,11 @@ class EnginesUiTest {
         assertEquals("Connect", main(own))
         own.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat"))); idle()
         assertEquals("Check connection", main(own))
+        // A model that was typed stays, whatever the server lists, and nothing is written.
+        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withCustom(app.dev.load()) { copy(model = "in-house") }.cloud)
+        val before = app.dev.load()
+        own.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat"))); idle()
+        assertEquals(before, app.dev.load())
         field(own, "Key").setText("sk-own-1")
         assertEquals("Connect", main(own))
         field(own, "Key").setText("")
@@ -916,6 +921,22 @@ class EnginesUiTest {
         field(or, "API key").setText("sk-or-2")
         assertEquals("Connect", main(or))
         app.engineTests.forget(OpenRouter.NAME)
+    }
+
+    @Test fun aServerThatIsSavedAnywayHasNotTheModelsOfTheOneBefore() = withKeys {
+        val a = launch(Engine.OWN_AI) as EnginesActivity
+        field(a, "Address").setText("https://ai.example.com/v1")
+        a.ownServerTested("https://ai.example.com/v1", null, CustomModels(models = listOf("example-chat", "example-large"))); idle()
+        fun listed() = dialog()?.listView?.adapter?.let { l -> (0 until l.count).map { l.getItem(it).toString() } }.orEmpty()
+        UiTestKit.rowTitled(a, "Model").performClick(); idle()
+        assertTrue("example-large" in listed())
+        dialog()!!.dismiss()
+        field(a, "Address").setText("https://other.example.com/v1")
+        a.ownServerTested("https://other.example.com/v1", null, CustomModels(error = "connect_failed")); idle()
+        answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals("https://other.example.com/v1", app.dev.load().cloud.customCleanup.baseUrl)
+        UiTestKit.rowTitled(a, "Model").performClick(); idle()
+        assertFalse("${listed()}", "example-large" in listed())
     }
 
     @Test fun theOrganizationRowGoesOnceAServerOfOnesOwnIsConnected() {

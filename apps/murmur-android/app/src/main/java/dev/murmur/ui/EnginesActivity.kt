@@ -707,7 +707,6 @@ class EnginesActivity : Activity() {
         // Typed on meanwhile: this answer is about another address or key.
         if (changed) return refresh()
         if (!saveCustom(url, typed, m.models)) return
-        ownModel.models = m.models
         tests.record(OWN_AI, ownSetup(), true)
         refresh()
         placed()
@@ -726,7 +725,11 @@ class EnginesActivity : Activity() {
         addressEdited = false
         customSaid = null
         if (typed != null) customKeyField.text = ""
-        change { CloudPage.ownServerTested(it, url, models, System.currentTimeMillis()) }
+        // Another address has other models; none = the picker asks it.
+        ownModel.models = models
+        val tested = { d: DevSettings -> CloudPage.ownServerTested(d, url, models, System.currentTimeMillis()) }
+        // A check of what is saved already saves nothing.
+        if (typed == null && app.dev.load().let { tested(it) == it }) refresh() else change(tested)
         return true
     }
 
