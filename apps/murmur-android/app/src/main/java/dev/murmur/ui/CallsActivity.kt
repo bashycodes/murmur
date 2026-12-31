@@ -60,9 +60,12 @@ class CallsActivity : Activity() {
     private var jobBox: LinearLayout? = null
     private var listBox: LinearLayout? = null
     private var chooseBox: LinearLayout? = null
-    /** The speech model that comes in, in [chooseBox]. */
+    /** What [chooseBox] holds: the button, or the speech model that comes in. Neither: the offer of one. */
+    private var chooseButton: android.widget.Button? = null
     private var modelBar: DevUi.Progress? = null
-    private val onDownload: () -> Unit = { if (!isDestroyed) fillChoose() }
+    // Twice a second while a model downloads: with the button there it changes nothing, and looking costs file checks.
+    private val onDownload: () -> Unit = { if (!isDestroyed && (chooseButton == null || ServerDownloads.job == null)) fillChoose() }
+    private var callFolder = false
     private var autoBox: LinearLayout? = null
     private var autoToggle: DevUi.ToggleRow? = null
     private var scope: CoroutineScope? = null
@@ -116,12 +119,14 @@ class CallsActivity : Activity() {
         thread(name = "calls-load") {
             val lost = !app.samsungSend.recover()
             val all = runCatching { if (id == null) app.callsStore.list() else listOfNotNull(app.callsStore.load(id)) }.getOrDefault(emptyList())
+            val folder = id == null && AutoCalls.hasCallFolder()
             val installed = id != null && SamsungRecorder.installed(this)
             val canLook = installed && SamsungRecorder.canLook(this)
             val samsung = if (canLook) all.firstOrNull()?.let { SamsungRecorder.find(this, it) } else null
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 items = all
+                callFolder = folder
                 recording = samsung
                 canSend = samsung != null || (installed && !canLook && all.firstOrNull()?.let(SamsungRecorder::namedLikeACall) == true)
                 if (sendAsked && canLook && samsung == null && !app.samsungSend.busy.value) sendResult = NOT_FOUND to Tone.BAD
@@ -138,7 +143,7 @@ class CallsActivity : Activity() {
         rebuild {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             if (recordingLost) banner().show(lost(), Tone.BAD)
-            val auto = app.autoCalls.isEnabled || AutoCalls.hasCallFolder()
+            val auto = app.autoCalls.isEnabled || callFolder
             val stored = language().takeIf { it != CallEngine.defaultLanguage(app) }
             if (auto || stored != null) card {
                 autoToggle = if (auto) toggleRow(AUTO, "", app.autoCalls.isEnabled).also { r -> r.onChange { on -> setAuto(on) } } else null
@@ -149,6 +154,7 @@ class CallsActivity : Activity() {
             jobBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
         }
+        chooseButton = null; modelBar = null
         fillChoose()
         fillList()
         fillAuto()
@@ -165,6 +171,7 @@ class CallsActivity : Activity() {
             ), language()) { l ->
                 AutoCalls.setLanguage(this@CallsActivity, l.takeIf { it == stored })
                 row.set(CallsView.languageName(l))
+                modelBar = null
                 fillChoose()
             }
         }
@@ -178,10 +185,14 @@ class CallsActivity : Activity() {
         val done = job?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total } ?: 0f
         if (job != null) modelBar?.let { return@with it.set(done, label) }
         modelBar = null
-        box.removeAllViews()
         val language = language()
+        val ready = CallEngine.plan(app, CallEngine.settings(app, language)) !is EnginePlan.Plan.Missing
+        // The same view: a new one loses a press and TalkBack's place.
+        if (ready && chooseButton != null) return@with
+        chooseButton = null
+        box.removeAllViews()
         when {
-            CallEngine.plan(app, CallEngine.settings(app, language)) !is EnginePlan.Plan.Missing -> box.action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
+            ready -> chooseButton = box.action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
             job != null -> modelBar = box.progress(done, label)
             else -> {
                 ServerDownloads.last?.takeIf { it.tone != Tone.OK }?.let { box.banner().show(it.text, it.tone) }

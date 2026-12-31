@@ -28,7 +28,12 @@ import dev.murmur.calls.CallsView
 import dev.murmur.calls.CallRequest
 import dev.murmur.calls.SamsungRecorder
 import dev.murmur.core.MeetingSegment
+import dev.murmur.server.Hub
+import dev.murmur.server.LibraryJson
+import dev.murmur.server.ListResult
+import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerDownloads
+import dev.murmur.server.mobileData
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
@@ -120,6 +125,44 @@ class CallsUiTest {
         model()
         a.finish()
         assertTrue(CallsActivity.CHOOSE in texts(await(list(), CallsActivity.EMPTY)))
+    }
+
+    /** Some other model comes in: a finger on the button, and TalkBack, stay on it. */
+    @Test fun aDownloadLeavesTheButtonAlone() {
+        model()
+        val source = PhoneModels.source; val transport = ServerDownloads.transport
+        val list = LibraryJson.parseList(javaClass.classLoader!!.getResource("phone-models.json")!!.readText())
+        val hub = Hub()
+        val hold = java.util.concurrent.CountDownLatch(1)
+        hub.then = { hold.await(); null }
+        PhoneModels.source = { list }; ServerDownloads.transport = { hub }
+        mobileData(app, false)
+        try {
+            val c = Robolectric.buildActivity(CallsActivity::class.java).setup()
+            val a = await(c.get(), CallsActivity.EMPTY)
+            val choose = button(a, CallsActivity.CHOOSE)
+            val m = (list as ListResult.Ok).models.first { it.id == "whisper-tiny-en-q5_1" }
+            assertNull(PhoneModels.download(DevUi(a), m)); idle()
+            assertNotNull(ServerDownloads.job)
+            for (l in ServerDownloads.listeners) l()
+            assertTrue(choose === button(a, CallsActivity.CHOOSE) && choose.isAttachedToWindow)
+            // Without one the page shows it coming in, also after the page was left and opened again.
+            app.settings.modelPath = null
+            repeat(2) { c.pause().stop().restart().start().resume(); await(a) { t -> CallsActivity.CHOOSE !in t && t.any { it.startsWith("Downloading ") } } }
+            hold.countDown()
+            await(a) { CallsActivity.CHOOSE in it }
+        } finally {
+            hold.countDown()
+            while (ServerDownloads.job != null) Thread.sleep(5)
+            idle()
+            PhoneModels.source = source; ServerDownloads.transport = transport; ServerDownloads.last = null
+            app.engine.modelsDir().deleteRecursively()
+        }
+    }
+
+    private fun await(a: Activity, want: (List<String>) -> Boolean) {
+        repeat(300) { idle(); if (want(texts(a))) return; Thread.sleep(10) }
+        assertTrue(texts(a).toString(), want(texts(a)))
     }
 
     @Test fun theLanguageIsDictationsUnlessAnotherIsStored() {
