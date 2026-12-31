@@ -31,6 +31,7 @@ import dev.murmur.data.Retention
 import dev.murmur.data.RetryLogic
 import dev.murmur.data.ShellPages
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import kotlin.concurrent.thread
 
@@ -61,7 +62,12 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     private lateinit var search: EditText
     private var query = ""
     private var view: View? = null
-    private var loadSeq = 0
+    /** The newest [load]; one before it is no longer read or drawn. */
+    @Volatile private var loadSeq = 0
+    /** [load] runs: [rows] are about to be others, so no page is added to them. */
+    private var loading = false
+    private val reading = Any()
+    private val typed = Runnable { load(purge = false) }
     /** True once the first load has rendered (tests wait for it). */
     var loaded = false; private set
 
@@ -89,7 +95,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         // Room for the × only while it is there: at the largest font the hint needs the whole width.
         fun EditText.pad() = setPaddingRelative(dp(16), dp(4), if (query.isBlank()) dp(8) else dp(52), dp(4))
         val holder = LinearLayout(activity)
-        search = holder.searchField(SEARCH, query) { q -> query = q; search.pad(); clear.visibility = if (q.isBlank()) View.GONE else View.VISIBLE; load(purge = false) }.apply {
+        search = holder.searchField(SEARCH, query) { q -> query = q; search.pad(); clear.visibility = if (q.isBlank()) View.GONE else View.VISIBLE; scroll.removeCallbacks(typed); scroll.postDelayed(typed, TYPED_MS) }.apply {
             minHeight = dp(48); minimumHeight = dp(48)
             pad()
             // Hebrew queries type and read right to left.
@@ -160,14 +166,19 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     /** The search [rows] were found with. */
     private var rowsQuery = ""
 
-    /** All that the cards are drawn from. */
+    /** What a time is written with. */
+    private data class Clock(val today: LocalDate, val zone: ZoneId, val hours24: Boolean)
+    /** All that the list is drawn from, and all that one card is. */
     private data class Look(
-        val rows: List<HistoryRow>, val audio: Set<Long>, val query: String, val retention: Retention,
-        val retrying: Set<Long>, val today: LocalDate, val clock24: Boolean,
+        val rows: List<HistoryRow>, val audio: Set<Long>, val query: String, val retention: Retention, val retrying: Set<Long>, val clock: Clock,
     )
+    private data class Card(val row: HistoryRow, val audio: Boolean, val retrying: Boolean, val route: DevUi.Route?, val clock: Clock)
     private var drawn: Look? = null
+    /** The views in the list: a heading by its text, a card by its [Card]. */
+    private var cards: Map<Any, View> = emptyMap()
 
-    private fun look(retention: Retention) = Look(rows, audio, rowsQuery, retention, app.retrying.value, LocalDate.now(), DateFormat.is24HourFormat(activity))
+    private fun look(retention: Retention) =
+        Look(rows, audio, rowsQuery, retention, app.retrying.value, Clock(LocalDate.now(), ZoneId.systemDefault(), DateFormat.is24HourFormat(activity)))
 
     private fun page(q: String, before: HistoryRow?, limit: Int = PAGE) =
         if (q.isEmpty()) app.history.page(before, limit) else app.history.search(q, before, limit)
@@ -179,12 +190,14 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     /** As many rows as are shown now, so the page keeps its length. [purge]: drop rows past retention first; skipped when only the search changed. */
     private fun load(purge: Boolean = true) {
         val seq = ++loadSeq
+        loading = true
         val q = query.trim()
         val count = if (q == rowsQuery) maxOf(PAGE, rows.size) else PAGE
         val until = place?.takeIf { q == rowsQuery || !loaded }?.at
-        thread(name = "home-load") {
+        thread(name = "home-load") { synchronized(reading) {
             val retention = app.settings.load().retention
             if (purge) runCatching { app.history.purge(retention) }
+            if (seq != loadSeq) return@thread
             val found = runCatching {
                 var next = page(q, null, count)
                 val all = ArrayList(next)
@@ -197,18 +210,19 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             val kept = withAudio(found?.first.orEmpty())
             onUi {
                 if (seq != loadSeq) return@onUi
+                loading = false
                 if (loaded && q != rowsQuery) place = null
                 loaded = true
                 // Not readable now: the cards of before stay.
-                if (found == null) return@onUi
+                if (found == null) return@onUi loadMoreAtTheEnd()
                 rows = found.first; more = found.second; audio = kept; rowsQuery = q
                 render(retention)
             }
-        }
+        } }
     }
 
     private fun loadMoreAtTheEnd() {
-        if (!more || loadingMore || list.bottom - scroll.scrollY > 2 * scroll.height) return
+        if (!more || loading || loadingMore || list.bottom - scroll.scrollY > 2 * scroll.height) return
         loadingMore = true
         val seq = loadSeq; val q = rowsQuery; val last = rows.last()
         thread(name = "home-more") {
@@ -219,10 +233,9 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
                 // Loaded again meanwhile: these rows may be in there.
                 if (seq != loadSeq) return@onUi loadMoreAtTheEnd()
                 if (next == null) return@onUi
-                val from = rows.size
                 rows = rows + next; audio = audio + kept; more = next.size >= PAGE
                 drawn = drawn?.let { look(it.retention) }
-                cards(from)
+                cards()
                 afterLayout()
             }
         }
@@ -232,9 +245,8 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     private fun time(r: HistoryRow) = DateFormat.getTimeFormat(activity).format(Date(r.createdAt))
 
-    /** The route most of the newest cards ran on, and the day the last card belongs to. */
+    /** The route most of the newest cards ran on. */
     private var usual: ShellPages.RouteKind? = null
-    private var lastDay: String? = null
 
     private fun render(retention: Retention): Unit = with(ui) {
         if (view == null) createView()
@@ -244,9 +256,9 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         // New cards above, or a longer one: the card in view stays where it is.
         if (drawn?.query == rowsQuery && place == null) place = list.place()
         drawn = now
-        list.removeAllViews()
-        lastDay = null
         searchBox.visibility = if (rows.isEmpty() && rowsQuery.isEmpty()) View.GONE else View.VISIBLE
+        usual = ShellPages.usualRoute(rows.take(PAGE))
+        cards()
         if (rows.isEmpty()) {
             val e = HistoryPages.empty(retention, rowsQuery, 1)
             if (rowsQuery.isEmpty()) list.card { emptyState(e.title, e.hint) }
@@ -254,18 +266,31 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
                 gravity = Gravity.CENTER; setPadding(0, dp(24), 0, dp(24)); textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             })
         }
-        usual = ShellPages.usualRoute(rows.take(PAGE))
-        cards(0)
         afterLayout()
     }
 
+    /** The list as [drawn] has it; a card that still says the same stays, however long the list is. */
     // shortcut: cards are never recycled, a RecyclerView when someone scrolls through thousands.
-    private fun cards(from: Int): Unit = with(ui) {
+    private fun cards(): Unit = with(ui) {
+        val look = drawn ?: return
         val now = System.currentTimeMillis()
-        for (g in HistoryPages.groupByDay(rows.drop(from), now)) {
-            if (g.label != lastDay) list.heading(g.label)
-            lastDay = g.label
-            for (r in g.rows) list.addView(card(r, now))
+        val old = cards
+        val new = LinkedHashMap<Any, View>()
+        for (g in HistoryPages.groupByDay(rows, now)) {
+            new[g.label] = old[g.label] ?: LinearLayout(activity).run { heading(g.label).also(::removeView) }
+            for (r in g.rows) {
+                // A4: the route tag only when it is not the usual one.
+                val c = Card(r, r.id in look.audio, r.id in look.retrying, routeOf(ShellPages.route(r).takeIf { it != usual }), look.clock)
+                new[c] = old[c] ?: card(c, now)
+            }
+        }
+        cards = new
+        val stay = new.values.toHashSet()
+        for (i in list.childCount - 1 downTo 0) if (list.getChildAt(i) !in stay) list.removeViewAt(i)
+        new.values.forEachIndexed { i, v ->
+            if (list.getChildAt(i) === v) return@forEachIndexed
+            if (v.parent != null) list.removeView(v)
+            list.addView(v, i)
         }
     }
 
@@ -282,14 +307,12 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         list.requestLayout()
     }
 
-    private fun card(r: HistoryRow, now: Long): View = with(ui) {
+    private fun card(c: Card, now: Long): View = with(ui) {
+        val (r, audio, retrying, route) = c
         val text = HistoryPages.shown(r)
         val whenText = ShellPages.cardTime(r.createdAt, now, time(r))
-        // A4: the route tag only when it is not the usual one.
-        val route = routeOf(ShellPages.route(r).takeIf { it != usual })
         val flag = HistoryPages.flag(r)
-        val retrying = r.id in app.retrying.value
-        val canRetry = RetryLogic.canRetry(r, r.id in audio) && !retrying
+        val canRetry = RetryLogic.canRetry(r, audio) && !retrying
         val failed = r.status == CommitStatus.ERROR.name && !HistoryPages.hasText(r)
         val open = { HistoryActivity.open(activity, r.id) }
         val retry = { RetryUi.start(activity, r.id) }
@@ -418,6 +441,8 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         /** Cards read at once. */
         const val PAGE = 100
         const val MAX_LINES = 6
+        /** A search starts when nothing was typed for this long: each one reads every row. */
+        const val TYPED_MS = 150L
         /** A5: the search field's hint and TalkBack label, and its clear button. */
         const val SEARCH = "Search dictations"
         const val CLEAR = "Clear search"

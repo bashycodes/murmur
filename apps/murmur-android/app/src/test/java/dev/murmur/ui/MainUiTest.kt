@@ -110,8 +110,7 @@ class MainUiTest {
         assertFalse("no × before typing", clear().isShown)
         fun typed(q: String, until: (List<String>) -> Boolean): List<String> {
             search.setText(q)
-            repeat(200) { idle(); if (until(texts(a))) return texts(a); Thread.sleep(10) }
-            return texts(a)
+            return waitFor(a, until)
         }
         var t = typed("PLANTS") { "Running ten minutes late." !in it }
         assertTrue(t.toString(), "Water the plants tonight." in t && "Plants need a bigger pot." in t)
@@ -134,7 +133,8 @@ class MainUiTest {
 
     private fun searchBox(a: MainActivity) = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().single { it.contentDescription == HomeTab.SEARCH }
     private fun waitFor(a: MainActivity, until: (List<String>) -> Boolean): List<String> {
-        repeat(200) { idle(); if (until(texts(a))) return texts(a); Thread.sleep(10) }
+        // The clock too: a search starts a moment after the last key.
+        repeat(200) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10)); if (until(texts(a))) return texts(a); Thread.sleep(10) }
         return texts(a)
     }
 
@@ -206,6 +206,57 @@ class MainUiTest {
         assertEquals("one heading a day", texts(a).count { it == "Today" }, 1)
         searchBox(a).setText("note 1")
         assertTrue("Note 1." in waitFor(a) { "Note 2." !in it && "Note 1." in it })
+    }
+
+    private fun home(a: MainActivity) = a.tab(dev.murmur.data.ShellPages.Tab.HOME) as HomeTab
+    /** The read under way is over; what it found is not drawn before the next [idle]. */
+    private fun read(thread: String) = repeat(500) { if (Thread.getAllStackTraces().keys.none { it.name == thread }) return; Thread.sleep(10) }
+    private fun notes(a: MainActivity) = texts(a).filter { it.startsWith("Note ") }
+
+    /** A dictation added while a page is read, or a page wanted while the list is read again: no gap, nothing twice. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun aRowAddedWhileAPageIsReadLeavesNoGap() {
+        for (pageFirst in listOf(true, false)) {
+            many(250)
+            val a = launch(); repeat(5) { idle() }
+            assertEquals(100, notes(a).size)
+            fun page() { scroll(a).scrollTo(0, 1_000_000); read("home-more") }
+            fun again() { home(a).onShow(); read("home-load") }
+            if (pageFirst) page()
+            app.history.add(HistoryRow(0, now + 60_000L, "com.example.chat", "FORMATTED", "note 251", "Note 251.", true, 2_000, route = "remote"), Retention.KEEP)
+            again()
+            if (!pageFirst) page()
+            repeat(400) { if ("Note 1." !in texts(a)) { idle(); scroll(a).scrollTo(0, 1_000_000); Thread.sleep(5) } }
+            assertEquals("page first: $pageFirst", (251 downTo 1).map { "Note $it." }, notes(a))
+        }
+    }
+
+    /** A long list is not built again for one new dictation, a retry or a correction. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun aCardThatSaysTheSameIsKept() {
+        many(50)
+        val a = launch()
+        fun cards() = walk(scroll(a)).filter { it.tag is HistoryRow }.associateBy { (it.tag as HistoryRow).finalText }
+        val before = cards()
+        app.history.add(HistoryRow(0, now + 1, "com.example.chat", "FORMATTED", "new", "Note new.", true, 2_000, route = "remote"), Retention.KEEP)
+        app.history.applyCorrection(app.history.all().first { it.finalText == "Note 20." }.id, "Note 20 b.")
+        app.history.delete(app.history.all().first { it.finalText == "Note 30." }.id)
+        app.historyRevision.value += 1
+        waitFor(a) { "Note new." in it }
+        assertEquals(listOf("Note new.") + (50 downTo 1).filter { it != 30 }.map { if (it == 20) "Note 20 b." else "Note $it." }, notes(a))
+        assertEquals(1, texts(a).count { it == "Today" })
+        val after = cards()
+        for ((text, v) in before) if (text != "Note 20." && text != "Note 30.") assertTrue(text, after[text] === v)
+    }
+
+    /** Each search reads every row: one starts after the last key, not at each. */
+    @Test fun aSearchWaitsForTheLastKey() {
+        add("Water the plants tonight."); add("Running ten minutes late.")
+        val a = launch(); repeat(5) { idle() }
+        for (q in listOf("w", "wa", "wat")) { searchBox(a).setText(q); idle(); assertTrue(q, Thread.getAllStackTraces().keys.none { it.name == "home-load" }) }
+        assertTrue("Running ten minutes late." in texts(a))
+        val t = waitFor(a) { "Running ten minutes late." !in it }
+        assertTrue(t.toString(), "Water the plants tonight." in t && "Running ten minutes late." !in t)
     }
 
     /** The cards are read after Android has set the scroll position: another window, or a new process, still shows the same card. */
