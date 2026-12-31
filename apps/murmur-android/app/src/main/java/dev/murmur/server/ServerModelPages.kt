@@ -54,7 +54,7 @@ object ServerModelPages {
     }
 
     fun failed(f: LibraryFailure, resumable: Boolean): String = when {
-        f.kind == "not_configured" -> "Set up the Murmur server first (Settings → Engines → Murmur server)."
+        f.kind == "not_configured" -> "Set up the Murmur server first."
         f.kind == "auth" -> "The Murmur server refused the key: check it in the server settings."
         f.kind == Lockout.CODE -> Lockout.text(f.retryAfterS) + if (resumable) " What arrived is kept." else ""
         resumable -> "Download stopped: ${f.message}; tap Resume to continue."
@@ -70,7 +70,7 @@ object ServerModelPages {
         action(plan, inUse)?.let { if (plan.installed) it else "$it ${mb(plan.bytes - plan.bytesOnDisk)}" }
 
     fun listFailed(f: LibraryFailure): String = when (f.kind) {
-        "not_configured" -> "Set up the Murmur server first (Settings → Engines → Murmur server)."
+        "not_configured" -> "Set up the Murmur server first."
         "auth" -> "The Murmur server refused the key: check it in the server settings."
         Lockout.CODE -> Lockout.text(f.retryAfterS)
         else -> "Couldn't read the Murmur server's models: ${f.message}"
@@ -78,10 +78,11 @@ object ServerModelPages {
 
     fun noSpace(needBytes: Long, freeBytes: Long) = "Not enough free space: needs ${mb(needBytes)}, ${mb(freeBytes)} free."
 
-    fun empty(screen: ModelPages.Screen) = "The Murmur server has no ${when (screen) {
-        ModelPages.Screen.WHISPER -> "whisper speech"
-        ModelPages.Screen.PARAKEET -> "Parakeet"
-        ModelPages.Screen.HEBREW -> "Hebrew"
-        ModelPages.Screen.LLM -> "AI cleanup"
-    }} models. Add one to its library folder with a model.toml tag."
+    fun empty(screen: ModelPages.Screen?) = "The Murmur server has no ${when (screen) {
+        null -> ""
+        ModelPages.Screen.WHISPER -> "whisper speech "
+        ModelPages.Screen.PARAKEET -> "Parakeet "
+        ModelPages.Screen.HEBREW -> "Hebrew "
+        ModelPages.Screen.LLM -> "AI cleanup "
+    }}models. Add one to its library folder with a model.toml tag."
 }

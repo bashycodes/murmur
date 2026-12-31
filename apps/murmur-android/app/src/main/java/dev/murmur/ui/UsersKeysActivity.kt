@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
 
 /**
  * Settings → Murmur server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
- * Server page's USERS & KEYS row, which only appears when this app's saved token is an admin key.
+ * Server page's Users & keys row, which only appears when this app's saved token is an admin key.
  *   KEYS     every key with its usage (client, last used, last connected, dictations, audio, model downloads);
  *            tap / "Revoke" → confirm (warns when it is this app's own key). The last admin key
  *            can't be revoked.
@@ -290,19 +290,18 @@ class UsersKeysActivity : Activity() {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, UsersKeysActivity::class.java))
 
         /**
-         * The Server page's USERS & KEYS section: hidden until `whoami` says the saved key is an
+         * The Server page's Users & keys row: hidden until `whoami` says the saved key is an
          * admin key (403, 401, offline, an old server, the local flavour: stays hidden). Call
          * [Entry.check] again after a save; it asks only when the saved server changed.
          */
         internal fun entry(a: Activity, ui: DevUi, parent: LinearLayout): Entry = with(ui) {
-            val label = parent.sectionLabel("USERS & KEYS").apply { visibility = View.GONE }
             lateinit var row: DevUi.NavRow
             val card = parent.card { row = navRow(R.drawable.ic_dev_lock, UsersKeys.TITLE, "") { open(a) } }.apply { visibility = View.GONE }
-            Entry(a, label, card, row).also { it.check() }
+            Entry(a, card, row).also { it.check() }
         }
     }
 
-    internal class Entry(private val a: Activity, private val label: View, private val card: View, private val row: DevUi.NavRow) {
+    internal class Entry(private val a: Activity, private val card: View, private val row: DevUi.NavRow) {
         private var askedFor: String? = null
 
         fun check() {
@@ -319,7 +318,6 @@ class UsersKeysActivity : Activity() {
 
         private fun show(r: AdminResult<WhoAmI>?) {
             val on = UsersKeys.showEntry(r)
-            label.visibility = if (on) View.VISIBLE else View.GONE
             card.visibility = if (on) View.VISIBLE else View.GONE
             if (on) row.setSubtitle("Admin key \"${(r as AdminResult.Ok).value.name}\"")
         }

@@ -156,18 +156,6 @@ object CloudPage {
     /** Whether the catalogue may be fetched in the background: only while a cloud use is on (spec §2.2). */
     fun mayRefreshInBackground(s: DevSettings) = s.allowCloud || s.allowCloudCleanup
 
-    /** Consent line of one use ([host]: the one it was given for). */
-    fun consentLine(okAtMs: Long, ok: Boolean, what: String, date: (Long) -> String, host: String = OpenRouter.HOST): String =
-        if (ok) "Given on ${date(okAtMs)} for $host" else "Not given yet: turning $what on asks first"
-
-    /** The cleanup consent line of the selected provider. */
-    fun cleanupConsentLine(c: CloudSettings, date: (Long) -> String): String =
-        if (c.customProvider) {
-            if (c.customCleanup.consentOk) consentLine(c.customCleanup.consentAtMs, true, "cleanup", date, c.customCleanup.host)
-            else "Not needed for your own server" // D121
-        }
-        else consentLine(c.cleanup.consentAtMs, c.cleanup.consentOk, "cleanup", date)
-
     /** One line for the cloud's two uses: "Speech on · Cleanup on (llama-3.3-70b-instruct)". */
     fun settingsSummary(s: DevSettings, hasKey: Boolean): String {
         val speech = if (s.cloudRouted && s.cloud.stt.consentOk) "Speech on" else "Speech off"

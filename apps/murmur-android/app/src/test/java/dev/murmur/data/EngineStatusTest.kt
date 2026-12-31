@@ -17,9 +17,18 @@ class EngineStatusTest {
         assertEquals(Badge.NOT_SET_UP, EngineStatus.phone(false))
     }
 
-    @Test fun spokenNamesTheCauseOnlyForAnError() {
-        assertEquals("OpenRouter, Error: key rejected", EngineStatus.spoken("OpenRouter", Badge.ERROR, "key rejected"))
-        assertEquals("Murmur server, Connected", EngineStatus.spoken("Murmur server", Badge.CONNECTED, "stale"))
+    @Test fun onlyAPlaceThatDidNotAnswerCantBeReached() {
+        fun said(error: String, e: Functions.Engine = Functions.Engine.SERVER) = EngineStatus.sentence(e, error)
+        assertEquals("Can't reach the Murmur server.", said("connect_failed"))
+        assertEquals("Can't reach the AI server.", said("timeout", Functions.Engine.OWN_AI))
+        assertEquals("OpenRouter isn't answering.", said("timeout", Functions.Engine.OPENROUTER))
+        assertEquals("This phone doesn't trust the server's certificate.", said("cert_untrusted"))
+        assertEquals("The app and the server don't match: update the older one.", said("proto_mismatch"))
+        assertEquals("The Murmur server is busy. Try again.", said("busy"))
+        assertEquals("OpenRouter is out of credit.", said("quota_exceeded", Functions.Engine.OPENROUTER))
+        assertEquals("OpenRouter gave an error.", said("provider_error", Functions.Engine.OPENROUTER))
+        assertNull("no list of models: it may still work", said("provider_error", Functions.Engine.OWN_AI))
+        for (nothingAsked in listOf("", "server_not_configured", "cloud_not_configured")) assertNull(nothingAsked, said(nothingAsked))
     }
 
     @Test fun aTestCountsOnlyForTheSetupItRanAgainst() {

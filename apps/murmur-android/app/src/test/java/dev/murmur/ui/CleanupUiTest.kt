@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Functions › AI cleanup (D193): its engine on top, then its strength and time limit (formerly their own page). */
+/** AI cleanup: where it runs on top, then its strength and the jobs that use the same AI. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class CleanupUiTest {
@@ -34,14 +34,15 @@ class CleanupUiTest {
         app.settings.save(app.settings.load().copy(llmEnabled = dev.murmur.data.Settings().llmEnabled))
     }
 
-    @Test fun strengthAndTimeLimitSitBelowTheEngine() {
+    @Test fun strengthSitsBelowThePlaceAndTheTimeLimitIsOnAdvanced() {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.CLEANUP to dev.murmur.data.Functions.Engine.SERVER)))
         val a = launch()
         assertEquals("AI cleanup", a.title.toString())
         val t = texts(a)
-        for (want in listOf(FunctionsPage.ENGINE, "STRENGTH", "GIVE UP AFTER")) assertTrue(want, want in t)
-        assertTrue("engine first", t.indexOf(FunctionsPage.ENGINE) < t.indexOf("STRENGTH"))
+        for (want in listOf(FunctionsPage.RUNS_ON, "STRENGTH")) assertTrue(want, want in t)
+        assertTrue("its place first", t.indexOf(FunctionsPage.RUNS_ON) < t.indexOf("STRENGTH"))
         // No old ranked list or switches.
-        for (gone in listOf("Change order", "COMMANDS", "Same as cleanup")) assertFalse(gone, gone in t)
+        for (gone in listOf("GIVE UP AFTER", "Change order", "COMMANDS", "Same as cleanup")) assertFalse(gone, gone in t)
         assertTrue(walk(a.window.decorView).filterIsInstance<Switch>().none())
     }
 
@@ -50,5 +51,31 @@ class CleanupUiTest {
         val a = launch()
         rowTitled(a, "High").performClick(); idle()
         assertEquals(dev.murmur.core.CleanupLevel.HIGH, app.settings.load().cleanup)
+    }
+
+    @Test fun whileOffOnlyTheOtherJobsShow() {
+        app.dev.save(app.dev.load().copy(functions = mapOf(dev.murmur.data.Functions.Fn.CLEANUP to dev.murmur.data.Functions.Engine.OFF)))
+        val a = launch()
+        val seen = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+        for (gone in listOf("STRENGTH", "Model")) assertFalse(gone, gone in seen)
+        for (want in listOf("Translate into", "Translate", "Commands & plugins")) assertTrue(want, want in seen)
+        rowTitled(a, "Translate").performClick()
+        assertEquals(dev.murmur.data.Functions.Fn.TRANSLATE, FunctionsPage.fnOf(org.robolectric.Shadows.shadowOf(a).nextStartedActivity))
+    }
+
+    @Test fun translateIntoOffersAutomaticFirstAndSaves() {
+        val a = launch()
+        assertEquals("Translate into, Automatic", rowTitled(a, "Translate into").contentDescription)
+        rowTitled(a, "Translate into").performClick(); idle()
+        val d = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val rows = walk(d.window!!.decorView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
+        assertTrue(rows.indexOf("Automatic") in 0 until rows.indexOf("French"))
+        walk(d.window!!.decorView).first { (it as? android.widget.TextView)?.text?.toString() == "French" }.let { t ->
+            generateSequence(t as android.view.View) { it.parent as? android.view.View }.first { it.isClickable }.performClick()
+        }
+        idle()
+        assertEquals("fr", app.settings.load().translateTo)
+        assertEquals("Translate into, French", rowTitled(a, "Translate into").contentDescription)
+        app.settings.save(app.settings.load().copy(translateTo = ""))
     }
 }

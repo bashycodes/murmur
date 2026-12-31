@@ -169,7 +169,6 @@ class ScreensTest {
         for (f in Fn.entries - Fn.CALLS) screen("functions-" + wire(f)) { open(FunctionsPage.intent(ctx, f)) }
         screen("engines") { open(EnginesActivity.intent(ctx)) }
         for (e in Engine.entries - Engine.OFF) screen("engines-" + wire(e)) { open(EnginesActivity.intent(ctx, e)) }
-        screen("engines-openrouter-models-and-limits") { open(EnginesActivity.modelsAndLimits(ctx)) }
         screen("users-keys") { open<UsersKeysActivity>() }
 
         // The tab's list in a window of its own, for the Quick Settings tile and automation apps.
@@ -189,7 +188,7 @@ class ScreensTest {
 
         for (u in CloudCatalog.Use.entries) screen("models-openrouter-" + wire(u)) { open(Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, u.wire)) }
         val imports = mapOf(
-            "whisper" to Intent(ctx, ModelImportActivity::class.java), "parakeet" to ModelImportActivity.parakeetIntent(ctx),
+            "get" to ModelImportActivity.getIntent(ctx), "whisper" to Intent(ctx, ModelImportActivity::class.java), "parakeet" to ModelImportActivity.parakeetIntent(ctx),
             "hebrew" to ModelImportActivity.hebrewIntent(ctx), "ai" to ModelImportActivity.llmIntent(ctx),
         )
         for ((n, i) in imports) screen("models-$n") { open(i) }

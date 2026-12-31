@@ -21,13 +21,14 @@ internal interface ServerModelsSection {
 internal interface ServerModelsHost {
     val activity: Activity
     val ui: DevUi
-    val screen: ModelPages.Screen
+    /** The kinds of model the screen offers. */
+    val screens: List<ModelPages.Screen>
 
-    /** The file / folder this screen's slot uses now (null = none). */
-    fun activePath(): String?
+    /** The file / folder in use for [screen] now (null = none). */
+    fun activePath(screen: ModelPages.Screen): String?
 
-    /** A model finished (or was chosen): point the slot at [target], reload, toast and re-render. */
-    fun use(target: File)
+    /** A model finished (or was chosen): use [target] for [screen], reload, toast and re-render. */
+    fun use(screen: ModelPages.Screen, target: File)
 
     /** Re-render the screen (keeps the scroll position). */
     fun refresh()

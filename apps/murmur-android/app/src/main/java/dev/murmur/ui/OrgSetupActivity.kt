@@ -223,7 +223,7 @@ class OrgSetupActivity : Activity() {
 
     /** The same consent dialog as a pick on Functions. */
     private fun allow(f: Functions.Fn) {
-        val (title, body, button) = Functions.confirmText(Functions.openRouterPlan(f), app.dev.load().cloud.stt)
+        val (title, body, button) = Functions.confirmText(Functions.openRouterPlan(f), app.dev.load().cloud.stt, f)
         ui.confirm(title, body, button, onYes = { org.allow(f) })
     }
 

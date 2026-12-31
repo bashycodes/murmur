@@ -56,15 +56,6 @@ class CleanupTimeoutUiTest {
         assertFalse(dev.murmur.data.DevStore(ctx).takeCleanupTimeoutHint())
     }
 
-    @Test fun theCloudPagesTimeLimitOpensGiveUpAfter() {
-        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
-        assertTrue(texts(a).any { it.endsWith("set in AI cleanup › Give up after") })
-        rowTitled(a, "Time limit").performClick(); idle()
-        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
-        assertEquals(SettingsActivity::class.java.name, next.component!!.className)
-        assertEquals(dev.murmur.data.Functions.Fn.CLEANUP, FunctionsPage.fnOf(next))
-    }
-
     @Test fun theHintLineByTheBubble() {
         val line = PreviewContent.line(DictationState.Ready, null, DictationHint.CleanupTimedOut, enabled = false)!!
         assertEquals(PreviewContent.CLEANUP_TIMED_OUT, line.text)

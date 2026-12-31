@@ -1,184 +1,169 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.content.Intent
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.AsrEngine
-import dev.murmur.data.DevSettings
-import dev.murmur.data.ModelPages.Screen
-import dev.murmur.data.Settings
+import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Fn
+import dev.murmur.data.HebrewModels
+import dev.murmur.data.LanguageDefault
+import dev.murmur.data.LoadedAsr
+import dev.murmur.data.ModelPages
+import dev.murmur.data.ParakeetFiles
+import dev.murmur.data.PhoneLanguages
+import dev.murmur.data.Prose
 import dev.murmur.data.SettingsSummary
-import dev.murmur.server.PhoneModels
-import dev.murmur.server.ServerSlots
+import dev.murmur.server.ServerCatalog
+import dev.murmur.server.ServerDownloads
+import dev.murmur.server.ServerModelPages
+import dev.murmur.server.Slot
 import java.io.File
 
 /**
- * Engines › This phone (D193; formerly Settings → Speech to text, AndroidSpeech.dc.html, and its
- * "Model on this phone" page):
- *   Speech model   the model in use (name, language, size, import date); "Import another model";
- *                  "Hebrew model" (D37); Keep both languages loaded (D54); keep it loaded (hybrid).
- *                  Live transcription has no switch: always on (D114).
- *   On-device engine  Whisper / Parakeet (reloads the engine).
- *   Models         whisper, the Parakeet folder, the AI cleanup model (GGUF): import or download.
- * Which function runs on this phone is chosen on Functions.
- * "Use dictionary words" from the design is left out: D138 fixed it on (Parakeet always uses the
- * dictionary words), so there is no switch.
+ * Models on this phone: every speech and AI model here in one list; a tap uses one, the bin deletes it. A
+ * language's own model (Hebrew) has no radio: it is used by itself for that language. Getting and importing are
+ * [ModelImportActivity]'s. Which job runs on this phone is chosen on the job's page.
  */
-internal class PhonePage(
-    private val activity: Activity,
-    private val ui: DevUi,
-    /** [SettingsActivity.applySettings], then a redraw. */
-    private val update: (Settings.() -> Settings) -> Unit,
-) {
+internal class PhonePage(private val activity: Activity, private val ui: DevUi) {
     private val app get() = MurmurApp.of(activity)
-    private var asr: DevUi.ChoiceGroup<AsrEngine>? = null
-    private var whisper: DevUi.NavRow? = null
-    private var parakeet: DevUi.NavRow? = null
-    private var llm: DevUi.NavRow? = null
-    private var modelTitle: TextView? = null
-    private var modelSub: TextView? = null
-    private var modelRow: View? = null
-    private var importButton: android.widget.Button? = null
-    /** What [importButton] opens. */
-    private var modelPage = Screen.WHISPER
-    private var hebrewRow: DevUi.NavRow? = null
-    private var keepWarm: DevUi.ToggleRow? = null
-    private var keepBoth: DevUi.ToggleRow? = null
-
-    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
+    private lateinit var box: LinearLayout
+    private var shown: String? = null
+    private var speech: DevUi.ChoiceGroup<File>? = null
+    private var ai: DevUi.ChoiceGroup<File>? = null
+    private lateinit var progress: TextView
+    /** The download the list was drawn beside: until it ends only its progress changes, and reading every model's folder is slow. */
+    private var drawnFor: ServerDownloads.Job? = null
+    private val listener: () -> Unit = { ServerDownloads.job.let { if (it == null || it !== drawnFor) refresh() else showProgress() } }
 
     fun render(col: LinearLayout) = with(ui) {
-        val s = app.settings.load()
-        col.sectionLabel("Speech model")
-        col.card {
-            modelBlock()
-            // D37: the Hebrew model was only reachable through the model block → engine page.
-            hebrewRow = navRow(R.drawable.ic_set_language, "Hebrew model") { activity.startActivity(ModelImportActivity.hebrewIntent(activity)) }
-            // D54: applies at the next dictation (it reloads once then).
-            keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
-                .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
-            keepWarm = toggleRow("Keep loaded while the server is used", "Faster switch, more memory", app.dev.load().keepLocalWarm)
-                .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
-        }
-        col.sectionLabel("On-device engine")
-        col.card {
-            asr = choiceRows(
-                listOf(
-                    DevUi.Choice(AsrEngine.WHISPER, "Whisper", "Many languages"),
-                    DevUi.Choice(AsrEngine.PARAKEET, "Parakeet", "English only, more accurate"),
-                ),
-                if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER,
-            ) { e -> update { copy(asrEngine = e) } }
-        }
-        col.sectionLabel("Models")
-        col.card {
-            whisper = navRow(R.drawable.ic_set_mic, "Speech model (whisper)") { activity.startActivity(Intent(activity, ModelImportActivity::class.java)) }
-            parakeet = navRow(R.drawable.ic_set_mic, "Parakeet model folder") { activity.startActivity(ModelImportActivity.parakeetIntent(activity)) }
-            llm = navRow(R.drawable.ic_set_sparkle, "AI cleanup model") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
-            // The short name ("qwen2.5-0.5b") on one line: a long file name wrapped mid-word (the page shows the full name).
-            llm?.subtitle?.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
+        box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }.also(col::addView)
+        progress = col.note("")
+        col.action("Get another model") { activity.startActivity(ModelImportActivity.getIntent(activity)) }
+        col.action("Import a file") {
+            choose("Import a file", listOf(DevUi.Choice(false, "A file", ".bin, .gguf or .zip"), DevUi.Choice(true, "A folder", "Parakeet or Hebrew")), null) {
+                activity.startActivity(ModelImportActivity.importIntent(activity, folder = it))
+            }
         }
         refresh()
     }
 
-    /** Model name, language · size · import date. Import button below. */
-    private fun LinearLayout.modelBlock() = with(ui) {
-        val title = tv("", TypeScale.ROW, p.text, TypeScale.W_MEDIUM)
-        val sub = tv("", TypeScale.SUB, p.muted).apply { setPadding(0, dp(2), 0, 0) }
-        val texts = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; addView(title); addView(sub)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        }
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(DevUi.ROW_MIN_DP)
-            setPadding(dp(20), dp(16), dp(16), dp(8))
-            isFocusable = true
-            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        val button = outlinedButton("Import another model") {
-            activity.startActivity(when (modelPage) {
-                Screen.PARAKEET -> ModelImportActivity.parakeetIntent(activity)
-                Screen.HEBREW -> ModelImportActivity.hebrewIntent(activity)
-                else -> Intent(activity, ModelImportActivity::class.java)
-            })
-        }
-        // One block in the card (no divider between the model and its button).
-        addView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(row)
-            addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(20); marginEnd = dp(20); topMargin = dp(4); bottomMargin = dp(16)
-            })
-        })
-        modelTitle = title; modelSub = sub; modelRow = row; importButton = button
-    }
-
-    // ---- refresh ----
+    /** Follows a running download while the page is in front. */
+    fun resume() = ServerDownloads.listen(listener)
+    fun pause() = ServerDownloads.unlisten(listener)
 
     fun refresh() {
-        val d = app.dev.load()
-        val s = app.settings.load()
-        refreshModel(s)
-        asr?.select(if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER)
-        whisper?.setSubtitle(fileName(app.settings.modelPath) ?: "None yet")
-        parakeet?.setSubtitle(fileName(app.settings.parakeetPath) ?: "None yet")
-        llm?.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None yet")
-        keepWarm?.let { if (it.isChecked != d.keepLocalWarm) it.isChecked = d.keepLocalWarm }
-        keepBoth?.let {
-            if (it.isChecked != s.keepBothLanguages) it.isChecked = s.keepBothLanguages
-            it.setDescription(keepBothSummary(s))
+        drawnFor = ServerDownloads.job
+        val models = models(app)
+        val used = PhoneLanguages.current(app)?.file
+        val hebrew = app.settings.hebrewModelPath
+        val llm = app.settings.llmModelPath?.let(::File)
+        val key = models.joinToString("|") { "${it.file.path} ${it.bytes}" } + hebrew
+        if (key != shown) {
+            shown = key
+            box.removeAllViews()
+            box.build(models, used, hebrew, llm)
         }
+        speech?.select(used)
+        ai?.select(llm)
+        showProgress()
     }
 
-    private fun fileName(path: String?) = path?.let { File(it).name }
-
-    private fun keepBothSummary(s: Settings = app.settings.load()) =
-        SettingsSummary.keepBothLanguages(app.engine.hebrewModel() != null, app.engine.defaultModelInstalled(s))
-
-    /** Without a Murmur server, the page with the model to begin with (D238); null: nothing to download. */
-    private fun offered(): Screen? {
-        if (app.dev.load().serverConfigured) return null
-        val page = PhoneModels.recommended(app)?.let(ServerSlots::screenOf)
-        return if (page == Screen.HEBREW && app.engine.hebrewModel() != null) Screen.WHISPER else page
+    private fun showProgress() {
+        val said = ServerDownloads.job?.let { ServerModelPages.progress(it.title, it.done, it.total) } ?: failed.orEmpty()
+        if (progress.text.toString() != said) progress.text = said
+        progress.visibility = if (said.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    private fun refreshModel(s: Settings) {
-        val title = modelTitle ?: return
-        val pk = s.asrEngine == AsrEngine.PARAKEET && app.settings.parakeetPath != null
-        val path = if (pk) app.settings.parakeetPath else app.settings.modelPath
-        val f = path?.let(::File)?.takeIf { it.exists() }
-        val engine = if (pk) AsrEngine.PARAKEET else AsrEngine.WHISPER
-        modelPage = if (s.asrEngine == AsrEngine.PARAKEET) Screen.PARAKEET else Screen.WHISPER
-        if (f == null) {
-            val offered = offered()
-            offered?.let { modelPage = it }
-            title.text = "No model yet"
-            modelSub?.text = if (offered != null) "Download one to dictate on this phone, offline" else "Import one to dictate without the Murmur server or the internet"
-            importButton?.text = if (offered != null) "Choose a model" else "Import a model"
-        } else {
-            title.text = (if (pk) "Parakeet" else "Whisper") + " · " + (SettingsSummary.shortModel(f.name) ?: f.name)
-            val bytes = if (f.isDirectory) f.walk().filter { it.isFile }.sumOf { it.length() } else f.length()
-            modelSub?.text = SettingsSummary.modelLine(engine, f.name, bytes, f.lastModified()) {
-                java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(it))
+    /** Why the last download ended, when no page of its own is open to say it. */
+    private val failed get() = ServerDownloads.last?.takeIf { it.tone == Tone.BAD }?.text
+
+    private fun LinearLayout.build(models: List<PhoneModel>, used: File?, hebrew: String?, llm: File?) = with(ui) {
+        fun bin(m: PhoneModel) = iconButton(R.drawable.ic_lw_delete, "Delete ${m.name}") { deleteModel(m) { refresh() } }
+        fun LinearLayout.radios(list: List<PhoneModel>, selected: File?) = choiceRows(
+            list.map { DevUi.Choice(it.file, it.name, it.line) }, selected, trailing = { f -> bin(list.first { it.file == f }) },
+        ) { f ->
+            val m = list.first { it.file == f }
+            app.engine.dictateWith(m.slot, f)
+            announce("${m.name} is in use")
+        }
+        fun LinearLayout.empty(intent: () -> android.content.Intent) = navRow(null, "Get a model") { activity.startActivity(intent()) }
+
+        val (own, spoken) = models.filter { it.slot != Slot.LLM }.partition { it.hebrew }
+        sectionLabel("Speech")
+        card {
+            if (spoken.isEmpty() && own.isEmpty()) empty { ModelImportActivity.getIntent(activity) }
+            speech = if (spoken.isEmpty()) null else radios(spoken, used)
+            for (m in own) {
+                val inUse = m.file.path == hebrew
+                listRow(m.name, m.line + if (inUse) "" else " · Not in use", trailing = bin(m)) {
+                    if (!inUse) { app.engine.dictateWith(m.slot, m.file); refresh() }
+                }.view.isClickable = !inUse
             }
-            importButton?.text = "Import another model"
         }
-        modelRow?.contentDescription = "${title.text}, ${modelSub?.text}"
-        hebrewRow?.setSubtitle(SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label))
+        sectionLabel("AI cleanup")
+        card {
+            val list = models.filter { it.slot == Slot.LLM }
+            if (list.isEmpty()) empty { ModelImportActivity.llmIntent(activity) }
+            ai = if (list.isEmpty()) null else radios(list, llm)
+        }
     }
+}
 
-    // ---- changes (apply at once, store + live router) ----
+/** A model's file or folder on this phone, and the [slot] it is used in. */
+internal class PhoneModel(val slot: Slot, val file: File, val name: String, language: String?) {
+    val hebrew = slot == Slot.HEBREW_ZIPFORMER || slot == Slot.HEBREW_PARAKEET
+    val bytes = file.walk().filter { it.isFile }.sumOf { it.length() }
+    val line = listOfNotNull(language, ModelPages.size(bytes)).joinToString(" · ")
+}
 
-    private fun saveDev(s: DevSettings) {
-        app.dev.save(s)
-        app.engine.applyDevSettings(app.dev.load())
-        refresh()
-    }
+/** Every model on this phone, by name within its kind. */
+internal fun models(app: MurmurApp): List<PhoneModel> {
+    val dirs = app.engine.modelDirs()
+    fun files(d: File) = d.listFiles()?.filter { !it.name.endsWith(".part") }?.sortedBy { it.name }.orEmpty()
+    fun name(f: File) = ServerCatalog.ALL.firstOrNull { it.dest == f.name }?.title ?: SettingsSummary.shortModel(f.name) ?: f.name
+    return files(dirs.parakeet).filter(ParakeetFiles::isModelDir).map { PhoneModel(Slot.STT_PARAKEET, it, name(it), "English") } +
+        files(dirs.models).filter { it.isFile }.map {
+            PhoneModel(Slot.STT_WHISPER, it, name(it), if (LanguageDefault.isMultilingual(LoadedAsr(AsrEngine.WHISPER, it.name))) "99 languages" else "English")
+        } +
+        files(dirs.hebrew).mapNotNull { f ->
+            HebrewModels.installed(f)?.let { PhoneModel(if (it.engine == AsrEngine.PARAKEET) Slot.HEBREW_PARAKEET else Slot.HEBREW_ZIPFORMER, f, it.label, "Hebrew") }
+        } +
+        files(dirs.llm).filter { it.isFile }.map { PhoneModel(Slot.LLM, it, name(it), null) }
+}
+
+/** Asks, then deletes [m]; the engine lets go of it first. [done] after that. */
+internal fun DevUi.deleteModel(m: PhoneModel, done: () -> Unit) {
+    val app = MurmurApp.of(ctx)
+    val st = app.settings
+    val path = m.file.absolutePath
+    val dev = app.dev.load()
+    val current = PhoneLanguages.current(app)
+    val jobs = when {
+        m.slot == Slot.LLM -> if (st.llmModelPath == path) listOf(Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS) else emptyList()
+        // A Whisper model for many languages takes Hebrew over.
+        m.hebrew -> if (st.hebrewModelPath == path && current?.runs(HebrewModels.LANGUAGE) != true) listOf(Fn.HEBREW_SPEECH) else emptyList()
+        // Parakeet's place is taken by the Whisper model that is set; nothing takes a Whisper model's.
+        current?.file != m.file || m.slot == Slot.STT_PARAKEET && st.modelPath?.let { File(it).isFile } == true -> emptyList()
+        else -> listOf(Fn.SPEECH)
+    // Without a place of its own Hebrew speech goes along with Speech to text.
+    }.filter { (Functions.engine(dev, it) ?: Functions.engine(dev, Fn.SPEECH).takeIf { _ -> it == Fn.HEBREW_SPEECH }) == Functions.Engine.DEVICE }
+    val stops = if (jobs.isEmpty()) "" else " ${Prose.list(jobs.map { it.title })} stop${if (jobs.size == 1) "s" else ""} until you pick another."
+    confirm("Delete ${m.name}?", "It frees ${ModelPages.size(m.bytes)}.$stops", "Delete", onYes = {
+        val used = when (m.slot) {
+            Slot.STT_WHISPER -> (st.modelPath == path).also { if (it) st.modelPath = null }
+            Slot.STT_PARAKEET -> (st.parakeetPath == path).also { if (it) st.parakeetPath = null }
+            Slot.LLM -> (st.llmModelPath == path).also { if (it) st.llmModelPath = null }
+            Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> (st.hebrewModelPath == path).also { if (it) st.hebrewModelPath = null }
+        }
+        if (used) app.engine.reload()
+        m.file.deleteRecursively()
+        // The language detector came with a Hebrew model and has no use without one.
+        if (m.hebrew && models(app).none { it.hebrew }) HebrewModels.lidFile(app.engine.hebrewDir()).delete()
+        announce("Deleted ${m.name}")
+        done()
+    })
 }
