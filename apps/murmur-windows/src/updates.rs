@@ -30,6 +30,8 @@ use murmur_router::ServerConfig;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::notes::AutoSave;
+
 const HOUR: Duration = Duration::from_secs(3600);
 
 /// What an install waits for.
@@ -60,6 +62,8 @@ pub trait Host: Send + Sync {
     fn server(&self) -> Option<ServerConfig>;
     fn busy(&self) -> Option<Busy>;
     fn show(&self, v: &View);
+    /// The open notes: what is typed in them is written before [`Self::run`].
+    fn notes(&self) -> Arc<AutoSave>;
     /// [`start_installer`] and quit the app, so it can be replaced.
     fn run(&self, installer: &Path) -> Result<(), String>;
 }
@@ -331,6 +335,11 @@ impl Updates {
                 continue;
             }
             log(&format!("installing {}", r.version));
+            for (id, r) in self.host.notes().flush_all() {
+                if let Err(e) = r {
+                    log(&format!("note {id}: {e}"));
+                }
+            }
             self.host.run(installer)?;
             // Locked until this app is gone: the installer reads its own file
             // for as long as it runs.

@@ -49,7 +49,7 @@ fn live<'a>(st: &'a AppState, dir: &'a Path) -> Live<'a> {
 }
 
 /// `f` off the UI thread.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)

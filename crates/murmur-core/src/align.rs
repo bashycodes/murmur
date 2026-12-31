@@ -96,21 +96,6 @@ fn table(a: &[String], b: &[String]) -> Vec<Vec<usize>> {
     dp
 }
 
-/// Word edit distance on normalized words (case/punctuation-insensitive).
-pub fn word_edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<String> = tokens(a)
-        .into_iter()
-        .map(norm_word)
-        .filter(|w| !w.is_empty())
-        .collect();
-    let b: Vec<String> = tokens(b)
-        .into_iter()
-        .map(norm_word)
-        .filter(|w| !w.is_empty())
-        .collect();
-    table(&a, &b)[a.len()][b.len()]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,11 +126,5 @@ mod tests {
         let s = align_words("hello world", "hello there");
         assert_eq!(s[1].from.as_deref(), Some("world"));
         assert_eq!(s[1].to.as_deref(), Some("there"));
-    }
-
-    #[test]
-    fn edit_distance_counts_word_edits() {
-        assert_eq!(word_edit_distance("a b c", "a x c d"), 2);
-        assert_eq!(word_edit_distance("", "a b"), 2);
     }
 }

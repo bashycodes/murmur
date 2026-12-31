@@ -12,6 +12,8 @@ use crate::dev_settings::DevSettings;
 use murmur_router::cloud::{CUSTOM_CLEANUP_ID, PURPOSE_CLEANUP, PURPOSE_STT, REMOVED_PROVIDERS_ID};
 use murmur_router::{CloudUsage, MigrationReport};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 /// How the shell names the provider (pill, badge, rows).
 pub const PROVIDER_NAME: &str = "OpenRouter";
@@ -164,9 +166,39 @@ pub fn load_usage(path: &Path) -> Option<CloudUsage> {
     serde_json::from_str(&text).ok()
 }
 
-/// Atomic write, like `prefs.json`.
 pub fn save_usage(path: &Path, usage: &CloudUsage) -> std::io::Result<()> {
     crate::prefs::write_json(path, usage)
+}
+
+/// Saves the counters, one save at a time: an older count never lands after a
+/// newer one.
+#[derive(Default)]
+pub struct UsageSaver {
+    saving: Mutex<()>,
+    /// A save was asked for and hasn't read the counters yet.
+    waiting: AtomicBool,
+}
+
+impl UsageSaver {
+    pub const fn new() -> Self {
+        Self {
+            saving: Mutex::new(()),
+            waiting: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether to start a [`Self::save`] for a new count: not while one is
+    /// waiting, which will hold it too.
+    pub fn ask(&self) -> bool {
+        !self.waiting.swap(true, Ordering::SeqCst)
+    }
+
+    /// Save what `now` reads. Waits for the disk.
+    pub fn save(&self, path: &Path, now: impl FnOnce() -> CloudUsage) -> std::io::Result<()> {
+        let _one = self.saving.lock().unwrap_or_else(|e| e.into_inner());
+        self.waiting.store(false, Ordering::SeqCst);
+        save_usage(path, &now())
+    }
 }
 
 /// One usage row: speech-to-text, cleanup, providers removed by the D28
@@ -463,6 +495,36 @@ mod tests {
         assert!(usage_path(Some("C:/AppData")).ends_with("cloud_usage.json"));
         let c = catalog_cache_path(Some("C:/AppData"));
         assert!(c.ends_with("Murmur/cache/openrouter-catalog.json"), "{c:?}");
+    }
+
+    /// Dictations in a row: while one save works, one more waits for all of
+    /// them, and it saves the last count.
+    #[test]
+    fn usage_saves_do_not_pile_up() {
+        let dir = std::env::temp_dir().join(format!("murmur-usage-saver-{}", std::process::id()));
+        let path = dir.join("cloud_usage.json");
+        let saver = UsageSaver::new();
+        let count = |requests: u64| CloudUsage {
+            month: "2026-07".into(),
+            providers: vec![ProviderUsage {
+                requests,
+                ..Default::default()
+            }],
+        };
+        assert!(saver.ask());
+        let first = saver.save(&path, || {
+            // Its count is read: the next one needs another save, only one.
+            assert_eq!(
+                [saver.ask(), saver.ask(), saver.ask()],
+                [true, false, false]
+            );
+            count(1)
+        });
+        first.unwrap();
+        saver.save(&path, || count(4)).unwrap();
+        assert_eq!(load_usage(&path), Some(count(4)));
+        assert!(saver.ask(), "none is waiting");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

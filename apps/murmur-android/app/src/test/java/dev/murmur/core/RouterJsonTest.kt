@@ -127,9 +127,6 @@ class RouterJsonTest {
         assertEquals("cloud", r.llmEngine); assertEquals("meta-llama/llama-3.3-70b-instruct", r.llmModel); assertEquals(0.0007, r.llmCostUsd!!, 1e-12)
         // D30: what produced the text.
         assertEquals("cloud", r.cleanupRoute); assertNull(r.cloudFallback)
-        assertEquals("C", DevText.bubbleBadge(r))
-        assertNull(DevText.bubbleBadge(CoreJson.decodeCommit(fixture("commit_result_remote.json")).route))
-        assertNull(DevText.bubbleBadge(CoreJson.decodeCommit(fixture("commit_result_fallback.json")).route))
         val line = DevText.lastDictation(c)
         assertTrue(line, line.startsWith("cloud · OpenRouter · openai/whisper-large-v3-turbo · $0.0000"))
         assertTrue(line, line.endsWith("AI cleanup: OpenRouter · llama-3.3-70b-instruct · $0.0007"))

@@ -31,11 +31,18 @@ class DictionaryEditTest {
         assertEquals("new", out.last().word)
     }
 
-    @Test fun filterByTabAndQuery() {
-        assertEquals(listOf("kubectl", "Tailscale"), DictionaryEdit.filter(all, "", DictionaryEdit.Tab.WORDS).map { it.word })
-        assertEquals(listOf("brb"), DictionaryEdit.filter(all, "", DictionaryEdit.Tab.SNIPPETS).map { it.word })
-        assertEquals(listOf("brb"), DictionaryEdit.filter(all, "RIGHT", DictionaryEdit.Tab.ALL).map { it.word })
-        assertEquals(listOf("Tailscale"), DictionaryEdit.filter(all, "tai", DictionaryEdit.Tab.ALL).map { it.word })
+    @Test fun filterByWordOrWhatItBecomes() {
+        assertEquals(listOf("brb", "kubectl", "Tailscale"), DictionaryEdit.filter(all, "").map { it.word })
+        assertEquals(listOf("brb"), DictionaryEdit.filter(all, "RIGHT").map { it.word })
+        assertEquals(listOf("Tailscale"), DictionaryEdit.filter(all, "tai").map { it.word })
+    }
+
+    @Test fun spacesAreComparedAsOne() {
+        val odd = listOf(DictEntry("two  spaces"), DictEntry("my address", "12 Elm Road,\n4th floor", true))
+        for (w in listOf("two spaces", "Two   Spaces")) assertEquals("\"${w.replace("   ", " ")}\" is already in the dictionary.", DictionaryEdit.validate(odd, null, DictEntry(w)))
+        assertNull("editing itself is fine", DictionaryEdit.validate(odd, "two  spaces", DictEntry("two spaces")))
+        for (q in listOf("two spaces", "two  spaces", " o s")) assertEquals(q, listOf(odd[0]), DictionaryEdit.filter(odd, q))
+        assertEquals("over a line break, as the row shows it", listOf(odd[1]), DictionaryEdit.filter(odd, "road, 4th"))
     }
 
     @Test fun normalizesWhitespaceAndSnippetWithoutTextIsAWord() {

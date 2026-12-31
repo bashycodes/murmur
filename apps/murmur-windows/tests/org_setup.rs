@@ -24,7 +24,7 @@ use murmur_windows::functions;
 use murmur_windows::model_download::{Progress, State};
 use murmur_windows::org_setup::{self as org, AiServer, App, Applied, ConnectForm, Failure};
 use murmur_windows::prefs::{AsrEngineChoice, Prefs};
-use murmur_windows::undo::{AiServerSnapshot, NotSaved, SetupServers};
+use murmur_windows::undo::{AiServerSnapshot, Edit, NotSaved, SetupServers};
 use serde_json::{json, Value};
 
 const ADMIN: &str = "test-admin-key-0123456789abcdef";
@@ -331,7 +331,7 @@ impl Pc {
     fn edit(&self, f: impl FnOnce(&mut Prefs)) {
         let mut p = self.prefs();
         f(&mut p);
-        self.save(p).unwrap();
+        self.save(&mut |now| *now = p.clone()).unwrap();
     }
 
     fn engine(&self, f: Function) -> Option<Engine> {
@@ -385,7 +385,9 @@ impl App for Pc {
         self.prefs.lock().unwrap().clone()
     }
 
-    fn save(&self, prefs: Prefs) -> Result<(), String> {
+    fn save(&self, edit: Edit<'_>) -> Result<(), String> {
+        let mut prefs = self.prefs();
+        edit(&mut prefs);
         if self.engines.load(Ordering::SeqCst) {
             // In the order of the app's `save_cloud`: the router, the file, memory.
             let mut all = self.prefs();
@@ -396,11 +398,12 @@ impl App for Pc {
             *self.prefs.lock().unwrap() = all;
             return Ok(());
         }
-        // In the order of the app's `save_functions`: the developer section in
-        // memory, the file, the rest in memory, the router.
+        // In the order of the app's `save_functions`: the file, memory, the
+        // router.
         let dev = prefs.developer.clone();
-        self.prefs.lock().unwrap().developer = dev.clone();
-        let prefs = prefs.into_saved(&self.prefs())?;
+        let mut now = self.prefs();
+        now.developer = dev.clone();
+        let prefs = prefs.into_saved(&now)?;
         let path = self.prefs_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         self.creds.write_settings()?;

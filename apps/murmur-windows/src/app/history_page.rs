@@ -71,10 +71,10 @@ pub(super) fn insights_get(state: tauri::State<'_, AppState>) -> insights::View 
 
 /// Clear every count (History is untouched and is not re-added).
 #[tauri::command]
-pub(super) fn insights_reset(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let mut s = state.insights.lock().unwrap();
-    s.reset();
-    s.save().map_err(|e| e.to_string())
+pub(super) async fn insights_reset(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let store = state.insights.clone();
+    store.lock().unwrap().reset();
+    blocking(move || InsightsStore::save_shared(&store).map_err(|e| e.to_string())).await
 }
 
 /// Row text: the raw ASR text ("undo AI edit") or what was inserted.

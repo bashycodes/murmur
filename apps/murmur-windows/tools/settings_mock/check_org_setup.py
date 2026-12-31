@@ -154,8 +154,9 @@ def walk(pg, theme):
     check("the yes is to that size", [c["bytes"] for c in calls(pg, "org_install_model")] == [0, 765e6])
     check("2 fields, 4 clicks", (who.fields, who.clicks) == (2, 4), f"{who.fields}, {who.clicks}")
     saved = calls(pg, "set_prefs")[-1]["prefs"]
+    kept = pg.evaluate("window.__mockState().prefs.languages")
     check("Finish saves setup as done", saved["onboarded"] is True)
-    check("Finish keeps what the setup changed", saved["languages"] == ["en", "he"], str(saved["languages"]))
+    check("Finish keeps what the setup changed", kept == ["en", "he"], str(kept))
     check("nothing was agreed for the person", [c["again"] for c in calls(pg, "org_apply")] == [False])
 
     # 2. The model in a folder: shown first, opened on a click.

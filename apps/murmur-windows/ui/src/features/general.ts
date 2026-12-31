@@ -105,7 +105,8 @@ function fill(prefs: Prefs): void {
   setValue("new_note", prefs.shortcuts.new_note ?? "");
   setValue("auto", prefs.shortcuts.auto ?? "");
   setValue("meeting", prefs.shortcuts.meeting ?? "");
-  $<HTMLSelectElement>("microphone").value = prefs.microphone ?? "";
+  // One that isn't plugged in now, or before the list is here.
+  pick("microphone", prefs.microphone ?? "", (v) => v);
   for (const f of BOOL_FIELDS) $<HTMLInputElement>(f).checked = Boolean(prefs[f]);
   $<HTMLSelectElement>("paste_method").value = prefs.paste_method;
   setValue("languages", prefs.languages.join(", "));

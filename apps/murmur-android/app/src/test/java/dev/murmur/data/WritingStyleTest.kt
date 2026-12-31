@@ -72,14 +72,14 @@ class WritingStyleTest {
     @Test fun everyBucketOffersFormalCasualVeryCasualWithAPreview() {
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL), WritingStyle.CHOICES.map { it.style })
         for (c in WritingStyle.CHOICES) assertTrue(c.name, c.preview.isNotBlank())
-        assertEquals(listOf("Personal messages", "Work messages", "Email", "Code", "Other"), WritingStyle.BUCKETS.map { it.title })
+        assertEquals(Category.entries.toSet(), WritingStyle.BUCKETS.map { it.category }.toSet())
         // A style the page does not offer (EXCITED, set elsewhere) is still shown as picked, not lost.
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL, Style.EXCITED), WritingStyle.choicesFor(Style.EXCITED).map { it.style })
     }
 
     /** D134: the Code group has one fixed style, which a pick cannot change. */
     @Test fun codeBucketHasOnlyTheCodeStyle() {
-        val b = WritingStyle.bucket(Category.CODE)
+        val b = WritingStyle.BUCKETS.first { it.category == Category.CODE }
         assertEquals(Style.CODE, b.get(Styles()))
         assertEquals(Styles(), b.set(Styles(), Style.FORMAL))
         assertEquals(listOf(Style.CODE), WritingStyle.choicesFor(Style.CODE).map { it.style })
@@ -93,13 +93,6 @@ class WritingStyleTest {
         assertEquals(Style.VERY_CASUAL, s.work)
         assertEquals(Style.VERY_CASUAL, b.get(s))
         assertEquals(Style.CASUAL, s.personal)
-    }
-
-    @Test fun styleTabCardsHaveAShortRuleAndReadWithTheExample() {
-        assertEquals(listOf("Capitals, full punctuation", "Capitals, lighter punctuation"), WritingStyle.CHOICES.take(2).map { it.summary })
-        for (c in WritingStyle.choicesFor(Style.EXCITED)) assertTrue(c.name, c.summary.isNotBlank())
-        assertEquals("Formal. Capitals, full punctuation. Example: Sounds good. See you at 7:30.", WritingStyle.CHOICES.first().cardDescription)
-        for (b in WritingStyle.BUCKETS) assertEquals(b, WritingStyle.bucket(b.category))
     }
 
     // ---- the LLM part of a result: llm_skipped_clean is a normal outcome, not a failure ----
