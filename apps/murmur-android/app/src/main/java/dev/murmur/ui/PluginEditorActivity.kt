@@ -77,7 +77,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
     private var quiet: DevUi.ToggleRow? = null
-    /** The Save bar's line ("Saved", why it can't save). */
+    /** What Save did, or why it can't. */
     private var status: DevUi.Result? = null
     /** Under Test run: "Speak now…", why it can't run or be pinned. */
     private lateinit var runStatus: DevUi.Result
@@ -136,12 +136,12 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val r = row
         val title = template?.takeIf { it.id != "blank" }?.title ?: if (r == null) "New plugin" else "Edit plugin"
         screen(t.bgSettings, header = {
-            menuButton = topBar(title, DevUi.TopNav.BACK, { finish() }, actions = listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) { showMenu(menuButton!!) }))
-                .actions.single().also { it.visibility = if (r == null) View.GONE else View.VISIBLE }
-        }, footer = if (readOnly) null else ({
-            val st = result().also { status = it }
-            action("Save", DevUi.Style.PRIMARY) { save { st.show("Saved", Tone.OK); st.view.postDelayed({ if (st.text == "Saved") st.show("") }, 3_000) } }
-        })) {
+            val bar = topBar(title, DevUi.TopNav.BACK, { finish() }, actions = listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) { showMenu(menuButton!!) }))
+            menuButton = bar.actions.single().also { it.visibility = if (r == null) View.GONE else View.VISIBLE }
+            if (!readOnly) saveBar(bar) { save { status?.run { show("Saved", Tone.OK); view.postDelayed({ if (text == "Saved") show("") }, 3_000) } } }
+            // Under the bar, so it is seen however far the form is scrolled.
+            status = result()
+        }) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {

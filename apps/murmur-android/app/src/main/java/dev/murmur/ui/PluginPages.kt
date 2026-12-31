@@ -34,7 +34,7 @@ internal class AddPluginPage(private val activity: Activity, private val ui: Dev
         with(ui) {
             val templates = Plugins.picker(TaskerOutput.installed(activity) != null)
             fun LinearLayout.template(t: Plugins.Template, go: () -> Unit) =
-                navRow(PluginIcons.res(t.icon) ?: dev.murmur.R.drawable.ic_lw_plus, t.title, t.description, chevron = !t.ready) { tap(go) }
+                navRow(PluginIcons.res(t.icon) ?: dev.murmur.R.drawable.ic_lw_plus, t.title, t.description, endIcon = if (t.ready) dev.murmur.R.drawable.ic_lw_plus else dev.murmur.R.drawable.ic_lw_chevron) { tap(go) }
             needsAi = view.card { navRow(null, NEEDS_PLACE, NEEDS_PLACE_LINE) { activity.startActivity(FunctionsPage.intent(activity, Functions.Fn.COMMANDS)) } }
             view.card {
                 for (t in templates.filter { it.ready }) {

@@ -90,7 +90,7 @@ class DictionaryActivity : Activity() {
         val f = saved?.getString(TEXT)?.let { stored.copy(text = it, say = saved.getString(SAY).orEmpty(), exact = saved.getBoolean(EXACT)) } ?: stored
         form = f
         title = if (existing == null) "New entry" else "Edit entry"
-        screen(t.bgSettings, header = { saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() })) }) {
+        screen(t.bgSettings, header = { saveButton = saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() })) { onSave() } }) {
             card {
                 textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Tailscale") { validate() }
                 sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "tail scale") { validate() }
@@ -114,20 +114,6 @@ class DictionaryActivity : Activity() {
         }
         validate()
         true
-    }
-
-    /** Save at the end of [bar], and the title between the two buttons. */
-    private fun saveBar(bar: DevUi.TopBar): Unit = with(ui) {
-        val save = filledButton("Save") { onSave() }.apply { minWidth = 0; minimumWidth = 0; setPadding(dp(16), 0, dp(16), 0) }
-        saveButton = save
-        save.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        val end = save.measuredWidth + dp(16)
-        bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
-        (bar.title.layoutParams as FrameLayout.LayoutParams).apply {
-            marginEnd = end
-            // Centred while there is room for it.
-            marginStart = if (resources.configuration.fontScale > 1.3f) dp(56) else end
-        }
     }
 
     /** A snippet's text has lines and sentences; a word is one line the keyboard must not correct. */
@@ -249,6 +235,22 @@ class DictionaryActivity : Activity() {
         /** Import ([import] true) or export the dictionary file through the system picker. */
         fun transfer(c: Context, import: Boolean) = c.startActivity(intent(c, if (import) PAGE_IMPORT else PAGE_EXPORT))
     }
+}
+
+/** Save at the end of a form's [bar], after its icons, and the title in the room that is left. */
+internal fun DevUi.saveBar(bar: DevUi.TopBar, onSave: () -> Unit): Button {
+    val save = filledButton("Save", onSave).apply { minWidth = 0; minimumWidth = 0; setPadding(dp(16), 0, dp(16), 0) }
+    save.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+    bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
+    (bar.actions.firstOrNull()?.parent as? View)?.let { (it.layoutParams as FrameLayout.LayoutParams).marginEnd = save.measuredWidth + dp(8) }
+    val end = save.measuredWidth + dp(16) + dp(48) * bar.actions.size
+    (bar.title.layoutParams as FrameLayout.LayoutParams).apply {
+        marginEnd = end
+        // Centred while there is room for it.
+        val fits = bar.title.paint.measureText(bar.title.text.toString()) <= ctx.resources.displayMetrics.widthPixels - 2 * end - dp(8)
+        marginStart = if (fits) end else dp(56)
+    }
+    return save
 }
 
 /** [text], a person's own words in any language, inside an English sentence: a Hebrew "!" stays at the end of the Hebrew. */
