@@ -40,7 +40,7 @@ import dev.murmur.data.Functions.Fn
 
 /**
  * Settings → Engines (D193): a list of the four engines with their status, each opening its page
- * with its badge: the server form (formerly Server & diagnostics → Server), the own AI server and
+ * with its badge: the server form, the own AI server and
  * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)

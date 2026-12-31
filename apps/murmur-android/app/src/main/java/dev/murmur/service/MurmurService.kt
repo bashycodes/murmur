@@ -821,7 +821,7 @@ class MurmurService : Service() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "retry: ${e.message}")
-                "Retry failed: ${e.message}"
+                "Retry failed"
             } finally {
                 app.retrying.value = app.retrying.value - id
                 if (load != null) { app.retryLoad = null; app.engine.dictionaryChanged() } // the next dictation's model again

@@ -146,8 +146,7 @@ object RetryLogic {
 
     /** Why a retry gave no new version, or null when [r] is one. */
     fun failure(r: CommitResult): String? = when {
-        // The core's own words for a panic name a place in the code.
-        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { if ("internal error" in it) FailReason.OTHER else it } ?: "Transcription failed"
+        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { RouterErrors.userMessage(null, it) } ?: "Transcription failed"
         r.status == CommitStatus.EMPTY || r.historyText.isBlank() -> EMPTY
         else -> null
     }

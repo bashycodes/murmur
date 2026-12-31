@@ -30,7 +30,7 @@ object CloudPage {
         else -> null
     }
 
-    /** AI cleanup › Give up after: both cloud providers' own limits follow it, each within its range (as on Windows). */
+    /** Advanced › Give up on AI cleanup after: both cloud providers' own limits follow it, each within its range (as on Windows). */
     fun withCleanupTimeouts(s: DevSettings, ms: Long) = s.copy(
         cloud = s.cloud.copy(
             cleanup = s.cloud.cleanup.copy(timeoutMs = ms.coerceIn(OpenRouter.CLEANUP_TIMEOUT_MIN, OpenRouter.CLEANUP_TIMEOUT_MAX)),
@@ -39,7 +39,7 @@ object CloudPage {
     )
 
     /**
-     * The one-time move to Give up after as the only limit: with cloud cleanup on, the stored
+     * The one-time move to Give up on AI cleanup after as the only limit: with cloud cleanup on, the stored
      * [giveUpMs] rises to the first choice that keeps the cloud's own limit, so it never waits less.
      */
     fun giveUpAfterFrom(giveUpMs: Long, s: DevSettings): Long {

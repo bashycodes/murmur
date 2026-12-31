@@ -1245,6 +1245,12 @@ class DictationControllerTest {
         assertEquals("he", (c.retry(ShortArray(16_000) { 3000 }, null) as RetryOutcome.Failed).language)
     }
 
+    /** The core's sentence for a panic holds a place in its code. */
+    @Test fun aRetryThatCannotStartNeverShowsAPlaceInTheCode() = runTest {
+        val out = controller(c = null, err = "dictation failed: internal error at crates/example/src/lib.rs:12").retry(ShortArray(16_000) { 3000 }, null)
+        assertEquals("The speech engine stopped with an error.", (out as RetryOutcome.Failed).message)
+    }
+
     @Test fun retryWaitsItsTurnAndSaysWhy() = runTest {
         val c = controller()
         assertEquals(RetryOutcome.Failed(dev.murmur.data.RetryLogic.EMPTY), c.retry(ShortArray(16_000), null))

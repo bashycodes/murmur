@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** What Server & diagnostics held, on About Murmur: the status, the report, the debug log and audio, the reset. */
+/** On About Murmur: the status, the report, the debug log and audio, the reset. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class DeveloperUiTest {

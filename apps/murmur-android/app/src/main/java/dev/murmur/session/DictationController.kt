@@ -286,7 +286,7 @@ class DictationController(
         const val PROCESSING_TIMEOUT_MS = 20_000L
 
         /**
-         * The dictation's limit with AI cleanup › Give up after at [llmTimeoutMs]: a longer wait than
+         * The dictation's limit with Advanced › Give up on AI cleanup after at [llmTimeoutMs]: a longer wait than
          * the default may run on each of the three cleanup engines (phone, server, cloud), as on Windows.
          */
         fun processingTimeoutMs(llmTimeoutMs: Long) =

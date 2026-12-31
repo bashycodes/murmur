@@ -121,7 +121,7 @@ data class Settings(
      * ("" = the default, the first one; `ReadAloud.serverVoiceId`), or [SERVER_VOICE_OFF].
      */
     val readAloudMurmurVoice: String = "",
-    /** AI cleanup › Give up after: the engine's time before the formatting rules are used ([GIVE_UP_AFTER_MS]). */
+    /** Advanced › Give up on AI cleanup after: the engine's time before the formatting rules are used ([GIVE_UP_AFTER_MS]). */
     val llmTimeoutMs: Long = ANDROID_LLM_TIMEOUT_MS,
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
@@ -236,7 +236,7 @@ data class Settings(
 
         /** Phones decode slower than the desktop default budget of 1.5 s. */
         const val ANDROID_LLM_TIMEOUT_MS = 3_000L
-        /** AI cleanup › Give up after's choices (Windows' list). */
+        /** Advanced › Give up on AI cleanup after's choices (Windows' list). */
         val GIVE_UP_AFTER_MS = listOf(1_500L, 3_000L, 5_000L, 8_000L, 15_000L)
         const val PARTIAL_INTERVAL_MS = 1_500
         /**
