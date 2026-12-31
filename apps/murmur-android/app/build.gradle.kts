@@ -142,8 +142,6 @@ tasks.withType<Test>().configureEach {
     if (File("/dev/shm").usableSpace > 1L shl 30) systemProperty("java.io.tmpdir", "/dev/shm")
     // The UI tests hold up to 500 MB, and a test JVM gets 512 MB by default.
     maxHeapSize = "1g"
-    // A runner has 4 cores and nothing else to do; a shared machine runs one test JVM.
-    maxParallelForks = if (System.getenv("CI") != null) 3 else 1
     systemProperty("murmur.versionFile", murmurVersionFile.absolutePath)
     // ServerCatalogTest: the Android pins equal the shared catalogue's (one set of hashes), the ids and engines murmur-protocol's.
     systemProperty("murmur.catalogue", rootProject.file("../../crates/murmur-core/src/catalogue.rs").absolutePath)
