@@ -110,6 +110,8 @@ Python rules.
   Removed / Security); the release turns that section into
   `## [X.Y.Z] - YYYY-MM-DD`.
 
+Before tagging, look at the repo's open Dependabot alerts (GitHub, Security tab).
+
 Cutting a release:
 
 ```sh

@@ -206,7 +206,7 @@ and their source is at crates.io]. No GPL, LGPL or AGPL crate is linked.
 
 --- BEGIN GENERATED: Rust crates (tools/notice/crate-licences.py) ---
 
-353 crates from crates.io (https://crates.io/crates/<name>; their licence
+352 crates from crates.io (https://crates.io/crates/<name>; their licence
 texts are in THIRD-PARTY-LICENSES, Part 1), grouped by licence:
 
 Apache-2.0 OR MIT (208):
@@ -246,19 +246,19 @@ Apache-2.0 OR MIT (208):
   windows-strings, windows-sys, windows-targets, windows-threading,
   windows-version, windows_x86_64_msvc, wry, xz2, zeroize, zeroize_derive
 
-MIT (68):
+MIT (67):
   axum, axum-core, bytes, cargo_metadata, cfb, combine, darling,
   darling_core, darling_macro, data-encoding, deflate64, derive_more,
-  derive_more-impl, dom_query, fancy-regex, generic-array, h2, http-body,
-  http-body-util, hyper, hyper-util, ico, infer, libsqlite3-sys, lzma-rs,
-  matchers, mime_guess, mio, new_debug_unreachable, nu-ansi-term, phf,
-  phf_generator, phf_macros, phf_shared, plist, precomputed-hash, quick-xml,
-  rusqlite, schemars, schemars_derive, sharded-slab, simd-adler32, slab,
-  strsim, synstructure, tokio, tokio-macros, tokio-tungstenite, tokio-util,
-  tower, tower-http, tower-layer, tower-service, tracing,
-  tracing-attributes, tracing-core, tracing-log, tracing-subscriber,
-  try-lock, urlpattern, want, webview2-com, webview2-com-macros,
-  webview2-com-sys, winnow, zip, zmij, zstd
+  derive_more-impl, dom_query, generic-array, h2, http-body, http-body-util,
+  hyper, hyper-util, ico, infer, libsqlite3-sys, lzma-rs, matchers,
+  mime_guess, mio, new_debug_unreachable, nu-ansi-term, phf, phf_generator,
+  phf_macros, phf_shared, plist, precomputed-hash, quick-xml, rusqlite,
+  schemars, schemars_derive, sharded-slab, simd-adler32, slab, strsim,
+  synstructure, tokio, tokio-macros, tokio-tungstenite, tokio-util, tower,
+  tower-http, tower-layer, tower-service, tracing, tracing-attributes,
+  tracing-core, tracing-log, tracing-subscriber, try-lock, urlpattern, want,
+  webview2-com, webview2-com-macros, webview2-com-sys, winnow, zip, zmij,
+  zstd
 
 Unicode-3.0 (18):
   icu_collections, icu_locale_core, icu_normalizer, icu_normalizer_data,
