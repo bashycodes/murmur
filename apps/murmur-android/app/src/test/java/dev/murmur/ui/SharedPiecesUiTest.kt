@@ -108,16 +108,16 @@ class SharedPiecesUiTest {
         fun open(): Dialog { AppStyleDialog.show(a, ui, "com.Slack", "Slack") { saved++ }; return dialog()!! }
         fun buckets() = app.settings.load().appBuckets
         val t = texts(open())
-        for (want in listOf("Style in Slack", "Like personal messages", "Like work messages", "Like email", "Like everything else", "Code", "Commands and code names", "Cancel")) assertTrue("$want in $t", want in t)
+        for (want in listOf("Style in Slack", "Personal", "Work", "Email", "Other", "Code", "Commands and code names", "Cancel")) assertTrue("$want in $t", want in t)
         tallEnough(dialog()!!)
-        assertTrue(read(row(dialog()!!, "Like email")), read(row(dialog()!!, "Like email")).endsWith(". Like email"))
-        tap(dialog()!!, "Like email")
+        assertTrue(read(row(dialog()!!, "Email")), read(row(dialog()!!, "Email")).startsWith("Email. "))
+        tap(dialog()!!, "Email")
         assertNull(dialog())
         assertEquals(mapOf("com.Slack" to Category.EMAIL) to 1, buckets() to saved)
-        open(); tap(dialog()!!, "Like email")
+        open(); tap(dialog()!!, "Email")
         assertEquals("the same one", 1, saved)
         // Slack is a work app: back to the built-in list.
-        open(); tap(dialog()!!, "Like work messages")
+        open(); tap(dialog()!!, "Work")
         assertEquals(emptyMap<String, Category>() to 2, buckets() to saved)
     }
 

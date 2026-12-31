@@ -1,145 +1,205 @@
 package dev.murmur.ui.tabs
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.DictEntry
 import dev.murmur.data.DictionaryPages
 import dev.murmur.data.DictionaryPages.Kind
+import dev.murmur.data.ShellPages.Tab
 import dev.murmur.learn.Suggestion
 import dev.murmur.learn.Suggestions
 import dev.murmur.ui.DevUi
+import dev.murmur.ui.DictionaryActivity
 import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.ShellTab
 import dev.murmur.ui.SuggestionDialog
 import dev.murmur.ui.TypeScale
+import dev.murmur.ui.confirmDelete
+import dev.murmur.ui.customActions
+import dev.murmur.ui.inEnglish
 
 /**
- * Dictionary tab (AndroidDictionary.dc.html): one card of words, "heard →" in grey before a word
- * that replaces what the engine hears. Above it, while any wait, the learn-from-my-edits
- * suggestions (✓ Add / ✕ Dismiss, or Dismiss all; nothing is added without Add). No "learned"
- * marker: entries carry no such flag. Below it, with a server that has one, the team dictionary: read-only (admins
- * edit it in Users & keys); a personal entry wins on the same word. Last, the switch for the suggestions.
+ * Dictionary tab: the words learned from edits that wait for a yes, a search box once the list is long, the
+ * person's own entries (words, fixes and snippets in one list), the server's team words (read-only: admins edit
+ * them in Users & keys, and a personal entry wins on the same word), and the switch for learning. A tap on an
+ * entry opens [DictionaryActivity]; a long press or TalkBack's "Delete" deletes it after asking.
  */
-internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity, ui) {
+internal class DictionaryTab(private val activity: Activity, private val ui: DevUi) : ShellTab {
+    private val app get() = MurmurApp.of(activity)
+    override val title = Tab.DICTIONARY.label
+
+    private var view: View? = null
+    private lateinit var suggested: LinearLayout
+    private lateinit var list: LinearLayout
+    lateinit var search: EditText; private set
+    lateinit var fab: View; private set
+    private var query = ""
+
     /** A team refresh landed: redraw while the tab shows. */
     private val teamChanged: () -> Unit = { activity.runOnUiThread { if (!activity.isDestroyed) fill() } }
 
+    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_lw_order, "Import or export") { transfer() })
+
+    override fun createView(): View = view ?: build().also { view = it }
+
     override fun onShow() {
         app.team.addListener(teamChanged)
-        super.onShow()
+        fill()
     }
 
     override fun onHide() {
         app.team.removeListener(teamChanged)
-        endUndo()
-        super.onHide()
+        dismissed = emptyList()
     }
 
-    override fun below(col: LinearLayout, query: String): Unit = with(ui) {
-        team(col, query)
-        col.card {
-            toggleRow(LEARN, "Suggest words you correct after dictating", app.settings.load().learnFromEdits)
+    private fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun build(): View = with(ui) {
+        lateinit var scroll: ScrollView
+        val (s, col) = scrollColumn {
+            suggested = column().also(::addView)
+            search = searchField("Search") { q -> query = q; fill() }.apply {
+                contentDescription = "Search dictionary"
+                // Under a long list of suggestions the keyboard would cover it.
+                setOnFocusChangeListener { v, on -> if (on) v.post { scroll.smoothScrollTo(0, v.top) } }
+            }
+            list = column().also(::addView)
+        }
+        scroll = s
+        // Room under the last row so the FAB never covers it.
+        col.setPadding(col.paddingLeft, col.paddingTop, col.paddingRight, dp(96))
+        fab = fab(R.drawable.ic_lw_plus, "Add") { DictionaryActivity.edit(activity, Kind.WORDS, null) }
+        FrameLayout(activity).apply {
+            addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(fab)
+        }
+    }
+
+    /** Draws everything but the search box again (cheap: a small in-memory list). */
+    private fun fill(): Unit = with(ui) {
+        createView()
+        suggested.removeAllViews()
+        list.removeAllViews()
+        val all = app.dictionary.all()
+        // Empty without a server: the store drops the list when the server goes.
+        val team = app.team.entries
+        val searching = query.isNotBlank()
+        search.visibility = if (searching || all.size + team.size >= DictionaryPages.SEARCH_FROM) View.VISIBLE else View.GONE
+        val own = DictionaryPages.entries(all, query)
+        val shared = DictionaryPages.entries(team, query)
+        val suggesting = !searching && suggested.suggestions()
+
+        if (own.isNotEmpty() || !searching) {
+            if (suggesting || shared.isNotEmpty()) list.sectionLabel(YOURS)
+            if (own.isEmpty()) list.line(EMPTY)
+            else list.card {
+                for (e in own) {
+                    val row = entryRow(e) { DictionaryActivity.edit(activity, if (e.isSnippet) Kind.SNIPPETS else Kind.WORDS, e.word) }
+                    customActions(row, listOf("Delete" to { delete(e) }))
+                }
+            }
+        }
+        if (searching && own.isEmpty() && shared.isEmpty()) list.line(DictionaryPages.noMatch(inEnglish(query.trim())))
+        if (shared.isNotEmpty()) {
+            list.sectionLabel(TEAM)
+            list.card { for (e in shared) entryRow(e, null) }
+        }
+        list.card {
+            toggleRow(LEARN, "", app.settings.load().learnFromEdits)
                 .onChange { on -> SettingsActivity.applyAndSay(activity) { copy(learnFromEdits = on) } }
         }
     }
 
-    private fun team(col: LinearLayout, query: String): Unit = with(ui) {
-        // Empty without a server: the store drops the list when the server goes (Server page save, Settings).
-        val team = app.team.entries
-        if (team.isEmpty()) return@with
-        col.sectionLabel(TEAM_LABEL)
-        col.note(TEAM_NOTE)
-        val shown = DictionaryPages.entries(team, Kind.WORDS, query)
-        if (shown.isEmpty()) { col.card { emptyState("Nothing matches “${query.trim()}”", "Search looks at both the word and what it becomes.") }; return@with }
-        col.card {
-            for (e in shown) addView(wordRow(e).apply {
-                isFocusable = true; contentDescription = DictionaryPages.row(e).description
-                for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            })
+    /** One sentence in place of the list. */
+    private fun LinearLayout.line(text: String): Unit = with(ui) {
+        card {
+            addView(tv(text, TypeScale.ROW, p.muted).apply { gravity = Gravity.CENTER; setPadding(dp(20), dp(28), dp(20), dp(28)) })
         }
     }
 
-    override fun above(col: LinearLayout, heading: Boolean): Unit = with(ui) {
-        if (beforeDismissAll != null) col.addView(LinearLayout(activity).apply {
+    /** What is said or spelled, and what it becomes: at the row's end, or under it at a large font, where the title would break inside a word. */
+    private fun LinearLayout.entryRow(e: DictEntry, onClick: (() -> Unit)?): View = with(ui) {
+        val r = DictionaryPages.row(e)
+        val under = activity.resources.configuration.fontScale > 1.3f
+        val becomes = if (r.heard != null) "becomes ${inEnglish(DictionaryPages.flat(r.word))}" else r.detail
+        val row = navRow(null, e.word, if (under) becomes else "", chevron = false) { onClick?.invoke() }
+        // A Hebrew entry reads right to left, and still starts where the others start.
+        row.title.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        val value = if (under) row.subtitle.apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_START } else tv(becomes, TypeScale.SUB, p.muted).apply {
+            maxWidth = dp(160); textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            if (becomes.isNotEmpty()) (row.view as LinearLayout).addView(this)
+        }
+        if (e.isSnippet) { value.maxLines = 1; value.ellipsize = TextUtils.TruncateAt.END }
+        row.view.apply {
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            contentDescription = r.description
+            if (onClick == null) { isClickable = false; background = null }
+        }
+    }
+
+    // ---- suggestions: nothing is added without a yes ----
+
+    /** False when none wait. */
+    private fun LinearLayout.suggestions(): Boolean = with(ui) {
+        // Only hidden: a word the team has today may be gone from its list tomorrow.
+        val pending = app.suggestions.load().pruneKnown(app.dictationDictionary()).ranked()
+        if (dismissed.isNotEmpty()) addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(12), 0, 0)
+            setPadding(dp(4), dp(12), 0, dp(8))
             addView(tv(DISMISSED, TypeScale.ROW, p.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(chip("Undo") { undoDismissAll() })
         })
-        val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.ranked()
-        if (pending.isEmpty()) return@with
-        col.addView(LinearLayout(activity).apply {
+        if (pending.isEmpty()) return false
+        addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            sectionLabel("Suggestions").layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            if (pending.size > 1) addView(chip("Dismiss all") { dismissAll() })
+            sectionLabel(SUGGESTED).layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (pending.size > 1) addView(chip("Dismiss all") { dismissAll(pending.map { it.word }) }.apply { background = ripple(null, 24); setPadding(dp(8), 0, dp(4), 0) })
         })
-        col.card {
-            for (s in pending) {
-                val buttons = LinearLayout(activity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    addView(iconButton(R.drawable.ic_lw_check, "Add ${s.word}") { addSuggestion(s.word, false) })
-                    addView(iconButton(R.drawable.ic_lw_close, "Dismiss ${s.word}", t.ink2) { dismissSuggestion(s.word) })
-                }
-                listRow(
-                    s.word, Suggestions.subtitle(s), trailing = buttons,
-                    actions = listOf("Add" to { addSuggestion(s.word, false) }, "Dismiss" to { dismissSuggestion(s.word) }),
-                ) { suggestionDialog(s) }
-            }
-        }
-        if (heading) col.sectionLabel("Words")
+        card { for (s in pending) suggestionRow(s) }
+        true
     }
 
-    override fun words(col: LinearLayout, entries: List<DictEntry>): Unit = with(ui) {
-        col.card { for (e in entries) addView(wordRow(e).apply { background = ripple(null); entry(e) }) }
-    }
-
-    /** "heard →" in grey, then the word. */
-    private fun wordRow(e: DictEntry): LinearLayout = with(ui) {
-        val r = DictionaryPages.row(e)
-        LinearLayout(activity).apply {
+    private fun LinearLayout.suggestionRow(s: Suggestion): Unit = with(ui) {
+        addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-            minimumHeight = dp(58)
-            if (r.heard != null) addView(tv("${r.heard} →", TypeScale.ROW, t.ink2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) })
-            addView(tv(r.word, TypeScale.ROW, p.text).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
+            minimumHeight = dp(DevUi.ROW_MIN_DP)
+            setPadding(dp(20), dp(4), dp(8), dp(4))
+            addView(tv(s.word).apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(iconButton(R.drawable.ic_lw_check, "Add ${s.word}") { done(SuggestionDialog.add(app, s.word, false)) })
+            addView(iconButton(R.drawable.ic_lw_close, "Dismiss ${s.word}") { done(SuggestionDialog.dismiss(app, s.word)) })
+        })
     }
 
-    private fun suggestionDialog(s: Suggestion) = SuggestionDialog.show(
-        activity, s, "Add “${s.word}”?",
-        "You changed “${s.heard}” to “${s.word}”.",
-    ) { done(it) }
+    /** What "Dismiss all" took: its Undo stays until the tab is left. */
+    private var dismissed = emptyList<Suggestion>()
 
-    private fun addSuggestion(word: String, asFix: Boolean) = done(SuggestionDialog.add(app, word, asFix))
-
-    private fun dismissSuggestion(word: String) = done(SuggestionDialog.dismiss(app, word))
-
-    /** The suggestions before "Dismiss all", while its Undo shows. */
-    private var beforeDismissAll: Suggestions? = null
-    private val undoTimeout = Runnable { endUndo(); if (!activity.isDestroyed) fill() }
-
-    private fun dismissAll() {
-        val before = app.suggestions.load()
-        app.suggestions.update { it.dismissAll() }
-        beforeDismissAll = before
-        activity.window.decorView.run { removeCallbacks(undoTimeout); postDelayed(undoTimeout, UNDO_MS) }
+    /** [shown]: a word learned since the list was drawn stays, nobody has seen it. */
+    private fun dismissAll(shown: List<String>) {
+        app.suggestions.update { now ->
+            dismissed += now.pending.filter { it.word in shown }
+            shown.fold(now) { s, word -> s.dismiss(word) }
+        }
         done(DISMISSED)
     }
 
+    /** Into the list as it is now: a dictation may have added to it since. */
     private fun undoDismissAll() {
-        val before = beforeDismissAll ?: return
-        app.suggestions.update { before }
-        endUndo()
+        app.suggestions.update { now ->
+            val words = dismissed.map { it.word.lowercase() }.toSet()
+            Suggestions((now.pending + dismissed).distinctBy { it.word.lowercase() }.take(Suggestions.MAX_PENDING), now.dismissed - words)
+        }
+        dismissed = emptyList()
         done("Suggestions restored")
-    }
-
-    private fun endUndo() {
-        beforeDismissAll = null
-        activity.window.decorView.removeCallbacks(undoTimeout)
     }
 
     private fun done(announcement: String) {
@@ -147,11 +207,28 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
         fill()
     }
 
+    private fun delete(e: DictEntry) {
+        ui.confirmDelete(e) {
+            app.dictionary.remove(e.word)
+            done("Deleted ${e.word}")
+        }
+    }
+
+    /** Import / export the shared `[{word, replacement, isSnippet}]` file (the Windows app reads the same one). */
+    private fun transfer() {
+        AlertDialog.Builder(activity)
+            .setTitle("Dictionary file")
+            .setItems(arrayOf("Import JSON", "Export JSON")) { _, which -> DictionaryActivity.transfer(activity, import = which == 0) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     companion object {
+        const val SUGGESTED = "Suggested"
+        const val YOURS = "Yours"
+        const val TEAM = "From your team"
         const val LEARN = "Learn from my edits"
-        const val TEAM_LABEL = "Team"
-        const val TEAM_NOTE = "From the Murmur server. Your own entries win."
+        const val EMPTY = "Add names and words Murmur gets wrong."
         const val DISMISSED = "Suggestions dismissed"
-        const val UNDO_MS = 6_000L
     }
 }

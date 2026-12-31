@@ -7,8 +7,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.ResolveInfo
-import android.widget.ImageButton
-import android.widget.Spinner
 import dev.murmur.MurmurApp
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsStore
@@ -29,7 +27,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 
-/** Settings → Writing style → Style per app: override rows, the "Add app" picker, and what is stored. */
+/** Settings › Style, its apps: a row per moved app, the "Another app" picker, the dialog of both, and what is stored. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class AppStylesUiTest {
@@ -66,57 +64,73 @@ class AppStylesUiTest {
     private fun dialogTexts(d: android.app.Dialog) = walk(d.window!!.decorView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
 
     private fun openPicker(a: Activity): android.app.AlertDialog {
-        walk(a.window.decorView).filterIsInstance<android.widget.Button>().single { it.text.toString() == "Add app" }.performClick()
+        UiTestKit.rowTitled(a, AppStylesPage.ANOTHER).performClick()
         idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
         settle { "Gmail" in dialogTexts(d) }
         return d
     }
 
-    @Test fun typedOverridesShowAsRowsAndUninstalledOnesCanBeRemoved() {
+    private fun pick(group: String) {
+        val d = ShadowAlertDialog.getLatestAlertDialog()
+        walk(d.window!!.decorView).single { it.isClickable && it.createAccessibilityNodeInfo().text?.startsWith("$group. ") == true }.performClick()
+        idle()
+        assertTrue(!d.isShowing)
+    }
+
+    private fun stored() = ctx.getSharedPreferences("murmur_settings", Context.MODE_PRIVATE).getString("app_buckets", null)
+
+    @Test fun movedAppsAreRowsAndTheBuiltInGroupRemovesTheOverride() {
         // As the old text page stored them: one `package = bucket` line each.
         ctx.getSharedPreferences("murmur_settings", Context.MODE_PRIVATE).edit()
             .putString("app_buckets", "com.gone.app = work\ncom.google.android.gm = personal").commit()
         val a = launch()
-        val t = texts(a)
-        assertTrue(t.toString(), "Gmail" in t)
-        assertTrue(t.toString(), "com.gone.app" in t)
-        assertTrue(t.toString(), "Not installed · Built-in: Other" in t)
+        assertEquals("not installed: its package", "com.gone.app, Work", UiTestKit.rowTitled(a, "com.gone.app").contentDescription)
+        assertEquals("Gmail, Personal", UiTestKit.rowTitled(a, "Gmail").contentDescription)
+        UiTestKit.assertTouchTargets(a, "moved apps")
 
-        val spinners = walk(a.window.decorView).filterIsInstance<Spinner>()
-        assertEquals(listOf("Group for com.gone.app", "Group for Gmail"), spinners.map { it.contentDescription.toString() })
-        assertEquals(listOf("Work", "Personal"), spinners.map { it.selectedItem.toString() })
-
-        walk(a.window.decorView).filterIsInstance<ImageButton>().single { it.contentDescription == "Remove com.gone.app" }.performClick()
-        idle()
-        assertEquals(mapOf("com.google.android.gm" to Category.PERSONAL), app.settings.load().appBuckets)
-        assertTrue("com.gone.app" !in texts(a))
-
-        // Dropdown: Gmail → Email, applied at once and persisted in the same format.
-        val gmail = walk(a.window.decorView).filterIsInstance<Spinner>().single()
-        gmail.onItemSelectedListener!!.onItemSelected(gmail, null, 2, 2)
-        assertEquals(mapOf("com.google.android.gm" to Category.EMAIL), SettingsStore(a).load().appBuckets)
+        UiTestKit.rowTitled(a, "Gmail").performClick(); idle()
+        // The group first, the style it has now under it.
+        val t = dialogTexts(ShadowAlertDialog.getLatestAlertDialog())
         assertEquals(
-            "com.google.android.gm = email",
-            ctx.getSharedPreferences("murmur_settings", Context.MODE_PRIVATE).getString("app_buckets", null),
+            listOf("Style in Gmail", "Personal", "Casual", "Work", "Casual", "Email", "Formal", "Code", "Commands and code names", "Other", "Formal"),
+            t.filter { it.isNotEmpty() && it != "Cancel" },
         )
+        pick("Work")
+        assertEquals("Gmail, Work", UiTestKit.rowTitled(a, "Gmail").contentDescription)
+        assertEquals("com.gone.app = work\ncom.google.android.gm = work", stored())
+
+        // Email is Gmail's own group: no entry, no row.
+        UiTestKit.rowTitled(a, "Gmail").performClick(); idle()
+        pick("Email")
+        assertTrue("Gmail" !in texts(a))
+        assertEquals("com.gone.app = work", stored())
+        UiTestKit.rowTitled(a, "com.gone.app").performClick(); idle()
+        pick("Other")
+        assertEquals(emptyMap<String, Category>(), app.settings.load().appBuckets)
     }
 
-    @Test fun addAppPicksFromTheInstalledListWithoutTypingAPackage() {
+    @Test fun anotherAppIsPickedFromTheInstalledListWithoutTypingAPackage() {
         val a = launch()
-        assertTrue("No apps moved" in texts(a))
         val picker = openPicker(a)
         val rows = walk(picker.window!!.decorView)
         val gmailRow = rows.first { v -> v.isClickable && v is android.view.ViewGroup && walk(v).any { it is android.widget.TextView && it.text.toString() == "Gmail" } }
         assertTrue(walk(gmailRow).any { it is android.widget.TextView && it.text.toString() == "Built-in: Email" })
         gmailRow.performClick()
         idle()
-        val groups = ShadowAlertDialog.getLatestAlertDialog()
-        assertEquals("Email preselected (built-in group)", 2, groups.listView.checkedItemPosition)
-        shadowOf(groups).clickOnItem(1) // Work
-        idle()
+        assertTrue("Style in Gmail" in dialogTexts(ShadowAlertDialog.getLatestAlertDialog()))
+        pick("Work")
         assertEquals(mapOf("com.google.android.gm" to Category.WORK), SettingsStore(a).load().appBuckets)
         assertTrue("Gmail" in texts(a))
+    }
+
+    /** Older versions stored a group even when it was the built-in one. */
+    @Test fun anAppStoredInItsOwnGroupIsNotMovedAndCanBePicked() {
+        app.settings.save(app.settings.load().copy(appBuckets = mapOf("com.google.android.gm" to Category.EMAIL)))
+        val a = launch()
+        assertTrue("Gmail" !in texts(a))
+        assertTrue("Gmail" in dialogTexts(openPicker(a)))
+        assertEquals("looking changes nothing", mapOf("com.google.android.gm" to Category.EMAIL), app.settings.load().appBuckets)
     }
 
     @Test fun pickerPutsRecentlyDictatedAppsFirstAndSearches() {

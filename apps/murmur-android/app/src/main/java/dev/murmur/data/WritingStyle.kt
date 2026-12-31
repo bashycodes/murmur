@@ -16,38 +16,29 @@ import dev.murmur.policy.AppCategorizer.Category
  * model also writes all lowercase. EXCITED ("!") exists in the core but is not offered here.
  */
 object WritingStyle {
-    class Bucket(val category: Category, val title: String, val examples: String, val get: (Styles) -> Style, val set: (Styles, Style) -> Styles)
+    class Bucket(val category: Category, val get: (Styles) -> Style, val set: (Styles, Style) -> Styles)
 
     val BUCKETS = listOf(
-        Bucket(Category.PERSONAL, "Personal messages", "WhatsApp, Messages, Telegram, Signal, Messenger, Discord, Instagram", { it.personal }, { s, v -> s.copy(personal = v) }),
-        Bucket(Category.WORK, "Work messages", "Slack, Teams, Google Chat", { it.work }, { s, v -> s.copy(work = v) }),
-        Bucket(Category.EMAIL, "Email", "Gmail, Outlook", { it.email }, { s, v -> s.copy(email = v) }),
-        Bucket(Category.CODE, "Code", "Termux, Claude, ChatGPT", { Style.CODE }, { s, _ -> s }),
-        Bucket(Category.OTHER, "Other", "Notes, documents, browsers, everything else", { it.other }, { s, v -> s.copy(other = v) }),
+        Bucket(Category.PERSONAL, { it.personal }, { s, v -> s.copy(personal = v) }),
+        Bucket(Category.WORK, { it.work }, { s, v -> s.copy(work = v) }),
+        Bucket(Category.EMAIL, { it.email }, { s, v -> s.copy(email = v) }),
+        Bucket(Category.CODE, { Style.CODE }, { s, _ -> s }),
+        Bucket(Category.OTHER, { it.other }, { s, v -> s.copy(other = v) }),
     )
 
-    /** [summary]: the Style tab card's short rule (AndroidStyle.dc.html "Capitals, full punctuation"). */
-    class Choice(val style: Style, val name: String, val preview: String, val rule: String, val summary: String) {
-        /** The choice row's description: the example line, then what changes. */
-        val description: String get() = "“$preview” · $rule"
-
-        /** What TalkBack reads for the Style tab card: name, short rule, example. */
-        val cardDescription: String get() = "$name. $summary. Example: $preview"
-    }
+    /** [preview]: the example sentence as this style writes it. */
+    class Choice(val style: Style, val name: String, val preview: String)
 
     val CHOICES = listOf(
-        Choice(Style.FORMAL, "Formal", "Sounds good. See you at 7:30.", "Capitals and full punctuation", "Capitals, full punctuation"),
-        Choice(Style.CASUAL, "Casual", "Sounds good. See you at 7:30", "Capitals, no final period", "Capitals, lighter punctuation"),
-        Choice(Style.VERY_CASUAL, "Very casual", "sounds good. see you at 7:30", "No final period; all lowercase when AI cleanup is on", "Lowercase, lighter punctuation"),
+        Choice(Style.FORMAL, "Formal", "Sounds good. See you at 7:30."),
+        Choice(Style.CASUAL, "Casual", "Sounds good. See you at 7:30"),
+        Choice(Style.VERY_CASUAL, "Very casual", "sounds good. see you at 7:30"),
     )
 
-    private val EXCITED = Choice(Style.EXCITED, "Excited", "Sounds good! See you at 7:30!", "More exclamation marks (AI cleanup)", "More exclamation marks")
+    private val EXCITED = Choice(Style.EXCITED, "Excited", "Sounds good! See you at 7:30!")
 
     /** The Code group's only style (D134). */
-    private val CODE = Choice(Style.CODE, "Code", "Fix the PyMongo import in 5.4", "No final period, digits, command symbols (AI cleanup)", "Commands and code names")
-
-    /** The bucket of [c] (Style tab: one segment per bucket). */
-    fun bucket(c: Category): Bucket = BUCKETS.first { it.category == c }
+    private val CODE = Choice(Style.CODE, "Code", "Fix the PyMongo import in 5.4")
 
     /** [CHOICES], plus [current] when it is a core style this page does not offer (kept, not lost). */
     fun choicesFor(current: Style): List<Choice> = when {
