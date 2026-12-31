@@ -1,5 +1,6 @@
 package dev.murmur.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -21,6 +22,17 @@ class ShortCopyTest {
             .filter { measure(it.substringAfter(": ")) > LIMIT && ALLOWED.none(it::contains) }
             .toList()
         assertTrue("Over $LIMIT characters; shorten it (one line per setting) or allow-list it:\n" + long.joinToString("\n"), long.isEmpty())
+    }
+
+    /** `ShellPages.uiPath` and `FailReason` know the old paths by patterns, for the sentences of the router and of older versions. */
+    @Test fun noTextNamesAPageThatIsGone() {
+        val gone = listOf("Functions", "Engines").flatMap { listOf("› $it", "→ $it", "in $it", "$it ›") } +
+            listOf("menu →", "Open Murmur → Speech model", "Carousel", "Server & diagnostics", "Server &amp; diagnostics")
+        val texts = src.walk().filter { it.extension == "kt" }.flatMap { f ->
+            val raw = f.readLines().filter { "\"\"\"" in it }.map { it.substringAfter("\"\"\"") }
+            (literals(f.readText()) + raw).map { "${f.name}: $it" }
+        } + File("src/main").walk().filter { it.extension == "xml" }.flatMap { f -> f.readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "").lines().map { "${f.name}: $it" } }
+        assertEquals("", texts.filter { t -> gone.any { it in t } }.joinToString("\n"))
     }
 
     @Test fun measureCountsATemplateAsOneCharacter() {

@@ -136,7 +136,7 @@ internal class UxPhone {
     }
 
     /** Pages load on threads of their own and post back: until none of those works. */
-    private fun settle() {
+    fun settle() {
         val end = System.nanoTime() + 5_000_000_000
         var quiet = 0
         while (quiet < 3 && System.nanoTime() < end) {

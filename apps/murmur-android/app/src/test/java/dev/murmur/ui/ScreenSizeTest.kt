@@ -1,12 +1,16 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.data.HistoryRow
+import dev.murmur.data.ShellPages
 import dev.murmur.ui.UiTestKit.visible
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,6 +47,20 @@ class ScreenSizeTest {
         File("build/reports/screens").apply { mkdirs() }.resolve("sizes.md").writeText(
             "| Screen | Rows | Headings | Words |\n|---|---|---|---|\n" + sizes.entries.joinToString("") { (n, s) -> "| $n | ${s.rows} | ${s.headings} | ${s.words} |\n" },
         )
-        assertTrue("$sizes", sizes.getValue("Main SETTINGS").run { rows > 0 && words > 0 })
+        // What a screen may grow to: a new row, heading or sentence takes the place of another one.
+        sizes.getValue("Main SETTINGS").run {
+            assertEquals("Settings", 11 to 0, rows to headings)
+            assertTrue("$words words on Settings", words in 1..40)
+        }
+        assertEquals("Bubble, with nothing wrong", 9, sizes.getValue("Settings BUBBLE").rows)
+        assertEquals("Advanced", 4, sizes.getValue("Settings ADVANCED").rows)
+    }
+
+    @Test fun aDictationCardHasOneIcon() {
+        phone.visit(MainActivity.intent(phone.app, ShellPages.Tab.HOME)) { a ->
+            val cards = walk(a.window.decorView).filter { it.tag is HistoryRow && visible(it) }
+            assertEquals(3, cards.size)
+            for (c in cards) assertEquals(1, walk(c).count { it is ImageView && visible(it) })
+        }
     }
 }
