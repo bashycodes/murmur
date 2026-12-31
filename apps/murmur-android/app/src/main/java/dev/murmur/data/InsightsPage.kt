@@ -2,6 +2,7 @@ package dev.murmur.data
 
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -9,6 +10,11 @@ import kotlin.math.roundToLong
 /** Wording of the Insights page (ui/InsightsActivity), kept pure for the JVM tests. */
 object InsightsPage {
     fun number(n: Long, locale: Locale = Locale.getDefault()): String = NumberFormat.getIntegerInstance(locale).format(n)
+
+    private val DATE = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
+
+    /** "2026-12-23" → "Dec 23, 2026". */
+    fun date(day: String): String = runCatching { LocalDate.parse(day).format(DATE) }.getOrDefault(day)
 
     fun days(n: Int) = if (n == 1) "1 day" else "$n days"
 

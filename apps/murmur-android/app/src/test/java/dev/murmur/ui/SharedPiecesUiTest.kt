@@ -100,6 +100,83 @@ class SharedPiecesUiTest {
         app.dev.keepDebugAudio = false
     }
 
+    // ---- a narrow phone, at the normal and the largest font ----
+
+    /** [build]s a page on a 360 dp phone at [font], laid out. */
+    private fun page(font: Float, build: LinearLayout.(DevUi) -> Unit): LinearLayout {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-xxhdpi")
+        RuntimeEnvironment.setFontScale(font)
+        val a = Robolectric.buildActivity(Activity::class.java).setup().visible().get()
+        val ui = DevUi(a)
+        // The bars give the page its side margins.
+        return ui.screen { build(ui) }.also { UiTestKit.bars(a) }
+    }
+
+    /** Nothing cut, and no line that ends inside a word. */
+    private fun whole(v: TextView) {
+        val l = v.layout
+        assertEquals("${v.text} is cut", 0, (0 until l.lineCount).sumOf { l.getEllipsisCount(it) })
+        for (i in 0 until l.lineCount - 1) assertTrue("${v.text} breaks inside a word", v.text[l.getLineEnd(i) - 1] == ' ')
+    }
+
+    @Test fun aLongPageTitleTakesTwoLinesAndTheButtonsStay() {
+        for (font in listOf(1f, 2f)) for (title in listOf("Bubble", "Hold the bubble", "Privacy & backup", "Set up with my organization", "Call recordings", "Today 12:36 PM · Calendar")) {
+            lateinit var bar: DevUi.TopBar
+            page(font) { ui -> with(ui) { bar = topBar(title, DevUi.TopNav.BACK, {}, listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_delete, "Delete") {})) } }
+            whole(bar.title)
+            assertTrue(title, bar.title.lineCount <= 2 && bar.title.height <= bar.view.height)
+            assertTrue("$title is smaller than at the normal font", bar.title.textSize >= TypeScale.PAGE_TITLE * 3)
+            assertEquals("$title: back", 8 * 3, bar.nav!!.top)
+            assertEquals("$title: delete", 8 * 3, bar.actions.single().run { top + (parent as View).top })
+        }
+    }
+
+    /** Where a row's value, badge or buttons are: beside its name, or under it. */
+    private fun under(name: View, end: View): Boolean {
+        fun top(v: View) = IntArray(2).also(v::getLocationInWindow)[1]
+        return top(end) >= top(name) + name.height
+    }
+
+    @Test fun aValueStandsUnderItsNameWhereItDoesNotFitBesideIt() {
+        for (font in listOf(1f, 2f)) {
+            lateinit var value: DevUi.ValueRow
+            lateinit var short: DevUi.ValueRow
+            lateinit var state: DevUi.StateRow
+            lateinit var model: DevUi.ListRow
+            lateinit var steps: View
+            lateinit var plain: DevUi.StateRow
+            page(font) { ui -> with(ui) { card {
+                value = valueRow(dev.murmur.R.drawable.ic_set_mic, "Speech to text", "Murmur server") {}
+                short = valueRow(null, "Theme", "Dark") {}
+                state = stateRow(null, "Hebrew speech model", "", "Not done", Tone.NEUTRAL)
+                plain = stateRow(null, "A model for English and Hebrew", "", "", Tone.NEUTRAL)
+                model = listRow("Small model", "661 MB · English and Hebrew", badge = "Recommended") {}
+                steps = stepperRow("Longest dictation", 1, 20, 12, { "$it min" }) {}
+            } } }
+            fun text(v: View, t: String) = walk(v).filterIsInstance<TextView>().single { it.text.toString() == t }
+            for ((name, end) in listOf(
+                text(value.view, "Speech to text") to value.value, state.title to state.state, model.meta to model.badge, text(steps, "Longest dictation") to text(steps, "−"),
+            )) { whole(name); assertEquals("${name.text}, font $font", font > 1f, under(name, end)) }
+            whole(value.value)
+            assertFalse("no state, no empty line", under(plain.title, plain.state))
+            assertFalse("both fit", under(text(short.view, "Theme"), short.value))
+            val number = text(steps, "12 min")
+            assertTrue("room around the number", number.width - number.layout.getLineWidth(0) >= 8 * 3)
+        }
+    }
+
+    @Test fun insightsDayLabelsDoNotTouch() {
+        val days = (17..23).map { dev.murmur.data.Insights.DayWords("2026-12-$it", 1_000L * it) }
+        for (font in listOf(1f, 2f)) {
+            lateinit var chart: InsightsChartView
+            page(font) { ui -> chart = InsightsChartView(context, ui.p, days); addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 480)) }
+            val slot = (chart.width - 2 * 16 * 3f) / days.size
+            for (t in dev.murmur.data.InsightsPage.chartLabels(days) + "23,000") assertTrue("$t, font $font", chart.text.measureText(t) < slot)
+            assertTrue(chart.text.textSize >= 12 * 3)
+        }
+        assertEquals("Dec 23, 2026", dev.murmur.data.InsightsPage.date("2026-12-23"))
+    }
+
     // ---- Style in an app ----
 
     @Test fun anAppsStyleIsSavedByOnePick() {

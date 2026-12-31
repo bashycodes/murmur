@@ -22,7 +22,7 @@ internal class VoicePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
     override fun build(col: LinearLayout): Unit = with(ui) {
         list = col.card { }
         empty = col.note("").apply { visibility = View.GONE }
-        rows(emptyList())
+        rows(null)
         SpeechPlayer.installedVoices(host) { if (!host.isDestroyed) rows(it) }
     }
 
@@ -32,13 +32,14 @@ internal class VoicePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         if (error != null && !host.isDestroyed) Toast.makeText(host, error, Toast.LENGTH_SHORT).show()
     }
 
-    private fun rows(installed: List<SpeechPlayer.Installed>): Unit = with(ui) {
+    /** [installed] null = not known yet. */
+    private fun rows(installed: List<SpeechPlayer.Installed>?): Unit = with(ui) {
         list.removeAllViews()
-        val mine = installed.filter { Settings.voiceLanguage(it.locale) == lang }
+        val mine = installed.orEmpty().filter { Settings.voiceLanguage(it.locale) == lang }
         val labels = SpeechPlayer.labels(mine)
         val current = app.settings.load().readAloudVoices[lang].orEmpty()
         val missing = current.takeIf { c -> c.isNotEmpty() && mine.none { it.name == c } }
-        val choices = listOf(DevUi.Choice("", "Automatic", "A ${LanguageDefault.name(lang)} voice the phone picks")) +
+        val choices = listOf(DevUi.Choice("", "Automatic", "${aVoice(LanguageDefault.name(lang))} the phone picks")) +
             mine.map { DevUi.Choice(it.name, labels.getValue(it.name), it.name) } +
             listOfNotNull(missing?.let { DevUi.Choice(it, it, "Not installed now: reads as Automatic") })
         fun playButton(name: String) =
@@ -47,6 +48,14 @@ internal class VoicePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
             host.applyNow { copy(readAloudVoices = if (v.isEmpty()) readAloudVoices - lang else readAloudVoices + (lang to v)) }
         }
         empty.text = "No ${LanguageDefault.name(lang)} voice. Add one in text-to-speech settings."
-        empty.visibility = if (mine.isEmpty()) View.VISIBLE else View.GONE
+        val none = installed != null && mine.isEmpty()
+        empty.visibility = if (none) View.VISIBLE else View.GONE
+        // Automatic has nothing to pick from; it stays to leave a voice that is gone.
+        list.visibility = if (none && missing == null) View.GONE else View.VISIBLE
+    }
+
+    companion object {
+        /** "An English voice", "A Ukrainian voice". */
+        fun aVoice(language: String) = (if (Regex("(?!Uk|Uy)[AEIOU].*").matches(language)) "An " else "A ") + "$language voice"
     }
 }
