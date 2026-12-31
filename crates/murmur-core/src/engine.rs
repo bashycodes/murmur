@@ -2,7 +2,6 @@
 //! pipeline (ASR -> optional LLM -> deterministic post-processing).
 
 use std::ops::Range;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -30,13 +29,13 @@ use crate::load_timings::WhisperBackend;
 use crate::load_timings::{ms_since, LoadBackend, LoadTimings, ModelKind, ModelTiming, Phase};
 use crate::paste::{self, PasteSegment};
 use crate::postprocess::{self, DictMatcher};
+use crate::quiet_panic::{quietly, relock};
 use crate::segment::{self, SegmentParams, Segmenter};
 use crate::{hallucination, vad};
 
 mod finish;
 mod language;
 mod load;
-mod worker_panic;
 
 pub use finish::*;
 use language::*;
@@ -782,12 +781,11 @@ impl MurmurCore {
             session_abort: Mutex::new(Arc::new(AtomicBool::new(false))),
             wanted: Mutex::new(None),
         });
-        worker_panic::install_hook();
         let (tx, rx) = mpsc::channel();
         let ws = shared.clone();
         let cleaner_info = cleaner.clone();
         let worker = std::thread::Builder::new()
-            .name(worker_panic::WORKER_THREAD.into())
+            .name("murmur-core-worker".into())
             .spawn(move || {
                 Worker {
                     shared: ws,
@@ -1393,9 +1391,9 @@ impl Worker {
                 Some(Ctrl::Start { id, .. }) => (Some(*id), None),
                 _ => (self.session.as_ref().map(|s| s.id), None),
             };
-            // Unwind safe: `drop_failed` drops what the step was changing.
-            if catch_unwind(AssertUnwindSafe(|| self.step(msg))).is_err() {
-                self.drop_failed(id, reply);
+            // `drop_failed` drops what the step was changing.
+            if let Err(why) = quietly(|| self.step(msg)) {
+                self.drop_failed(id, reply, why);
             }
         }
     }
@@ -1412,8 +1410,12 @@ impl Worker {
     ///   whole, with values built before.
     /// * An engine that keeps native state behind a lock must take the lock
     ///   back after a panic (see `WhisperEngine::decode`).
-    fn drop_failed(&mut self, id: Option<u64>, reply: Option<mpsc::Sender<CommitResult>>) {
-        let why = worker_panic::error_text();
+    fn drop_failed(
+        &mut self,
+        id: Option<u64>,
+        reply: Option<mpsc::Sender<CommitResult>>,
+        why: String,
+    ) {
         self.session = None;
         let Some(id) = id else { return };
         self.shared.clear_partial(id);
@@ -1424,7 +1426,7 @@ impl Worker {
         // Still recording: the producer stays, so that the hands-free
         // endpoint still comes and `commit` gets `why`; it keeps no more
         // audio than its ring holds.
-        if let Some(p) = self.shared.producer.lock().unwrap().as_mut() {
+        if let Some(p) = relock(&self.shared.producer).as_mut() {
             if p.id == id {
                 p.max_samples = 0;
             }

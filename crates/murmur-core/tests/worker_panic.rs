@@ -1,5 +1,5 @@
-//! A panic on the core's worker costs one dictation: its commit is an error,
-//! and the next dictation on the same core works.
+//! A panic in the core costs one dictation: its commit is an error, and the
+//! next dictation on the same core works.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use murmur_core::asr::{AsrEngine, AsrError, AsrOutput, AsrPurpose, AsrRequest, BurstEchoAsr};
 use murmur_core::cleanup::{CleanError, CleanPrompt, Cleaner};
 use murmur_core::config::SessionConfig;
-use murmur_core::{CommitResult, CommitStatus, MurmurCore};
+use murmur_core::{refinish, CommitResult, CommitStatus, MurmurCore};
 
 /// Stands in for dictated text: the slice panic below quotes it.
 const DICTATED: &str = "éclair recipe";
@@ -23,6 +23,8 @@ enum At {
     Decode,
     /// The text pipeline after the decode.
     Text,
+    /// AI cleanup, on its own thread.
+    Clean,
 }
 
 /// Echoes the audio as words, and panics on the `nth` call at `at`, once.
@@ -66,6 +68,7 @@ impl AsrEngine for Faulty {
 
 impl Cleaner for Faulty {
     fn clean(&self, p: &CleanPrompt, _: Instant) -> Result<String, CleanError> {
+        self.reach(At::Clean);
         Ok(p.transcript.clone())
     }
 
@@ -149,6 +152,33 @@ fn a_panic_after_the_decode_costs_one_dictation() {
     assert_next_works(&core);
 }
 
+/// The text step again on the client, on the caller's thread.
+#[test]
+fn a_panic_in_refinish_is_an_error_with_the_servers_timings() {
+    let (core, f) = core(At::Text, 2);
+    start(&core, 8);
+    let server = core.commit();
+    assert_eq!(server.status, CommitStatus::Formatted, "{server:?}");
+    let cfg = SessionConfig {
+        llm_skip_clean: false,
+        ..Default::default()
+    };
+    let r = refinish(&cfg, &Default::default(), Some(f), server.clone());
+    assert_failed(&r);
+    assert_eq!(r.timings, server.timings);
+}
+
+/// AI cleanup is optional: without its answer the text is still there.
+#[test]
+fn a_panic_in_ai_cleanup_costs_only_the_cleanup() {
+    let (core, _) = core(At::Clean, 1);
+    start(&core, 12);
+    let r = core.commit();
+    assert_eq!(r.status, CommitStatus::RawTranscript, "{r:?}");
+    assert_eq!(r.asr_text, "w12");
+    assert_next_works(&core);
+}
+
 #[test]
 fn a_panic_at_the_start_fails_that_dictations_commit() {
     let (core, _) = core(At::Start, 1);
@@ -203,9 +233,12 @@ fn a_dictation_already_recording_survives_the_panic() {
 fn the_log_names_the_place_and_not_the_text() {
     const CHILD: &str = "MURMUR_WORKER_PANIC_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        let (core, _) = core(At::Decode, 1);
-        start(&core, 8);
-        core.commit();
+        for at in [At::Decode, At::Clean] {
+            let (core, f) = core(at, 1);
+            start(&core, 8);
+            core.commit();
+            assert!(f.panicked());
+        }
         let _ = std::thread::spawn(|| panic!("on another thread")).join();
         return;
     }
@@ -220,7 +253,8 @@ fn the_log_names_the_place_and_not_the_text() {
         .unwrap();
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{log}");
-    assert!(log.contains("worker_panic.rs"), "{log}");
+    let places = log.matches("a dictation panicked at crates").count();
+    assert_eq!(places, 2, "{log}");
     assert!(!log.contains("clair"), "quotes the text: {log}");
     assert!(log.contains("on another thread"), "{log}");
 }

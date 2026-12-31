@@ -292,7 +292,7 @@ mod whisper_lid {
         fn scores(&self, pcm: &[f32], candidates: &[String]) -> Result<LidScores, String> {
             let pcm = &pcm[..pcm.len().min(LID_SAMPLES)];
             // As in `WhisperEngine::decode`: each call sets the audio anew.
-            let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut st = crate::quiet_panic::relock(&self.state);
             st.pcm_to_mel(pcm, self.threads)
                 .map_err(|e| e.to_string())?;
             let (_, probs) = st.lang_detect(0, self.threads).map_err(|e| e.to_string())?;

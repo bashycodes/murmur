@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use crate::asr::AbortFlag;
 use crate::config::{AppCategory, CleanupLevel, FieldContext, SessionConfig, Style};
 use crate::dictionary::Dictionary;
+use crate::quiet_panic::quietly;
 use crate::script_lock::{self, Script};
 use crate::Usd;
 use serde::{Deserialize, Serialize};
@@ -652,7 +653,9 @@ pub fn clean_text(
     let (warm, warm_with) = (cleaner.clone(), prompt.clone());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(cleaner.clean_metered(&prompt, deadline, &flag));
+        if let Ok(r) = quietly(|| cleaner.clean_metered(&prompt, deadline, &flag)) {
+            let _ = tx.send(r);
+        }
     });
     let (res, mut usage) = match rx.recv_timeout(timeout) {
         Ok(v) => v,
@@ -900,7 +903,9 @@ fn run_metered(
     };
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(cleaner.clean_metered(&prompt, deadline, &flag));
+        if let Ok(r) = quietly(|| cleaner.clean_metered(&prompt, deadline, &flag)) {
+            let _ = tx.send(r);
+        }
     });
     let (res, mut usage) = match rx.recv_timeout(timeout) {
         Ok(v) => v,
