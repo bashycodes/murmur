@@ -106,7 +106,6 @@ class DevPagesTest {
     @Test fun warningsGoToTheirPage() {
         val order = "When the Murmur server is unreachable, audio goes to OpenRouter."
         val all = listOf(DevSettingsForm.BOTH_OFF, DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN, DevSettingsForm.CLOUD_NO_CONSENT, order)
-        assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
         assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
         // D78: the consent warning names the page by its umbrella name, not one provider.
         assertEquals("Cloud speech has no consent yet. Pick OpenRouter again in Settings › Speech to text.", DevSettingsForm.CLOUD_NO_CONSENT)
@@ -139,19 +138,12 @@ class DevPagesTest {
         assertEquals("[2001:db8::1]:7313 · TLS · key set", DevSummary.server(saved.copy(host = "wss://[2001:db8::1]")))
     }
 
-    @Test fun timeoutsSummary() = assertEquals("connect 2500 ms · commit 3000 ms", DevSummary.timeouts(saved.copy(connectTimeoutMs = 2500, commitTimeoutBaseMs = 3000)))
-
     @Test fun cloudSummary() {
         assertEquals("Speech off · Cleanup off", DevSummary.cloud(saved, hasKey = true))
         val noConsent = saved.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(saved.routeOrder))
         assertEquals("Speech on, no consent · Cleanup off · no key", DevSummary.cloud(noConsent, hasKey = false))
         val ok = CloudPage.enableStt(saved, 1).let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 5.0)) }
         assertEquals("Speech on · Cleanup off · budget \$5.00", DevSummary.cloud(ok, hasKey = true))
-    }
-
-    @Test fun debugSummary() {
-        assertEquals("Log off · audio off", DevSummary.debug(log = false, audio = false))
-        assertEquals("Log on · audio kept", DevSummary.debug(log = true, audio = true))
     }
 
     @Test fun statusCardLastDictation() {

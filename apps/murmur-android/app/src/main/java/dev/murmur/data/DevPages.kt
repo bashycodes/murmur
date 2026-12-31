@@ -6,13 +6,11 @@ import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.DevSettingsForm.Input
 
 /**
- * Developer settings is a hub with focused sub-pages (ui/DeveloperActivity). The Server page
- * edits its slice of the one [DevSettingsForm.Input]; Save validates and writes the whole
- * [DevSettings].
+ * The Murmur server's form (ui/EnginesActivity) edits its slice of the one [DevSettingsForm.Input];
+ * Save validates and writes the whole [DevSettings]. The other pages are About Murmur now.
  *
  * Which engine each function uses is chosen on Settings → Functions (D178); [engines] and
- * [engineOn] read the old speech list for a function with no choice. Developer keeps the engine
- * test on [Page.ENGINES].
+ * [engineOn] read the old speech list for a function with no choice.
  */
 object DevPages {
     /** D28: the cloud has its own section (ui/CloudSection, on Engines › OpenRouter), not a sub-page of this form. */
@@ -35,18 +33,15 @@ object DevPages {
 
     private val SERVER_WARNINGS = setOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN)
     /**
-     * The form's warnings that belong on [p]: the server's on the Server page, "no engine is on"
-     * on the hub. The rest (engines, cloud consent and position) are on Speech to text ([speechWarnings]).
+     * The form's warnings that belong on [p]: the server's on the Server page. The rest (engines, cloud
+     * consent and position) are on Speech to text ([speechWarnings]).
      */
     fun warningsFor(p: Page, warnings: List<String>): List<String> = warnings.filter { w ->
         when (p) {
-            Page.HUB -> w == DevSettingsForm.BOTH_OFF
             Page.SERVER -> w in SERVER_WARNINGS
             else -> false
         }
     }
-
-    const val NO_ENGINE = "No engine is chosen for Speech to text: choose one in Settings → Functions."
 
     /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Engines). */
     fun merge(base: Input, edits: Input, p: Page): Input = when (p) {
@@ -116,7 +111,7 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
     }
 }
 
-/** Hub row subtitles and the status card: the current value at a glance. Never the token or a key. */
+/** The settings behind the places in a line each, for the copied report and the server's card. Never the token or a key. */
 object DevSummary {
     private fun hostPort(s: DevSettings) = (if (s.bareHost.contains(':')) "[${s.bareHost}]" else s.bareHost) + ":" + s.port
 
@@ -130,8 +125,6 @@ object DevSummary {
         ).joinToString(" · ")
     }
 
-    fun timeouts(s: DevSettings) = "connect ${s.connectTimeoutMs} ms · commit ${s.commitTimeoutBaseMs} ms"
-
     /** OpenRouter row: "Speech on · Cleanup off · budget $5.00" (+ "no key"). */
     fun cloud(s: DevSettings, hasKey: Boolean): String {
         fun use(on: Boolean, consent: Boolean) = when { !on -> "off"; !consent -> "on, no consent"; else -> "on" }
@@ -142,9 +135,6 @@ object DevSummary {
             s.cloud.monthlyBudgetUsd?.let { "budget ${CloudText.usd(it)}" },
         ).joinToString(" · ")
     }
-
-    /** Debug row: "Log on · audio kept". */
-    fun debug(log: Boolean, audio: Boolean) = "Log ${if (log) "on" else "off"} · audio ${if (audio) "kept" else "off"}"
 
     /** Status card: engine of the last dictation + the phone-side latency (client_ms), else total. */
     fun lastShort(r: CommitResult?): String? {
