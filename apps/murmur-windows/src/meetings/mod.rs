@@ -1412,6 +1412,11 @@ impl Meetings {
         cancel_job(&i.question_job, None);
         cancel_job(&i.plugin_job, None);
     }
+
+    /// Wait for a change of a meeting that is being saved.
+    pub fn finish_save(&self) {
+        drop(self.inner.io.lock().unwrap_or_else(|e| e.into_inner()));
+    }
 }
 
 /// Cancel `job` if it is for meeting `id` (`None` = whichever it is for).

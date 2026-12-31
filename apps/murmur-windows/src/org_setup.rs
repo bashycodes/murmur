@@ -134,15 +134,15 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
     server.tls_pin_sha256 = to.tls_pin_sha256.unwrap_or_default();
 
     // Read again: the server took its time, and the page may have saved.
-    let mut p = app.prefs();
-    p.developer.server = server;
-    p.developer.token_dpapi = crate::secrets::protect(&c.token)?;
+    let mut dev = app.prefs().developer;
+    dev.server = server;
+    dev.token_dpapi = crate::secrets::protect(&c.token)?;
     let mut said = AiServer {
         line: c.ai_line(),
         note: String::new(),
     };
     undo::or_undo(app, |key_replaced| {
-        save_connected(app, p, &c, now_ms, key_replaced)
+        save_connected(app, dev, &c, now_ms, key_replaced)
     })
     .map_err(|e| Failure::new(if e.half { HALF_SAVED } else { "" }, e.line))?;
     if let (Some(Ok(url)), Some(key)) = (c.ai_server, c.ai_key) {
@@ -151,26 +151,26 @@ pub fn connect(app: &dyn App, f: &ConnectForm, now_ms: u64) -> Result<AiServer, 
     Ok(said)
 }
 
-/// Step 1's saves: `p` with the new Murmur server, and what `c` says about the
+/// Step 1's saves: `dev` with the new Murmur server, and what `c` says about the
 /// AI server. `key_replaced`: set once the new AI server key is stored.
 fn save_connected(
     app: &dyn App,
-    mut p: Prefs,
+    mut dev: DevSettings,
     c: &Connected,
     now_ms: u64,
     key_replaced: &Cell<bool>,
 ) -> Result<(), String> {
     let Some(Ok(url)) = &c.ai_server else {
-        return app.save(p);
+        return app.save(&mut |p| p.developer = dev.clone());
     };
     if let Some(key) = &c.ai_key {
-        return undo::store_ai_key(app, &p, url, key, now_ms, key_replaced);
+        return undo::store_ai_key(app, dev, url, key, now_ms, key_replaced);
     }
     let a = murmur_router::cloud::custom_server_address(url)?;
     // The person's own key for it, if any, stays bound to the host it
     // was typed for: at another one it is asked for, never sent (D121).
     let key_saved = credentials::key_state(app.creds(), credentials::CUSTOM).set;
-    let cloud = &mut p.developer.cloud;
+    let cloud = &mut dev.cloud;
     let cc = &mut cloud.custom_cleanup;
     cc.move_to(a);
     if key_saved && !cc.consent_ok() {
@@ -178,7 +178,7 @@ fn save_connected(
         (cc.stt_consent_host, cc.stt_consent_at_ms) = Default::default();
     }
     crate::openrouter::imply_own_server_consent(cloud, now_ms, key_saved);
-    app.save(p)
+    app.save(&mut |p| p.developer = dev.clone())
 }
 
 /// The settings page's connection test, on the AI server at `url` with the `key`
@@ -219,16 +219,20 @@ pub fn apply(app: &dyn App, again: bool, now_ms: u64) -> Result<Applied, Failure
     let mut state = OrgState::load(&path);
     let (setup, now) = org_setup::next(&client, &state, again)?;
 
-    let mut p = app.prefs();
     let keys = Keys {
         openrouter: credentials::key_state(app.creds(), credentials::OPENROUTER).set,
         custom: credentials::key_state(app.creds(), credentials::CUSTOM).set,
     };
-    let mut done = apply_to(&mut p, BuildCaps::current(), keys, &setup, now_ms);
+    let mut done = Applied::default();
+    let mut edit = |p: &mut Prefs| {
+        done = apply_to(p, BuildCaps::current(), keys, &setup, now_ms);
+    };
     if now {
         state.set_applied(&client.server(), &setup);
-        app.save(p)?;
+        app.save(&mut edit)?;
         state.save(&path)?;
+    } else {
+        edit(&mut app.prefs());
     }
     done.model = state.model_pending;
     if !done.model {
@@ -367,11 +371,7 @@ pub fn install_model(
         Stop::Cancelled => Failure::new(CANCELLED, "Stopped."),
         Stop::Failed(m) => Failure::new("", format!("The speech model isn't installed: {m}")),
     };
-    let use_it = |f: &dyn Fn(&mut Prefs)| {
-        let mut p = app.prefs();
-        f(&mut p);
-        app.save(p)
-    };
+    let use_it = |f: &dyn Fn(&mut Prefs)| app.save(&mut |p| f(p));
     match source {
         SpeechModelSource::Folder(f) if f != folder => return Err(Failure::new(FOLDER, f)),
         SpeechModelSource::Folder(f) => {

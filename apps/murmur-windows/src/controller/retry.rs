@@ -93,16 +93,14 @@ impl Controller {
                 shared.retrying.store(false, Ordering::SeqCst);
                 match &r {
                     Ok(change) => {
-                        if let Some(s) = &insights {
-                            let mut s = s.lock().unwrap();
+                        if let Some(store) = &insights {
+                            let mut s = store.lock().unwrap();
                             let c = change;
                             let routes = (c.routes.0.as_deref(), c.routes.1.as_deref());
                             s.retried(c.day, c.old, c.new, c.ms, &c.app, routes);
-                            if let Err(e) = s.save() {
-                                eprintln!("[insights] {e}");
-                            }
                             drop(s);
                             platform.insights_changed();
+                            shared.save_insights(store);
                         }
                         platform.history_changed();
                     }
@@ -112,7 +110,7 @@ impl Controller {
                         }
                     }
                 }
-                platform.retry_finished(row, &r.map(|_| ()));
+                platform.retry_finished(row, &r.map(|_| ()).map_err(crate::fail_reason::shown));
             });
         if let Err(e) = spawned {
             self.shared.retrying.store(false, Ordering::SeqCst);

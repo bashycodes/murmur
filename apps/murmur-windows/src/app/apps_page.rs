@@ -65,7 +65,7 @@ pub(super) fn start_local_api(app: &AppHandle) {
             if last.engine.as_deref() == Some("cloud")
                 || last.llm_engine.as_deref() == Some("cloud")
             {
-                persist_usage(&h.state::<AppState>(), &m);
+                persist_usage_soon(&h, &m);
             }
         });
         r.load_cloud_keys(&*creds);
@@ -129,11 +129,11 @@ fn apply(state: &AppState) -> Result<(), String> {
 }
 
 fn save_api(state: &AppState, api: local_api::ApiPrefs) -> Result<(), String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.local_api = api;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    put_prefs(state, prefs);
-    Ok(())
+    change_prefs(state, |p| {
+        p.local_api = api;
+        Ok(())
+    })
+    .map(drop)
 }
 
 #[tauri::command]
@@ -162,23 +162,25 @@ pub(super) fn local_api_set(
 }
 
 #[tauri::command]
-pub(super) fn local_api_create_key(
+pub(super) async fn local_api_create_key(
     state: tauri::State<'_, AppState>,
     name: String,
 ) -> Result<CreatedApiKey, String> {
-    let (key, secret) = state
-        .api_keys
-        .lock()
-        .unwrap()
-        .create(&name, history::now_ms())?;
-    Ok(CreatedApiKey { key, secret })
+    let keys = state.api_keys.clone();
+    blocking(move || {
+        let (key, secret) =
+            local_api::KeyStore::change(&keys, |k| k.create(&name, history::now_ms()))?;
+        Ok(CreatedApiKey { key, secret })
+    })
+    .await
 }
 
 #[tauri::command]
-pub(super) fn local_api_remove_key(
+pub(super) async fn local_api_remove_key(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<ApiView, String> {
-    state.api_keys.lock().unwrap().remove(&id)?;
+    let keys = state.api_keys.clone();
+    blocking(move || local_api::KeyStore::change(&keys, |k| k.remove(&id))).await?;
     Ok(view(&state))
 }

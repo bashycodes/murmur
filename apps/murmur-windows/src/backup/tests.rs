@@ -15,7 +15,7 @@ struct Profile {
     prefs: RwLock<Prefs>,
     insights: Mutex<InsightsStore>,
     suggestions: Mutex<SuggestionStore>,
-    notes: Mutex<AutoSave>,
+    notes: AutoSave,
     history: Option<Mutex<History>>,
     creds: std::sync::Arc<MemoryStore>,
 }
@@ -60,7 +60,7 @@ impl Profile {
             prefs: RwLock::new(Prefs::load(&dir.join("prefs.json")).0),
             insights: Mutex::new(InsightsStore::open(&dir.join("insights.json"))),
             suggestions: Mutex::new(SuggestionStore::open(&dir.join("suggestions.json"))),
-            notes: Mutex::new(AutoSave::new(notes, 750)),
+            notes: AutoSave::new(notes, 750),
             history: Some(Mutex::new(
                 History::open(&dir.join("history.sqlite")).unwrap(),
             )),
@@ -114,7 +114,7 @@ impl Profile {
         p.note("scratchpad", &format!("quick {tag}"));
         p.note("note-1", &format!("first line {tag}\r\nשורה שנייה"));
         {
-            let mut n = p.notes.lock().unwrap();
+            let n = &p.notes;
             n.flush_all();
             n.set_pinned("note-1", true).unwrap();
         }
@@ -179,7 +179,7 @@ impl Profile {
     }
 
     fn note(&self, id: &str, text: &str) {
-        self.notes.lock().unwrap().edit(id, text, 0).unwrap();
+        self.notes.edit(id, text, 0).unwrap();
     }
 
     fn collect(&self) -> Backup {
@@ -189,7 +189,7 @@ impl Profile {
     /// The app closes: its last writes go out, and the History database is
     /// left with its log, as nothing closes it.
     fn quit(mut self) -> (PathBuf, std::sync::Arc<MemoryStore>) {
-        self.notes.lock().unwrap().flush_all();
+        self.notes.flush_all();
         let db = ["", "-wal", "-shm"].map(|n| self.dir.join(format!("history.sqlite{n}")));
         let open = db.each_ref().map(|f| std::fs::read(f).unwrap());
         self.history = None;
@@ -334,10 +334,7 @@ fn recordings_stay_with_the_dictations_and_other_files_in_their_folders() {
     );
     assert!(!h.has_audio(2).unwrap(), "it was gone when it was restored");
     assert!(p.dir.join("notes/My own list.txt").exists());
-    assert_eq!(
-        p.notes.lock().unwrap().load("scratchpad").unwrap(),
-        "quick one"
-    );
+    assert_eq!(p.notes.load("scratchpad").unwrap(), "quick one");
 }
 
 /// D246: a failed dictation is back with its reason, on this PC with its
@@ -449,7 +446,7 @@ fn a_backup_is_whole_while_the_app_writes() {
                 };
                 p.history().apply_retry(1, &r, NOW as i64).unwrap();
                 p.note("note-1", &format!("{n}"));
-                for (id, r) in p.notes.lock().unwrap().flush_all() {
+                for (id, r) in p.notes.flush_all() {
                     r.unwrap_or_else(|e| panic!("{id}: {e}"));
                 }
                 p.meetings().save(&meeting("m1", &format!("{n}"))).unwrap();
@@ -495,8 +492,9 @@ fn a_file_that_cannot_be_read_now_fails_the_backup() {
             let backup = s.spawn(|| Backup::collect(&p.live(), NOW).err().unwrap());
             std::thread::sleep(Duration::from_millis(500));
             // It tries again for seconds, and no window waits for it.
+            assert!(p.notes.flush("note-1").is_none());
+            assert!(p.history.as_ref().unwrap().try_lock().is_ok());
             assert!(!backup.is_finished());
-            assert!(p.notes.try_lock().is_ok() && p.history.as_ref().unwrap().try_lock().is_ok());
             backup.join().unwrap()
         })
     };
@@ -791,7 +789,7 @@ fn it_is_said_until_the_page_has_shown_it() {
         shown(&dir);
         assert_eq!(apply(&dir).unwrap(), None);
         let p = Profile::open(dir, creds);
-        let note = p.notes.lock().unwrap().load("note-1").unwrap();
+        let note = p.notes.load("note-1").unwrap();
         assert_eq!(note, "written since");
         nothing_left(&p);
     }

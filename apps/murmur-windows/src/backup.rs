@@ -20,7 +20,7 @@ use crate::history::{self, History};
 use crate::insights::{self, InsightsStore};
 use crate::meetings::store::{self as meetings, Meeting, MeetingStore};
 use crate::notes::{self, AutoSave, Note, NoteStore};
-use crate::prefs::{write_json, Prefs, Retention};
+use crate::prefs::{Prefs, Retention};
 use crate::suggestions::{self, SuggestionStore, Suggestions};
 use crate::voice_actions::{self, runs_program};
 use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
@@ -168,7 +168,7 @@ pub struct Live<'a> {
     pub prefs: &'a RwLock<Prefs>,
     pub insights: &'a Mutex<InsightsStore>,
     pub suggestions: &'a Mutex<SuggestionStore>,
-    pub notes: &'a Mutex<AutoSave>,
+    pub notes: &'a AutoSave,
     /// It is open. A backup reads its file next to it: the window waits for
     /// the one connection the app has.
     pub history: bool,
@@ -197,7 +197,7 @@ impl Backup {
         let history = History::reader(&live.dir.join(history::FILE_NAME))
             .and_then(|h| h.saved(retention, now_ms as i64));
         // Read after the lock is let go: an editor waits for it.
-        let notes = live.notes.lock().unwrap().flushed()?;
+        let notes = live.notes.flushed()?;
         let (meetings, unread) =
             MeetingStore::new(live.dir.join(meetings::MEETINGS_DIR)).saved()?;
         let data = Data {
@@ -995,6 +995,11 @@ fn remove_all(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         r => r,
     }
+}
+
+/// JSON to a new file at `path`; [`sync_all`] follows.
+fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    std::fs::write(path, serde_json::to_vec_pretty(value)?)
 }
 
 /// JSON to `path`, on the disk when this returns.

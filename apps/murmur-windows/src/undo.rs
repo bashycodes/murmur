@@ -12,13 +12,16 @@ use crate::openrouter::CustomCleanupForm;
 use crate::prefs::Prefs;
 use murmur_router::CustomCleanupConfig;
 
+/// An edit of the settings in use as it is saved, so it undoes no other save.
+pub type Edit<'a> = &'a mut dyn FnMut(&mut Prefs);
+
 /// The running app, for what saves more than one thing.
 pub trait App {
     fn prefs(&self) -> Prefs;
-    /// Save `prefs`, the developer section included (Settings › Engines saves
-    /// only that one), and use them now. When the file can't be written, either [`Self::prefs`] or the router may have the
-    /// new developer section already.
-    fn save(&self, prefs: Prefs) -> Result<(), String>;
+    /// Save the settings with `edit`, the developer section included, and use
+    /// them now. When the file can't be written, the router may have the new
+    /// developer section already.
+    fn save(&self, edit: Edit<'_>) -> Result<(), String>;
     /// After a [`Self::save`] that failed: [`Self::prefs`] and the router both
     /// have the developer section `dev`.
     fn use_unsaved(&self, dev: &DevSettings);
@@ -55,7 +58,8 @@ pub fn or_undo(
 /// `base_url`, and that address.
 pub fn save_ai_key(app: &dyn App, base_url: &str, key: &str, now_ms: u64) -> Result<(), NotSaved> {
     or_undo(app, |key_replaced| {
-        store_ai_key(app, &app.prefs(), base_url, key, now_ms, key_replaced)
+        let dev = app.prefs().developer;
+        store_ai_key(app, dev, base_url, key, now_ms, key_replaced)
     })
 }
 
@@ -69,42 +73,41 @@ pub fn save_ai_server(
     now_ms: u64,
 ) -> Result<(), NotSaved> {
     // Outside the undo: a form that is refused writes nothing.
-    let p = with_ai_server(app, form, key.is_some(), now_ms)
+    let dev = with_ai_server(app, form, key.is_some(), now_ms)
         .map_err(|line| NotSaved { line, half: false })?;
     or_undo(app, |key_replaced| match key {
-        Some(key) => store_ai_key(app, &p, &form.base_url, key, now_ms, key_replaced),
-        None => app.save(p),
+        Some(key) => store_ai_key(app, dev, &form.base_url, key, now_ms, key_replaced),
+        None => app.save(&mut |p| p.developer = dev.clone()),
     })
 }
 
-/// The settings in use with the AI server's fields from `form`.
+/// The developer section in use with the AI server's fields from `form`.
 fn with_ai_server(
     app: &dyn App,
     form: &CustomCleanupForm,
     key_typed: bool,
     now_ms: u64,
-) -> Result<Prefs, String> {
-    let mut p = app.prefs();
+) -> Result<DevSettings, String> {
+    let mut dev = app.prefs().developer;
     let mut form = form.clone();
     if key_typed {
         // Refuses an empty address, which the form alone may have.
-        crate::openrouter::bind_custom_key(&mut p.developer, &form.base_url, now_ms)?;
+        crate::openrouter::bind_custom_key(&mut dev, &form.base_url, now_ms)?;
     } else {
-        let cc = &p.developer.cloud.custom_cleanup;
+        let cc = &dev.cloud.custom_cleanup;
         form.key_withheld = credentials::saved_custom_key_withheld(app.creds(), cc, &form.base_url);
     }
-    crate::openrouter::apply_custom_cleanup(&mut p.developer, &form, now_ms)?;
-    Ok(p)
+    crate::openrouter::apply_custom_cleanup(&mut dev, &form, now_ms)?;
+    Ok(dev)
 }
 
 /// The saved AI server key is removed.
 pub fn clear_ai_key(app: &dyn App, now_ms: u64) -> Result<(), NotSaved> {
     or_undo(app, |key_replaced| {
-        let p = app.prefs();
         crate::openrouter::clear_custom_key(
-            p.developer.clone(),
+            app.prefs().developer,
             now_ms,
-            |developer| app.save(Prefs { developer, ..p }),
+            |dev| app.save(&mut |p| p.developer = dev.clone()),
             || {
                 app.creds().delete(credentials::CUSTOM)?;
                 key_replaced.set(true);
@@ -168,9 +171,7 @@ impl AiServerSnapshot {
             .get(credentials::CUSTOM)
             .map_err(|line| NotSaved { line, half: false })?;
         or_undo(app, |key_replaced| {
-            let mut p = app.prefs();
-            p.developer.cloud.custom_cleanup = self.custom.clone();
-            app.save(p)?;
+            app.save(&mut |p| p.developer.cloud.custom_cleanup = self.custom.clone())?;
             if stored == self.key {
                 return Ok(());
             }
@@ -185,25 +186,20 @@ impl AiServerSnapshot {
     }
 }
 
-/// [`save_ai_key`] in the settings `p`, for [`or_undo`].
+/// [`save_ai_key`] in the developer section `dev`, for [`or_undo`].
 pub fn store_ai_key(
     app: &dyn App,
-    p: &Prefs,
+    dev: DevSettings,
     base_url: &str,
     key: &str,
     now_ms: u64,
     key_replaced: &Cell<bool>,
 ) -> Result<(), String> {
     crate::openrouter::save_custom_key(
-        p.developer.clone(),
+        dev,
         base_url,
         now_ms,
-        |developer| {
-            app.save(Prefs {
-                developer,
-                ..p.clone()
-            })
-        },
+        |dev| app.save(&mut |p| p.developer = dev.clone()),
         |at| {
             credentials::store_custom_key(app.creds(), key, at)?;
             key_replaced.set(true);
@@ -238,11 +234,8 @@ impl Before {
     fn put_back(self, app: &dyn App, e: String) -> NotSaved {
         // The settings first: the old key may have no address of its own, and
         // these allow it at the new one. The new key has one (D228).
-        let old = Prefs {
-            developer: self.developer.clone(),
-            ..app.prefs()
-        };
-        let settings = app.save(old).is_ok() || {
+        let old = app.save(&mut |p| p.developer = self.developer.clone());
+        let settings = old.is_ok() || {
             app.use_unsaved(&self.developer);
             // On a full disk the old file may never have been replaced.
             prefs_file(app) == self.prefs_file

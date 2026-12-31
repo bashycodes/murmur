@@ -14,9 +14,12 @@ async fn step<T: Send + 'static>(
         f(&Running {
             app: &app,
             state: &state,
-            save: |app, state, p| {
-                let old = state.prefs.read().unwrap().clone();
-                save_functions(app, state, old, p).map(drop)
+            save: |app, state, edit| {
+                save_functions(app, state, |p| {
+                    edit(p);
+                    Ok(())
+                })
+                .map(drop)
             },
         })
     };

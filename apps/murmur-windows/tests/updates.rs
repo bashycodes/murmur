@@ -6,7 +6,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
@@ -14,6 +14,7 @@ use base64::Engine;
 use murmur_protocol::updates::{SignedUpdate, UPDATE_FILE, WINDOWS_X64};
 use murmur_remote::updates::UpdateKey;
 use murmur_router::ServerConfig;
+use murmur_windows::notes::{AutoSave, NoteStore};
 use murmur_windows::updates::{start_installer, Busy, Host, Updates, View};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde_json::json;
@@ -40,6 +41,9 @@ struct App {
     /// Start the file for real, as the app does, and keep it here.
     real: AtomicBool,
     started: Mutex<Option<std::process::Child>>,
+    notes: OnceLock<Arc<AutoSave>>,
+    /// The installer started with a note not written yet.
+    unwritten: AtomicBool,
 }
 
 impl Host for App {
@@ -60,7 +64,13 @@ impl Host for App {
         }
         self.shown.lock().unwrap().push(v.clone());
     }
+    fn notes(&self) -> Arc<AutoSave> {
+        let none = || Arc::new(AutoSave::new(NoteStore::new("no-notes"), 0));
+        self.notes.get_or_init(none).clone()
+    }
     fn run(&self, installer: &Path) -> Result<(), String> {
+        let unwritten = self.notes().has_pending();
+        self.unwritten.store(unwritten, Ordering::SeqCst);
         if self.real.load(Ordering::SeqCst) {
             *self.started.lock().unwrap() = Some(start_installer(installer)?);
         }
@@ -264,6 +274,23 @@ fn a_newer_version_is_offered_and_one_click_installs_it() {
     w.updates.check();
     assert_eq!(w.ran(), 1);
     assert!(matches!(w.updates.view(), View::Installing { .. }));
+}
+
+/// The installer may end the app before it writes them.
+#[test]
+fn what_is_typed_in_a_note_is_written_before_the_installer_starts() {
+    let w = world();
+    let store = NoteStore::new(w.dir.join("notes"));
+    // Not due for an hour.
+    let notes = Arc::new(AutoSave::new(store.clone(), 3_600_000));
+    assert!(w.app.notes.set(notes.clone()).is_ok());
+    notes.edit("quick", "just typed", 0).unwrap();
+    w.release("2.1.0", &installer());
+    w.updates.check();
+    w.updates.install();
+    assert_eq!(w.ran(), 1);
+    assert!(!w.app.unwritten.load(Ordering::SeqCst));
+    assert_eq!(store.load("quick").unwrap(), "just typed");
 }
 
 #[test]

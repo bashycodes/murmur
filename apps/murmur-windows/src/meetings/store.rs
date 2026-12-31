@@ -346,10 +346,9 @@ impl MeetingStore {
         }
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
         let path = self.json(&m.id);
-        let tmp = path.with_extension("json.tmp");
         let body = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, body).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
+        murmur_core::files::write_atomic(&path, &body)
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn get(&self, id: &str) -> Option<Meeting> {

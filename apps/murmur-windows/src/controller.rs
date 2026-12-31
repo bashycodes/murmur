@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 mod command;
@@ -383,6 +384,26 @@ struct Shared {
     testing: AtomicBool,
     /// Esc during an editor Test run: its runner's cancel flag.
     test_cancel: Arc<AtomicBool>,
+    /// Saves under way.
+    saves: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Shared {
+    /// `f` waits for the disk, so on a thread of its own.
+    fn save(&self, f: impl FnOnce() + Send + 'static) {
+        let mut saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves.retain(|s| !s.is_finished());
+        saves.push(std::thread::spawn(f));
+    }
+
+    fn save_insights(&self, store: &Arc<Mutex<InsightsStore>>) {
+        let store = store.clone();
+        self.save(move || {
+            if let Err(e) = InsightsStore::save_shared(&store) {
+                eprintln!("[insights] {e}");
+            }
+        });
+    }
 }
 
 pub struct Controller {
@@ -435,6 +456,7 @@ pub struct ControllerHandle {
     tx: Sender<Input>,
     /// Disconnected once the thread is gone.
     gone: Mutex<Option<Receiver<()>>>,
+    shared: Arc<Shared>,
 }
 
 impl ControllerHandle {
@@ -446,6 +468,15 @@ impl ControllerHandle {
         if let Some(gone) = gone.take() {
             let _ = self.tx.send(Input::Exit);
             let _ = gone.recv_timeout(EXIT_WAIT);
+        }
+    }
+
+    /// Wait until the counts of the dictations so far are saved.
+    pub fn finish_saves(&self) {
+        let saves =
+            std::mem::take(&mut *self.shared.saves.lock().unwrap_or_else(|e| e.into_inner()));
+        for s in saves {
+            let _ = s.join();
         }
     }
 }
@@ -862,7 +893,7 @@ impl Controller {
                 .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT)
             {
                 self.prefs.write().unwrap().cleanup_timeout_hinted = true;
-                self.platform.save_prefs();
+                self.save_prefs();
             }
         } else if let Some(e) = engine {
             self.machine
@@ -1171,6 +1202,13 @@ impl Controller {
         !hits.is_empty()
     }
 
+    /// Not on this thread: the next hotkey does not wait. An exit does
+    /// ([`ControllerHandle::finish_saves`]).
+    fn save_prefs(&self) {
+        let platform = self.platform.clone();
+        self.shared.save(move || platform.save_prefs());
+    }
+
     /// History row (and insights, learn-from-edits) of a dictation.
     fn record_dictation(&self, info: SessionInfo, paste: &Result<(), String>) {
         let Some(r) = info.result else { return };
@@ -1183,35 +1221,6 @@ impl Controller {
         *self.shared.last_text.lock().unwrap() = Some(inserted.clone());
         let duration_ms = (info.samples.load(Ordering::Relaxed) / 16) as i64;
         let words = history::word_count(&plain);
-        if let (Some(store), true) = (&self.insights, words > 0) {
-            // Independent of History retention: counts only, kept local.
-            let app = info.context.as_ref().map_or("", |c| c.app_id.as_str());
-            let now = history::now_ms();
-            let fixes = crate::insights::Fixes {
-                // The AI cleanup's text was used and differs from the
-                // transcript.
-                ai: u64::from(
-                    r.status == CommitStatus::Formatted && plain.trim() != r.asr_text.trim(),
-                ),
-                dictionary: crate::insights::dictionary_fixes(
-                    &r.asr_text,
-                    &plain,
-                    &self.prefs.read().unwrap().dictation_dictionary(),
-                ),
-            };
-            let day = crate::insights::local_date(now);
-            let mut s = store.lock().unwrap();
-            s.record(day, words, duration_ms, app);
-            s.record_extras(day, result_route(&r).as_deref(), fixes);
-            if let Err(e) = s.save() {
-                eprintln!("[insights] {e}");
-            }
-            drop(s);
-            self.platform.insights_changed();
-        }
-        if words > 0 && self.count_dictionary_uses(&plain) {
-            self.platform.save_prefs();
-        }
         let mut row = None;
         if let Some(h) = &self.history {
             // Retry: the recording, never a password field's (at the start or
@@ -1270,6 +1279,33 @@ impl Controller {
             }
             drop(g);
             self.platform.history_changed();
+        }
+        if let (Some(store), true) = (&self.insights, words > 0) {
+            // Independent of History retention: counts only, kept local.
+            let app = info.context.as_ref().map_or("", |c| c.app_id.as_str());
+            let now = history::now_ms();
+            let fixes = crate::insights::Fixes {
+                // The AI cleanup's text was used and differs from the
+                // transcript.
+                ai: u64::from(
+                    r.status == CommitStatus::Formatted && plain.trim() != r.asr_text.trim(),
+                ),
+                dictionary: crate::insights::dictionary_fixes(
+                    &r.asr_text,
+                    &plain,
+                    &self.prefs.read().unwrap().dictation_dictionary(),
+                ),
+            };
+            let day = crate::insights::local_date(now);
+            let mut s = store.lock().unwrap();
+            s.record(day, words, duration_ms, app);
+            s.record_extras(day, result_route(&r).as_deref(), fixes);
+            drop(s);
+            self.platform.insights_changed();
+            self.shared.save_insights(store);
+        }
+        if words > 0 && self.count_dictionary_uses(&plain) {
+            self.save_prefs();
         }
         // A transformed paste is the AI's wording: nothing to learn from.
         if paste.is_ok() && info.applied.is_none() {
@@ -1482,6 +1518,7 @@ impl Controller {
     /// [`Controller::run`] on its own thread.
     pub fn spawn(self, rx: Receiver<Input>) -> std::io::Result<ControllerHandle> {
         let tx = self.tx.clone();
+        let shared = self.shared.clone();
         let (alive, gone) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("murmur-controller".into())
@@ -1492,6 +1529,7 @@ impl Controller {
         Ok(ControllerHandle {
             tx,
             gone: Mutex::new(Some(gone)),
+            shared,
         })
     }
 
@@ -1742,6 +1780,7 @@ impl Controller {
                     let persist_recent = prefs.retention != crate::prefs::Retention::Never;
                     let own_exe = self.own_exe.clone();
                     std::thread::spawn(move || {
+                        let mut app = None;
                         if let Some(raw) = platform.snapshot_context() {
                             let mut ctx = build_field_context(&raw);
                             let base_bucket = ctx.app_category;
@@ -1751,9 +1790,7 @@ impl Controller {
                                 ctx.app_kind = crate::core_api::AppKind::Other;
                                 ctx.app_category = crate::core_api::StyleBucket::Other;
                             } else {
-                                if let Some(r) = &recent {
-                                    r.lock().unwrap().record(&ctx.app_id, persist_recent);
-                                }
+                                app = Some(ctx.app_id.clone());
                                 // "Style per app" (D27) over the built-in lists.
                                 crate::context::apply_bucket_override(&mut ctx, &buckets);
                             }
@@ -1771,6 +1808,10 @@ impl Controller {
                         // After set_context too: nothing of this session
                         // reaches the core once its row is written.
                         done.open(Ok(()));
+                        // Last: it writes a file.
+                        if let (Some(r), Some(app)) = (recent, app) {
+                            r.lock().unwrap().record(&app, persist_recent);
+                        }
                     });
                 }
                 let core = self.core.clone();
