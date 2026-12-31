@@ -123,6 +123,7 @@ class StyleTabUiTest {
         idle()
         card(a, "Very casual").performClick()
         idle()
+        assertEquals(SettingsActivity.SAVED, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         val s = SettingsStore(a).load().styles
         assertEquals(Style.VERY_CASUAL, s.work)
         assertEquals(Style.CASUAL, s.personal)

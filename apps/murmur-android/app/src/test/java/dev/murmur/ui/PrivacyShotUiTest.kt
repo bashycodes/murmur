@@ -1,6 +1,7 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -10,8 +11,14 @@ import dev.murmur.MurmurApp
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.HistoryRow
+import dev.murmur.data.Retention
+import dev.murmur.data.SettingsPages.Page
+import dev.murmur.ui.UiTestKit.idle
+import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
+import dev.murmur.ui.settings.PrivacyPage
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,10 +30,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
 
 /**
  * A1/A2/A20: with speech and Read aloud on the Murmur server and cleanup and plugins on OpenRouter, every
- * screen says so. Draws Permissions, Server & diagnostics and the Settings tab to
+ * screen says so. Draws Server & diagnostics and the Settings tab to
  * app/build/reports/screens/privacy/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -57,13 +65,23 @@ class PrivacyShotUiTest {
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun permissionsSaysWhereAudioGoesAndWhatLeaves() {
+    @Test fun thePrivacyPageSaysWhatLeavesAndAsksBeforeItDeletesEveryDictation() {
         mixed()
-        val a = Robolectric.buildActivity(PermissionsActivity::class.java).setup().visible().get()
+        val history = MurmurApp.of(ctx).history
+        history.add(HistoryRow(0, System.currentTimeMillis(), "com.example.chat", "FORMATTED", "water the plants", "Water the plants.", true, 2_000), Retention.KEEP)
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.PRIVACY)).setup().visible().get()
         val t = texts(a)
-        assertTrue(t.toString(), t.any { it.startsWith("Audio is turned into text on the Murmur server") })
         assertTrue(t.toString(), "Sent to the Murmur server: Speech to text and Read aloud\nSent to OpenRouter: AI cleanup and Commands & plugins" in t)
-        shot(a, "permissions")
+        fun answer(button: Int) {
+            rowTitled(a, PrivacyPage.DELETE_ALL).performClick()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle()
+        }
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        Thread.getAllStackTraces().keys.filter { it.name == "history-clear" }.forEach { it.join() }
+        assertEquals("cancelled", 1, history.recent().size)
+        answer(DialogInterface.BUTTON_POSITIVE)
+        repeat(500) { if (history.recent().isNotEmpty()) Thread.sleep(10) }
+        assertEquals(0, history.recent().size)
     }
 
     @Test fun diagnosticsHoldsTheEngineStatus() {

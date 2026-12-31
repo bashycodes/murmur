@@ -69,22 +69,6 @@ class WritingStyleTest {
         assertTrue("last line for a package wins", WritingStyle.parseOverrides("com.a.b=work\ncom.a.b=email").map == mapOf("com.a.b" to Category.EMAIL))
     }
 
-    @Test fun hubSubtitle() {
-        assertEquals("Chats casual · Email formal", WritingStyle.summary(Settings()))
-        assertEquals(
-            "Personal very casual · Work formal · Email formal",
-            WritingStyle.summary(Settings(styles = Styles(personal = Style.VERY_CASUAL, work = Style.FORMAL))),
-        )
-        assertEquals(
-            "Chats casual · Email formal · Other casual",
-            WritingStyle.summary(Settings(styles = Styles(other = Style.CASUAL))),
-        )
-        assertEquals(
-            "Chats casual · Email formal · 2 app overrides",
-            WritingStyle.summary(Settings(appBuckets = mapOf("com.a.b" to Category.WORK, "com.c.d" to Category.EMAIL))),
-        )
-    }
-
     @Test fun everyBucketOffersFormalCasualVeryCasualWithAPreview() {
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL), WritingStyle.CHOICES.map { it.style })
         for (c in WritingStyle.CHOICES) assertTrue(c.name, c.preview.isNotBlank())

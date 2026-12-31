@@ -152,14 +152,6 @@ class PluginKeyUiTest {
         assertEquals("Imported 2 plugins", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
-    @Test fun theResetDeletesPluginKeysToo() {
-        app.cloudKeys.set(id, key, hook.url)
-        app.settings.voiceActions = hook.json
-        val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().get()
-        DeveloperActivity::class.java.getDeclaredMethod("onResetDefaults").apply { isAccessible = true }.invoke(a)
-        assertFalse(app.cloudKeys.has(id))
-    }
-
     @Test fun anHttpAddressIsRefusedAtTheUrl() {
         fake.saveError = "a key needs an https:// address"
         val a = editor()

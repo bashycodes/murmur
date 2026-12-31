@@ -1,19 +1,16 @@
 package dev.murmur.data
 
-import dev.murmur.data.ShellPages.Dot
-import dev.murmur.data.ShellPages.Extra
 import dev.murmur.data.ShellPages.RouteKind
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.health.AccessibilityHealth.Status
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** App shell: bottom-nav model, drawer lines (stats, engines, "N to fix", extras) and Home card lines. */
+/** App shell: bottom-nav model, Insights' stats, the Permissions lines and Home card lines. */
 class ShellPagesTest {
 
     @Test fun bottomNavHasFourTabsInOrder() {
@@ -25,7 +22,7 @@ class ShellPagesTest {
         assertEquals(Tab.HOME, ShellPages.tabOf("gone"))
     }
 
-    @Test fun compactNumbersLikeTheDrawerStats() {
+    @Test fun compactNumbers() {
         val cases = mapOf(
             0L to "0", 7L to "7", 999L to "999", 1_000L to "1K", 1_049L to "1K", 1_050L to "1.1K", 9_400L to "9.4K", 9_449L to "9.4K",
             9_960L to "10K", 12_345L to "12K", 999_499L to "999K", 999_950L to "1M", 1_250_000L to "1.3M", 42_000_000L to "42M",
@@ -39,20 +36,12 @@ class ShellPagesTest {
         typingWpm = 40.0, savedMinutes = 0.0, topApps = emptyList(), last7 = emptyList(), since = null,
     )
 
-    @Test fun drawerStatsAreWordsWpmAndStreak() {
+    @Test fun statsAreWordsWpmAndStreak() {
         assertEquals(listOf("9.4K" to "words", "121" to "wpm", "6" to "day streak"), ShellPages.stats(summary(9_400, 120.6, 6)))
         assertEquals(listOf("0" to "words", "0" to "wpm", "0" to "day streak"), ShellPages.stats(summary(0, null, 0)))
     }
 
     private val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
-
-    @Test fun permissionsBadgeCountsStepsThatCanBeFixed() {
-        assertNull(ShellPages.toFix(SetupChecklist.rows(allOk)))
-        assertEquals("1 to fix", ShellPages.toFix(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED))))
-        assertEquals("3 to fix", ShellPages.toFix(SetupChecklist.rows(allOk.copy(mic = false, batteryExempt = false, notifications = false))))
-        // Connecting has no action: nothing to fix (yet).
-        assertNull(ShellPages.toFix(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))))
-    }
 
     @Test fun permissionsProgressAndFeaturedStep() {
         val rows = SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED, batteryExempt = false))
@@ -75,47 +64,8 @@ class ShellPagesTest {
         assertEquals("", ShellPages.missing(SetupChecklist.rows(allOk)))
         assertEquals("Accessibility service", ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED))))
         assertEquals("Microphone, Display over other apps", ShellPages.missing(SetupChecklist.rows(allOk.copy(mic = false, overlay = false))))
-        // Re-read after a grant (drawer refill on return): the count and the name go away.
-        val before = allOk.copy(mic = false)
-        assertEquals("1 to fix" to "Microphone", ShellPages.toFix(SetupChecklist.rows(before)) to ShellPages.missing(SetupChecklist.rows(before)))
-        val after = before.copy(mic = true)
-        assertNull(ShellPages.toFix(SetupChecklist.rows(after)))
-        assertEquals("", ShellPages.missing(SetupChecklist.rows(after)))
-    }
-
-    private val speechPage = SettingsPages.Page.FUNCTIONS
-    private val cleanupPage = SettingsPages.Page.FUNCTIONS
-
-    private fun fns(vararg m: Pair<Functions.Fn, Functions.Engine>) = DevSettings.defaults().copy(host = "100.64.0.10", functions = m.toMap())
-
-    @Test fun engineLinesFollowFunctions() {
-        // A1: the drawer reads the Functions map, so it says what Functions says.
-        val or = fns(Functions.Fn.SPEECH to Functions.Engine.SERVER, Functions.Fn.CLEANUP to Functions.Engine.OPENROUTER)
-        assertEquals(
-            ShellPages.EngineLine("Speech to text", "Murmur server", Dot.OK, speechPage, Functions.Fn.SPEECH),
-            ShellPages.speechLine(or, phoneReady = true),
-        )
-        val cleanup = ShellPages.cleanupLine(or)
-        assertEquals("OpenRouter · " + or.cloud.cleanup.model.substringAfter('/') to Dot.CLOUD, cleanup.text to cleanup.dot)
-        assertEquals(cleanupPage, cleanup.page); assertEquals(Functions.Fn.CLEANUP, cleanup.fn)
-        // Never the old "(rules if it fails)" chain.
-        assertFalse("rules" in cleanup.text)
-        assertEquals("Off" to Dot.OFF, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.OFF)).let { it.text to it.dot })
-        assertEquals("This phone" to Dot.OK, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.DEVICE)).let { it.text to it.dot })
-        // This phone without an imported AI model can't clean: red, like speech without a model.
-        assertEquals(Dot.BAD, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.DEVICE), phoneAi = false).dot)
-    }
-
-    @Test fun speechLineIsRedWhenItCantRun() {
-        assertEquals(Dot.BAD, ShellPages.speechLine(DevSettings.defaults(), true).dot) // no choice = Off
-        assertEquals(Dot.BAD, ShellPages.speechLine(fns(Functions.Fn.SPEECH to Functions.Engine.DEVICE), phoneReady = false).dot)
-        assertEquals(Dot.OK, ShellPages.speechLine(fns(Functions.Fn.SPEECH to Functions.Engine.DEVICE), phoneReady = true).dot)
-        assertEquals(Dot.BAD, ShellPages.speechLine(fns(Functions.Fn.SPEECH to Functions.Engine.SERVER).copy(host = ""), true).dot)
-        assertEquals(Dot.CLOUD, ShellPages.speechLine(fns(Functions.Fn.SPEECH to Functions.Engine.OPENROUTER), true).dot)
-    }
-
-    @Test fun versionLine() {
-        assertEquals("Murmur 0.6.0", ShellPages.versionLine("0.6.0"))
+        // Connecting has no action: nothing to fix (yet).
+        assertEquals("", ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))))
     }
 
     /** Settings → About: version + commit, then the source row (no byline). */

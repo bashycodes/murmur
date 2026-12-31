@@ -256,9 +256,6 @@ class SettingsPagesTest {
         assertNull(older.serverModelNames().cleanupLabel())
         assertNull(newer.copy(ok = false).serverModelNames().cleanupLabel())
         assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", FunctionStatus.text(Functions.Fn.CLEANUP, onServer, models))
-        // Home's engine lines show the same text.
-        assertEquals("Murmur server · $speech", ShellPages.speechLine(onServer, true, models).text)
-        assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", ShellPages.cleanupLine(onServer, models).text)
     }
 
     @Test fun openRouterLineSaysTheKeyAndThisMonthsCost() {

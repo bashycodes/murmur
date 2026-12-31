@@ -32,6 +32,17 @@ internal object UiTestKit {
     fun rowsTitled(a: Activity, title: String): List<View> =
         walk(a.window.decorView).filter { v -> v.isClickable && v is ViewGroup && visible(v) && walk(v).any { it is TextView && it.text.toString() == title } }
 
+    /** Every one of [rows] is on the page: a text, or a name TalkBack reads. */
+    fun assertShows(a: Activity, vararg rows: String) {
+        val shown = texts(a) + walk(a.window.decorView).filter(::visible).mapNotNull { it.contentDescription?.toString() }
+        for (r in rows) assertTrue("$r in $shown", r in shown)
+    }
+
+    /** The test machine has no engine library: what a screen says about that stays out of its picture. */
+    fun hideEngineNotice(a: Activity) = walk(a.window.decorView)
+        .filter { it is TextView && (it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE || it.text.startsWith("Speech engine unavailable.")) }
+        .forEach { it.visibility = View.GONE }
+
     private fun dp(a: Activity, v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     /** 48 dp minimum for every visible clickable view (selectable text is not a button). */

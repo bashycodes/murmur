@@ -192,7 +192,6 @@ class FirstRunUiTest {
         assertEquals(emptyList<Step>(), app.settings.firstRun)
         val c = Robolectric.buildActivity(MainActivity::class.java).also { open += it }.setup().visible()
         assertNull(shadowOf(c.get()).nextStartedActivity)
-        assertFalse(app.settings.whatsNewPending)
         c.pause().stop().restart().start().resume()
         assertNull("nor later", shadowOf(c.get()).nextStartedActivity)
     }
@@ -359,7 +358,7 @@ class FirstRunUiTest {
 
     /** The app's own reading of D239's Automatic, with an unknown keyboard: Hebrew only while no other speech model is here. */
     @Test fun automaticIsHebrewOnlyWithoutAnotherModel() {
-        fun setting() = texts(Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(ctx, dev.murmur.data.ShellPages.Tab.SETTINGS)).also { open += it }.setup().visible().get()).first { it.startsWith("Automatic") }
+        fun setting() = dev.murmur.data.SettingsSummary.language(app.settings.load(), app.resolveLanguage(offPhone = app.dictationGoesOffPhone()).language)
         Locale.setDefault(Locale("he"))
         tap(at(Step.WELCOME, Step.MODEL).get(), "Download 104 MB"); ended()
         assertEquals(LanguageDefault.Resolved("he", LanguageDefault.Source.MODEL), app.resolveLanguage())

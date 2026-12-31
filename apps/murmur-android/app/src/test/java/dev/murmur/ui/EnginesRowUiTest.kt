@@ -1,7 +1,6 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.core.HealthReport
@@ -48,10 +47,7 @@ class EnginesRowUiTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
-    private fun hub(): Activity = UiTestKit.settingsTab().also { a ->
-        // The test machine's engine notice stays out of the owner's screenshot.
-        walk(a.window.decorView).first { it is TextView && it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE }.visibility = View.GONE
-    }
+    private fun hub(): Activity = UiTestKit.settingsTab().also(UiTestKit::hideEngineNotice)
 
     private fun subtitle(a: Activity) = walk(rowTitled(a, EnginesActivity.TITLE)).filterIsInstance<TextView>()[1]
 

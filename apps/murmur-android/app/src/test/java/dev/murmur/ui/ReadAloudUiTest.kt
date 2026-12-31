@@ -33,7 +33,7 @@ class ReadAloudUiTest {
     @Test fun readAloudsPageHasItsEngineASpeedAndAVoicePerLanguage() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, Fn.READ_ALOUD)).setup().visible().get()
         val bar = walk(a.window.decorView).filterIsInstance<SeekBar>().first { it.contentDescription == "Reading speed" }
-        assertTrue(texts(a).toString(), "1×" in texts(a))
+        UiTestKit.assertShows(a, "Reading speed", "VOICE PER LANGUAGE", "1×")
         shadowOf(bar).onSeekBarChangeListener.onProgressChanged(bar, bar.max, true)
         assertEquals(2f, app.settings.load().readAloudSpeed)
         assertTrue("2×" in texts(a))

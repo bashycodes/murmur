@@ -136,6 +136,7 @@ class DictionaryUiTest {
         assertEquals(was, row.createAccessibilityNodeInfo().isChecked)
         row.performClick()
         assertEquals(!was, app.settings.load().learnFromEdits)
+        assertEquals(SettingsActivity.SAVED, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         row.performClick()
     }
 
@@ -188,6 +189,16 @@ class DictionaryUiTest {
         byDescription(a, "Add Hetzner").performClick(); idle()
         assertEquals(listOf(DictEntry("Hetzner")), store.all())
         assertFalse("Suggestions" in texts(a))
+    }
+
+    @Test fun theWordsHeadingNeedsWordsUnderIt() {
+        app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L))) }
+        store.replaceAll(listOf(DictEntry("Wolt", null, false), DictEntry("my sign-off", "Thanks, Alex", true)))
+        val (a, t) = tab(Tab.DICTIONARY)
+        assertTrue("Words" in texts(a) && "Snippets" in texts(a))
+        t.search.setText("sign-off"); idle()
+        assertTrue("my sign-off" in texts(a))
+        assertFalse(texts(a).toString(), "Words" in texts(a))
     }
 
     @Test fun dismissAllClearsEverySuggestion() {

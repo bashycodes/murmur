@@ -13,11 +13,9 @@ import dev.murmur.data.Plugins
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.UiTestKit.idle
-import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import java.io.File
 import org.junit.After
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Draws the four tabs, every settings page, Server & diagnostics and Engines, whole columns, to app/build/reports/screens/screens/. */
+/** Draws the four tabs and every settings page, whole columns, to app/build/reports/screens/screens/. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,12 +55,25 @@ class ScreensShotUiTest {
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Some screens load on a thread of their own: until nothing new came for a while. */
+    private fun settle(a: Activity) {
+        var was = emptyList<String>()
+        var same = 0
+        repeat(300) {
+            idle()
+            val now = UiTestKit.a11yStrings(a)
+            same = if (now == was) same + 1 else 0
+            was = now
+            if (same == 20) return
+            Thread.sleep(10)
+        }
+    }
+
     private fun tabs(theme: String) {
         for (t in Tab.entries) {
             val a = Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(ctx, t)).setup().visible().get().also { idle() }
-            // The test machine's engine notice stays out of the owner's screenshot.
-            if (t == Tab.HOME) { repeat(100) { idle(); if ((a.tab(t) as HomeTab).loaded) return@repeat; Thread.sleep(10) }; (a.tab(t) as HomeTab).setNotices(emptyList()) }
-            if (t == Tab.SETTINGS) walk(a.window.decorView).first { it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE }.visibility = View.GONE
+            settle(a)
+            UiTestKit.hideEngineNotice(a)
             shot(a, "tab-${t.name.lowercase()}-$theme")
         }
     }
@@ -79,24 +90,12 @@ class ScreensShotUiTest {
     @Test fun pages() {
         for (p in Page.entries - Page.VOICE) {
             val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, p)).setup().visible().get()
-            if (p == Page.STYLE) repeat(100) { idle(); if (walk(a.window.decorView).any { it.contentDescription?.startsWith("Apps in ") == true }) return@repeat; Thread.sleep(10) }
+            settle(a)
             shot(a, "page-${p.name.lowercase()}")
         }
     }
 
     @Test fun functions() {
         for (f in listOf(Fn.SPEECH, Fn.CLEANUP, Fn.READ_ALOUD)) shot(Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, f)).setup().visible().get(), "function-${f.wire}")
-    }
-
-    @Test fun serverAndDiagnostics() {
-        val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible().get()
-        assertTrue("Mock engine" in texts(a))
-        shot(a, "server-diagnostics")
-    }
-
-    @Test fun engines() {
-        val a = Robolectric.buildActivity(EnginesActivity::class.java).setup().visible().get()
-        assertTrue(EnginesActivity.OWN_AI in texts(a))
-        shot(a, "engines")
     }
 }

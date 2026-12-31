@@ -4,6 +4,7 @@ import android.widget.Switch
 import dev.murmur.MurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
+import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
@@ -266,6 +267,59 @@ class PluginsUiTest {
             while (file.isNotEmpty() && PluginsActivity.FROM_SERVER !in texts(a) && n++ < 200) { Thread.sleep(10); idle() }
             return a
         } finally { dev.murmur.admin.ServerPlugins.load = load }
+    }
+
+    private fun pluginsTab(): MainActivity {
+        UiTestKit.pastFirstRun()
+        return Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(RuntimeEnvironment.getApplication(), Tab.PLUGINS)).setup().visible().get().also { idle() }
+    }
+
+    @Test fun theTabHoldsTheListItsActionsAndTheAutomationSwitch() {
+        fake.rows = FakePluginsNative.SAMPLE
+        UiTestKit.assertShows(pluginsTab(), "Add a task", PluginsActivity.IMPORT, PluginsActivity.EXPORT, PluginsActivity.NEW, PluginsActivity.TILE, PluginsActivity.AUTOMATION)
+    }
+
+    @Test fun pluginsTabImportsAndExportsThroughThePluginsScreen() {
+        val a = pluginsTab()
+        walk(a.window.decorView).single { it.contentDescription == PluginsActivity.IMPORT }.performClick()
+        val c = Robolectric.buildActivity(PluginsActivity::class.java, org.robolectric.Shadows.shadowOf(a).nextStartedActivity).setup()
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivityForResult.intent.action)
+        // Recreated behind the file picker: no second picker, and a cancelled one closes the screen.
+        c.recreate()
+        assertTrue(generateSequence { org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivityForResult }.none { it.intent.action == android.content.Intent.ACTION_OPEN_DOCUMENT })
+        org.robolectric.Shadows.shadowOf(c.get()).callOnActivityResult(40, android.app.Activity.RESULT_CANCELED, null)
+        assertTrue(c.get().isFinishing)
+    }
+
+    /** The tab lives as long as the app is open: a server changed or removed in Settings must show there. */
+    @Test fun theTabReadsTheServersPluginsAgainWheneverItShows() {
+        serverPreview(*offered)
+        val load = dev.murmur.admin.ServerPlugins.load
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val gate = java.util.concurrent.Semaphore(0)
+        var file = "file"
+        dev.murmur.admin.ServerPlugins.load = { _, _ -> gate.acquire(); reads.incrementAndGet(); file }
+        fun until(what: String, done: () -> Boolean) {
+            var n = 0
+            while (!done() && n++ < 500) { Thread.sleep(10); idle() }
+            assertTrue(what, done())
+        }
+        try {
+            val a = pluginsTab()
+            fun again() { a.frame.navView(Tab.HOME).performClick(); a.frame.navView(Tab.PLUGINS).performClick(); idle() }
+            gate.release(2)
+            until("the server's plugins") { PluginsActivity.FROM_SERVER in texts(a) }
+            // Shown three times while one read runs: that one ends, then one more, not three.
+            until("the first read ended") { again(); gate.queueLength == 1 }
+            repeat(3) { again() }
+            val before = reads.get()
+            file = ""
+            gate.release(100)
+            until("the list without them") { PluginsActivity.FROM_SERVER !in texts(a) }
+            until("both reads") { reads.get() >= before + 4 }
+            repeat(20) { Thread.sleep(10); idle() }
+            assertEquals(before + 4, reads.get())
+        } finally { gate.release(1_000); dev.murmur.admin.ServerPlugins.load = load }
     }
 
     private fun serverScreen(id: String): PluginImportActivity {

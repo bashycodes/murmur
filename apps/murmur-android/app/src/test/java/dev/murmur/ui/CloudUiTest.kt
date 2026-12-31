@@ -89,16 +89,6 @@ class CloudUiTest {
         assertFalse(texts(launch()).any { it.startsWith("Cloud speech-to-text now uses OpenRouter only") })
     }
 
-    @Test fun developerHubLinksTheOnePageAndShowsTheNotice() {
-        app.dev.cloudNotice = "The model openai/gpt-transcribe has no zero-retention provider on OpenRouter."
-        val a = Robolectric.buildActivity(DeveloperActivity::class.java, Intent(ctx, DeveloperActivity::class.java)).setup().visible().get()
-        val t = texts(a)
-        assertTrue(t.toString(), OpenRouter.NAME in t)
-        assertFalse("no provider list any more", "Cloud providers" in t)
-        assertTrue(t.any { it.startsWith("The model openai/gpt-transcribe") })
-        assertTrue("Speech off · Cleanup off · no key" in t)
-    }
-
     @Test fun aRefreshReadsTheLiteLlmAddressOnce() {
         // D52: the cleanup card and the custom-server card share one settings value per refresh.
         val prev = dev.murmur.data.LiteLLM.check

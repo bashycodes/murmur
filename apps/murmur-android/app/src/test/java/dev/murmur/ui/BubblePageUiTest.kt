@@ -1,6 +1,7 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
@@ -10,6 +11,9 @@ import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Switch
 import dev.murmur.MurmurApp
+import dev.murmur.assistant.Assistant
+import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.Plugins
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.service.MurmurService
@@ -65,6 +69,28 @@ class BubblePageUiTest {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
         assertFalse(row.createAccessibilityNodeInfo().isChecked)
         assertEquals("following the service starts nothing", null, shadowOf(a).nextStartedService)
+    }
+
+    /** Every row the old settings pages had for the bubble. */
+    @Test fun thePagesHoldEveryOldRow() {
+        app.settings.save(Settings().copy(endpointSilenceMs = 1_500))
+        val a = launch()
+        UiTestKit.assertShows(a, "Bubble", "Everywhere", "In text fields", "Bubble size", "Live preview", "Stop by itself after silence", "After", Assistant.ROW, "Excluded apps", "Permissions")
+        assertEquals("Excluded apps, Banking apps", rowTitled(a, "Excluded apps").contentDescription)
+        val native = Plugins.native
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        try {
+            UiTestKit.assertShows(launch(Page.HOLD), "Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Change order", "Translate into")
+        } finally { Plugins.native = native }
+    }
+
+    @Test fun theSideButtonRowSaysItsStateAndOpensTheSystemsChoice() {
+        val a = launch()
+        assertEquals("${Assistant.ROW}, ${Assistant.OFF}", rowTitled(a, Assistant.ROW).contentDescription)
+        rowTitled(a, Assistant.ROW).performClick()
+        assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, shadowOf(a).nextStartedActivity.action)
+        shadowOf(ctx.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_ASSISTANT)
+        assertEquals("${Assistant.ROW}, ${Assistant.ON}", rowTitled(launch(), Assistant.ROW).contentDescription)
     }
 
     @Test fun itsRowsOpenTheirPages() {

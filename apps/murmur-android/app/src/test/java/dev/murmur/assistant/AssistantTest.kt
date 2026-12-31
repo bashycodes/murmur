@@ -1,10 +1,8 @@
 package dev.murmur.assistant
 
-import android.app.Activity
 import android.app.KeyguardManager
 import android.os.Looper
 import java.time.Duration
-import android.app.role.RoleManager
 import android.content.AttributionSource
 import android.content.IntentFilter
 import android.os.Bundle
@@ -14,21 +12,13 @@ import android.speech.SpeechRecognizer
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
-import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SetupChecklist
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginTrampolineActivity
-import dev.murmur.ui.SettingsActivity
-import dev.murmur.ui.UiTestKit.rowTitled
-import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -400,12 +390,6 @@ class AssistantTest {
         assertEquals("true", xml.getAttributeValue(ns, "supportsLaunchVoiceAssistFromKeyguard"))
     }
 
-    @Test fun theRowSaysOnWhileMurmurIsTheAssistant() {
-        shadowOf(ctx.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_ASSISTANT)
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get()
-        assertTrue(Assistant.ON in texts(a))
-    }
-
     private val google = ComponentName("com.google.android.x", "g.Rec")
     private val samsung = ComponentName("com.samsung.android.x", "s.Rec")
     private val other = ComponentName("org.example.voice", "o.Rec")
@@ -457,30 +441,5 @@ class AssistantTest {
         val got = mutableListOf<String>()
         svc.start(null, callback(svc, got))
         assertEquals(listOf("onError(${SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE})"), got)
-    }
-
-    @Test fun settingsRowOpensTheSystemChoiceAndExplainsIt() {
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get()
-        val t = texts(a)
-        for (want in listOf(Assistant.ROW, Assistant.OFF)) assertTrue(want, want in t)
-        // The setup steps and the side key button are gone: there is only the row.
-        assertFalse("How to set up" in t)
-        rowTitled(a, Assistant.ROW).performClick()
-        assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, shadowOf(a).nextStartedActivity.action)
-        shot(a)
-    }
-
-    /** The page around the row, for the owner. */
-    private fun shot(a: Activity) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = File("build/reports/screens/assistant").apply { mkdirs() }
-        File(out, "01-settings-hub.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

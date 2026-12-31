@@ -18,7 +18,6 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.SettingsPages.Page
-import dev.murmur.data.ShellPages
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
@@ -100,7 +99,8 @@ class FunctionsUiTest {
         assertTrue("the AI that cleans up translates too", "Translate into" in t)
         assertFalse("Reading speed" in t)
         assertFalse("not the list", FunctionsPage.INTRO in t)
-        UiTestKit.assertTouchTargets(cleanup, "AI cleanup")
+        UiTestKit.assertShows(cleanup, "GIVE UP AFTER")
+        for (f in Fn.entries - Fn.CALLS) UiTestKit.assertTouchTargets(detail(a, f), f.title)
         assertTrue("Translate into" in texts(detail(a, Fn.TRANSLATE)))
     }
 
@@ -217,9 +217,6 @@ class FunctionsUiTest {
         val hub = UiTestKit.settingsTab()
         rowTitled(hub, "Functions").performClick()
         assertEquals(Page.FUNCTIONS.name, shadowOf(hub).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
-        // The drawer's Speech to text and AI cleanup lines.
-        assertEquals(Page.FUNCTIONS, ShellPages.speechLine(app.dev.load(), true).page)
-        assertEquals(Page.FUNCTIONS, ShellPages.cleanupLine(app.dev.load()).page)
     }
 
     @Test fun drawsThePage() {
@@ -230,7 +227,6 @@ class FunctionsUiTest {
         draw(detail(a, Fn.CLEANUP), "settings-functions-cleanup")
         draw(detail(a, Fn.READ_ALOUD), "settings-functions-read-aloud")
         fun build(cls: Class<out Activity>, i: Intent) = Robolectric.buildActivity(cls, i).setup().visible().get()
-        draw(UiTestKit.settingsTab(), "settings-home")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")

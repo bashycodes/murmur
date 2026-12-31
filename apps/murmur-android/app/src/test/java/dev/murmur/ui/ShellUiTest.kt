@@ -1,26 +1,18 @@
 package dev.murmur.ui
 
-import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.assistant.Assistant
+import dev.murmur.R
 import dev.murmur.data.AppTheme
-import dev.murmur.data.AppVersion
-import dev.murmur.data.FakePluginsNative
-import dev.murmur.data.Functions.Fn
-import dev.murmur.data.Plugins
 import dev.murmur.data.Settings
-import dev.murmur.data.SettingsPages.Page
-import dev.murmur.data.ShellPages
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.UiTestKit.idle
-import dev.murmur.ui.UiTestKit.rowTitled
-import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -32,19 +24,17 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** App shell: bottom navigation, Back, which tab opens, and that everything the drawer and the old settings home had is on a tab or a page. */
+/** App shell: bottom navigation, Back, which tab opens, and what a recreation keeps. What is on a tab is its own test's. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class ShellUiTest {
     @Before fun setUpDone() = UiTestKit.pastFirstRun()
 
-    @After fun reset() { app.settings.whatsNewPending = false; app.settings.save(Settings()) }
+    @After fun reset() { app.settings.save(Settings()) }
 
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 
@@ -64,14 +54,12 @@ class ShellUiTest {
         UiTestKit.assertTouchTargets(a, "shell")
     }
 
-    /** The shell at [qualifiers] and font [scale], drawn for the owner to build/reports/screens/shell/[name].png. */
+    /** The shell at [qualifiers] and font [scale]; its bar is drawn for the owner to build/reports/screens/shell/[name].png. */
     private fun launchAt(qualifiers: String, scale: Float, name: String): MainActivity {
         RuntimeEnvironment.setQualifiers(qualifiers)
         RuntimeEnvironment.setFontScale(scale)
         val a = launch()
-        // The test machine's notices (engine library path) stay out of the owner's screenshot.
-        (a.tab(Tab.HOME) as HomeTab).setNotices(emptyList()); idle()
-        val root = a.window.decorView
+        val root = a.frame.nav
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bmp))
         val out = File("build/reports/screens/shell").apply { mkdirs() }
@@ -156,65 +144,34 @@ class ShellUiTest {
 
     /** Picking a theme recreates the open screens (the system does, through the night mode): the Settings tab stays. */
     @Test fun aThemeChangeKeepsTheSettingsTab() {
-        val c = Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(RuntimeEnvironment.getApplication(), Tab.SETTINGS)).setup().visible()
+        // Started on Home: only the saved state can bring the Settings tab back.
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         idle()
-        rowTitled(c.get(), "Theme").performClick()
-        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(1); idle()
-        assertEquals(AppTheme.LIGHT, app.settings.load().theme)
+        c.get().frame.navView(Tab.SETTINGS).performClick(); idle()
+        SettingsActivity.applyAndSay(c.get()) { copy(theme = AppTheme.LIGHT) }
         c.configurationChange(Configuration(c.get().resources.configuration).apply { uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL }); idle()
         assertEquals(Tab.SETTINGS, c.get().current)
-        assertEquals("Theme, Light", rowTitled(c.get(), "Theme").contentDescription)
     }
 
-    /** D181's page is gone: an upgrade from 1.x opens nothing, and the mark is cleared. */
-    @Test fun anUpgradeOpensNothing() {
-        app.settings.whatsNewPending = true
-        val a = launch()
-        assertEquals(null, shadowOf(a).nextStartedActivity)
-        assertFalse(app.settings.whatsNewPending)
-    }
-
-    private fun page(p: Page) = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(RuntimeEnvironment.getApplication(), p)).setup().visible().get().also { idle() }
-
-    private fun shows(a: Activity): Set<String> = (texts(a) + walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }).toSet()
-
-    /** Every row of the old settings home, its pages and the drawer, and where it is now. */
-    @Test fun everyOldRowIsOnSomePage() {
-        fun tab(t: Tab) = launch().also { it.frame.navView(t).performClick(); idle() }
-        fun fn(f: Fn) = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(RuntimeEnvironment.getApplication(), f)).setup().visible().get()
-        val now: List<Pair<() -> Activity, List<String>>> = listOf(
-            { tab(Tab.HOME) } to listOf("Notes"),
-            { tab(Tab.DICTIONARY) } to listOf("Learn from my edits", "Import or export"),
-            { tab(Tab.PLUGINS) } to listOf(PluginsActivity.IMPORT, PluginsActivity.EXPORT, PluginsActivity.NEW, PluginsActivity.AUTOMATION),
-            { tab(Tab.SETTINGS) } to listOf("Engines", "Functions", "Language", "Theme", "Style", "Bubble", "Call recordings"),
-            { page(Page.BUBBLE) } to listOf("Bubble", "Everywhere", "In text fields", "Bubble size", "Live preview", "Stop by itself after silence", "After", Assistant.ROW, "Excluded apps", "Permissions"),
-            { page(Page.HOLD) } to listOf("Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Change order", "Translate into"),
-            { page(Page.ADVANCED) } to listOf("Longest dictation", "GIVE UP AFTER", "Shrink bubble", "Shrink to a dot", "Shake to restore", "Keep both languages loaded", "Keep loaded while the server is used"),
-            { page(Page.PRIVACY) } to listOf("KEEP DICTATIONS", "KEEP RECORDINGS FOR RETRY", "Export all data", "Restore from a backup"),
-            { page(Page.ABOUT) } to listOf(AppVersion.current.versionLabel(), "Insights", "Help", ShellPages.SOURCE_TITLE, "Debug log", "Server & diagnostics"),
-            { fn(Fn.CLEANUP) } to listOf("STRENGTH", "GIVE UP AFTER", "Translate into"),
-            { fn(Fn.READ_ALOUD) } to listOf("Reading speed", "VOICE PER LANGUAGE"),
-        )
-        val native = Plugins.native
-        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
-        try {
-            for ((open, rows) in now) {
-                val s = shows(open())
-                for (r in rows) assertTrue("$r in $s", r in s)
-            }
-        } finally { Plugins.native = native }
-    }
-
-    @Test fun pluginsTabImportsAndExportsThroughThePluginsScreen() {
-        val a = launch()
-        a.frame.navView(Tab.PLUGINS).performClick(); idle()
-        walk(a.window.decorView).single { it.contentDescription == PluginsActivity.IMPORT }.performClick()
-        val c = Robolectric.buildActivity(PluginsActivity::class.java, shadowOf(a).nextStartedActivity).setup()
-        assertEquals(Intent.ACTION_OPEN_DOCUMENT, shadowOf(c.get()).nextStartedActivityForResult.intent.action)
-        // Recreated behind the file picker: no second picker, and a cancelled one closes the screen.
-        c.recreate()
-        assertTrue(generateSequence { shadowOf(c.get()).nextStartedActivityForResult }.none { it.intent.action == Intent.ACTION_OPEN_DOCUMENT })
-        shadowOf(c.get()).callOnActivityResult(40, Activity.RESULT_CANCELED, null)
-        assertTrue(c.get().isFinishing)
+    /** The scroll views of the tabs share an id: only the tab that was open gets its place back. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h400dp-xhdpi")
+    @Test fun recreationKeepsTheScrollPositionOfTheOpenTabOnly() {
+        fun scroll(a: MainActivity) = a.findViewById<ScrollView>(R.id.screen_scroll)
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        idle()
+        c.get().frame.navView(Tab.SETTINGS).performClick(); idle()
+        val end = scroll(c.get()).run { getChildAt(0).height - height }
+        assertTrue("$end", end > 100)
+        scroll(c.get()).scrollTo(0, 100); idle()
+        c.recreate(); idle()
+        assertEquals(100, scroll(c.get()).scrollY)
+        for (t in Tab.entries - Tab.SETTINGS) {
+            c.get().frame.navView(t).performClick(); idle()
+            assertEquals("$t", 0, scroll(c.get()).scrollY)
+        }
+        c.recreate(); idle()
+        c.get().frame.navView(Tab.SETTINGS).performClick(); idle()
+        assertEquals("the other way round", 0, scroll(c.get()).scrollY)
     }
 }

@@ -38,6 +38,12 @@ class AdvancedUiTest {
 
     private fun button(a: Activity, text: String) = walk(a.window.decorView).filterIsInstance<Button>().single { it.text.toString() == text }
 
+    @Test fun thePageHoldsEveryOldRow() {
+        val a = launch()
+        UiTestKit.assertShows(a, "Longest dictation", "GIVE UP AFTER", "Shrink bubble", "Shrink to a dot", "Shake to restore", "Keep both languages loaded", "Keep loaded while the server is used")
+        UiTestKit.assertTouchTargets(a, "advanced")
+    }
+
     @Test fun longestDictationIsAStepper() {
         val a = launch()
         button(a, "+").performClick()
