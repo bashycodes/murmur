@@ -16,9 +16,6 @@ use crate::cleanup::{CleanPrompt, Cleaner};
 use crate::command::{self, CommandError};
 use crate::script_lock::{self, Script};
 
-/// Most transforms a user can keep (built-ins included).
-pub const MAX_TRANSFORMS: usize = 20;
-
 /// Longest instruction a transform can hold.
 pub const MAX_INSTRUCTION_CHARS: usize = 2000;
 

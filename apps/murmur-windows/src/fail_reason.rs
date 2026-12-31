@@ -51,6 +51,15 @@ const KNOWN: [(&str, &str); 15] = [
     ),
 ];
 
+/// What the user is told for the error `message`: as it is, but where in the
+/// code an internal error was is for the debug log only.
+pub fn shown(message: String) -> String {
+    if message.contains(murmur_core::INTERNAL_ERROR) {
+        return OTHER.into();
+    }
+    message
+}
+
 /// The reason to keep for the error `message`; a reason stays as it is.
 pub fn of(message: &str) -> String {
     let m = message.trim();
