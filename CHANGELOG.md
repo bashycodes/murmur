@@ -129,6 +129,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows, Android and murmur-server: when Murmur's speech engine hits an internal error, only that dictation fails. Before, every dictation after it failed too, until a restart.
 - Android: changing a setting while a speech model loads no longer keeps the old settings in use or holds a second copy of the model in memory, and turning the bubble off frees the model's memory.
 - Android: changing a setting while you dictate no longer breaks that dictation; the next one uses it.
+- Android: with the bubble turned off, your AI server's saved key is checked as with it on, and text shared to a plugin with AI fields waits for the engine instead of failing.
 
 ### Security
 

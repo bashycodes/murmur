@@ -5,8 +5,11 @@ import android.content.Intent
 import android.content.pm.ShortcutManager
 import android.net.Uri
 import android.widget.Button
+import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.core.FakeMurmurCore
 import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.LoadSet
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
 import dev.murmur.ui.PluginShareActivity.Sheet
@@ -25,10 +28,15 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The share target (android-plugins.md slice 9): what a share brings, which plugins take it, the
@@ -340,6 +348,66 @@ class PluginShareTest {
         click(a, "Send again")
         assertEquals("fields read once", 1, fake.interprets.size)
         assertEquals("the same body again", fake.runs[0], fake.runs[1])
+    }
+
+    /** D265: the bubble is turned off, so nothing but this share needs an engine, which loads until [open]. */
+    private class BubbleOff(val built: List<FakeMurmurCore>, val open: CountDownLatch)
+
+    private fun bubbleOff(block: BubbleOff.(ActivityController<PluginShareActivity>) -> Unit) {
+        val real = app.engine
+        val off = BubbleOff(CopyOnWriteArrayList(), CountDownLatch(1))
+        ReflectionHelpers.setField(app, "engine", EngineHolder(app, setProbe = { LoadSet.Default }, decodingProbe = { null }, builder = {
+            val c = FakeMurmurCore().also { (off.built as MutableList) += it }
+            off.open.await(5, TimeUnit.SECONDS)
+            EngineHolder.State.Ready(c, "fake")
+        }))
+        app.settings.serviceStoppedByUser = true
+        PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        try {
+            val c = Robolectric.buildActivity(PluginShareActivity::class.java, share("water the plants")).setup()
+            tap(c.get(), "Task with fields")
+            until("waiting") { "Getting ready…" in texts(c.get()) }
+            off.block(c)
+        } finally {
+            off.open.countDown(); app.dictationBusy.value = false; app.settings.serviceStoppedByUser = false
+            app.engine.unload(); ReflectionHelpers.setField(app, "engine", real)
+        }
+    }
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!done()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(5); idle() }
+    }
+    private fun BubbleOff.freed() = built.all { it.unloaded } && app.engine.state.value == EngineHolder.State.NotLoaded
+
+    @Test fun withTheBubbleOffAShareLoadsTheEngineAndLetsGoOfIt() = bubbleOff { c ->
+        app.engine.unload() // the phone is short of memory meanwhile: it loads again
+        open.countDown()
+        until("sent") { fake.runs.isNotEmpty() }
+        assertTrue("${app.engine.state.value}", app.engine.state.value is EngineHolder.State.Ready)
+        until("said") { texts(c.get()).any { "Sent to Notes" in it } }
+        c.pause().stop().destroy()
+        until("freed") { freed() }
+    }
+
+    @Test fun aShareClosedWhileItWaitsIsStillSentAndThenFrees() = bubbleOff { c ->
+        c.pause().stop().destroy()
+        idle()
+        open.countDown()
+        until("sent") { fake.runs.isNotEmpty() }
+        until("freed") { freed() }
+        assertEquals(1, built.size)
+    }
+
+    @Test fun aShareDoesNotFreeTheEngineUnderADictation() = bubbleOff { c ->
+        open.countDown()
+        until("sent") { fake.runs.isNotEmpty() }
+        app.dictationBusy.value = true // from the side button
+        c.pause().stop().destroy()
+        idle()
+        assertFalse(built.single().unloaded)
     }
 
     @Test fun aPlainPluginDoesNotWaitForTheEngine() {

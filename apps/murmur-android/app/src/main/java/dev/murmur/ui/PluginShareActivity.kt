@@ -24,8 +24,8 @@ import dev.murmur.data.PluginTrace
 import dev.murmur.data.Plugins
 import dev.murmur.debug.InsertOutcome
 import dev.murmur.service.MurmurService
+import dev.murmur.session.DictationController
 import kotlin.concurrent.thread
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -202,9 +202,16 @@ class PluginShareActivity : Activity() {
         } else go(send, id = r.id, output = Plugins.does(r))
     }
 
+    /** D265: with the bubble turned off, only a share needs the engine: gone with the sheet and its last send. */
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!isChangingConfigurations && sends.get() == 0) app.engine.letGo()
+    }
+
     /** Runs [send] off the main thread; the first run counts as a use and goes into History, Send again marks it sent. */
     private fun go(send: PluginSend, id: String = "", again: Boolean = false, output: String? = null) {
         show(Sheet.Running(send.name, if (send.ai.isNotEmpty() && send.fields == null) "Reading fields…" else "Sending…"))
+        sends.incrementAndGet()
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
             if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
@@ -222,6 +229,7 @@ class PluginShareActivity : Activity() {
             val trace = PluginTrace(send.name, engine = if (send.ai.isNotEmpty()) PluginTrace.engineName(app.dev.load()) else null, steps = steps)
             runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
             runOnUiThread {
+                if (sends.decrementAndGet() == 0 && isDestroyed) app.engine.letGo()
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (replaces) {
                     val selected = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) }.getOrNull()?.toString().orEmpty()
@@ -277,15 +285,17 @@ class PluginShareActivity : Activity() {
         const val CATEGORY = "dev.murmur.category.PLUGIN_SHARE"
         private const val SCRIM = 0x99000000.toInt()
 
-        const val ENGINE_WAIT_MS = 5_000L
+        /** The sends that run now, also those whose sheet is closed. */
+        private val sends = java.util.concurrent.atomic.AtomicInteger()
 
-        /** Blocks (≤ [ENGINE_WAIT_MS]) until the engine is loaded or failed; [onWait] when it must wait. Tests swap it. */
+        /** Blocks, as long as a dictation would, until the engine is loaded or failed; [onWait] when it must wait. Tests swap it. */
         internal var awaitEngine: (MurmurApp, onWait: () -> Unit) -> Unit = { a, onWait ->
             val e = a.engine
             if (e.state.value !is EngineHolder.State.Ready) {
                 onWait()
                 e.ensureLoaded()
-                runBlocking { withTimeoutOrNull(ENGINE_WAIT_MS) { e.state.first { it is EngineHolder.State.Ready || it is EngineHolder.State.Failed } } }
+                // Why it failed is said by [EngineHolder.current], which the send asks next.
+                runCatching { runBlocking { withTimeoutOrNull(DictationController.LOAD_WAIT_MS) { e.loadWait()?.await?.invoke() } } }
             }
         }
 

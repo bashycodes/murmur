@@ -1,6 +1,7 @@
 package dev.murmur.service
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
@@ -14,6 +15,7 @@ import dev.murmur.data.Retention
 import dev.murmur.session.AudioSource
 import dev.murmur.session.DictationController
 import dev.murmur.session.DictationState
+import dev.murmur.ui.SettingsActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -69,8 +72,7 @@ class EngineInServiceTest : LiveBubble() {
 
     private fun ready() = start().also { until("engine") { app.engine.state.value is EngineHolder.State.Ready } }
 
-    private fun recording(): MurmurService {
-        val s = ready()
+    private fun recording(s: MurmurService = ready()): MurmurService {
         looper.idleFor(Duration.ofMillis(600))
         healthy(s); s.state(DictationState.Ready)
         field<AudioSwitch>(s, "audio").arm(object : AudioSource {
@@ -147,6 +149,50 @@ class EngineInServiceTest : LiveBubble() {
         stopped()
         assertEquals(1, built.size)
         assertEquals("nothing of it is kept", 0, app.history.recent().size)
+    }
+
+    /** The language in Settings; [search] stands for the other model it needs. */
+    private fun changeLanguage() {
+        search = ParakeetDecoding.BEAM
+        SettingsActivity.applySettings(Robolectric.buildActivity(Activity::class.java).get()) { copy(language = if (language == "he") "en" else "he") }
+    }
+
+    @Test fun aLanguageChangeWaitsForTheDictation() {
+        val before = app.settings.load()
+        val s = recording()
+        try {
+            changeLanguage()
+            Thread.sleep(100); looper.idle()
+            assertFalse("the recording's engine is still loaded", built[0].unloaded)
+            assertTrue("${s.now}", s.now is DictationState.Recording)
+            field<DictationController>(s, "controller").cancel(); looper.idle()
+            until("the other engine") { built.size == 2 && app.engine.state.value is EngineHolder.State.Ready }
+            assertTrue(built[0].unloaded)
+        } finally { app.settings.save(before) }
+    }
+
+    /** The side button works with the bubble turned off, and turns nothing on. */
+    @Test fun aDictationAfterStopKeepsItsEngineToItsEnd() {
+        val before = app.settings.load()
+        app.settings.serviceStoppedByUser = true
+        inFront(VIDEO)
+        val c = Robolectric.buildService(MurmurService::class.java).create().also { service = it }
+        until("engine") { app.engine.state.value is EngineHolder.State.Ready }
+        val s = recording(c.get())
+        try {
+            app.engine.reload()
+            app.engine.applyDevSettings(app.dev.load())
+            changeLanguage()
+            Thread.sleep(100); looper.idle()
+            assertFalse("still loaded", built.single().unloaded)
+            assertTrue("${s.now}", s.now is DictationState.Recording)
+            assertTrue("the person's choice stays", app.settings.serviceStoppedByUser)
+            looper.idleFor(Duration.ofMillis(600))
+            send(MurmurService.ACTION_DICTATE)
+            until("heard") { s.now !is DictationState.Recording && s.now !is DictationState.Processing }
+            assertTrue("with a text: ${s.now}", (s.now as? DictationState.Error)?.kind.let { it is DictationState.ErrorKind.CommandAnswer || it is DictationState.ErrorKind.FailedToPaste })
+            stopped()
+        } finally { app.settings.save(before) }
     }
 
     /** A row of History whose recording is kept, asked for again. */

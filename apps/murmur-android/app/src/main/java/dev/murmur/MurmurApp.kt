@@ -672,7 +672,7 @@ class EngineHolder(
     }
 
     /**
-     * D68: the dictionary was saved, so the wanted Parakeet search may have changed. The switch
+     * D68: the dictionary (or the language setting) was saved, so another engine may be wanted. The switch
      * frees the loaded core, so it never runs on the caller's (UI) thread nor while a dictation
      * records or processes: it waits until [MurmurApp.dictationBusy] is false, then [ensureLanguage]
      * (a no-op when the search did not change). A dictation started first applies it itself at
@@ -831,6 +831,10 @@ class EngineHolder(
         freeEngine(core)
         releaseKeptLlm()
     }
+
+    /** D265: a page or the service that needed the engine closed: with the bubble turned off nothing keeps it. */
+    @Synchronized
+    fun letGo() { if (app.settings.serviceStoppedByUser && !app.dictationBusy.value) unload() }
 
     /**
      * Low-memory unload or a settings reload: no load is coming for a kept LLM. Freed off this

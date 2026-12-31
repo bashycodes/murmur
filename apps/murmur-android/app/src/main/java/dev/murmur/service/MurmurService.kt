@@ -485,7 +485,7 @@ class MurmurService : Service() {
         speech.stop()
         scope.cancel()
         // A pre-warm or a retry may have asked for the engine since ACTION_STOP.
-        if (app.settings.serviceStoppedByUser) app.engine.unload()
+        app.engine.letGo()
         super.onDestroy()
     }
 
