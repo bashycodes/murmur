@@ -85,6 +85,9 @@ object FunctionStatus {
 
     private const val MAX = 90
 
+    /** A line of [leaves], and what it comes from: the first of its jobs, or the plugins. */
+    data class Leaves(val text: String, val job: Fn? = null, val plugins: Boolean = false)
+
     /**
      * Privacy & backup: what leaves the phone, one line per engine ("Sent to OpenRouter: AI cleanup
      * and Commands & plugins"; speech alone: "Speech is sent to the Murmur server.") and one for [webPlugins] ("Plugins send to web addresses: Tasks").
@@ -93,20 +96,21 @@ object FunctionStatus {
      * settings, so it says nothing either way. Read aloud on This phone uses the phone's text-to-speech
      * engine, which may itself use the network; that is the phone's setting, not Murmur's.
      */
-    fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): String {
+    fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): List<Leaves> {
         val lines = listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
             val fs = usedBy(d, e)
-            when {
-                fs.isEmpty() -> null
+            val text = when {
+                fs.isEmpty() -> return@mapNotNull null
                 fs == listOf(Fn.HEBREW_SPEECH) -> "Hebrew speech is sent to ${e.inSentence}."
                 fs - Fn.HEBREW_SPEECH == listOf(Fn.SPEECH) -> "Speech is sent to ${e.inSentence}."
                 else -> capped("Sent to ${e.inSentence}: ", fs.map { it.title })
             }
-        } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { capped("Plugins send to web addresses: ", it) })
+            Leaves(text, fs.first())
+        } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { Leaves(capped("Plugins send to web addresses: ", it), plugins = true) })
         return when {
-            d.functions.isEmpty() -> (listOf("Pick where things run in Settings") + lines).joinToString("\n")
-            lines.isEmpty() -> "Nothing leaves this phone"
-            else -> lines.joinToString("\n")
+            d.functions.isEmpty() -> listOf(Leaves("Pick where things run in Settings")) + lines
+            lines.isEmpty() -> listOf(Leaves("Nothing leaves this phone"))
+            else -> lines
         }
     }
 }

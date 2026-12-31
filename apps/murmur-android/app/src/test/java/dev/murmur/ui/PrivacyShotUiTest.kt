@@ -63,6 +63,9 @@ class PrivacyShotUiTest {
         val t = texts(a)
         for (line in listOf("Sent to the Murmur server: Speech to text and Read aloud", "Sent to OpenRouter: AI cleanup and Commands & plugins", "Murmur keeps the newest 20 recordings on this phone."))
             assertTrue("$line in $t", line in t)
+        rowTitled(a, "Sent to OpenRouter: AI cleanup and Commands & plugins").performClick()
+        assertEquals(Fn.CLEANUP, FunctionsPage.fnOf(shadowOf(a).nextStartedActivity))
+        assertTrue("nothing to change there", walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Murmur keeps") }.parent.let { it is ViewGroup && !it.isClickable })
         fun answer(button: Int) {
             rowTitled(a, PrivacyPage.DELETE_ALL).performClick()
             ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle()
