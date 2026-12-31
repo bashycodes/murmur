@@ -10,6 +10,10 @@ publish = false
 # workspace's lockfile); murmur-core comes in as a path dependency.
 [workspace]
 
+# Smaller test builds (same as the root workspace).
+[profile.dev]
+debug = "line-tables-only"
+
 # whisper.cpp is unusably slow unoptimised (same as the root workspace).
 [profile.dev.package.whisper-rs-sys]
 opt-level = 3
