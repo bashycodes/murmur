@@ -3,8 +3,6 @@ package dev.murmur.ui
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ShortcutManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import android.widget.Button
 import dev.murmur.MurmurApp
@@ -432,12 +430,7 @@ class PluginShareTest {
 
     private val outDir = File("build/reports/screens/share").apply { mkdirs() }
 
-    private fun shot(a: android.app.Activity, name: String) {
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: android.app.Activity, name: String) = UiTestKit.draw(a.window.decorView, "share", name)
 
     @Test fun drawTheSheetStates() {
         fake.rows = all

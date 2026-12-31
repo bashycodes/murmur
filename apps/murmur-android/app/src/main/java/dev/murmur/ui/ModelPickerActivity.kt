@@ -118,7 +118,7 @@ class ModelPickerActivity : Activity() {
 
     /** Re-reads the rows (no network) and redraws the list. */
     private fun reload() {
-        val rows = CloudCatalog.decodeRows(NativeMurmurCore.cloudCatalog(use.wire, query, filters.toJson()))
+        val rows = CloudCatalog.decodeRows(catalog(use.wire, query, filters.toJson()))
         val inUse = CloudPage.model(stored(), use)
         current.text = CloudCatalog.modelSummary(inUse, if (use == Use.STT) stored().cloud.stt.sttPath else null)
         statusLine.text = CloudCatalog.sourceLine(status, System.currentTimeMillis()) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } +
@@ -220,6 +220,9 @@ class ModelPickerActivity : Activity() {
     companion object {
         const val EXTRA_USE = "use"
         private const val MAX_ROWS = 150
+
+        /** The rows (use, query, filters). Replaced in JVM tests, which have no native library. */
+        @Volatile internal var catalog: (String, String, String) -> String = NativeMurmurCore::cloudCatalog
 
         fun open(ctx: Context, use: Use) = ctx.startActivity(Intent(ctx, ModelPickerActivity::class.java).putExtra(EXTRA_USE, use.wire))
     }

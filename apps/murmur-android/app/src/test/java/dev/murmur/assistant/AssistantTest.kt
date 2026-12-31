@@ -14,10 +14,6 @@ import android.speech.SpeechRecognizer
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
@@ -27,6 +23,7 @@ import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginTrampolineActivity
 import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
@@ -471,16 +468,5 @@ class AssistantTest {
     }
 
     /** The hub around the new entry, for the owner. */
-    private fun shot(a: Activity) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = File("build/reports/screens/assistant").apply { mkdirs() }
-        File(out, "01-settings-hub.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: Activity) = UiTestKit.drawPage(a, "assistant", "01-settings-hub")
 }

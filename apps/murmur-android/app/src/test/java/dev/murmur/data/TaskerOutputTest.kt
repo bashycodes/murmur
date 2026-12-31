@@ -1,10 +1,9 @@
 package dev.murmur.data
 
 import android.content.pm.PackageInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import dev.murmur.MurmurApp
 import dev.murmur.ui.PluginEditorActivity
+import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.texts
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,7 +16,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /** D165: the Tasker output's broadcast, its failure without Tasker, and the editor's setup text. */
 @RunWith(RobolectricTestRunner::class)
@@ -85,10 +83,6 @@ class TaskerOutputTest {
         assertTrue(t.any { "Action: dev.murmur.action.PLUGIN_RESULT" in it && "%text" in it })
         assertTrue(t.none { "Set Clipboard" in it })
         assertTrue("Send to Tasker" in t)
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val dir = File("build/reports/screens/tasker").apply { mkdirs() }
-        File(dir, "01-editor-tasker.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "tasker", "01-editor-tasker")
     }
 }
