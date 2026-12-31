@@ -1,11 +1,10 @@
 // "Download from" (D79): setup's switch over the backend's source (steps 3
 // and 4), with step 2's server fields when Murmur server is picked with none
-// saved; a catalogue model the server lacks is "Not on the Murmur server"; the
-// model step offers Skip when speech runs on the server. Runs on the built
-// dist: `npm test`.
+// saved; a catalogue model the server lacks is "Not on the Murmur server". Runs on
+// the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { modelStepFoot, onServer, sourceHint, sourceView } from "../dist/lib/model-source.js";
+import { onServer, sourceHint, sourceView } from "../dist/lib/model-source.js";
 
 test("the switch follows the backend until the user picks", () => {
   // A server is saved and the backend downloads from it (the default).
@@ -57,17 +56,4 @@ test("a catalogue model is on the server only as a usable tagged copy", () => {
   // Not read yet, or unreadable: unknown, so Download stays offered.
   assert.equal(onServer("whisper-base", undefined), undefined);
   assert.equal(onServer("whisper-base", { error: "refused", models: [] }), undefined);
-});
-
-test("setup's model step: skip while speech runs on the server and nothing is ready", () => {
-  const base = { needed: false, serverEngine: true, ready: false, busy: false };
-  assert.deepEqual(modelStepFoot(base), { skip: true, next: "hidden" });
-  assert.deepEqual(modelStepFoot({ ...base, busy: true }), { skip: true, next: "enabled" });
-  assert.deepEqual(modelStepFoot({ ...base, ready: true }), { skip: false, next: "enabled" });
-  // This PC does the listening: a model is required, no skip.
-  const pc = { needed: true, serverEngine: false, ready: false, busy: false };
-  assert.deepEqual(modelStepFoot(pc), { skip: false, next: "disabled" });
-  assert.deepEqual(modelStepFoot({ ...pc, busy: true }), { skip: false, next: "enabled" });
-  // OpenRouter does the listening: optional, Continue as before.
-  assert.deepEqual(modelStepFoot({ needed: false, serverEngine: false, ready: false, busy: false }), { skip: false, next: "enabled" });
 });

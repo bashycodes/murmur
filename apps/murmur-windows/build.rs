@@ -180,7 +180,6 @@ fn main() {
             "dev_cleanup_set_engines",
             "dev_functions_get",
             "dev_function_set",
-            "dev_meeting_routes_set",
             "dev_or_set_privacy",
             "dev_or_set_budget",
             "dev_or_ack_notice",
