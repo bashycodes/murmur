@@ -100,6 +100,11 @@ async fn bad_requests_are_400_with_a_code() {
         "a".repeat(murmur_server::tts::MAX_INPUT_CHARS + 1)
     );
     assert_eq!(post(s.addr(), Some(TOKEN), &long).await.0, 400);
+    // The error repeats only the start of what was sent.
+    let bad = format!(r#"{{"input":"Hi.","speed":"{}"}}"#, "ש".repeat(9000));
+    let (st, _, b) = post(s.addr(), Some(TOKEN), &bad).await;
+    assert_eq!(st, 400);
+    assert!(b.len() < 400, "{} bytes", b.len());
 }
 
 #[tokio::test(flavor = "multi_thread")]

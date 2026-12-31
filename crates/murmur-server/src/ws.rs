@@ -227,9 +227,10 @@ impl Drop for EndLog {
     }
 }
 
-/// A client-supplied string for the log: at most 64 characters. Log it with
-/// `?` (Debug) so a newline or quote cannot forge a log line.
-fn clip(s: &str) -> String {
+/// A client-supplied string, or an error that quotes one, for the log or a
+/// reply: at most 64 characters. Log it with `?` (Debug) so a newline or
+/// quote cannot forge a log line.
+pub(crate) fn clip(s: &str) -> String {
     s.chars().take(64).collect()
 }
 
@@ -504,7 +505,10 @@ impl Conn {
     fn on_text(&mut self, t: &str) {
         let m = match serde_json::from_str::<ClientMsg>(t) {
             Ok(m) => m,
-            Err(e) => return self.err(None, code::BAD_REQUEST, format!("bad message: {e}")),
+            Err(e) => {
+                let e = clip(&e.to_string());
+                return self.err(None, code::BAD_REQUEST, format!("bad message: {e}"));
+            }
         };
         match m {
             ClientMsg::Hello(_) => self.err(None, code::BAD_REQUEST, "hello already done"),
@@ -856,7 +860,7 @@ impl Conn {
                     }
                 }
             }
-            Event::Result(sid, r) => {
+            Event::Result(sid, mut r) => {
                 let Some(mut s) = self.sess.take() else {
                     return;
                 };
@@ -864,6 +868,8 @@ impl Conn {
                     self.sess = Some(s);
                     return;
                 }
+                // An engine may repeat the language the client forced.
+                r.language = r.language.map(|l| clip(&l));
                 log_result(
                     sid,
                     self.peer,

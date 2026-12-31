@@ -411,3 +411,43 @@ async fn kill_drops_connections_and_stops_accepting() {
     assert!(connect(s.addr(), Some(TOKEN)).await.is_err());
     assert_eq!(s.connections(), 1);
 }
+
+/// 100,000 characters, so an echo of one is easy to tell from a cut one.
+fn huge(c: &str) -> String {
+    c.repeat(100_000)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_error_reply_repeats_only_the_start_of_a_bad_message() {
+    let s = start(mock_cfg(TEXT)).await;
+    let mut ws = session(s.addr()).await;
+    for c in ["x", "ש", "🙂"] {
+        let bad = format!(r#"{{"t":"{}"}}"#, huge(c));
+        ws.send(Message::Text(bad.into())).await.unwrap();
+        let Some(ServerMsg::Error(e)) = recv(&mut ws).await else {
+            panic!()
+        };
+        assert_eq!(e.code, code::BAD_REQUEST);
+        let start = format!("bad message: unknown variant `{c}{c}");
+        assert!(e.message.starts_with(&start), "{:.99}", e.message);
+        assert!(e.message.len() < 400, "{} bytes", e.message.len());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_repeats_only_the_start_of_a_huge_language() {
+    let s = start(mock_cfg(TEXT)).await;
+    let mut ws = session(s.addr()).await;
+    let config = SessionConfig {
+        languages: vec![huge("ש")],
+        ..Default::default()
+    };
+    send(&mut ws, &ClientMsg::Start { sid: 1, config }).await;
+    recv(&mut ws).await;
+    send_audio(&mut ws, &speech(300)).await;
+    send(&mut ws, &ClientMsg::Commit { sid: 1 }).await;
+    let Some(ServerMsg::Result { result, .. }) = recv_final(&mut ws).await else {
+        panic!()
+    };
+    assert_eq!(result.language, Some("ש".repeat(64)));
+}
