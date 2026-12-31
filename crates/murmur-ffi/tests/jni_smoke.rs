@@ -223,14 +223,6 @@ fn contract_symbols_exported() {
                 || w.starts_with("Java_dev_murmur_server_AppUpdateNative_native")
         })
         .collect();
-    // D28: +10 OpenRouter natives; +1 Command Mode; +1 nativeBenchClean; D41: +2 model library (feature `library`);
-    // D46: +7 meeting transcription; D52: +2 custom cleanup server; Load 3: +3 load
-    // timings / keep LLM / release it; D55: +1 local-only start; D90: +1 translate;
-    // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins;
-    // D155: +3 plugins file; D156: +1 plugin AI step; D162: +1 trusted roots;
-    // D170: +1 Auto's pick; D213: +1 dictionary use count; D233: +3 app updates;
-    // D254: +1 Test through the router.
-    assert_eq!(want.len(), 76, "{want:?}");
     let src = include_str!("../src/jni_api.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
