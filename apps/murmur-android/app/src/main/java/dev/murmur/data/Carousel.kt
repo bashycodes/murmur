@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 /**
- * D168: what the bubble's Carousel (the mode wheel, D154) shows and in what order (Settings → Carousel).
+ * D168: what the bubble's Carousel (the mode wheel, D154) shows and in what order (Settings → Bubble → Hold the bubble).
  * Items are keys: the built-in modes ([BUILT_IN]) and one [plugin] key per plugin. When an item can show is
  * not stored here: Read aloud needs a selection (D160), Command Mode and Translate a text field.
  */
@@ -12,7 +12,7 @@ data class Carousel(
     val hidden: Set<String> = setOf(COPY_LAST),
 ) {
     /**
-     * Every item the Carousel page lists, in order, for these plugins (the ones that are on); Auto with 2 or more
+     * Every item the Hold the bubble page lists, in order, for these plugins (the ones that are on); Auto with 2 or more
      * it can pick (D170: [routable], the plugins that aren't selected-text ones, D187).
      */
     fun keys(pluginIds: List<String>, routable: Int = pluginIds.size): List<String> {

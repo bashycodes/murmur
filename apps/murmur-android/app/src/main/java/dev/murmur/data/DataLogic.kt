@@ -89,9 +89,9 @@ data class Settings(
      * again, the default since D104 (it was 1.5 s; an install from before keeps that, [EndpointDefault]).
      */
     val endpointSilenceMs: Int = DEFAULT_ENDPOINT_SILENCE_MS,
-    /** D27 "Writing style": per-bucket style; chats casual, email + other formal ([Styles] defaults). */
+    /** D27 Settings → Style: per-bucket style; chats casual, email + other formal ([Styles] defaults). */
     val styles: dev.murmur.core.Styles = dev.murmur.core.Styles(),
-    /** "Writing style → Apps": package → bucket, over the built-in [AppCategorizer] lists. */
+    /** The apps moved to another group on Style: package → bucket, over the built-in [AppCategorizer] lists. */
     val appBuckets: Map<String, AppCategorizer.Category> = emptyMap(),
     /**
      * "Learn from my edits" (Windows `learn_from_edits`): after an insert, re-read that field for

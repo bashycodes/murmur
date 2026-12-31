@@ -1165,7 +1165,7 @@ class MurmurService : Service() {
             }
         } catch (_: Throwable) { null }
 
-        // "Writing style → Apps" overrides the built-in bucket of the target app (D27).
+        // An app moved to another group on Style overrides the built-in bucket of the target app (D27).
         override fun captureContext(): FieldContext? =
             app.accessibility?.captureFieldContext()
                 ?.let { app.settings.load().withAppBucket(it) }
@@ -1343,7 +1343,7 @@ class MurmurService : Service() {
 
     private inner class BubbleListener : BubbleView.Listener, BubbleOverlay.WheelHost {
         /**
-         * D154 / D168: holding the bubble opens the Carousel: the items shown in Settings → Carousel, in its
+         * D154 / D168: holding the bubble opens the Carousel: the items shown in Settings → Bubble → Hold the bubble, in its
          * order, that can show now. Command Mode a focused text field (with a selection it rewrites it, without one it writes at the cursor); Translate a field and a
          * language to translate into (the setting, else a second keyboard language, D90); Copy last a dictation.
          */

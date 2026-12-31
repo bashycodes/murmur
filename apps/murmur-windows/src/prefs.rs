@@ -318,7 +318,7 @@ pub struct Prefs {
     /// D216: the user's own summary prompt; "" = not edited, so later
     /// versions of the default reach them ([`Prefs::summary_prompt`]).
     pub summary_prompt: String,
-    /// Developer settings: engine routing (local / self-hosted server).
+    /// Engine routing (local / self-hosted server).
     pub developer: crate::dev_settings::DevSettings,
     /// D201: the Local API switch and port (Settings › Apps saves them on
     /// their own; a page's prefs save keeps them). Its keys are not here.

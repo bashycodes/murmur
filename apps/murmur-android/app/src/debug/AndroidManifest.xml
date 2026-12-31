@@ -35,7 +35,7 @@
             android:permission="android.permission.DUMP"
             android:theme="@android:style/Theme.DeviceDefault" />
         <!-- English 1 spike (docs/findings/2026-11-02-pixel-offline-dictation.md): the ML Kit
-             GenAI speech probe screen. Not exported: reached from Developer settings only. -->
+             GenAI speech probe screen. Not exported, and no screen opens it now. -->
         <activity
             android:name="dev.murmur.probe.EnglishProbeActivity"
             android:exported="false"

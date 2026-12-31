@@ -329,7 +329,7 @@ object RouterJson {
     }
 }
 
-/** User-facing lines for the Developer page (§5), kept pure for the JVM tests. */
+/** User-facing lines about places and the router, for their pages and About Murmur (§5), kept pure for the JVM tests. */
 object DevText {
     fun probe(h: HealthReport): String {
         if (h.engine == "cloud") return cloudProbe(h)

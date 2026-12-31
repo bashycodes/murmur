@@ -3,7 +3,7 @@ package dev.murmur.data
 import org.json.JSONObject
 
 /**
- * Developer settings (docs/hybrid-architecture.md §5): the engine router's configuration.
+ * The engine router's configuration (docs/hybrid-architecture.md §5).
  * Serialises to murmur_router `RouterConfig` JSON — `crates/murmur-router/fixtures/router_config_*.json`
  * are the spec (RouterJsonTest). Plain JVM logic; persistence is [DevStore].
  */
@@ -424,7 +424,7 @@ object HostRules {
 }
 
 /**
- * The Developer page's raw text inputs → validated [DevSettings] (§5 table). Save stays
+ * The Murmur server page's raw text inputs → validated [DevSettings] (§5 table). Save stays
  * disabled while [Result.errors] is non-empty; [Result.warnings] never block saving.
  */
 object DevSettingsForm {
@@ -524,7 +524,7 @@ object DevSettingsForm {
     }
 }
 
-/** The last commit, for the Developer page's "Active engine" row and the bubble badge. In-memory only. */
+/** The last commit, for About Murmur's report. In-memory only. */
 data class LastDictation(val result: dev.murmur.core.CommitResult, val atMs: Long) {
     companion object {
         fun of(r: dev.murmur.core.CommitResult, atMs: Long) = LastDictation(r, atMs)
