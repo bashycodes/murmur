@@ -10,6 +10,7 @@ import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -553,7 +554,7 @@ class BubbleOverlay(
         private val text = TextView(context).apply {
             // Design tooltip: vast-950 rounded rect (12dp), sand-50 14sp/20sp text, 8×12dp padding.
             setTextColor(BubbleColors.onSurface); textSize = 14f; maxLines = 3; ellipsize = TextUtils.TruncateAt.START
-            setLineHeight((20 * density).toInt())
+            setLineHeight(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 20f, resources.displayMetrics).toInt())
             maxWidth = (280 * density).toInt()
             setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
             background = GradientDrawable().apply { cornerRadius = 12 * density; setColor(BubbleColors.surface) }
