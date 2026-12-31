@@ -11,7 +11,6 @@ import dev.murmur.policy.AppCategorizer.Category
 import dev.murmur.ui.AppStylesPage
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.SettingsActivity
-import dev.murmur.ui.styleRow
 
 /** The writing style of each group of apps, and the apps moved to another group ([AppStylesPage]). */
 internal class StylePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
@@ -47,7 +46,7 @@ internal class StylePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         for (b in WritingStyle.BUCKETS) if (b.category != Category.CODE) {
             val name = AppStyles.groupName(b.category)
             groups.item {
-                styleRow(ui, name, WritingStyle.name(b.get(styles))) { pick(b, name) }
+                valueRow(null, name, WritingStyle.name(b.get(styles))) { pick(b, name) }
                 gone[b.category]?.let { was -> actionLine("$name was ${WritingStyle.name(was)}.", "Undo" to { gone -= b.category; set(b, was) }) }
             }
         }

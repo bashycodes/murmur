@@ -114,7 +114,8 @@ class HistoryActivity : Activity() {
 
     // ---- the page ----
 
-    private fun time(ms: Long) = DateFormat.getTimeFormat(this).format(Date(ms))
+    /** "9:04 PM" stays on one line: Android's own space there, a plain or a narrow one, may break. */
+    private fun time(ms: Long) = DateFormat.getTimeFormat(this).format(Date(ms)).replace(Regex("[ \u202f]"), "\u00a0")
 
     private fun openNow() = if (sections.isEmpty()) open else sections.filterValues { it.expanded }.keys + (open - sections.keys)
 

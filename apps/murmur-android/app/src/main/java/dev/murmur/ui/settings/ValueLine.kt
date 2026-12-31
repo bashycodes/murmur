@@ -13,7 +13,7 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.ui.DevUi
 import java.util.Date
 
-/** A row's value: at its end, or under the title at a large font, where a value beside it breaks the title inside a word. */
+/** A row's value. */
 internal class ValueLine(val view: View, val value: TextView, private val put: (String) -> Unit) {
     private var shown: String? = null
 
@@ -23,10 +23,8 @@ internal class ValueLine(val view: View, val value: TextView, private val put: (
 
 /** [onClick] null = not tappable. */
 internal fun DevUi.valueLine(col: LinearLayout, title: String, value: String = "", sub: String = "", onClick: (() -> Unit)?): ValueLine = with(col) {
-    if (ctx.resources.configuration.fontScale <= 1.3f) return valueRow(null, title, value, sub, onClick).let { r -> ValueLine(r.view, r.value, r::set).also { it.show(value) } }
-    val r = navRow(null, title, chevron = onClick != null) { onClick?.invoke() }
-    if (onClick == null) { r.view.isClickable = false; r.view.background = null }
-    return ValueLine(r.view, r.subtitle) { v -> r.setSubtitle(listOf(v, sub).filter(String::isNotEmpty).joinToString("\n")) }.also { it.show(value) }
+    val r = valueRow(null, title, value, sub, onClick)
+    ValueLine(r.view, r.value, r::set).also { it.show(value) }
 }
 
 /** What [cantStart] says of the place itself: short, so that it fits beside a title. */

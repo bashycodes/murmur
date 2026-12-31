@@ -243,7 +243,7 @@ class DictionaryActivity : Activity() {
 internal fun DevUi.saveBar(bar: DevUi.TopBar, onSave: () -> Unit): Button {
     val save = filledButton("Save", onSave).apply { minWidth = 0; minimumWidth = 0; setPadding(dp(16), 0, dp(16), 0) }
     save.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-    bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
+    bar.view.addView(save, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48), Gravity.END or Gravity.TOP).apply { marginEnd = dp(8); topMargin = dp(8) })
     (bar.actions.firstOrNull()?.parent as? View)?.let { (it.layoutParams as FrameLayout.LayoutParams).marginEnd = save.measuredWidth + dp(8) }
     placeTitle(bar, save.measuredWidth + dp(16) + dp(48) * bar.actions.size)
     return save

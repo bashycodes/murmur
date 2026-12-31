@@ -47,7 +47,7 @@ internal class AppStylesPage(private val activity: Activity, private val ui: Dev
         shown = moved
         list.removeAllViews()
         for (r in AppStyles.rows(moved, moved.keys.mapNotNull { pkg -> source.label(pkg)?.let { AppStyles.App(pkg, it) } }))
-            list.styleRow(ui, r.title, AppStyles.groupName(r.category)) { choose(r.pkg, r.title) }
+            list.valueRow(null, r.title, AppStyles.groupName(r.category)) { choose(r.pkg, r.title) }
         list.navRow(null, ANOTHER) { pick() }
     }
 
@@ -126,9 +126,4 @@ internal class AppStylesPage(private val activity: Activity, private val ui: Dev
     companion object {
         const val ANOTHER = "Another app"
     }
-}
-
-/** A row with its [value] at the end, or under the title at a large font, where the title would break inside a word. */
-internal fun LinearLayout.styleRow(ui: DevUi, title: String, value: String, onClick: () -> Unit): Unit = with(ui) {
-    if (resources.configuration.fontScale > 1.3f) navRow(null, title, value, onClick = onClick) else valueRow(null, title, value, onClick = onClick)
 }
