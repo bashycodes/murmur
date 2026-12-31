@@ -15,6 +15,7 @@ pub mod dictionary;
 pub mod endpoint;
 mod engine;
 pub mod engines;
+pub mod files;
 pub mod hallucination;
 pub mod insights;
 pub mod learn;
@@ -30,6 +31,7 @@ pub mod parakeet;
 pub mod paste;
 pub mod plugins_file;
 pub mod postprocess;
+mod quiet_panic;
 pub mod read_aloud;
 pub mod recital;
 pub mod screen_names;
@@ -51,6 +53,7 @@ pub use engine::{
     refinish, CommitResult, CommitStatus, CoreError, MurmurCore, RouteInfo, SessionPoll, Timings,
     Usd, PEAK_DBFS_FLOOR,
 };
+pub use quiet_panic::INTERNAL_ERROR;
 
 /// murmur-core version (reported by the hybrid router and server).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

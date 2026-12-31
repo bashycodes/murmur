@@ -1,14 +1,16 @@
-//! C4 (server side): `cancel` while a commit is running.
+//! C4 (server side): `cancel` while a commit is running, and what follows a
+//! dictation that panicked.
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::*;
-use murmur_core::asr::MockAsr;
+use murmur_core::asr::{AsrEngine, AsrError, AsrOutput, AsrRequest, MockAsr};
 use murmur_core::config::SessionConfig;
-use murmur_core::MurmurCore;
+use murmur_core::{CommitResult, CommitStatus, MurmurCore};
 use murmur_protocol::{ClientMsg, ServerMsg};
 use murmur_server::{Pool, ServerHandle};
 
@@ -142,33 +144,71 @@ async fn cancel_during_commit_frees_the_worker_promptly() {
     }
 }
 
-struct PanickingAsr;
-impl murmur_core::asr::AsrEngine for PanickingAsr {
-    fn transcribe(
-        &self,
-        _: &[f32],
-        _: &murmur_core::asr::AsrRequest,
-    ) -> Result<murmur_core::asr::AsrOutput, murmur_core::asr::AsrError> {
-        panic!("engine crashed (test)")
+/// Panics in its first decode with what `panic` does, then works.
+struct PanicsOnce {
+    asr: MockAsr,
+    panicked: AtomicBool,
+    panic: fn(),
+}
+
+impl AsrEngine for PanicsOnce {
+    fn transcribe(&self, pcm: &[f32], req: &AsrRequest) -> Result<AsrOutput, AsrError> {
+        if !self.panicked.swap(true, Ordering::SeqCst) {
+            (self.panic)();
+        }
+        self.asr.transcribe(pcm, req)
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_start_on_a_dead_worker_is_an_error_not_started() {
-    let cfg = mock_cfg("x");
-    let core = MurmurCore::from_engines(Arc::new(PanickingAsr), None);
+/// One worker, after a dictation (sid 1) that ended in `panic`.
+async fn after_a_panic(panic: fn()) -> (ServerHandle, Ws, CommitResult) {
+    let cfg = mock_cfg("next words");
+    let asr = PanicsOnce {
+        asr: MockAsr::new("next words"),
+        panicked: AtomicBool::new(false),
+        panic,
+    };
+    let core = MurmurCore::from_engines(Arc::new(asr), None);
     let pool = Pool::from_cores(vec![Arc::new(core)], &cfg.model, cfg.max_queue);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let s = murmur_server::serve_with_pool(cfg, Arc::new(pool), vec![l])
         .await
         .unwrap();
     let mut ws = session(s.addr()).await;
-    // The first commit kills the core's worker thread.
     start_and_commit(&mut ws, 1).await;
-    assert!(matches!(
-        recv_final(&mut ws).await,
-        Some(ServerMsg::Result { sid: 1, .. })
-    ));
+    match recv_final(&mut ws).await {
+        Some(ServerMsg::Result { sid: 1, result, .. }) => (s, ws, *result),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dictation_after_one_that_panicked_works() {
+    let (s, mut ws, failed) = after_a_panic(|| panic!("engine crashed (test)")).await;
+    assert_eq!(failed.status, CommitStatus::Error, "{failed:?}");
+    let error = failed.error.unwrap();
+    assert!(error.starts_with(murmur_core::INTERNAL_ERROR), "{error}");
+    start_and_commit(&mut ws, 2).await;
+    match recv_final(&mut ws).await {
+        Some(ServerMsg::Result { sid: 2, result, .. }) => {
+            assert!(result.final_text.contains("next words"), "{result:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(s.pool().busy(), 0, "the lease went back");
+}
+
+/// The core catches an engine's panic, so a worker thread hardly ever ends.
+/// A panic value that panics again when it is dropped still ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_on_a_dead_worker_is_an_error_not_started() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("ends the worker thread (test)")
+        }
+    }
+    let (s, mut ws, _) = after_a_panic(|| std::panic::panic_any(Bomb)).await;
     send(
         &mut ws,
         &ClientMsg::Start {

@@ -175,7 +175,7 @@ impl SuggestionStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        crate::prefs::write_json(path, &self.data)
+        crate::prefs::write_json_unsynced(path, &self.data)
     }
 }
 

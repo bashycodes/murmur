@@ -14,10 +14,12 @@
 
 use crate::core_api::DictEntry;
 use crate::history::History;
+use murmur_core::files::write_atomic;
 use murmur_core::insights::{Aggregates, LocalDate, Summary, DEFAULT_TYPING_WPM};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Weeks in [`View::heatmap`].
 pub const HEATMAP_WEEKS: usize = 18;
@@ -182,7 +184,7 @@ fn utc_offset_min(ts_ms: i64) -> i32 {
     (mins(&local) - mins(&utc)) as i32
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct InsightsStore {
     path: Option<PathBuf>,
     pub data: Aggregates,
@@ -216,17 +218,22 @@ impl InsightsStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string(&FileShape {
+        let json = serde_json::to_vec(&FileShape {
             data: &self.data,
             extra: &self.extra,
         })
         .map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        write_atomic(path, &json)
+    }
+
+    /// [`Self::save`] what is in `store` now, without its lock while the disk
+    /// works: the next dictation and the Insights page take that.
+    pub fn save_shared(store: &Mutex<Self>) -> std::io::Result<()> {
+        // One at a time, so an older count never lands after a newer one.
+        static SAVING: Mutex<()> = Mutex::new(());
+        let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let now = store.lock().unwrap().clone();
+        now.save()
     }
 
     /// What [`Self::save`] writes.

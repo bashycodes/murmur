@@ -27,9 +27,16 @@ impl Host for Running {
         let _ = self.0.emit_to(SETTINGS, "update:changed", v);
     }
 
+    fn notes(&self) -> Arc<AutoSave> {
+        self.0.state::<AppState>().notes.clone()
+    }
+
     fn run(&self, installer: &std::path::Path) -> Result<(), String> {
+        let st = self.0.state::<AppState>();
+        // The installer may end this process before it exits.
+        st.finish_saves();
         crate::updates::start_installer(installer)?;
-        self.0.state::<AppState>().keep_dictation();
+        st.keep_dictation();
         self.0.exit(0);
         Ok(())
     }
