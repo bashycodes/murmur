@@ -47,7 +47,8 @@ class InsightsUiTest {
     @Test fun emptyPageExplainsAndShowsZeroes() {
         val a = settle(launch().get()) { "TOTALS" in texts(it) }
         val t = texts(a)
-        for (want in listOf("WORDS PER DAY", "TOTALS", "TOP APPS", "Reset stats")) assertTrue(want, want in t)
+        for (want in listOf("WORDS PER DAY", "TOTALS", "TOP APPS")) assertTrue(want, want in t)
+        assertFalse("a reset is behind ⋮", InsightsActivity.RESET in t)
         assertEquals("0", value(a, "Words dictated"))
         assertEquals("0 days", value(a, "Current streak"))
         assertEquals("No recordings yet", value(a, "Average speed"))
@@ -97,11 +98,11 @@ class InsightsUiTest {
     @Test fun resetAsksFirstThenClears() {
         app.insights.record(System.currentTimeMillis(), "a b c", 1_000, null)
         val a = settle(launch().get()) { "TOTALS" in texts(it) }
-        fun reset() = walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == "Reset stats" }
-        reset().performClick(); idle()
+        fun reset() = assertEquals(listOf(InsightsActivity.RESET), UiTestKit.moreMenu(a, InsightsActivity.MORE, InsightsActivity.RESET))
+        reset()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
         assertEquals("3", value(a, "Words dictated"))
-        reset().performClick(); idle()
+        reset()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         settle(a) { value(it, "Words dictated") == "0" }
         assertEquals("0", value(a, "Words dictated"))
