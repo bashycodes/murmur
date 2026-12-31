@@ -57,8 +57,17 @@ class DictionaryActivity : Activity() {
                 window.decorView.setBackgroundColor(ui.t.bg)
                 if (savedInstanceState == null) { if (page == PAGE_IMPORT) pick() else export() }
             }
-            else -> { page = PAGE_EDIT; if (!renderEdit()) finish() }
+            else -> { page = PAGE_EDIT; if (!renderEdit(savedInstanceState)) finish() }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val text = textRow ?: return
+        outState.putString(TEXT, text.text)
+        outState.putString(SAY, sayRow?.text)
+        outState.putBoolean(EXACT, exactRow?.isChecked == true)
+        outState.putInt(FOCUS, listOf(textRow, sayRow).indexOfFirst { it?.edit?.hasFocus() == true })
     }
 
     @Deprecated("Deprecated in Java")
@@ -73,11 +82,12 @@ class DictionaryActivity : Activity() {
     // Edit
     // =====================================================================================
 
-    /** False when the entry to edit no longer exists. */
-    private fun renderEdit(): Boolean = with(ui) {
+    /** False when the entry to edit no longer exists. [saved]: what was typed before the window was made again. */
+    private fun renderEdit(saved: Bundle?): Boolean = with(ui) {
         val word = intent.getStringExtra(EXTRA_WORD)
         val existing = word?.let { w -> app.dictionary.all().firstOrNull { it.word.equals(w, ignoreCase = true) } ?: return false }
-        val f = existing?.let(DictionaryForm::of) ?: DictionaryForm.new(kind)
+        val stored = existing?.let(DictionaryForm::of) ?: DictionaryForm.new(kind)
+        val f = saved?.getString(TEXT)?.let { stored.copy(text = it, say = saved.getString(SAY).orEmpty(), exact = saved.getBoolean(EXACT)) } ?: stored
         form = f
         title = if (existing == null) "New entry" else "Edit entry"
         screen(t.bgSettings, header = { saveBar(topBar(title.toString(), DevUi.TopNav.BACK, { confirmLeave() })) }) {
@@ -85,6 +95,12 @@ class DictionaryActivity : Activity() {
                 textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Tailscale") { validate() }
                 sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "tail scale") { validate() }
                 imeChain(textRow!!, sayRow!!)
+                for (r in listOf(textRow!!, sayRow!!)) {
+                    // The fields' ids are new in every process: Android would restore a text into the wrong one.
+                    r.edit.isSaveEnabled = false
+                    // An English sentence, also when it starts with a Hebrew word.
+                    r.error.textDirection = View.TEXT_DIRECTION_LTR
+                }
                 exactRow = toggleRow("Insert exactly as written", "", f.exact).also { it.onChange { validate() } }
             }
             if (existing != null) action("Delete", DevUi.Style.DANGER) { confirmDelete(existing) { delete(existing) } }
@@ -92,7 +108,7 @@ class DictionaryActivity : Activity() {
         window.setSoftInputMode(
             LayoutParams.SOFT_INPUT_ADJUST_RESIZE or if (existing == null) LayoutParams.SOFT_INPUT_STATE_VISIBLE else LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED,
         )
-        if (existing == null) textRow?.edit?.requestFocus()
+        listOf(textRow, sayRow).getOrNull(saved?.getInt(FOCUS, -1) ?: if (existing == null) 0 else -1)?.edit?.run { requestFocus(); setSelection(length()) }
         backCallback = OnBackInvokedCallback { confirmLeave() }.also {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
@@ -209,6 +225,10 @@ class DictionaryActivity : Activity() {
     companion object {
         private const val PLAIN = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         private const val SENTENCES = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        private const val TEXT = "text"
+        private const val SAY = "say"
+        private const val EXACT = "exact"
+        private const val FOCUS = "focus"
         private const val REQ_IMPORT = 20
         private const val REQ_EXPORT = 21
         const val EXTRA_PAGE = "page"
