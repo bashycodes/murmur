@@ -139,7 +139,7 @@ class HomeNoticesUiTest {
 
     /** The peach boxes: each one's text and its button. */
     private fun shown(a: Activity) = walk(a.window.decorView).filterIsInstance<TextView>()
-        .filter { it !is Button && it !is android.widget.EditText && visible(it) && it.currentTextColor == DevUi(a).t.onPeach && it.minHeight > 0 }
+        .filter { it !is Button && it !is android.widget.EditText && visible(it) && !it.isAccessibilityHeading && it.currentTextColor == DevUi(a).t.onPeach && it.minHeight > 0 }
     private fun lines(a: Activity) = shown(a).map { it.text.toString() }
     private fun button(a: Activity, text: String) = walk(a.window.decorView).filterIsInstance<Button>().firstOrNull { it.text.toString() == text && visible(it) }
     private fun buttons(a: Activity) = walk(a.window.decorView).filterIsInstance<Button>().filter(::visible).map { it.text.toString() }
