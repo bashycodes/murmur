@@ -9,10 +9,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.TextView
+import dev.murmur.AccessibilityBridge
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.audio.AudioSwitch
+import dev.murmur.bubble.BubbleButton
 import dev.murmur.bubble.BubblePositioner
 import dev.murmur.bubble.PreviewContent
 import dev.murmur.core.CommitResult
@@ -426,6 +428,84 @@ class UseBubbleTest : LiveBubble() {
         until("an end") { s.now !is DictationState.Processing && (s.now as? DictationState.Error)?.kind != ErrorKind.EngineUnavailable(WHY) }
         assertEquals(ErrorKind.EngineUnavailable(dev.murmur.data.RetryLogic.EMPTY), (s.now as DictationState.Error).kind)
         assertEquals(CommitStatus.ERROR.name, app.history.recent().single().status)
+    }
+
+    // ---- a text that was not typed in ----
+
+    /** The field in front takes a text only while [takes]. */
+    private class Field(var takes: Boolean) : AccessibilityBridge {
+        val typed = mutableListOf<String>()
+        override suspend fun insertTextAndVerify(text: String): Boolean { if (takes) typed += text; return takes }
+        override suspend fun sendKey(key: dev.murmur.core.PasteKey) = true
+        override fun captureFieldContext() = null
+        override fun onDictationActive(active: Boolean) = Unit
+    }
+
+    /** ✓, ⧉ or ✕ of the bubble that offers a text. */
+    private fun tap(s: MurmurService, b: BubbleButton) {
+        healthy(s)
+        val d = ctx.resources.displayMetrics.density
+        tapBubble(s, (28 + 60 * listOf(BubbleButton.PASTE, BubbleButton.COPY, BubbleButton.DISMISS).indexOf(b)) * d)
+    }
+
+    private fun outcomes() = app.history.recent().associate { it.finalText to it.insertOutcome }
+
+    /** Dictated, but [text] did not go in; tapped before History has it when [wait] is false. */
+    private fun notTyped(s: MurmurService, text: String, wait: Boolean = true) {
+        val rows = app.historyRevision.value
+        host(s).recordHistory(CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = text, finalText = text, route = RouteInfo("local")), false, "com.example.notes", InsertOutcome.PASTE_FAILED)
+        if (wait) until("saved") { app.historyRevision.value > rows }
+        s.state(DictationState.Error(ErrorKind.FailedToPaste(text)))
+    }
+
+    private fun withField(takes: Boolean = true, block: Field.(MurmurService) -> Unit) {
+        val f = Field(takes); app.accessibility = f
+        try { f.block(start()) } finally { app.accessibility = null }
+    }
+
+    @Test fun theTickMarksTheTextAsTypedAndCopyAndTheCrossDoNot() = withField { s ->
+        notTyped(s, "Oat milk"); tap(s, BubbleButton.COPY)
+        assertEquals("Oat milk", ctx.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        s.state(DictationState.Ready)
+        notTyped(s, "Rye bread"); tap(s, BubbleButton.DISMISS)
+        assertTrue("${s.now}", s.atRest)
+        takes = false
+        notTyped(s, "Green tea"); tap(s, BubbleButton.PASTE)
+        assertTrue("${s.now}", s.now is DictationState.Error)
+        Thread.sleep(50); looper.idle()
+        assertEquals(setOf(InsertOutcome.PASTE_FAILED), outcomes().values.toSet())
+        takes = true
+        val rows = app.historyRevision.value
+        tap(s, BubbleButton.PASTE)
+        until("screens are told") { app.historyRevision.value > rows }
+        assertEquals(listOf("Green tea"), typed)
+        assertEquals(mapOf("Oat milk" to InsertOutcome.PASTE_FAILED, "Rye bread" to InsertOutcome.PASTE_FAILED, "Green tea" to InsertOutcome.INSERTED), outcomes())
+    }
+
+    @Test fun aTickBeforeHistoryHasTheTextMarksItToo() = withField { s ->
+        notTyped(s, "Oat milk", wait = false); tap(s, BubbleButton.PASTE)
+        until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
+    }
+
+    /** History › "Insert with the bubble" for an older one. */
+    @Test fun aLaterInsertFromHistoryMarksItsOwnRow() = withField { s ->
+        notTyped(s, "Oat milk"); s.state(DictationState.Ready)
+        notTyped(s, "Rye bread"); s.state(DictationState.Ready)
+        val id = app.history.recent().single { it.finalText == "Oat milk" }.id
+        s.onStartCommand(android.content.Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_OFFER_INSERT).putExtra(MurmurService.EXTRA_HISTORY_ID, id), 0, 3)
+        until("offered") { s.now is DictationState.Error }
+        tap(s, BubbleButton.PASTE)
+        until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
+        assertEquals(InsertOutcome.PASTE_FAILED, outcomes()["Rye bread"])
+    }
+
+    @Test fun theTextOfARetryIsMarkedToo() = withField { s ->
+        fail(s); tapBubble(s); pick(s, "Use this phone")
+        until("the text") { offered(s) != null }
+        until("saved") { app.history.recent().single().status != CommitStatus.ERROR.name }
+        tap(s, BubbleButton.PASTE)
+        until("marked") { outcomes().values.single() == InsertOutcome.INSERTED }
+        assertEquals(outcomes().keys.toList(), typed)
     }
 
     @Test fun aFailedPasteSaysWhatToTap() {

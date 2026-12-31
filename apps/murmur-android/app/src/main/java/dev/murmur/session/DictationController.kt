@@ -151,6 +151,9 @@ class DictationController(
          */
         fun onInserted(pasted: String, context: FieldContext?, sentKey: Boolean) = Unit
 
+        /** The text the bubble offered ([DictationState.ErrorKind.FailedToPaste]) went in with its ✓. Must return at once. */
+        fun offerInserted() = Unit
+
         /**
          * Command Mode: read the focused field's text + selection, refusing password / sensitive
          * fields, banking apps and the denylist. Also pins the field for [insertTarget].
@@ -757,7 +760,7 @@ class DictationController(
                 host.feedback(FeedbackEvent.TargetProtected)
                 return@launch
             }
-            if (host.insert(text)) _state.value = restingState()
+            if (host.insert(text)) { _state.value = restingState(); host.offerInserted() }
             else host.feedback(FeedbackEvent.PasteRetryFailed)
         }
     }

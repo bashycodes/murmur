@@ -72,7 +72,9 @@ import dev.murmur.audio.AudioSwitch
 import dev.murmur.audio.MicRecorder
 import dev.murmur.audio.WavAudioSource
 import dev.murmur.debug.DebugWav
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -391,6 +393,7 @@ class MurmurService : Service() {
                         runCatching { app.history.recent().firstOrNull { it.id == id } }.getOrNull()
                     }?.let(dev.murmur.data.HistoryPages::copyText)
                     val armed = text != null && controller.offerInsert(text)
+                    if (armed) offeredRow = CompletableDeferred(id)
                     toast(if (armed) R.string.toast_offer_insert else R.string.toast_offer_insert_busy)
                 }
                 return START_STICKY
@@ -800,6 +803,7 @@ class MurmurService : Service() {
         app.retrying.value = app.retrying.value + id
         scope.launch {
             val msg: String? = try {
+                if (onBubble) offeredRow = CompletableDeferred(id)
                 if (load != null) app.engine.ensureLanguage()
                 val loaded = withContext(Dispatchers.IO) { runCatching { app.history.row(id) to app.history.audio.load(id) }.getOrNull() }
                 val row = loaded?.first
@@ -1057,6 +1061,7 @@ class MurmurService : Service() {
                 if (language != null && language != dev.murmur.data.Settings.LANGUAGE_AUTO) Resolved(language, LanguageDefault.Source.FIXED) else app.resolveLanguage(settings),
             )
             failed = fail
+            val saved = CompletableDeferred<Long?>().also { offeredRow = it }
             scope.launch(Dispatchers.IO) {
                 noteFailures(row, language)
                 // Insights first, in the same coroutine: its one-time backfill from History must
@@ -1073,9 +1078,20 @@ class MurmurService : Service() {
                     if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
                     if (id != null && keep != null) app.history.recordAudio(id, keep.pcm, settings.retryAudioKeep)
                     fail?.row = id
+                    saved.complete(id)
                     if (inserted && id != null && app.history.recent(HOLD_HINT_AFTER).size == HOLD_HINT_AFTER) withContext(Dispatchers.Main) { hintHold() }
                     app.historyRevision.update { it + 1 }
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
+                saved.complete(null) // nothing was kept
+            }
+        }
+
+        override fun offerInserted() {
+            val row = offeredRow ?: return
+            scope.launch(Dispatchers.IO) {
+                val id = row.await() ?: return@launch
+                runCatching { app.history.setOutcome(id, dev.murmur.debug.InsertOutcome.INSERTED); app.historyRevision.update { it + 1 } }
+                    .onFailure { Log.w(TAG, "history: ${it.message}") }
             }
         }
 
@@ -1096,7 +1112,11 @@ class MurmurService : Service() {
         override fun recordCommand(record: dev.murmur.command.CommandRecord) {
             val retention = app.settings.load().retention
             val row = HistoryRow.ofCommand(record, System.currentTimeMillis())
-            scope.launch(Dispatchers.IO) { runCatching { app.history.add(row, retention); app.historyRevision.update { it + 1 } } }
+            val saved = CompletableDeferred<Long?>().also { offeredRow = it }
+            scope.launch(Dispatchers.IO) {
+                runCatching { saved.complete(app.history.add(row, retention)); app.historyRevision.update { it + 1 } }
+                saved.complete(null)
+            }
         }
 
 
@@ -1316,6 +1336,8 @@ class MurmurService : Service() {
     @Volatile private var bubbleHidden = false
     /** Plugins: History row of the last failed send, updated when Send again goes through. */
     @Volatile private var pluginFailedRow: Long? = null
+    /** The History row of the text the bubble offers, or offered last; null inside = it was not kept. */
+    @Volatile private var offeredRow: Deferred<Long?>? = null
 
     /** Debug log, once per change: why a Ready bubble (a field is focused) is not shown. No text content. */
     private fun noteHidden(s: DictationState, why: BubblePresence.Hidden?) {
@@ -1394,12 +1416,15 @@ class MurmurService : Service() {
         private fun recordSelectionSend(send: dev.murmur.data.PluginSend, outcome: String, trace: dev.murmur.data.PluginTrace?) {
             app.debugLog.event("plugin_run", "source=selection outcome=$outcome")
             val row = HistoryRow(0, send.nowMs, send.app.ifEmpty { null }, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome, pluginTrace = trace?.toJson())
+            val saved = CompletableDeferred<Long?>().also { offeredRow = it }
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     val id = app.history.add(row, app.settings.load().retention)
                     if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
+                    saved.complete(id)
                     app.historyRevision.update { it + 1 }
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
+                saved.complete(null)
             }
         }
 
