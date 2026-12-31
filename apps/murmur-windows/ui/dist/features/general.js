@@ -85,7 +85,8 @@ function fill(prefs) {
     setValue("new_note", prefs.shortcuts.new_note ?? "");
     setValue("auto", prefs.shortcuts.auto ?? "");
     setValue("meeting", prefs.shortcuts.meeting ?? "");
-    $("microphone").value = prefs.microphone ?? "";
+    // One that isn't plugged in now, or before the list is here.
+    pick("microphone", prefs.microphone ?? "", (v) => v);
     for (const f of BOOL_FIELDS)
         $(f).checked = Boolean(prefs[f]);
     $("paste_method").value = prefs.paste_method;

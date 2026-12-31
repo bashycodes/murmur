@@ -44,6 +44,7 @@ use crate::asr::AbortFlag;
 use crate::cleanup::{
     CleanError, CleanPrompt, CleanRequest, CleanTask, CleanUsage, Cleaner, PromptScope,
 };
+use crate::quiet_panic::quietly;
 use crate::script_lock::{self, Script};
 
 pub mod question;
@@ -1055,7 +1056,9 @@ fn call(
         std::thread::Builder::new()
             .name("murmur-summary-call".into())
             .spawn(move || {
-                let _ = tx.send(engine.clean_metered(&call_prompt, deadline, &abort));
+                if let Ok(r) = quietly(|| engine.clean_metered(&call_prompt, deadline, &abort)) {
+                    let _ = tx.send(r);
+                }
                 // Not before: a server finishes a call that was cancelled here.
                 drop(place);
             })

@@ -261,7 +261,9 @@ fn run_hop(
     let (tx, rx) = mpsc::channel();
     let h = hop.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(h.clean_metered(&prompt, hop_deadline, &hop_cancel));
+        if let Ok(r) = quietly(|| h.clean_metered(&prompt, hop_deadline, &hop_cancel)) {
+            let _ = tx.send(r);
+        }
     });
     loop {
         let left = hop_deadline.saturating_duration_since(Instant::now());

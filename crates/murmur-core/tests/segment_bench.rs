@@ -157,10 +157,9 @@ fn punct_counts(reference: &str, hyp: &str) -> (usize, usize, usize, usize) {
 }
 
 /// Agent W's regression: pieces punctuated alone turn every mid-sentence
-/// pause into a sentence break. Compares the segmented output with the
-/// whole-clip output (punctuation and case included) for three join
-/// strategies (`MURMUR_SEGMENT_JOIN`): plain (no fix), smooth (text-only
-/// heuristic) and bridge (decode around each cut; the product). Sets:
+/// pause into a sentence break. Compares the segmented output, joined by a
+/// decode around each cut, with the whole-clip output (punctuation and case
+/// included). Sets:
 /// jfk at 800 ms; every manifest utterance >= 6 s cut at 300 ms pauses
 /// with 2 s minimum pieces (forces mid-sentence cuts); the long probe
 /// clips at 800 ms (cuts at real sentence ends, which must survive).
@@ -226,29 +225,23 @@ fn segmented_punctuation_matches_whole_clip() {
                 .iter()
                 .map(|p| dictate(&core, p, SessionConfig::default(), 0.0).asr_text)
                 .collect();
-            for mode in ["plain", "smooth", "bridge"] {
-                // SAFETY: this ignored bench is the only test in its binary
-                // that reads the variable, and it runs alone.
-                unsafe { std::env::set_var("MURMUR_SEGMENT_JOIN", mode) };
-                let (mut e, mut n, mut exact, mut cuts) = (0, 0, 0, 0);
-                let (mut ends_w, mut ends_s) = (0, 0);
-                for (p, w) in clips.iter().zip(&wholes) {
-                    let s = dictate(&core, p, cfg.clone(), 0.0);
-                    cuts += s.timings.segments.saturating_sub(1);
-                    let (a, b, c, d) = punct_counts(w, &s.asr_text);
-                    e += a;
-                    n += b;
-                    ends_w += c;
-                    ends_s += d;
-                    exact += usize::from(*w == s.asr_text);
-                }
-                eprintln!(
-                    "{name} {set:18} {mode:6}: punct-token err vs whole {:5.2}% | exact {exact}/{} | sentence ends whole {ends_w} seg {ends_s} | {cuts} cuts",
-                    100.0 * e as f32 / n.max(1) as f32,
-                    clips.len()
-                );
+            let (mut e, mut n, mut exact, mut cuts) = (0, 0, 0, 0);
+            let (mut ends_w, mut ends_s) = (0, 0);
+            for (p, w) in clips.iter().zip(&wholes) {
+                let s = dictate(&core, p, cfg.clone(), 0.0);
+                cuts += s.timings.segments.saturating_sub(1);
+                let (a, b, c, d) = punct_counts(w, &s.asr_text);
+                e += a;
+                n += b;
+                ends_w += c;
+                ends_s += d;
+                exact += usize::from(*w == s.asr_text);
             }
-            unsafe { std::env::remove_var("MURMUR_SEGMENT_JOIN") };
+            eprintln!(
+                "{name} {set:18}: punct-token err vs whole {:5.2}% | exact {exact}/{} | sentence ends whole {ends_w} seg {ends_s} | {cuts} cuts",
+                100.0 * e as f32 / n.max(1) as f32,
+                clips.len()
+            );
         }
     }
 }

@@ -416,7 +416,10 @@ impl WhisperEngine {
             p.set_new_segment_callback(Some(on_new_segment));
             p.set_new_segment_callback_user_data(ud);
         }
-        let mut st = self.state.lock().unwrap();
+        // After a panic in here the state is still good: Rust code only runs
+        // between whisper.cpp calls, and `full` clears the results and (no
+        // context) the text of the decode before.
+        let mut st = crate::quiet_panic::relock(&self.state);
         let full = st.full(p, audio);
         full.map_err(|e| AsrError::Transcribe(e.to_string()))?;
         let mut text = String::new();

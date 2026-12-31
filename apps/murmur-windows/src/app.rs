@@ -22,7 +22,7 @@ use crate::prefs::{LoadOutcome, Prefs};
 use crate::recent_apps::{self, RecentAppStore};
 use crate::router_adapter::{self, Readiness, RouteView, RouterAdapter, SessionTest};
 use crate::suggestions::{self as sugg, SuggestionStore};
-use crate::undo::SetupServers;
+use crate::undo::{Edit, SetupServers};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -168,7 +168,7 @@ struct AppState {
     debug: Arc<DebugLog>,
     debug_path: PathBuf,
     /// Notes (Scratchpad = Quick note): debounced writes to `notes\<id>.txt`.
-    notes: Arc<Mutex<AutoSave>>,
+    notes: Arc<AutoSave>,
     /// Clock of `notes` (ms since start).
     started: Instant,
     /// The speech-model download the user started (at most one, D31).
@@ -198,6 +198,23 @@ impl AppState {
     fn keep_dictation(&self) {
         if let Some(c) = self.controller.get() {
             c.stop();
+        }
+    }
+
+    /// Before the process ends: wait for the saves under way on other threads.
+    /// Only those: the settings or counts of a file that couldn't be read at
+    /// the start would replace it.
+    fn finish_saves(&self) {
+        if let Some(c) = self.controller.get() {
+            c.finish_saves();
+        }
+        Prefs::finish_save();
+        crate::local_api::KeyStore::finish_save();
+        if let Some(m) = self.meetings.get() {
+            m.finish_save();
+        }
+        if let Some(r) = self.router.get() {
+            persist_usage(self, r);
         }
     }
 }
@@ -308,9 +325,11 @@ fn get_prefs(state: tauri::State<'_, AppState>) -> Prefs {
 /// so the page's cached prefs never overwrite a newer backend change.
 #[tauri::command]
 fn whats_new_seen(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let mut p = state.prefs.write().unwrap();
-    p.whats_new_2 = false;
-    p.save(&state.path).map_err(|e| e.to_string())
+    change_prefs(&state, |p| {
+        p.whats_new_2 = false;
+        Ok(())
+    })
+    .map(drop)
 }
 
 /// W27: the release notes bundled at build time, newest first.
@@ -319,38 +338,49 @@ fn whats_new_notes() -> Vec<crate::whats_new::Release> {
     crate::whats_new::notes()
 }
 
+/// `prefs`: the fields to change.
 #[tauri::command]
 fn set_prefs(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
-    prefs: Prefs,
+    prefs: serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), String> {
-    save_prefs(&app, &state, prefs)
+    save_prefs(&app, &state, |p| p.set_fields(prefs))
 }
 
-/// Validate, save and apply new prefs (reloads the model when its choice
-/// changed). `set_prefs` and a finished model download use it.
-fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), String> {
-    let prefs = prefs.into_saved(&state.prefs.read().unwrap())?;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
+/// Edit, validate, save and apply the prefs (reloads the model when its
+/// choice changed). `set_prefs` and a finished model download use it.
+fn save_prefs(
+    app: &AppHandle,
+    state: &AppState,
+    edit: impl FnOnce(&mut Prefs) -> Result<(), String>,
+) -> Result<(), String> {
+    let (old, new) = change_prefs(state, |p| {
+        let now = p.clone();
+        edit(p)?;
+        *p = std::mem::take(p).into_saved(&now)?;
+        Ok(())
+    })?;
+    use_prefs(app, state, &old, new);
+    Ok(())
+}
+
+/// Apply the saved `prefs`, in place of `old`.
+fn use_prefs(app: &AppHandle, state: &AppState, old: &Prefs, prefs: Prefs) {
     if let Some(h) = state.hook.lock().unwrap().as_ref() {
         h.set_bindings(prefs.hotkey_bindings());
     }
     // A new push-to-talk shortcut: the resting tooltip names it (a model
     // problem's tooltip stays until the model is fixed).
-    if prefs.shortcuts.ptt != state.prefs.read().unwrap().shortcuts.ptt && model_ready(state) {
+    if prefs.shortcuts.ptt != old.shortcuts.ptt && model_ready(state) {
         if let Some(t) = app.tray_by_id("main") {
             let _ = t.set_tooltip(Some(prefs.tray_tip()));
         }
     }
     let _ = autostart::set(prefs.launch_at_login);
-    let (reload, reload_llm) = {
-        let old = state.prefs.read().unwrap();
-        (
-            core_adapter::needs_reload(&old, &prefs) || !model_ready(state),
-            core_adapter::needs_llm_reload(&old, &prefs) || llm_wanted_but_down(state, &prefs),
-        )
-    };
+    let reload = core_adapter::needs_reload(old, &prefs) || !model_ready(state);
+    let reload_llm =
+        core_adapter::needs_llm_reload(old, &prefs) || llm_wanted_but_down(state, &prefs);
     if let Some(core) = state.core.get() {
         let ad = state.appdata.as_deref();
         if want_local(&prefs) {
@@ -367,7 +397,7 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
             }
         } else if core.is_ready() {
             // D24: a model loaded on demand follows the new model choice.
-            if core_adapter::needs_reload(&state.prefs.read().unwrap(), &prefs) {
+            if core_adapter::needs_reload(old, &prefs) {
                 core.load(ModelSpec::from_prefs(&prefs, ad));
             }
             if core_adapter::needs_language_reload(core, &prefs, ad) {
@@ -388,16 +418,12 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
         s.data.pending.len()
     };
     let _ = app.emit_to(OVERLAY, "overlay:theme", prefs.theme);
-    let old = state.prefs.read().unwrap().voice_actions.clone();
-    let plugins = prefs.voice_actions.clone();
-    put_prefs(state, prefs);
+    let (old, plugins) = (&old.voice_actions, &prefs.voice_actions);
     if old != plugins {
-        credentials::forget_webhook_keys(&*state.creds, &old, &plugins);
-        let dev = state.prefs.read().unwrap().developer.clone();
-        refresh_debug_secrets(state, &dev);
+        credentials::forget_webhook_keys(&*state.creds, old, plugins);
+        refresh_debug_secrets(state, &prefs.developer);
     }
     show_suggestion_count(app, pending);
-    Ok(())
 }
 
 /// Native folder / file picker owned by the settings window ("Browse" /
@@ -597,6 +623,12 @@ pub fn run() {
         Ok(r) => r,
         Err(e) => return say_half_restored(&e),
     };
+    // What a crash left of a save, notes and meetings in it: before the first save.
+    let ad = appdata.as_deref();
+    let (notes_at, meetings_at) = (notes::default_dir(ad), meetings::store::default_dir(ad));
+    for dir in [notes::app_dir(ad), notes_at, meetings_at] {
+        murmur_core::files::remove_leftovers(&dir);
+    }
     let (mut prefs, outcome) = Prefs::load(&path);
     if let LoadOutcome::Corrupt(bak) = &outcome {
         eprintln!("[prefs] corrupt prefs moved to {}", bak.display());
@@ -728,10 +760,10 @@ pub fn run() {
             usage_path,
             debug: debug.clone(),
             debug_path,
-            notes: Arc::new(Mutex::new(AutoSave::new(
+            notes: Arc::new(AutoSave::new(
                 NoteStore::new(notes_dir),
                 notes::SAVE_DEBOUNCE_MS,
-            ))),
+            )),
             started: Instant::now(),
             downloads: Arc::new(crate::model_download::Downloads::default()),
             meetings: OnceLock::new(),
@@ -912,7 +944,8 @@ pub fn run() {
             if window.label() == SCRATCHPAD && matches!(event, WindowEvent::Destroyed) {
                 let st = window.app_handle().state::<AppState>();
                 // Whichever note it showed (one window, one note at a time).
-                log_note_writes(st.notes.lock().unwrap().flush_all());
+                let notes = st.notes.clone();
+                std::thread::spawn(move || log_note_writes(notes.flush_all()));
             }
         })
         .setup(move |app| {
@@ -1023,11 +1056,8 @@ pub fn run() {
                 // Beside the rest: Windows shutting down leaves seconds.
                 std::thread::scope(|s| {
                     s.spawn(|| st.keep_dictation());
-                    if let Some(r) = st.router.get() {
-                        persist_usage(&st, r);
-                    }
                     // Quit with the Scratchpad open: its last edits.
-                    log_note_writes(st.notes.lock().unwrap().flush_all());
+                    log_note_writes(st.notes.flush_all());
                     // Nothing listens once the app is gone (D201).
                     crate::local_api::remove_discovery(&crate::local_api::discovery_path(
                         st.appdata.as_deref(),
@@ -1037,6 +1067,7 @@ pub fn run() {
                         m.shutdown();
                     }
                 });
+                st.finish_saves();
             }
             _ => {}
         });
@@ -1227,7 +1258,7 @@ fn build_router(
                 if last.engine.as_deref() == Some("cloud")
                     || last.llm_engine.as_deref() == Some("cloud")
                 {
-                    persist_usage(&h.state::<AppState>(), &r);
+                    persist_usage_soon(&h, &r);
                 }
                 let _ = h.emit_to(SETTINGS, "dev:route", r.route_view());
             }

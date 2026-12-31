@@ -31,24 +31,8 @@ pub(crate) struct AsSent {
 
 /// Replace the file at `path`, creating its folder.
 pub(crate) fn write_json<T: Serialize>(path: &Path, v: &T) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    // A tmp name of its own (two writers never share one), synced
-    // before the rename so a crash leaves the old file or the new one.
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-    let write = || -> std::io::Result<()> {
-        use std::io::Write;
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec(v).expect("serialises"))?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    };
-    write().inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    let json = serde_json::to_vec(v).expect("serialises");
+    murmur_core::files::write_atomic(path, &json)
 }
 
 /// The on-disk copy of one kind of document.

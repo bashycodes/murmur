@@ -253,9 +253,8 @@ impl Platform for WinPlatform {
     }
 
     fn save_prefs(&self) {
-        let st = self.app.state::<AppState>();
-        let prefs = st.prefs.read().unwrap().clone();
-        if let Err(e) = prefs.save(&st.path) {
+        let state = self.app.state::<AppState>();
+        if let Err(e) = Prefs::save_shared(&state.prefs, &state.path) {
             eprintln!("[prefs] {e}");
         }
     }
@@ -270,7 +269,7 @@ impl Platform for WinPlatform {
 
     fn open_new_note(&self) -> bool {
         let st = self.app.state::<AppState>();
-        let created = st.notes.lock().unwrap().create();
+        let created = st.notes.create();
         let id = match created {
             Ok(id) => id,
             Err(e) => {

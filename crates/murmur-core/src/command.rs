@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use crate::asr::AbortFlag;
 use crate::cleanup::{CleanError, CleanPrompt, Cleaner};
+use crate::quiet_panic::quietly;
 use crate::script_lock::{self, Script};
 
 /// Longest selection Command Mode accepts. ~1000 tokens: with the prompt
@@ -631,7 +632,9 @@ pub(crate) fn ask_once(
     std::thread::Builder::new()
         .name("murmur-command".into())
         .spawn(move || {
-            let _ = tx.send(call.clean_metered(&prompt, deadline, &flag));
+            if let Ok(r) = quietly(|| call.clean_metered(&prompt, deadline, &flag)) {
+                let _ = tx.send(r);
+            }
         })
         .map_err(|e| CommandError::Backend(e.to_string()))?;
     let answer = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {

@@ -246,8 +246,8 @@ const SPLICE_WORDS: usize = 6;
 const SPLICE_FREE_WORDS: usize = 2;
 
 /// The bridge window around `cut`, within the two pieces `lo..hi`.
-/// `MURMUR_BRIDGE_LEFT_MS` overrides the left side (bench knob, like
-/// `MURMUR_SEGMENT_JOIN`; `tests/segment_bench.rs`).
+/// `MURMUR_BRIDGE_LEFT_MS` overrides the left side (bench knob;
+/// `tests/segment_bench.rs`).
 pub fn bridge_range(cut: usize, lo: usize, hi: usize) -> Range<usize> {
     let left = std::env::var("MURMUR_BRIDGE_LEFT_MS")
         .ok()
@@ -531,25 +531,6 @@ pub fn capitalize_joins(texts: &mut [String]) {
         }
         prev = Some(k);
     }
-}
-
-/// Text-only join heuristic (candidate (a), kept for the bench): when
-/// `left` ends with a period and `right` starts with a capitalised word
-/// other than "I", drop the period and lowercase the word.
-#[doc(hidden)]
-pub fn smooth_join(left: &str, right: &str) -> Option<(String, String)> {
-    let l = left.trim_end().strip_suffix('.')?;
-    let first = right.split_whitespace().next()?;
-    let mut ch = first.chars();
-    let c = ch.next()?;
-    if !c.is_uppercase() || first.trim_matches(|c: char| !c.is_alphanumeric()) == "I" {
-        return None;
-    }
-    let lowered: String = c.to_lowercase().chain(ch).collect();
-    Some((
-        l.to_string(),
-        format!("{lowered}{}", &right.trim_start()[first.len()..]),
-    ))
 }
 
 /// Offline split of `pcm` into pieces of at most `max_len` samples, cut in

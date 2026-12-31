@@ -1,7 +1,7 @@
 // The single owner of prefs.json on this page: the ONLY caller of
-// `set_prefs`. Pages save a patch of the fields they own; the store lays
-// it over the latest saved prefs, so one page's save can never roll back
-// another page's earlier save. Field names mirror `src/prefs.rs` (snake_case).
+// `set_prefs`. Pages save a patch of the fields they own; the backend
+// lays it over the saved prefs, so a save never rolls back another page's,
+// or the backend's own. Field names mirror `src/prefs.rs` (snake_case).
 
 import { invoke } from "./ipc.js";
 import type { ModelSource } from "./model-source.js";
@@ -88,11 +88,19 @@ export interface Prefs {
 type Listener = (p: Prefs) => void;
 
 let current: Prefs | null = null;
+/** What each save under way sends, oldest first. */
+let sending: Partial<Prefs>[] = [];
 const listeners: Listener[] = [];
+
+/** `p` with the saves under way: what the pages show. */
+function shownFrom(p: Prefs): Prefs {
+  return Object.assign({ ...p }, ...sending);
+}
 
 function publish(p: Prefs): void {
   current = p;
-  for (const l of listeners) l(p);
+  const shown = shownFrom(p);
+  for (const l of listeners) l(shown);
 }
 
 export const prefsStore = {
@@ -101,7 +109,8 @@ export const prefsStore = {
     return current;
   },
 
-  /** Called with the new prefs after every load, save or adopt. */
+  /** Called with the new prefs after every load, save or adopt, and in them
+   *  what other saves still send: a page must not go back to the old value. */
   subscribe(l: Listener): void {
     listeners.push(l);
   },
@@ -112,13 +121,30 @@ export const prefsStore = {
     return p;
   },
 
-  /** Save `patch` over the latest prefs. Throws the backend's error. */
+  /** Save `patch` over the saved prefs. Throws the backend's error. */
   async save(patch: Partial<Prefs>): Promise<Prefs> {
     if (!current) throw new Error("prefs not loaded yet");
+    // A copy: the same patch may be sent twice.
+    const mine = { ...patch };
+    sending.push(mine);
+    try {
+      await invoke("set_prefs", { prefs: patch });
+    } finally {
+      sending = sending.filter((s) => s !== mine);
+    }
     const next: Prefs = { ...current, ...patch };
-    await invoke("set_prefs", { prefs: next });
     publish(next);
     return next;
+  },
+
+  /** Save the fields of a page that the user changed. Those that still show
+   *  the last known value are not sent: the backend may have a newer one (a
+   *  model import). */
+  async saveShown(shown: Partial<Prefs>): Promise<Prefs> {
+    if (!current) throw new Error("prefs not loaded yet");
+    const was = shownFrom(current);
+    const changed = Object.entries(shown).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
+    return prefsStore.save(Object.fromEntries(changed));
   },
 
   /** Take prefs the backend changed itself (e.g. `suggestion_accept`). */

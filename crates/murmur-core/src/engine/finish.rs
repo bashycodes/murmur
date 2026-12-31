@@ -235,16 +235,31 @@ fn post(
 /// transcribed without its own LLM (`cleanup_level: none`) while the
 /// user's cleanup order picks another engine. ASR, the hallucination guard
 /// and the timings of the server's work are kept; an `EMPTY` or `ERROR`
-/// result, or one with no transcript, comes back unchanged.
+/// result, or one with no transcript, comes back unchanged. A panic in here
+/// is an `ERROR` result, as on the worker.
 pub fn refinish(
+    cfg: &SessionConfig,
+    ctx: &FieldContext,
+    cleaner: Option<Arc<dyn Cleaner>>,
+    r: CommitResult,
+) -> CommitResult {
+    if matches!(r.status, CommitStatus::Empty | CommitStatus::Error) || r.asr_text.is_empty() {
+        return r;
+    }
+    let (timings, route) = (r.timings.clone(), r.route.clone());
+    quietly(|| refinish_text(cfg, ctx, cleaner, r)).unwrap_or_else(|why| CommitResult {
+        timings,
+        route,
+        ..CommitResult::error(why)
+    })
+}
+
+fn refinish_text(
     cfg: &SessionConfig,
     ctx: &FieldContext,
     cleaner: Option<Arc<dyn Cleaner>>,
     mut r: CommitResult,
 ) -> CommitResult {
-    if matches!(r.status, CommitStatus::Empty | CommitStatus::Error) || r.asr_text.is_empty() {
-        return r;
-    }
     let t = Instant::now();
     let mut cfg = cfg.clone();
     // The server already judged the transcript.

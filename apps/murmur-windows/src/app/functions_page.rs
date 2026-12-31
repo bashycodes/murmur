@@ -46,46 +46,53 @@ pub(super) fn dev_function_set(
     engine: Option<Engine>,
     answered: String,
 ) -> Result<Vec<crate::functions::Tile>, String> {
-    let old = state.prefs.read().unwrap().clone();
-    let mut p = old.clone();
     // `None` = off (setup's "Keep").
     let Some(engine) = engine else {
-        crate::functions::set_off(&mut p, function)?;
-        return save_functions(&app, &state, old, p);
+        return save_functions(&app, &state, |p| crate::functions::set_off(p, function));
     };
-    crate::functions::set(
-        &mut p,
-        BuildCaps::current(),
-        crate::functions::Keys {
-            openrouter: or_key(&state),
-            custom: credentials::key_state(&*state.creds, credentials::CUSTOM).set,
-        },
-        function,
-        engine,
-        &answered,
-        now_unix_ms(),
-    )?;
-    save_functions(&app, &state, old, p)
+    let keys = crate::functions::Keys {
+        openrouter: or_key(&state),
+        custom: credentials::key_state(&*state.creds, credentials::CUSTOM).set,
+    };
+    save_functions(&app, &state, |p| {
+        crate::functions::set(
+            p,
+            BuildCaps::current(),
+            keys,
+            function,
+            engine,
+            &answered,
+            now_unix_ms(),
+        )
+    })
 }
 
-/// Saves `p` (from `old`) and applies it now: the router, This PC's AI model.
+/// Saves the edited prefs, the developer section too, and applies them now:
+/// the router, This PC's AI model.
 pub(super) fn save_functions(
     app: &AppHandle,
     state: &AppState,
-    old: Prefs,
-    p: Prefs,
+    edit: impl FnOnce(&mut Prefs) -> Result<(), String>,
 ) -> Result<Vec<crate::functions::Tile>, String> {
     // Saved first: a router that refuses it still starts with it next time.
-    // `save_prefs` keeps the stored developer section: store it first.
-    let dev = p.developer.clone();
-    state.prefs.write().unwrap().developer = dev.clone();
-    save_prefs(app, state, p)?;
+    let (old, saved) = change_prefs(state, |p| {
+        let mut now = p.clone();
+        edit(p)?;
+        // `into_saved` keeps the developer section in use: this one.
+        now.developer = p.developer.clone();
+        *p = std::mem::take(p).into_saved(&now)?;
+        Ok(())
+    })?;
+    // Not the AI model yet: the router comes first.
+    let as_before = Prefs {
+        developer: saved.developer.clone(),
+        ..old.clone()
+    };
+    use_prefs(app, state, &as_before, saved.clone());
     if let Some(r) = state.router.get() {
-        r.apply(&dev)?;
+        r.apply(&saved.developer)?;
     }
-    let saved = state.prefs.read().unwrap().clone();
-    // This PC's AI model follows the functions on it, now (`save_prefs`
-    // compared against the developer section already stored).
+    // This PC's AI model follows the functions on it, now.
     if let Some(core) = state.core.get() {
         if crate::core_adapter::needs_llm_reload(&old, &saved) {
             core.load_llm(LlmSpec::from_prefs(&saved, state.appdata.as_deref()));
