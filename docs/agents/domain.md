@@ -1,43 +1,16 @@
 # Domain Docs
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
+How the engineering skills use this repo's domain documentation.
 
-## Before exploring, read these
+## Before exploring
 
-- **`GLOSSARY.md`** at the repo root, or
-- **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
-- **`docs/DECISIONS.md`**: this repo's existing decision log (rows `D1`, `D2`, ...). Treat each row as an ADR: read the rows that touch your area, and cite them by number (e.g. "contradicts D24"). New hard-to-reverse decisions may go in either place; don't duplicate a row as an ADR.
+- **`GLOSSARY.md`** at the repo root: the project's words.
+- **`docs/DECISIONS.md`**: the decision log, rows `D1`, `D2`, ... Don't read it whole (600 KB); look rows up:
+  - `tools/decisions.py crates/murmur-tls`: titles of the decisions cited under a path
+  - `tools/decisions.py webhook key`: titles of the rows with all these words
+  - `tools/decisions.py D45`: the row, and which later rows changed it. "Changed by" is read from prose, so it is a hint: open the newer row.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
-
-## File structure
-
-Single-context repo (most repos):
-
-```
-/
-├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
-
-```
-/
-├── GLOSSARY-MAP.md
-├── docs/adr/                          ← system-wide decisions
-└── src/
-    ├── ordering/
-    │   ├── GLOSSARY.md
-    │   └── docs/adr/                  ← context-specific decisions
-    └── billing/
-        ├── GLOSSARY.md
-        └── docs/adr/
-```
+Where a skill says ADR, it means a row here. There is no `docs/adr/`: a new hard-to-reverse decision is a new row with the next free number.
 
 ## Use the glossary's vocabulary
 
@@ -45,8 +18,8 @@ When your output names a domain concept (in an issue title, a refactor proposal,
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
-## Flag ADR conflicts
+## Flag conflicts with a decision
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
+If your output contradicts a decision, say so instead of silently overriding it:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts D123 (one Android build), but worth reopening because…_
