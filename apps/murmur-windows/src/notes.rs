@@ -472,7 +472,11 @@ impl AutoSave {
     }
 
     fn pending(&self) -> MutexGuard<'_, BTreeMap<String, (String, u64)>> {
-        self.pending.lock().unwrap()
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn disk(&self) -> MutexGuard<'_, ()> {
+        self.disk.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The editor changed the note; written by a later [`Self::tick`].
@@ -495,7 +499,7 @@ impl AutoSave {
 
     /// The Notes list, unsaved edits written first so it shows them.
     pub fn list(&self, query: &str) -> Result<Vec<NoteMeta>, String> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write_all();
         self.store.list(query)
     }
@@ -521,7 +525,7 @@ impl AutoSave {
     /// later tick cannot write the note back.
     pub fn delete(&self, id: &str) -> Result<(), String> {
         self.store.path(id)?;
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         if id != SCRATCHPAD {
             self.pending().remove(id);
         }
@@ -529,7 +533,7 @@ impl AutoSave {
     }
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<(), String> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         // A new note may have no file yet.
         self.write(id).unwrap_or(Ok(()))?;
         self.store.set_pinned(id, pinned)
@@ -538,7 +542,7 @@ impl AutoSave {
     /// Export what the editor shows (its pending edit written first).
     pub fn export(&self, id: &str, ext: &str, dest: &Path) -> Result<PathBuf, String> {
         self.store.path(id)?;
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write(id).unwrap_or(Ok(()))?;
         self.store.export(id, ext, dest)
     }
@@ -546,13 +550,13 @@ impl AutoSave {
     /// Write the notes whose last edit is at least the debounce time old.
     /// A failed write stays pending (retried by a later tick or flush).
     pub fn tick(&self, now_ms: u64) -> Vec<(String, Result<(), String>)> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write_where(|at| now_ms.saturating_sub(at) >= self.debounce_ms)
     }
 
     /// Write one note now (its window closed).
     pub fn flush(&self, id: &str) -> Option<Result<(), String>> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write(id)
     }
 
@@ -560,7 +564,7 @@ impl AutoSave {
     /// write it now, and discard it if it is still empty (W22). The Quick
     /// note stays.
     pub fn leave(&self, id: &str) -> Result<(), String> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write(id).unwrap_or(Ok(()))?;
         // Not [`Self::delete`]: an edit since then is of a note opened again.
         if id != SCRATCHPAD && self.load(id)?.trim().is_empty() {
@@ -571,7 +575,7 @@ impl AutoSave {
 
     /// Write every pending note now (app exit).
     pub fn flush_all(&self) -> Vec<(String, Result<(), String>)> {
-        let _disk = self.disk.lock().unwrap();
+        let _disk = self.disk();
         self.write_all()
     }
 
