@@ -40,8 +40,9 @@ data class Carousel(
         return copy(order = keys.toMutableList().apply { this[i] = keys[j]; this[j] = key })
     }
 
-    /** The shown items, in the list's order: what the wheel offers. */
-    fun wheel(pluginIds: List<String>, routable: Int = pluginIds.size): List<String> = keys(pluginIds, routable).filter(::shows)
+    /** The shown items, in the list's order: what the wheel offers. With every item switched off, Copy last. */
+    fun wheel(pluginIds: List<String>, routable: Int = pluginIds.size): List<String> =
+        keys(pluginIds, routable).filter(::shows).ifEmpty { listOf(COPY_LAST) }
 
     companion object {
         const val READ_ALOUD = "read_aloud"

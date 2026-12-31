@@ -99,8 +99,7 @@ class CleanupTimeoutUiTest {
         }
         val host = object : BubbleOverlay.WheelHost {
             override fun wheelContent(): dev.murmur.bubble.WheelContent? = null
-            override fun onWheelOpen() = false
-            override fun onWheelEmpty(notice: Boolean) = Unit
+            override fun onWheelOpen() = Unit
             override fun onWheelTick() = Unit
             override fun onWheelPick(item: dev.murmur.bubble.WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) = Unit
         }

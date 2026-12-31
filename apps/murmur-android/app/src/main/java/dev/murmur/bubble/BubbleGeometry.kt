@@ -18,6 +18,8 @@ data class BubbleUi(
     val scale: Float = 1f,
     /** "Shrink to a dot" setting ([dev.murmur.data.Settings.shrinkToDot]): the minimised look is a plain 16dp dot. */
     val dot: Boolean = true,
+    /** Docked to the screen's left edge: a running dictation's ✕ is on the right then, away from the edge. */
+    val dockedLeft: Boolean = false,
 ) {
     /** Resting (no dictation in flight), so the repair / minimised looks apply. */
     val resting: Boolean get() = state == DictationState.Idle || state == DictationState.Ready
@@ -103,10 +105,11 @@ object BubbleGeometry {
     /**
      * The round buttons drawn for [u] in a [widthPx]-wide bubble, left to right; [px] turns
      * unscaled dp into px (density × scale). [processingCancel]: a held Processing bubble shows
-     * its ✕ only after 3 s. Anything outside a slot is [BubbleButton.MAIN] ([hit]).
+     * its ✕ only after 3 s. Outside a slot: [hit].
      */
     fun slots(u: BubbleUi, widthPx: Float, heightPx: Float, px: (Float) -> Float, processingCancel: Boolean = true): List<Slot> {
         fun at(left: Float, b: BubbleButton) = Slot(left, left + heightPx, b)
+        val far = widthPx - px(56f)
         return when (val s = u.state) {
             DictationState.Idle, DictationState.Ready -> when {
                 u.repair || isMinimisedLook(u) -> listOf(at(0f, BubbleButton.MAIN))
@@ -114,9 +117,10 @@ object BubbleGeometry {
             }
             is DictationState.Recording ->
                 if (s.hold) listOf(at(0f, BubbleButton.MAIN))
-                else listOf(at(0f, BubbleButton.CANCEL), at(widthPx - px(56f), BubbleButton.DONE))
+                else if (u.dockedLeft) listOf(at(0f, BubbleButton.DONE), at(far, BubbleButton.CANCEL))
+                else listOf(at(0f, BubbleButton.CANCEL), at(far, BubbleButton.DONE))
             is DictationState.Processing ->
-                if (!s.hold || processingCancel) listOf(at(0f, BubbleButton.CANCEL)) else emptyList()
+                if (!s.hold || processingCancel) listOf(at(if (u.dockedLeft) far else 0f, BubbleButton.CANCEL)) else emptyList()
             is DictationState.Error -> when (s.kind) {
                 is ErrorKind.FailedToPaste -> listOf(at(0f, BubbleButton.PASTE), at(px(60f), BubbleButton.COPY), at(px(120f), BubbleButton.DISMISS))
                 // A plugin's failed send: Send again (same body), Copy, Dismiss, like a failed paste.
@@ -133,7 +137,11 @@ object BubbleGeometry {
         }
     }
 
-    /** The button under ([x], [y]) px in a bubble [heightPx] tall; the pill around the buttons is [BubbleButton.MAIN]. */
+    /**
+     * The button under ([x], [y]) px in a bubble [heightPx] tall. The pill around the buttons is [BubbleButton.MAIN],
+     * while recording ✓: everything but ✕ stops and types.
+     */
     fun hit(slots: List<Slot>, heightPx: Float, x: Float, y: Float): BubbleButton =
-        slots.firstOrNull { x >= it.left && x < it.right && y >= 0f && y < heightPx }?.button ?: BubbleButton.MAIN
+        slots.firstOrNull { x >= it.left && x < it.right && y >= 0f && y < heightPx }?.button
+            ?: if (slots.any { it.button == BubbleButton.DONE }) BubbleButton.DONE else BubbleButton.MAIN
 }

@@ -24,16 +24,14 @@ import dev.murmur.ui.Tokens
 
 /**
  * Draws one hold's mode wheel ([WheelSession]) full screen, in screen px offset by the view's own position:
- * the dimmed disc round the bubble, the slices (the hovered one grown with its label), and the tip line
- * (or, once, [ModeWheel.NOTICE]). Not touchable: the bubble's window keeps the finger.
+ * the dimmed disc round the bubble, the slices (the hovered one grown with its label), and the tip line.
+ * Not touchable: the bubble's window keeps the finger.
  */
 @SuppressLint("ViewConstructor")
 class ModeWheelView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     var session: WheelSession? = null
         set(v) { field = v; invalidate() }
-    /** Show [ModeWheel.NOTICE] in the tip line (the first hold after hold-to-talk went away). */
-    var notice = false
     /** Where this view's top-left sits on screen; the session works in screen px. */
     var originX = 0f
     var originY = 0f
@@ -66,7 +64,7 @@ class ModeWheelView(context: Context) : View(context) {
         val order = l.slices.indices.sortedBy { it == hovered }
         for (i in order) slice(c, s.items[i], l.slices[i], i == hovered)
         hovered?.let { tag(c, s.items[it].label, l.slices[it], l) }
-        tip(c, if (notice) ModeWheel.NOTICE else s.tip(), l)
+        tip(c, s.tip(), l)
         c.restore()
     }
 

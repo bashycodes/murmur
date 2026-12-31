@@ -1,55 +1,32 @@
 package dev.murmur.service
 
-import android.app.KeyguardManager
 import android.app.Notification
-import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.bubble.BubbleOverlay
-import dev.murmur.bubble.BubblePresence
 import dev.murmur.bubble.HideTargetView
-import dev.murmur.session.DictationController
 import dev.murmur.session.DictationState
 import dev.murmur.ui.UiTestKit.walk
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
-import org.robolectric.shadows.ShadowSensor
-import org.robolectric.shadows.ShadowSettings
 import org.robolectric.util.ReflectionHelpers
-import java.io.File
 import java.time.Duration
 
 /**
@@ -59,78 +36,7 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class HideBubbleTest {
-    private val ctx get() = RuntimeEnvironment.getApplication()
-    private val app get() = MurmurApp.of(ctx)
-    private val looper get() = shadowOf(Looper.getMainLooper())
-    private val keyguard get() = shadowOf(ctx.getSystemService(KeyguardManager::class.java))
-    private val notes get() = shadowOf(ctx.getSystemService(NotificationManager::class.java))
-    private var service: ServiceController<MurmurService>? = null
-
-    private companion object {
-        const val VIDEO = "com.example.video"
-        const val SNOOZE_ID = 789
-    }
-
-    @Before fun phone() {
-        ShadowSettings.setCanDrawOverlays(true)
-        Settings.Secure.putString(
-            ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            ComponentName(ctx, MurmurAccessibilityService::class.java).flattenToString(),
-        )
-        shadowOf(ctx.getSystemService(SensorManager::class.java)).addSensor(ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER))
-        shadowOf(ctx.packageManager).installPackage(PackageInfo().apply {
-            packageName = VIDEO
-            applicationInfo = ApplicationInfo().apply { packageName = VIDEO; name = "Example Video"; nonLocalizedLabel = "Example Video" }
-        })
-    }
-
-    @After fun tidy() {
-        service?.destroy()
-        FrontApp.now.value = FrontApp.Now(); FrontApp.recheck = {}
-        app.bubbleAnywhere.value = false
-        keyguard.setKeyguardLocked(false)
-        app.settings.save(app.settings.load().copy(userDenylist = emptySet(), shakeToReveal = true))
-    }
-
-    /** What the accessibility service says of [pkg] in front, now and after the hidden apps changed. */
-    private fun inFront(pkg: String?, home: Boolean = false) {
-        val see = {
-            val ok = pkg != null && pkg !in app.settings.load().userDenylist
-            FrontApp.now.value = FrontApp.Now(pkg, home, bubbleAllowed = ok)
-            app.bubbleAnywhere.value = ok
-        }
-        FrontApp.recheck = see
-        see()
-    }
-
-    private fun start(front: String? = VIDEO): MurmurService {
-        inFront(front)
-        val c = Robolectric.buildService(MurmurService::class.java).create().also { service = it }
-        c.get().onStartCommand(Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW), 0, 1)
-        looper.idle()
-        return c.get()
-    }
-
-    private fun <T> field(o: Any, name: String): T {
-        @Suppress("UNCHECKED_CAST")
-        return o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o) as T
-    }
-
-    private val MurmurService.overlay get() = field<BubbleOverlay>(this, "overlay")
-    private val MurmurService.shown get() = overlay.view.ui.visible
-    private fun MurmurService.state(s: DictationState) {
-        ReflectionHelpers.getField<MutableStateFlow<DictationState>>(field<DictationController>(this, "controller"), "_state").value = s
-        looper.idle()
-    }
-
-    private fun send(action: String) = service!!.get().onStartCommand(Intent(ctx, MurmurService::class.java).setAction(action), 0, 2).also { looper.idle() }
-
-    private fun lp(v: View) = v.rootView.layoutParams as WindowManager.LayoutParams
-
-    /** The middle of the bubble or the target, in screen px. */
-    private fun centre(v: View): Pair<Float, Float> = lp(v).let { p -> val r = v.rootView; r.measure(0, 0); p.x + r.measuredWidth / 2f to p.y + r.measuredHeight / 2f }
-
+class HideBubbleTest : LiveBubble() {
     private inner class Drag(val s: MurmurService) {
         private val v = s.overlay.view
         private val down = SystemClock.uptimeMillis()
@@ -150,13 +56,12 @@ class HideBubbleTest {
     }
 
     private fun hide(s: MurmurService) {
-        // No accessibility service runs here, which the service takes for a broken one after a while.
-        field<BubblePresence>(s, "presence").repair = false
-        field<MutableStateFlow<Boolean>>(s, "repair").value = false
-        looper.idle()
+        healthy(s)
         Drag(s).overTarget().drop()
         assertFalse("hidden at once", s.shown)
     }
+
+    private companion object { const val SNOOZE_ID = 789 }
 
     private fun card(s: MurmurService) = s.overlay.hideCardView?.let { walk(it).filterIsInstance<TextView>().map { t -> t.text.toString() } }
     private fun tap(s: MurmurService, label: String) {
@@ -440,32 +345,6 @@ class HideBubbleTest {
     }
 
     // ---- pictures ----
-
-    /** Everything the service has on screen over a made-up video app, where Android would put it. */
-    private fun shot(s: MurmurService, name: String, dark: Boolean) {
-        val m = ctx.resources.displayMetrics; val d = m.density
-        val bmp = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(if (dark) Color.parseColor("#1a1a1a") else Color.WHITE)
-        val p = Paint().apply { color = Color.parseColor("#464544") }
-        c.drawRect(0f, 0f, m.widthPixels.toFloat(), 220 * d, p)
-        p.color = Color.parseColor(if (dark) "#30302f" else "#deddd7")
-        for (i in 0..6) {
-            val y = (240 + i * 94) * d
-            c.drawRoundRect(16 * d, y, 156 * d, y + 78 * d, 8 * d, 8 * d, p)
-            c.drawRoundRect(168 * d, y + 6 * d, m.widthPixels - 16 * d, y + 18 * d, 6 * d, 6 * d, p)
-        }
-        for (v in listOfNotNull(s.overlay.view.rootView, s.overlay.targetView, s.overlay.hideCardView)) {
-            val lp = v.layoutParams as WindowManager.LayoutParams
-            if (lp.alpha == 0f) continue
-            fun spec(n: Int) = if (n > 0) View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY) else View.MeasureSpec.UNSPECIFIED
-            v.measure(spec(lp.width), spec(lp.height)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-            val layer = c.saveLayerAlpha(lp.x.toFloat(), lp.y.toFloat(), (lp.x + v.width).toFloat(), (lp.y + v.height).toFloat(), (lp.alpha * 255).toInt())
-            c.translate(lp.x.toFloat(), lp.y.toFloat()); v.draw(c)
-            c.restoreToCount(layer)
-        }
-        File("build/reports/screens/ux-bubble").apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
 
     private fun draw(look: String, dark: Boolean, font: Float = 1f) {
         RuntimeEnvironment.setFontScale(font)

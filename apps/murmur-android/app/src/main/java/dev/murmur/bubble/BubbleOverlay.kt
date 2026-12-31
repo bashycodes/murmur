@@ -43,10 +43,8 @@ class BubbleOverlay(
     interface WheelHost {
         /** Null: a hold does nothing now (the repair alert). */
         fun wheelContent(): WheelContent?
-        /** The wheel opened; true = show the one-time [ModeWheel.NOTICE] (and remember it was shown). */
-        fun onWheelOpen(): Boolean
-        /** A hold with nothing to offer. [notice]: the one-time notice is due. */
-        fun onWheelEmpty(notice: Boolean)
+        /** The wheel, or its list, opened. */
+        fun onWheelOpen()
         /** The hovered slice changed: a short haptic tick. */
         fun onWheelTick()
         /** The selected text on screen, asked once per hold that opens the wheel (slice 11); null = none. */
@@ -86,7 +84,7 @@ class BubbleOverlay(
             override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
                 if (action == dev.murmur.R.id.bubble_action_hide) return canHide() && onSnoozeDrop()
                 val c = wheelHost.wheelContent() ?: return super.performAccessibilityAction(host, action, args)
-                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !c.isEmpty) { chooser.show(c.shown); return true }
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !c.isEmpty) { wheelHost.onWheelOpen(); chooser.show(c.shown); return true }
                 val i = WHEEL_ACTIONS.indexOf(action)
                 val item = ModeWheel.accessibilityActions(c).getOrNull(i) ?: return super.performAccessibilityAction(host, action, args)
                 if (item == WheelItem.More) chooser.show(c.shown) else wheelHost.onWheelPick(item, null)
@@ -156,6 +154,8 @@ class BubbleOverlay(
         return BubblePositioner(m.widthPixels, m.heightPixels, m.density, positionStore, view.ui.scale, keyboardTop)
     }
 
+    private fun dockedLeft() = positioner().side == BubblePositioner.Side.LEFT
+
     private fun bubbleW() = (BubbleGeometry.widthDp(view.ui) * density).toInt()
     private fun bubbleH() = (BubbleGeometry.heightDp(view.ui) * density).toInt()
 
@@ -202,7 +202,7 @@ class BubbleOverlay(
         val oldW = bubbleW()
         val oldH = bubbleH()
         val rescaled = ui.scale != view.ui.scale
-        view.update(ui)
+        view.update(ui.copy(dockedLeft = dockedLeft()))
         val refitted = refit() // at the new size
         val dictating = ui.state is DictationState.Recording || ui.state is DictationState.Processing
         val keepOn = if (dictating) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0
@@ -310,6 +310,7 @@ class BubbleOverlay(
 
     private fun snapToEdge() {
         glideTo(positioner().snap(params.x, params.y, bubbleW(), bubbleH()))
+        view.update(view.ui.copy(dockedLeft = dockedLeft()))
     }
 
     private fun glideTo(p: BubblePositioner.Pos) {
@@ -370,10 +371,10 @@ class BubbleOverlay(
     private val target = TargetWindow()
     private val wheel = WheelWindow()
     private val chooser = ChooserWindow()
-    /** D211: the contact pick list; an Error state, so the wheel's closing rules don't apply. */
+    /** D211's contact pick list, or what can be done about an error: an Error state, so the wheel's closing rules don't apply. */
     private val picker = ChooserWindow()
 
-    /** D211: [rows] (name, number) to tap one of, under [title], beside the bubble until [hidePick]. */
+    /** [rows] (a label and a detail, or "") to tap one of, under [title], beside the bubble until [hidePick]. */
     fun showPick(title: String, rows: List<Pair<String, String>>, onPick: (Int) -> Unit, onClose: () -> Unit) {
         if (!visible) return
         picker.open(WheelChooserView(context, title, rows, onPick, onClose), "$title, ${rows.size} options", outsideHides = false)
@@ -381,7 +382,7 @@ class BubbleOverlay(
 
     fun hidePick() = picker.hide()
 
-    /** The open contact pick list, for tests; null when closed. */
+    /** The open pick list, for tests; null when closed. */
     internal val pickView: View? get() = picker.v
 
     private val hideCard = HideCard(context)
@@ -421,14 +422,14 @@ class BubbleOverlay(
     private fun openWheel() {
         chooser.hide()
         val c = wheelHost.wheelContent()?.let { ModeWheel.forSelection(it, wheelHost.readSelection()) } ?: return
-        if (c.isEmpty) { wheelHost.onWheelEmpty(wheelHost.onWheelOpen()); return }
+        if (c.isEmpty) return
+        wheelHost.onWheelOpen()
         val a11y = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         if (a11y?.isTouchExplorationEnabled == true) {
-            wheelHost.onWheelOpen()
             chooser.show(c.shown, c.selection)
             return
         }
-        wheel.show(c, wheelHost.onWheelOpen())
+        wheel.show(c)
     }
 
     /** The area the wheel may use, screen px: below the status bar, above the keyboard (overlays sit under it). */
@@ -444,7 +445,7 @@ class BubbleOverlay(
         private val dwell = object : Runnable {
             override fun run() {
                 val s = v.session ?: return
-                if (s.tick(android.os.SystemClock.uptimeMillis())) { wheelHost.onWheelTick(); v.notice = false; v.invalidate() }
+                if (s.tick(android.os.SystemClock.uptimeMillis())) { wheelHost.onWheelTick(); v.invalidate() }
             }
         }
         private val lp = WindowManager.LayoutParams(
@@ -459,7 +460,7 @@ class BubbleOverlay(
         private var content: WheelContent? = null
         val session: WheelSession? get() = v.session
 
-        fun show(c: WheelContent, notice: Boolean) {
+        fun show(c: WheelContent) {
             content = c
             val loc = IntArray(2).also(view::getLocationOnScreen)
             val h = view.height.toFloat()
@@ -467,7 +468,7 @@ class BubbleOverlay(
             val side = if (cx < context.resources.displayMetrics.widthPixels / 2) BubblePositioner.Side.LEFT else BubblePositioner.Side.RIGHT
             val area = wheelArea()
             val s = WheelSession(c, density) { n -> ModeWheel.layout(n, cx, cy, side, area, density) }
-            v.area = area; v.notice = notice; v.session = s
+            v.area = area; v.session = s
             if (!shown) runCatching { wm.addView(v, lp) }.onSuccess { shown = true }
             v.post { IntArray(2).also(v::getLocationOnScreen).let { v.originX = it[0].toFloat(); v.originY = it[1].toFloat() }; v.invalidate() }
             v.announceForAccessibility("Modes, ${s.items.size} options")

@@ -290,6 +290,8 @@ class DictationController(
         const val PARTIAL_POLL_MS = 250L
         const val NO_SPEECH_HINT_AFTER_MS = 3_000L
         const val HINT_MS = 2_500L
+        /** A hint that never comes again. */
+        const val ONCE_HINT_MS = 6_000L
         /** "Sent to <plugin>" is a confirmation, not something to read: shorter. */
         const val SENT_HINT_MS = 1_500L
         /** `Break` segment: let the app react (e.g. open an @-mention popup) before the next run. */
@@ -805,8 +807,11 @@ class DictationController(
      * pipeline with the settings active now ([Host.sessionConfig]), styled for [ctx] (the
      * original app; no field text). Never inserts anything. Refused while a dictation records,
      * processes or starts, or another retry runs.
+     *
+     * [onBubble]: asked for on the bubble's error, so the bubble works on it (✕ drops it), waits for a model that
+     * loads, and offers the text with ✓ ⧉ ✕, or shows the new error.
      */
-    suspend fun retry(pcm: ShortArray, ctx: FieldContext?): RetryOutcome {
+    suspend fun retry(pcm: ShortArray, ctx: FieldContext?, onBubble: Boolean = false): RetryOutcome {
         if (retrying) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.RUNNING)
         if (replaying) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.BUSY)
         val s = _state.value
@@ -815,38 +820,68 @@ class DictationController(
         }
         if (pcm.isEmpty()) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.GONE)
         retrying = true
+        val gen = if (onBubble) ++generation else generation
         try {
-            val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
-            val language = cfg.languages.singleOrNull()
-            val c = try {
-                core()
-            } catch (e: CoreException) {
-                return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"), FailReason.of(e.kind, e.message), language)
-            }
-            // Not a child: a hung native call must be abandonable.
-            val gen = generation
-            val pending = CoroutineScope(commitDispatcher).async { replay(c, cfg, ctx, pcm, gen) { !isActive } }
-            val r = try {
-                withTimeoutOrNull(RETRY_TIMEOUT_MS) { pending.await() }
-            } catch (e: CoreException) {
-                val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                return RetryOutcome.Failed(msg, FailReason.of(e.kind, e.message), language)
-            }
-            if (r == null) {
-                pending.cancel()
-                c.cancel()
-                return RetryOutcome.Failed("No result after ${RETRY_TIMEOUT_MS / 1000} s")
-            }
-            if (isCancelled(r)) return RetryOutcome.Failed("Cancelled")
-            if (r.status == CommitStatus.ERROR) {
-                val routed = routerFailure(r)
-                return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!, FailReason.of(commitKind(r), r.error), language)
-            }
-            dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
-            return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire, language)
+            if (!onBubble) return replayed(pcm, ctx, gen) { core() }
+            traceStart = null // no dictation: an X here must not trace the last one again
+            _state.value = DictationState.Processing(false, now())
+            val out = replayed(pcm, ctx, gen) { engineForRetry(gen)?.also { processingCore = it } }
+            if (generation != gen) return out
+            processingCore = null
+            _state.value = DictationState.Error(
+                when (out) {
+                    // Never over the keyguard, like a plugin's answer.
+                    is RetryOutcome.Done -> DictationState.ErrorKind.FailedToPaste(out.result.typedText.ifBlank { out.result.historyText }, show = !host.screenLocked())
+                    is RetryOutcome.Failed -> DictationState.ErrorKind.EngineUnavailable(out.message)
+                },
+            )
+            return out
         } finally {
             retrying = false
+            // It threw: the bubble must not go on working for ever.
+            if (onBubble && generation == gen && _state.value is DictationState.Processing) _state.value = restingState()
         }
+    }
+
+    /** The engine for a retry on the bubble, once it is loaded; null = ✕ meanwhile. */
+    private suspend fun engineForRetry(gen: Long): MurmurCore? {
+        // A job of its own, so ✕ ([loadJob]) ends the wait at once.
+        val wait = scope.async { runCatching { engineForStopLanguage(gen, now() + LOAD_WAIT_MS + PROCESSING_TIMEOUT_MS, swap = false) } }
+        loadJob = wait
+        val got = try { wait.await() } catch (e: CancellationException) { if (generation == gen) throw e else null }
+        if (loadJob === wait) loadJob = null
+        return got?.getOrThrow()?.core
+    }
+
+    /** [retry]'s work; [engine] null = dropped. */
+    private suspend fun replayed(pcm: ShortArray, ctx: FieldContext?, gen: Long, engine: suspend () -> MurmurCore?): RetryOutcome {
+        val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
+        val language = cfg.languages.singleOrNull()
+        val c = try {
+            engine() ?: return RetryOutcome.Failed("Cancelled")
+        } catch (e: CoreException) {
+            return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"), FailReason.of(e.kind, e.message), language)
+        }
+        // Not a child: a hung native call must be abandonable.
+        val pending = CoroutineScope(commitDispatcher).async { replay(c, cfg, ctx, pcm, gen) { !isActive || generation != gen } }
+        val r = try {
+            withTimeoutOrNull(RETRY_TIMEOUT_MS) { pending.await() }
+        } catch (e: CoreException) {
+            val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
+            return RetryOutcome.Failed(msg, FailReason.of(e.kind, e.message), language)
+        }
+        if (r == null) {
+            pending.cancel()
+            c.cancel()
+            return RetryOutcome.Failed("No result after ${RETRY_TIMEOUT_MS / 1000} s")
+        }
+        if (isCancelled(r)) return RetryOutcome.Failed("Cancelled")
+        if (r.status == CommitStatus.ERROR) {
+            val routed = routerFailure(r)
+            return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!, FailReason.of(commitKind(r), r.error), language)
+        }
+        dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
+        return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire, language)
     }
 
     /**
@@ -1776,9 +1811,10 @@ class DictationController(
         }
     }
 
-    private fun showHint(h: DictationHint) {
+    fun showHint(h: DictationHint) {
         _hint.value = h
-        hintJob = scope.launch { delay(if (h is DictationHint.PluginSent) SENT_HINT_MS else HINT_MS); if (_hint.value == h) _hint.value = null }
+        val stays = when (h) { is DictationHint.PluginSent -> SENT_HINT_MS; DictationHint.HoldForMore -> ONCE_HINT_MS; else -> HINT_MS }
+        hintJob = scope.launch { delay(stays); if (_hint.value == h) _hint.value = null }
     }
 
     /**

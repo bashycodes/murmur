@@ -1230,6 +1230,14 @@ class DictationControllerTest {
         assertFalse(c.retrying)
     }
 
+    @Test fun theCrossDropsARetryOnTheBubble() = runTest {
+        val c = controller()
+        core.onStart = { assertTrue("${c.state.value}", c.state.value is DictationState.Processing); c.cancel() }
+        assertEquals(RetryOutcome.Failed("Cancelled"), c.retry(ShortArray(16_000) { 3000 }, null, onBubble = true))
+        assertEquals("no error, no text", DictationState.Ready, c.state.value)
+        assertFalse(c.retrying)
+    }
+
     /** The place that failed depends on the language, also when no engine was there to start on. */
     @Test fun aFailedRetrySaysWhatItWasSentAs() = runTest {
         val c = controller(c = null)

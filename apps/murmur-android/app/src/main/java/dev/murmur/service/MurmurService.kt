@@ -50,13 +50,21 @@ import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.CommitStatus
+import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HistoryRow
+import dev.murmur.data.PhoneFallback
+import dev.murmur.data.SettingsPages
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
+import dev.murmur.session.DictationHint
 import dev.murmur.session.DictationState
 import dev.murmur.session.FeedbackEvent
 import dev.murmur.ui.MainActivity
-import dev.murmur.ui.PermissionsActivity
+import dev.murmur.ui.EnginesActivity
+import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.SetupEntry
 import dev.murmur.audio.AudioSwitch
 import dev.murmur.audio.MicRecorder
 import dev.murmur.audio.WavAudioSource
@@ -160,6 +168,10 @@ class MurmurService : Service() {
 
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val SHOW_NOW = "Show now"
+        /** Dictations before someone who never held the bubble is told what a hold does. */
+        private const val HOLD_HINT_AFTER = 3
+        /** A second tap right after the one that starts a recording must not drop it. */
+        private const val CANCEL_AFTER_MS = 500L
         private const val COPY_DELAY_MS = 2000L
         const val COPY_AUTOHIDE_MS = 5000L
 
@@ -179,6 +191,7 @@ class MurmurService : Service() {
     /** The mic, or (debug builds, one dictation) a WAV armed by [playDebugWav]. */
     private val audio = AudioSwitch(MicRecorder())
     private lateinit var overlay: BubbleOverlay
+    private val bubble = BubbleListener()
     private val showCopy = MutableStateFlow(false)
     @Volatile private var lastText: String? = null
     /** The newest dictation that did not go in, until copied (never lose a dictation). */
@@ -227,7 +240,6 @@ class MurmurService : Service() {
                 if (!hidden) { app.bubbleStatus.update { it.copy(snoozedUntilMs = null) }; cancelSnoozeNotification() }
             }
         }
-        val bubble = BubbleListener()
         overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
@@ -270,11 +282,11 @@ class MurmurService : Service() {
         }
         scope.launch {
             combine(controller.state, controller.partial, controller.hint, presence.presence, controller.route) { s, p, h, _, r ->
-                // D18: "C" whenever the last dictation went to a cloud provider.
-                val badge = dev.murmur.core.DevText.bubbleBadge(app.lastRoute.value?.result?.route)
-                // Live route ("via phone | server | provider"), relabelled on failover.
-                val route = dev.murmur.bubble.RouteLabel.of(r) { id -> if (id == dev.murmur.data.OpenRouter.ID) dev.murmur.data.OpenRouter.NAME else null }
-                PreviewContent.line(s, p, h, app.settings.load().livePreview, badge, route)
+                val usual = when (speechPlace()) { Engine.DEVICE -> "local"; Engine.SERVER -> "remote"; Engine.OPENROUTER -> "cloud"; else -> null }
+                val route = dev.murmur.bubble.RouteLabel.of(r, usual) { id -> if (id == dev.murmur.data.OpenRouter.ID) dev.murmur.data.OpenRouter.NAME else null }
+                PreviewContent.line(s, p, h, app.settings.load().livePreview, route)
+                    ?: PreviewContent.Line(getString(R.string.toast_paste_failed_tap), dim = false)
+                        .takeIf { (s as? DictationState.Error)?.kind is DictationState.ErrorKind.FailedToPaste }
             }.collect { overlay.renderPreview(it) }
         }
         scope.launch {
@@ -326,6 +338,7 @@ class MurmurService : Service() {
         scope.launch { controller.state.collect { syncForeground() } }
         scope.launch {
             controller.state.collect { s ->
+                if (errorListed != null && errorListed !== s) { errorListed = null; overlay.hidePick() }
                 if (s is DictationState.Error && s.kind == DictationState.ErrorKind.FailedToTranscribe) toast(R.string.toast_transcribe_failed)
                 if (s is DictationState.Error && s.kind is DictationState.ErrorKind.EngineUnavailable) toast(s.kind.message)
                 if (s is DictationState.Error && s.kind is DictationState.ErrorKind.CommandFailed) toast(s.kind.message)
@@ -502,9 +515,9 @@ class MurmurService : Service() {
         this, 0, Intent(this, MurmurService::class.java).setAction(ACTION_PLUGIN_RETRY), PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun openAppIntent() = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun openAppIntent() = opens(Intent(this, MainActivity::class.java))
+
+    private fun opens(page: Intent) = PendingIntent.getActivity(this, 0, page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun serviceNotification(): Notification = Notification.Builder(this, CHANNEL_SERVICE)
         .setContentTitle(getString(R.string.notif_title))
@@ -520,16 +533,17 @@ class MurmurService : Service() {
         )
         .setSmallIcon(R.drawable.ic_stat_murmur)
         .setOngoing(true)
-        .setContentIntent(openAppIntent())
+        .setContentIntent(if (needsRepair(health)) opens(SetupEntry.finishIntent(this)) else openAppIntent())
         .build()
 
     private fun limitNotification() {
         val n = Notification.Builder(this, CHANNEL_LIMIT)
-            .setContentTitle(getString(R.string.notif_limit_title))
-            .setContentText(getString(R.string.notif_limit_text, app.settings.load().capMinutes))
+            .setContentTitle(getString(R.string.notif_limit_open_title, app.settings.load().capMinutes))
+            .setContentText(getString(R.string.notif_limit_open_text))
             .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
-            .setContentIntent(openAppIntent())
+            // The page with "Longest dictation".
+            .setContentIntent(opens(SettingsActivity.intent(this, SettingsPages.Page.TIMING)))
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_LIMIT_ID, n) }
     }
@@ -580,14 +594,15 @@ class MurmurService : Service() {
         val h = app.accessibilityHealth()
         if (!healthGate.changed(h)) return // unchanged: no notification re-post, no bubble relayout
         health = h
-        val needsRepair = h == AccessibilityHealth.Status.GHOST || h == AccessibilityHealth.Status.DISABLED
-        presence.repair = needsRepair
-        repair.value = needsRepair
+        presence.repair = needsRepair(h)
+        repair.value = needsRepair(h)
         Log.i(TAG, "accessibility health: $h")
         app.debugLog.event("a11y_health", h.name)
         if (foreground) runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, serviceNotification()) }
         syncForeground()
     }
+
+    private fun needsRepair(h: AccessibilityHealth.Status) = h == AccessibilityHealth.Status.GHOST || h == AccessibilityHealth.Status.DISABLED
 
     /**
      * Foreground only while it is needed: a run (Recording / Processing) or an accessibility that needs repair.
@@ -597,7 +612,7 @@ class MurmurService : Service() {
         if (!::controller.isInitialized) return
         val s = controller.state.value
         val busy = s is DictationState.Recording || s is DictationState.Processing
-        val repair = health == AccessibilityHealth.Status.GHOST || health == AccessibilityHealth.Status.DISABLED
+        val repair = needsRepair(health)
         when {
             // The run promoted itself (beforeStart / onRecordingActive); keep its text current (Listening → Processing).
             busy -> if (foreground) runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, serviceNotification()) }
@@ -759,9 +774,6 @@ class MurmurService : Service() {
             }
             // Reason and counts only: never the text.
             app.debugLog.event("learn_edit", "end=${outcome.reason.name.lowercase()} edited=${outcome.edited != null} suggested=${added.size}")
-            if (added.isNotEmpty()) withContext(Dispatchers.Main) {
-                toast(getString(R.string.toast_dictionary_suggestion, added.joinToString(", ") { it.word }))
-            }
         }
     }
 
@@ -770,13 +782,14 @@ class MurmurService : Service() {
     /**
      * D35: History's "Retry with current settings" for row [id]: its recording through the full
      * pipeline with today's settings (route, engine, language, dictionary, style, AI cleanup),
-     * styled for the original app. The text becomes the row's newest version; never inserted.
+     * styled for the original app. The text becomes the row's newest version; never inserted. [onBubble]: asked for on
+     * the bubble, which shows how it ends.
      */
-    private fun retry(id: Long) {
+    private fun retry(id: Long, onBubble: Boolean = false) {
         if (id in app.retrying.value) return
         app.retrying.value = app.retrying.value + id
         scope.launch {
-            val msg = try {
+            val msg: String? = try {
                 val loaded = withContext(Dispatchers.IO) { runCatching { app.history.row(id) to app.history.audio.load(id) }.getOrNull() }
                 val row = loaded?.first
                 val pcm = loaded?.second
@@ -785,10 +798,10 @@ class MurmurService : Service() {
                     val s = app.settings.load()
                     val bucket = row.appCategory ?: dev.murmur.policy.AppCategorizer.categorize(row.appId, null).coreName
                     val ctx = s.withAppBucket(FieldContext(appId = row.appId.orEmpty(), appCategory = bucket))
-                    when (val out = controller.retry(pcm, ctx.takeIf { row.appId != null })) {
+                    when (val out = controller.retry(pcm, ctx.takeIf { row.appId != null }, onBubble)) {
                         is dev.murmur.session.RetryOutcome.Failed -> {
                             out.reason?.let { noteFailures(row.copy(status = CommitStatus.ERROR.name, fallbackReason = it), out.language) }
-                            out.message
+                            out.message.takeIf { !onBubble || it == dev.murmur.data.RetryLogic.BUSY || it == dev.murmur.data.RetryLogic.RUNNING }
                         }
                         is dev.murmur.session.RetryOutcome.Done -> withContext(Dispatchers.IO) {
                             val r = out.result
@@ -803,7 +816,7 @@ class MurmurService : Service() {
                                         dev.murmur.data.RetryLogic.countedWords(r.status.name, r.historyText), old.audioMs, old.appId,
                                     )
                                 }
-                                dev.murmur.data.RetryLogic.DONE
+                                dev.murmur.data.RetryLogic.DONE.takeIf { !onBubble }
                             }
                         }
                     }
@@ -815,13 +828,42 @@ class MurmurService : Service() {
                 app.retrying.value = app.retrying.value - id
             }
             app.historyRevision.value = app.historyRevision.value + 1
-            toast(msg)
+            msg?.let(::toast)
         }
     }
 
     /** [language]: what the speech was sent as (null = Automatic). */
     private fun noteFailures(row: HistoryRow, language: String?) =
         app.failures.after(app.dev.load(), row, dev.murmur.data.HebrewModels.isHebrew(language), System.currentTimeMillis())
+
+    // ---- what can be done about an engine error ----
+
+    /** History row of the last failed dictation, for "Try again". */
+    @Volatile private var failedRow: Long? = null
+    /** The error whose list is open. */
+    private var errorListed: DictationState.Error? = null
+
+    /** The job the current dictation gives speech to, and where that runs. */
+    private fun speechJob() = if (dev.murmur.data.HebrewModels.isHebrew(sessionLanguage)) Fn.HEBREW_SPEECH else Fn.SPEECH
+    private fun speechPlace(): Engine? = Functions.engine(app.dev.load(), speechJob())
+
+    private fun listErrorActions(s: DictationState.Error, reason: String) {
+        val kept = failedRow?.takeIf(app.history::hasAudio)
+        val place = speechPlace()
+        val rows = listOfNotNull<Pair<String, () -> Unit>>(
+            kept?.let { "Try again" to { retry(it, onBubble = true) } },
+            if (app.failures.speech.value?.fn == speechJob() && PhoneFallback.offered(app)) "Use this phone" to {
+                PhoneFallback.use(app)
+                if (kept != null) retry(kept, onBubble = true) else controller.dismissError()
+            } else null,
+            if (place == Engine.SERVER || place == Engine.OPENROUTER) "Open ${place.label} settings" to { open(EnginesActivity.intent(this, place)) }
+            else "Open ${Fn.SPEECH.title} settings" to { open(SettingsActivity.intent(this, SettingsPages.Page.FUNCTIONS)) },
+        )
+        overlay.showPick(reason, rows.map { it.first to "" }, { overlay.hidePick(); rows[it].second() }, controller::dismissError)
+        errorListed = s
+    }
+
+    private fun open(page: Intent) { Assistant.open(this, page); controller.dismissError() }
 
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -914,7 +956,7 @@ class MurmurService : Service() {
                 FeedbackEvent.CapWarning -> haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
                 FeedbackEvent.CapReached -> limitNotification()
                 FeedbackEvent.NeedMicPermission ->
-                    Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
+                    Assistant.open(this@MurmurService, SetupEntry.finishIntent(this@MurmurService))
                 // Sounds: CueSound.of above. CommandFailed: the error cue; the reason is the bubble's toast.
                 FeedbackEvent.StartSound, FeedbackEvent.StopSound, FeedbackEvent.CommandFailed,
                 FeedbackEvent.PasteRetryFailed, FeedbackEvent.NoSpeech, FeedbackEvent.TargetChanged,
@@ -980,6 +1022,7 @@ class MurmurService : Service() {
             }
             Log.i(TAG, dev.murmur.debug.CommitLine.of(result))
             val language = sessionLanguage
+            failedRow = null
             scope.launch(Dispatchers.IO) {
                 noteFailures(row, language)
                 // Insights first, in the same coroutine: its one-time backfill from History must
@@ -995,6 +1038,8 @@ class MurmurService : Service() {
                     val id = app.history.add(row, retention)
                     if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
                     if (id != null && keep != null) app.history.recordAudio(id, keep.pcm, settings.retryAudioKeep)
+                    if (result.status == CommitStatus.ERROR) failedRow = id
+                    if (inserted && id != null && app.history.recent(HOLD_HINT_AFTER).size == HOLD_HINT_AFTER) withContext(Dispatchers.Main) { hintHold() }
                     app.historyRevision.update { it + 1 }
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
@@ -1208,6 +1253,7 @@ class MurmurService : Service() {
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
     private fun beforeStart() {
         if (!micPromoted) promote(withMic = true)
+        failedRow = null
         controller.cap = app.settings.load().sessionCap()
         // D37: the keyboard may have switched to (or from) Hebrew: load the model it needs.
         app.engine.ensureLanguage()
@@ -1219,6 +1265,13 @@ class MurmurService : Service() {
     @Volatile private var sessionOffPhone: Boolean = false
     /** What the dictation that runs is sent as; Hebrew has a place of its own ([Functions.Fn.HEBREW_SPEECH]). */
     @Volatile private var sessionLanguage: String? = null
+
+    /** Once, and only while a hold offers something here. */
+    private fun hintHold() {
+        if (controller.state.value != DictationState.Ready || bubbleHidden || controller.hint.value != null) return
+        if (bubble.wheelContent()?.isEmpty != false) return
+        if (app.dev.takeWheelNotice()) controller.showHint(DictationHint.HoldForMore)
+    }
 
     private var hiddenWhy: BubblePresence.Hidden? = null
     /** The bubble is not on screen now (for the plugin "Sent" toast). */
@@ -1261,13 +1314,11 @@ class MurmurService : Service() {
             ))
         }
 
-        override fun onWheelOpen(): Boolean {
+        override fun onWheelOpen() {
             presence.touch()
             haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
-            return app.dev.takeWheelNotice()
+            app.dev.takeWheelNotice() // found it: no hint needed
         }
-
-        override fun onWheelEmpty(notice: Boolean) = toast(if (notice) ModeWheel.NOTICE else ModeWheel.NOTHING)
 
         override fun onWheelTick() = haptic(VibrationEffect.EFFECT_TICK)
 
@@ -1315,7 +1366,7 @@ class MurmurService : Service() {
         override fun onTap(button: BubbleButton) {
             val s = controller.state.value
             when (button) {
-                BubbleButton.CANCEL -> controller.cancel()
+                BubbleButton.CANCEL -> if (s !is DictationState.Recording || SystemClock.elapsedRealtime() - s.startedAt >= CANCEL_AFTER_MS) controller.cancel()
                 BubbleButton.DONE -> { haptic(VibrationEffect.EFFECT_CLICK); controller.release() }
                 BubbleButton.PASTE -> controller.pasteRetry()
                 BubbleButton.RESEND -> { haptic(VibrationEffect.EFFECT_CLICK); controller.resendPlugin() }
@@ -1332,17 +1383,10 @@ class MurmurService : Service() {
                     }
                     (pending ?: lastText)?.let { copySensitive(it); showCopy.value = false }
                 }
-                BubbleButton.DISMISS -> when ((s as? DictationState.Error)?.let { ErrorTap.of(it.kind) } ?: ErrorTap.Action.DISMISS) {
-                    ErrorTap.Action.RECHECK -> recheck()
-                    ErrorTap.Action.OPEN_APP -> {
-                        Assistant.open(this@MurmurService, Intent(this@MurmurService, MainActivity::class.java))
-                        controller.dismissError()
-                    }
-                    ErrorTap.Action.DISMISS -> controller.dismissError()
-                }
+                BubbleButton.DISMISS -> if (s is DictationState.Error) onErrorTap(s)
                 BubbleButton.MAIN -> if (repair.value && (s == DictationState.Ready || s == DictationState.Idle)) {
                     // The repair alert (Accessibility stopped): straight to where it is fixed.
-                    Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
+                    Assistant.open(this@MurmurService, SetupEntry.finishIntent(this@MurmurService))
                 } else when (s) {
                     DictationState.Ready, DictationState.Idle -> {
                         presence.touch()
@@ -1350,10 +1394,16 @@ class MurmurService : Service() {
                         beforeStart()
                         controller.toggle(hold = false)
                     }
-                    is DictationState.Error -> if (ErrorTap.of(s.kind) == ErrorTap.Action.RECHECK) recheck() else controller.dismissError()
+                    is DictationState.Error -> onErrorTap(s)
                     else -> Unit
                 }
             }
+        }
+
+        private fun onErrorTap(s: DictationState.Error) = when (ErrorTap.of(s.kind)) {
+            ErrorTap.Action.RECHECK -> recheck()
+            ErrorTap.Action.OPEN_APP -> listErrorActions(s, (s.kind as DictationState.ErrorKind.EngineUnavailable).message)
+            ErrorTap.Action.DISMISS -> controller.dismissError()
         }
 
         /** "Still loading" bubble tapped: check the engine again (ready → dictate, else say it is still loading). */
