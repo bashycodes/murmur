@@ -142,17 +142,17 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     private fun onJobChange() {
         if (host.activity.isDestroyed) return
         val j = ServerDownloads.job
-        if (j != null && j.screen == host.screen) {
+        if (j != null && j.screen in host.screens) {
             progress?.let { return it.show(j) }
             progressLine?.let { return it.show(ServerModelPages.progress(j.title, j.done, j.total)) }
         }
-        val target = ended()?.target
-        if (target != null) host.use(target) else host.refresh()
+        val done = ended()
+        if (done?.target != null) host.use(done.screen, done.target) else host.refresh()
     }
 
     /** Takes the message of this screen's ended download. */
     private fun ended(): ServerDownloads.Last? {
-        val l = ServerDownloads.last?.takeIf { ServerDownloads.job == null && it.screen == host.screen } ?: return null
+        val l = ServerDownloads.last?.takeIf { ServerDownloads.job == null && it.screen in host.screens } ?: return null
         ServerDownloads.last = null
         message = Message(l.text, l.tone, l.modelId)
         // The own list says it with the row's state alone.
@@ -166,7 +166,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     override fun render(parent: LinearLayout): Unit = with(ui) {
         progress = null
         progressLine = null
-        PhoneModels.on(app, host.screen).takeIf { it.isNotEmpty() }?.let { return parent.own(it) }
+        host.screens.flatMap { PhoneModels.on(app, it) }.takeIf { it.isNotEmpty() }?.let { return parent.own(it) }
         val s = server()
         parent.sectionLabel("FROM THE MURMUR SERVER")
         if (!s.serverConfigured) {
@@ -180,31 +180,32 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
             parent.note("Only from the Murmur server (${s.host}).")
             parent.action(if (listing) "Checking the Murmur server…" else "Show models on the Murmur server", DevUi.Style.TONAL) { if (!listing) list() }
         } else {
-            val mine = list.filter { ServerSlots.screenOf(it) == host.screen }
+            val mine = list.filter { ServerSlots.screenOf(it) in host.screens }
             parent.card {
-                if (mine.isEmpty()) emptyState("No models for this screen", ServerModelPages.empty(host.screen))
+                if (mine.isEmpty()) emptyState("No models for this screen", ServerModelPages.empty(host.screens.singleOrNull()))
                 for (m in mine) row(m, job)
             }
             parent.action(if (listing) "Checking the Murmur server…" else "Refresh", DevUi.Style.TONAL) { if (!listing) list() }
         }
         progressLine = parent.result().also { r ->
-            if (job != null && job.screen == host.screen) r.show(ServerModelPages.progress(job.title, job.done, job.total))
+            if (job != null && job.screen in host.screens) r.show(ServerModelPages.progress(job.title, job.done, job.total))
             else message?.let { r.show(it.text, it.tone) }
         }
     }
 
-    /** The app's own list (D238), the recommended model first. */
+    /** The app's own list (D238), the recommended model first, then the one for each language the person seems to use. */
     private fun LinearLayout.own(models: List<LibraryModel>): Unit = with(ui) {
-        val best = if (host.screen == ModelPages.Screen.HEBREW) PhoneModels.recommended(app, HebrewModels.LANGUAGE) else PhoneModels.recommended(app)
+        val best = if (host.screens.singleOrNull() == ModelPages.Screen.HEBREW) PhoneModels.recommended(app, HebrewModels.LANGUAGE) else PhoneModels.recommended(app)
+        val first = (listOf(best) + PhoneModels.languages(app).map { PhoneModels.recommended(app, it) }).mapNotNull { it?.id }
         sectionLabel("DOWNLOAD")
-        card { for (m in models.sortedBy { it != best }) ownRow(m, m == best) }
+        card { for (m in models.sortedBy { m -> first.indexOf(m.id).let { if (it < 0) first.size else it } }) ownRow(m, m == best) }
     }
 
     private fun LinearLayout.ownRow(m: LibraryModel, best: Boolean) = with(ui) {
         val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
         val job = ServerDownloads.job
         val downloading = job?.modelId == m.id
-        val inUse = plan.installed && plan.target.absolutePath == host.activePath()
+        val inUse = plan.installed && plan.target.absolutePath == host.activePath(plan.slot.screen)
         val state = ServerModelPages.state(plan, inUse, downloading).ifEmpty { if (best) "Recommended" else "" }
         item {
             val r = stateRow(
@@ -217,8 +218,12 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
             val button = if (downloading) chip("Cancel") { job?.cancel?.set(true) }.apply { contentDescription = "Cancel downloading ${m.title}" }
             else ServerModelPages.ownAction(plan, inUse)?.let { a ->
                 chip(a) {
-                    message = PhoneModels.download(ui, m)?.let { Message(it, Tone.BAD, m.id) }
-                    host.refresh()
+                    fun go() {
+                        message = PhoneModels.download(ui, m)?.let { Message(it, Tone.BAD, m.id) }
+                        host.refresh()
+                    }
+                    val replaces = if (plan.installed) null else PhoneModels.replaces(app, plan, m.title)
+                    if (replaces == null) go() else ui.confirm(replaces.first, replaces.second, "Get", onYes = ::go)
                 }.apply { isEnabled = job == null; alpha = if (job == null) 1f else 0.5f; contentDescription = "$a, ${m.title}" }
             }
             button?.let { chipRow(it) }
@@ -228,7 +233,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     private fun LinearLayout.row(m: LibraryModel, job: ServerDownloads.Job?) = with(ui) {
         val planned = ServerSlots.plan(m, app.engine.modelDirs(), models.orEmpty())
         val plan = planned.getOrNull()
-        val inUse = plan != null && plan.installed && plan.target.absolutePath == host.activePath()
+        val inUse = plan != null && plan.installed && plan.target.absolutePath == host.activePath(plan.slot.screen)
         val downloading = job?.modelId == m.id
         val tone = when { downloading -> Tone.NEUTRAL; plan == null -> Tone.WARN; inUse || plan.installed -> Tone.OK; else -> Tone.NEUTRAL }
         // The row and its button are one card item, so a Download sits with its own model (not under the last row).
@@ -283,12 +288,13 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
             message = Message(it, Tone.BAD)
             return host.refresh()
         }
-        ui.confirm(ServerModelPages.confirmTitle(m), ServerModelPages.confirmMessage(m, plan, server().host), "Download", onYes = { start(m, plan) })
+        ui.confirm(ServerModelPages.confirmTitle(m), ServerModelPages.confirmMessage(m, plan, server().host) +
+            PhoneModels.replaces(app, plan, m.title)?.let { "\n${it.second}" }.orEmpty(), "Download", onYes = { start(m, plan) })
     }
 
     private fun start(m: LibraryModel, plan: Plan) {
         message = null
-        if (!ServerDownloads.start(app, m, plan, host.screen, server().toServerConfigJson().toString())) {
+        if (!ServerDownloads.start(app, m, plan, plan.slot.screen, server().toServerConfigJson().toString())) {
             Toast.makeText(host.activity, "Another model is downloading.", Toast.LENGTH_SHORT).show()
         }
         ui.announce(if (plan.installed) "Checking ${m.title}" else "Downloading ${m.title}")

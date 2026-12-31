@@ -77,7 +77,7 @@ class EnginesUiTest {
 
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
-            Engine.DEVICE to listOf("Speech model", "Hebrew model", "AI cleanup model", "Whisper", "Parakeet"),
+            Engine.DEVICE to listOf("Speech", "AI cleanup", "Get another model", "Import a file"),
             Engine.SERVER to listOf("Address", "Key", "Connect", "More"),
             Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
             Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
@@ -85,10 +85,10 @@ class EnginesUiTest {
         for ((e, want) in wants) {
             val a = launch(e)
             val name = EnginesActivity.nameOf(e)
-            assertEquals(name, a.title.toString())
+            assertEquals(if (e == Engine.DEVICE) EnginesActivity.MODELS else name, a.title.toString())
             val t = texts(a)
             for (w in want) assertTrue("$name: $w in $t", w in t)
-            if (e != Engine.SERVER) assertEquals("$name announces its status", View.ACCESSIBILITY_LIVE_REGION_POLITE, header(a, name).accessibilityLiveRegion)
+            if (e == Engine.OWN_AI || e == Engine.OPENROUTER) assertEquals("$name announces its status", View.ACCESSIBILITY_LIVE_REGION_POLITE, header(a, name).accessibilityLiveRegion)
             UiTestKit.assertTouchTargets(a, name)
         }
         for (e in listOf(Engine.OWN_AI, Engine.OPENROUTER)) {

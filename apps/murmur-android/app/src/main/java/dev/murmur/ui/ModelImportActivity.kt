@@ -21,6 +21,8 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
+ * Get and import models. [getIntent]: one page with every model there is to get; [importIntent]: a file or folder
+ * straight from the picker; else a page for one kind.
  * Model import in the Settings look (ui/DevUi, [ModelPages]): status card (active model, size,
  * engine), Import as the primary action with its result / rejection right under it, recommended
  * files with copyable download links, and the imported list with Use / Delete (asks first).
@@ -39,10 +41,11 @@ class ModelImportActivity : Activity() {
         set(v) { field = v; app.importingModel = v }
     private val llm get() = intent.getStringExtra(EXTRA_KIND) == KIND_LLM
     private val kind get() = if (llm) ModelFiles.Kind.LLM_GGUF else ModelFiles.Kind.ASR_GGML
+    /** Every model there is to get, on one page. */
+    private val all get() = intent.getStringExtra(EXTRA_KIND) == KIND_ALL
+    /** Opened to import: the picker comes at once, and what was picked says which kind it is. */
+    private val importing get() = intent.hasExtra(EXTRA_FOLDER)
     private fun dir() = if (llm) app.engine.llmDir() else app.engine.modelsDir()
-    private var activePath: String?
-        get() = if (llm) app.settings.llmModelPath else app.settings.modelPath
-        set(v) { if (llm) app.settings.llmModelPath = v else app.settings.modelPath = v }
 
     private val parakeet get() = intent.getStringExtra(EXTRA_KIND) == KIND_PARAKEET
     /** The Hebrew model slot (a folder or .zip of a pinned model, [HebrewModels]). */
@@ -54,10 +57,19 @@ class ModelImportActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = if (llm) "AI cleanup model" else if (parakeet) "Parakeet model" else if (hebrew) "Hebrew model" else "Speech model"
         ui = DevUi(this)
         server = ServerModels.section(serverHost)
         render()
+        if (importing && savedInstanceState == null) if (intent.getBooleanExtra(EXTRA_FOLDER, false)) pickFolder() else pick()
+    }
+
+    private fun name() = when {
+        importing && !intent.hasExtra(EXTRA_KIND) -> "Import a file"
+        all -> "Get a model"
+        llm -> "AI cleanup model"
+        parakeet -> "Parakeet model"
+        hebrew -> "Hebrew model"
+        else -> "Speech model"
     }
 
     override fun onDestroy() {
@@ -65,15 +77,22 @@ class ModelImportActivity : Activity() {
         super.onDestroy()
     }
 
-    private val currentPath get() = if (parakeet) app.settings.parakeetPath else if (hebrew) app.settings.hebrewModelPath else activePath
+    private val currentPath get() = pathOf(screen)
+
+    private fun pathOf(s: ModelPages.Screen) = when (s) {
+        ModelPages.Screen.WHISPER -> app.settings.modelPath
+        ModelPages.Screen.PARAKEET -> app.settings.parakeetPath
+        ModelPages.Screen.HEBREW -> app.settings.hebrewModelPath
+        ModelPages.Screen.LLM -> app.settings.llmModelPath
+    }
 
     /** D41: the server block points this screen's slot at what it downloaded, as an import would. */
     private val serverHost = object : ServerModelsHost {
         override val activity get() = this@ModelImportActivity
         override val ui get() = this@ModelImportActivity.ui
-        override val screen get() = this@ModelImportActivity.screen
-        override fun activePath() = currentPath
-        override fun use(target: File) = if (parakeet) activateParakeet(target) else if (hebrew) activateHebrew(target) else activate(target)
+        override val screens get() = if (all) ModelPages.Screen.entries else listOf(screen)
+        override fun activePath(screen: ModelPages.Screen) = pathOf(screen)
+        override fun use(screen: ModelPages.Screen, target: File) = this@ModelImportActivity.use(screen, target)
         override fun refresh() = render()
     }
 
@@ -83,6 +102,14 @@ class ModelImportActivity : Activity() {
 
     /** Rebuilds the page (keeps the scroll position); [status] = the line under Import. */
     private fun render(status: String? = null, tone: Tone = Tone.NEUTRAL): Unit = with(ui) {
+        title = name()
+        if (all || importing && !intent.hasExtra(EXTRA_KIND)) {
+            rebuild {
+                topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish)
+                if (all) everyModel()
+            }
+            return@with
+        }
         val current = currentPath
         val items = if (parakeet) {
             app.engine.parakeetDir().listFiles()?.filter { !it.name.endsWith(".part") && dev.murmur.data.ParakeetFiles.isModelDir(it) }?.sortedBy { it.name }.orEmpty()
@@ -103,8 +130,7 @@ class ModelImportActivity : Activity() {
             }
             if (own) server.render(this)
             importButton = action(ModelPages.importLabel(screen, busy), if (own) DevUi.Style.TONAL else DevUi.Style.PRIMARY) {
-                @Suppress("DEPRECATION")
-                if (busy) Unit else if (folder) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE) else pick()
+                if (busy) Unit else if (folder) pickFolder() else pick()
             }
             if (hebrew) action("Import .zip…", DevUi.Style.TONAL) {
                 @Suppress("DEPRECATION")
@@ -123,11 +149,19 @@ class ModelImportActivity : Activity() {
                     val active = f.absolutePath == current
                     stateRow(if (folder) R.drawable.ic_scr_folder else R.drawable.ic_scr_file, f.name, ModelPages.imported(bytes(f), active), if (active) "In use" else "", if (active) Tone.OK else Tone.NEUTRAL)
                     chipRow(
-                        chip("Use") { if (parakeet) activateParakeet(f) else if (hebrew) activateHebrew(f) else activate(f) }.apply { isEnabled = !active; alpha = if (active) 0.5f else 1f; contentDescription = "Use ${f.name}" },
-                        chip("Delete") { confirmDelete(f, active) }.apply { setTextColor(p.danger); contentDescription = "Delete ${f.name}" },
+                        chip("Use") { use(screen, f) }.apply { isEnabled = !active; alpha = if (active) 0.5f else 1f; contentDescription = "Use ${f.name}" },
+                        chip("Delete") { deleteModel(PhoneModel(slot, f, f.name, null)) { render() } }.apply { setTextColor(p.danger); contentDescription = "Delete ${f.name}" },
                     )
                 }
             }
+        }
+    }
+
+    /** The app's own list has no AI model: those come from the server, or as a file. */
+    private fun android.widget.LinearLayout.everyModel() = with(ui) {
+        server.render(this@everyModel)
+        if (PhoneModels.on(app, ModelPages.Screen.WHISPER).isNotEmpty()) card {
+            navRow(null, "AI cleanup model") { startActivity(llmIntent(this@ModelImportActivity)) }
         }
     }
 
@@ -177,26 +211,12 @@ class ModelImportActivity : Activity() {
         ui.announce("Download link copied")
     }
 
-    private fun confirmDelete(f: File, active: Boolean) {
-        ui.confirm(
-            "Delete ${f.name}?",
-            "It is removed from the app's storage" + if (active) " and the engine reloads without it." else ".",
-            "Delete",
-            onYes = {
-                if (parakeet) {
-                    if (active) { app.settings.parakeetPath = null; reloadEngine() }
-                    f.deleteRecursively()
-                } else if (hebrew) {
-                    if (active) { app.settings.hebrewModelPath = null; reloadEngine() }
-                    f.deleteRecursively()
-                } else {
-                    if (active) { activePath = null; reloadEngine() }
-                    f.delete()
-                }
-                ui.announce("Deleted ${f.name}")
-                render()
-            },
-        )
+    /** The slot an imported model is used in (a Hebrew one: the folder says which engine). */
+    private val slot get() = if (llm) Slot.LLM else if (parakeet) Slot.STT_PARAKEET else if (hebrew) Slot.HEBREW_ZIPFORMER else Slot.STT_WHISPER
+
+    private fun pickFolder() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE)
     }
 
     private fun pick() {
@@ -211,9 +231,31 @@ class ModelImportActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (importing && !intent.hasExtra(EXTRA_KIND)) {
+            if (resultCode != RESULT_OK || uri == null) return finish()
+            val kind = if (requestCode == REQ_TREE) folderKind(uri) else fileKind(uri)
+            intent.putExtra(EXTRA_KIND, kind)
+            if (kind == KIND_HEBREW && requestCode == REQ_PICK) return importHebrewZip(uri)
+        }
         if (requestCode == REQ_PICK && resultCode == RESULT_OK && uri != null) importFrom(uri)
         if (requestCode == REQ_TREE && resultCode == RESULT_OK && uri != null) { if (hebrew) importHebrewTree(uri) else importTree(uri) }
         if (requestCode == REQ_ZIP && resultCode == RESULT_OK && uri != null) importHebrewZip(uri)
+    }
+
+    /** A .zip is a Hebrew model (the other folders come unpacked); a file that is no model is refused as a speech model. */
+    private fun fileKind(uri: Uri): String {
+        val header = runCatching { contentResolver.openInputStream(uri)!!.use { ModelFiles.readHeader(it) } }.getOrNull()
+        return when {
+            header != null && header.size >= 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte() -> KIND_HEBREW
+            ModelFiles.rejection(ModelFiles.Kind.LLM_GGUF, header) == null -> KIND_LLM
+            else -> KIND_WHISPER
+        }
+    }
+
+    /** The pinned Hebrew models are known by their files' sizes. */
+    private fun folderKind(tree: Uri): String {
+        val sizes = children(tree).mapValues { HebrewModels.Facts(it.value.second) }
+        return if (HebrewModels.identify(sizes) is HebrewModels.Check.Ok || HebrewModels.extras(sizes).run { lid && !model }) KIND_HEBREW else KIND_PARAKEET
     }
 
     private fun meta(uri: Uri): Pair<String, Long> =
@@ -257,7 +299,7 @@ class ModelImportActivity : Activity() {
             }
             runOnUiThread {
                 busy = false
-                result.onSuccess { activate(dest) }.onFailure {
+                result.onSuccess { use(screen, dest) }.onFailure {
                     app.debugLog.event("model_import", "whisper: ${it.message}", it)
                     tmp.delete()
                     render("Import failed: ${it.message}", Tone.BAD)
@@ -370,7 +412,8 @@ class ModelImportActivity : Activity() {
                 busy = false
                 result.onSuccess { d ->
                     if (d != null) {
-                        activateHebrew(d)
+                        if (lidWarning != null) intent.removeExtra(EXTRA_FOLDER)
+                        use(screen, d)
                         lidWarning?.let { render("Model imported; language detection was not: $it", Tone.BAD) }
                     } else {
                         if (app.engine.lidPath() != null) reloadEngine()
@@ -383,13 +426,6 @@ class ModelImportActivity : Activity() {
                 }
             }
         }
-    }
-
-    private fun activateHebrew(d: File) {
-        val kind = HebrewModels.installed(d)
-        app.engine.use(Slot.HEBREW_ZIPFORMER, d)
-        Toast.makeText(this, "Hebrew dictation uses ${kind?.label ?: d.name}.", Toast.LENGTH_LONG).show()
-        render()
     }
 
     private fun importTree(tree: Uri) {
@@ -425,24 +461,25 @@ class ModelImportActivity : Activity() {
             }
             runOnUiThread {
                 busy = false
-                result.onSuccess { activateParakeet(dest) }.onFailure { app.debugLog.event("model_import", "parakeet: ${it.message}", it); tmp.deleteRecursively(); render("Import failed: ${it.message}", Tone.BAD) }
+                result.onSuccess { use(screen, dest) }.onFailure { app.debugLog.event("model_import", "parakeet: ${it.message}", it); tmp.deleteRecursively(); render("Import failed: ${it.message}", Tone.BAD) }
             }
         }
     }
 
-    private fun activateParakeet(d: File) {
-        app.engine.use(Slot.STT_PARAKEET, d)
-        Toast.makeText(this, "Using Parakeet (${d.name}).", Toast.LENGTH_LONG).show()
-        render()
-    }
-
-    private fun activate(f: File) {
-        app.engine.use(if (llm) Slot.LLM else Slot.STT_WHISPER, f)
-        // D178: importing never changes which engine a function uses; Functions does.
-        val used = dev.murmur.data.Functions.phoneAiUsed(app.dev.load().functions)
-        val hint = if (llm && !used) " Pick This phone in Settings › Functions to use it." else ""
-        Toast.makeText(this, "Using ${f.name}.$hint", Toast.LENGTH_LONG).show()
-        render()
+    /** Uses [f] from the next dictation on; back to the list it was imported from. */
+    private fun use(s: ModelPages.Screen, f: File) {
+        val said = when (s) {
+            ModelPages.Screen.WHISPER -> { app.engine.dictateWith(Slot.STT_WHISPER, f); "Using ${f.name}." }
+            ModelPages.Screen.PARAKEET -> { app.engine.dictateWith(Slot.STT_PARAKEET, f); "Using Parakeet (${f.name})." }
+            ModelPages.Screen.HEBREW -> { app.engine.dictateWith(Slot.HEBREW_ZIPFORMER, f); "Hebrew dictation uses ${HebrewModels.installed(f)?.label ?: f.name}." }
+            ModelPages.Screen.LLM -> {
+                app.engine.dictateWith(Slot.LLM, f)
+                // D178: a model never changes where a job runs; the job's page does.
+                "Using ${f.name}." + if (dev.murmur.data.Functions.phoneAiUsed(app.dev.load().functions)) "" else " Pick This phone on AI cleanup to use it."
+            }
+        }
+        Toast.makeText(this, said, Toast.LENGTH_LONG).show()
+        if (importing) finish() else render()
     }
 
     private fun reloadEngine() = app.engine.reload()
@@ -455,6 +492,13 @@ class ModelImportActivity : Activity() {
         const val KIND_HEBREW = "hebrew"
         fun hebrewIntent(c: Context) = Intent(c, ModelImportActivity::class.java).putExtra(EXTRA_KIND, KIND_HEBREW)
         fun parakeetIntent(c: Context) = Intent(c, ModelImportActivity::class.java).putExtra(EXTRA_KIND, KIND_PARAKEET)
+        /** Every model there is to get. */
+        fun getIntent(c: Context) = Intent(c, ModelImportActivity::class.java).putExtra(EXTRA_KIND, KIND_ALL)
+        /** Asks for a file, or a [folder], and imports it as whatever model it is. */
+        fun importIntent(c: Context, folder: Boolean) = Intent(c, ModelImportActivity::class.java).putExtra(EXTRA_FOLDER, folder)
+        private const val EXTRA_FOLDER = "folder"
+        private const val KIND_ALL = "all"
+        private const val KIND_WHISPER = "whisper"
         const val EXTRA_KIND = "kind"
         const val KIND_LLM = "llm"
 

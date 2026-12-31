@@ -50,8 +50,7 @@ import kotlin.concurrent.thread
  * up once. The page is a compact list (icon, name, status: Not set up / Checking… / Not tested / Connected /
  * Ready / Error; D207: opening it checks each set-up engine quietly); a row opens that engine's page ([EXTRA_ENGINE], same activity) with its status badge and
  * everything it needs:
- *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
- *                       formerly Settings → Speech to text and Model on this phone)
+ *   This phone          the speech and AI models on it ([PhonePage])
  *   Murmur server         address (its scheme sets TLS, with the port), key (secret), Connect; with an
  *                       admin key (D39) USERS & KEYS; pin, models in use and time limits under More
  *   AI server  D52/D121 address, optional key, Test connection (saves both and picks the
@@ -73,13 +72,14 @@ class EnginesActivity : Activity() {
     private var engine: Engine? = null
     /** OpenRouter's Models & limits sub-page. */
     private var cloudPage = false
+    private var phone: PhonePage? = null
     private val forPlace get() = intent.getBooleanExtra(EXTRA_FOR_PLACE, false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         engine = engineOf(intent)
         cloudPage = engine == Engine.OPENROUTER && intent.getBooleanExtra(EXTRA_CLOUD, false)
-        title = if (cloudPage) MODELS_AND_LIMITS else engine?.let(::nameOf) ?: TITLE
+        title = if (cloudPage) MODELS_AND_LIMITS else if (engine == Engine.DEVICE) MODELS else engine?.let(::nameOf) ?: TITLE
         ui = DevUi(this)
         app.migrateCloud()
         draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
@@ -105,12 +105,14 @@ class EnginesActivity : Activity() {
         rebase()
         validate()
         refresh()
+        phone?.resume()
         quietCheck()
         if (engine == Engine.OWN_AI) main.postDelayed(prefillPoll, 2_000)
     }
 
     /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
     override fun onPause() {
+        phone?.pause()
         main.removeCallbacks(prefillPoll)
         main.removeCallbacks(quietPoll)
         super.onPause()
@@ -134,7 +136,7 @@ class EnginesActivity : Activity() {
         screen(header = { topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::confirmLeave) }) {
             when (engine) {
                 null -> list()
-                Engine.DEVICE -> phoneCard()
+                Engine.DEVICE -> PhonePage(this@EnginesActivity, ui).also { p -> p.render(this); refreshers += p::refresh; phone = p }
                 Engine.SERVER -> serverCard()
                 Engine.OWN_AI -> ownAiCard()
                 Engine.OPENROUTER -> if (cloudPage) {
@@ -236,22 +238,6 @@ class EnginesActivity : Activity() {
         view.contentDescription = spoken
         // Live only after the first fill, so opening the page doesn't announce all four cards.
         if (view.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_NONE) view.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
-
-    // =====================================================================================
-    // This phone: its models (managed on their own pages)
-    // =====================================================================================
-
-    private fun fileName(path: String?) = path?.let { File(it).name }
-
-    private fun LinearLayout.phoneCard() = with(ui) {
-        card {
-            val head = header(PHONE, R.drawable.ic_scr_phone)
-            refreshers += { head.show(PHONE, badge(Engine.DEVICE), "Works offline; nothing leaves the phone") }
-        }
-        val page = PhonePage(this@EnginesActivity, ui) { f -> if (SettingsActivity.applySettings(this@EnginesActivity, f)) refresh() }
-        page.render(this@phoneCard)
-        refreshers += page::refresh
     }
 
     // =====================================================================================
@@ -776,6 +762,7 @@ class EnginesActivity : Activity() {
         const val TITLE = "Engines"
         const val INTRO = "Where your functions can run."
         const val PHONE = "This phone"
+        const val MODELS = "Models on this phone"
         const val SERVER = "Murmur server"
         const val OWN_AI = "AI server"
         /** Its name among a job's places. */
