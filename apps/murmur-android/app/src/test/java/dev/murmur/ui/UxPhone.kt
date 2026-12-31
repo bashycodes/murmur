@@ -25,6 +25,7 @@ import dev.murmur.admin.UsersKeys
 import dev.murmur.admin.WhoAmI
 import dev.murmur.automation.AutomationRunActivity
 import dev.murmur.automation.AutomationStore
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.DictEntry
 import dev.murmur.core.NativeMurmurCore
@@ -186,6 +187,7 @@ internal class UxPhone {
         app.settings.save(app.settings.load()); app.dev.save(app.dev.load())
         // Today's look for an update is done: Home notes when it looked last.
         app.dev.load().let { app.dev.updateServer = "${it.host}:${it.port}" }; app.dev.updateCheckedAt = System.currentTimeMillis()
+        app.bubbleStatus.value = BubbleStatus(running = true)
         idle()
         before = Thread.getAllStackTraces().keys.toSet()
     }
@@ -235,7 +237,7 @@ internal class UxPhone {
     private fun content() {
         val now = System.currentTimeMillis()
         app.dictionary.replaceAll(listOf(
-            DictEntry("Quillford", uses = 14), DictEntry("Postgres", uses = 3), DictEntry("Anouk", "a nook"), DictEntry("my address", "12 Example Street, Quillford", isSnippet = true, uses = 5),
+            DictEntry("Quillford", uses = 14), DictEntry("Postgres", uses = 3), DictEntry("a nook", "Anouk"), DictEntry("my address", "12 Example Street, Quillford", isSnippet = true, uses = 5),
         ))
         app.suggestions.update { Suggestions(listOf(Suggestion("Brindle", "brindel", "com.example.mail", now, 2))) }
         app.documents.save("scratchpad", "Ask about the parking permit")
@@ -244,7 +246,7 @@ internal class UxPhone {
             HistoryRow(0, now - ago * 60_000, "com.example.mail", status, text.lowercase(), text, true, 4_200, route = "local", insertOutcome = "inserted", language = "en"), Retention.KEEP,
         )
         said(3_000, "FORMATTED", "The print shop wants the files as PDF, with the fonts embedded.")
-        said(90, "ERROR", "")
+        said(90, "ERROR", "").let { app.history.audio.save(it!!, ShortArray(16_000) { 3_000 }) }
         said(5, "FORMATTED", "Let's move the workshop to Thursday at ten.")
         app.insights.record(now, "a few words to count", 4_200, "com.example.mail")
     }
