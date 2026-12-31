@@ -13,6 +13,7 @@ import dev.murmur.data.DictionaryPages.Kind
 import dev.murmur.learn.Suggestion
 import dev.murmur.learn.Suggestions
 import dev.murmur.ui.DevUi
+import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.SuggestionDialog
 import dev.murmur.ui.TypeScale
 
@@ -21,9 +22,9 @@ import dev.murmur.ui.TypeScale
  * that replaces what the engine hears. Above it, while any wait, the learn-from-my-edits
  * suggestions (✓ Add / ✕ Dismiss, or Dismiss all; nothing is added without Add). No "learned"
  * marker: entries carry no such flag. Below it, with a server that has one, the team dictionary: read-only (admins
- * edit it in Users & keys); a personal entry wins on the same word.
+ * edit it in Users & keys); a personal entry wins on the same word. Last, the switch for the suggestions.
  */
-internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity, ui, Kind.WORDS) {
+internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity, ui) {
     /** A team refresh landed: redraw while the tab shows. */
     private val teamChanged: () -> Unit = { activity.runOnUiThread { if (!activity.isDestroyed) fill() } }
 
@@ -39,6 +40,14 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
     }
 
     override fun below(col: LinearLayout, query: String): Unit = with(ui) {
+        team(col, query)
+        col.card {
+            toggleRow(LEARN, "Suggest words you correct after dictating", app.settings.load().learnFromEdits)
+                .onChange { on -> SettingsActivity.applyAndSay(activity) { copy(learnFromEdits = on) } }
+        }
+    }
+
+    private fun team(col: LinearLayout, query: String): Unit = with(ui) {
         // Empty without a server: the store drops the list when the server goes (Server page save, Settings).
         val team = app.team.entries
         if (team.isEmpty()) return@with
@@ -53,7 +62,8 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
             })
         }
     }
-    override fun above(col: LinearLayout): Unit = with(ui) {
+
+    override fun above(col: LinearLayout, heading: Boolean): Unit = with(ui) {
         if (beforeDismissAll != null) col.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(12), 0, 0)
@@ -80,10 +90,10 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
                 ) { suggestionDialog(s) }
             }
         }
-        col.sectionLabel("Words")
+        if (heading) col.sectionLabel("Words")
     }
 
-    override fun rows(col: LinearLayout, entries: List<DictEntry>): Unit = with(ui) {
+    override fun words(col: LinearLayout, entries: List<DictEntry>): Unit = with(ui) {
         col.card { for (e in entries) addView(wordRow(e).apply { background = ripple(null); entry(e) }) }
     }
 
@@ -138,6 +148,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
     }
 
     companion object {
+        const val LEARN = "Learn from my edits"
         const val TEAM_LABEL = "Team"
         const val TEAM_NOTE = "From the Murmur server. Your own entries win."
         const val DISMISSED = "Suggestions dismissed"

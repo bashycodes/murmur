@@ -9,6 +9,10 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.data.Plugins
+import dev.murmur.data.OpenRouter
+import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.DevPages.Page
 import dev.murmur.data.SettingsPages
 import dev.murmur.ui.UiTestKit.rowTitled
@@ -49,6 +53,32 @@ class DeveloperUiTest {
     private val app get() = MurmurApp.of(ctx)
 
     private fun buttons(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<ImageButton>()
+
+    @Test fun developerHubLinksTheOnePageAndShowsTheNotice() {
+        app.dev.cloudNotice = "The model openai/gpt-transcribe has no zero-retention provider on OpenRouter."
+        val a = launch(Page.HUB)
+        val t = texts(a)
+        assertTrue(t.toString(), OpenRouter.NAME in t)
+        assertFalse("no provider list any more", "Cloud providers" in t)
+        assertTrue(t.any { it.startsWith("The model openai/gpt-transcribe") })
+        assertTrue("Speech off · Cleanup off · no key" in t)
+    }
+
+    @Test fun theResetDeletesPluginKeysToo() {
+        FakeAndroidKeystore.install()
+        val native = Plugins.native
+        try {
+            val hook = FakePluginsNative.SAMPLE[0].copy(url = "https://hooks.example.com/in", keyHeader = "X-Api-Key", json = """{"id":"va_k3m9","steps":[{"key_header":"X-Api-Key"}]}""")
+            Plugins.native = FakePluginsNative(listOf(hook))
+            val id = Plugins.keyId(hook.id)
+            app.cloudKeys.set(id, "example-key", hook.url)
+            app.settings.voiceActions = hook.json
+            val a = launch(Page.HUB)
+            rowTitled(a, "Reset to defaults").performClick()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick(); UiTestKit.idle()
+            assertFalse(app.cloudKeys.has(id))
+        } finally { Plugins.native = native; FakeAndroidKeystore.remove() }
+    }
 
     @Test fun hubLinksSpeechToTextInSettingsAndEngineTest() {
         val a = launch(Page.HUB)

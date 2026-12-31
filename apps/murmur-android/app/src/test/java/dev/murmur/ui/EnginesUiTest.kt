@@ -347,8 +347,8 @@ class EnginesUiTest {
 
     @Test fun everyOldWayInLandsHere() {
         fun opens(a: android.app.Activity) = assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
-        // Settings → Engines & functions → Engines.
-        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
+        // Settings → Engines.
+        val s = UiTestKit.settingsTab()
         rowTitled(s, EnginesActivity.TITLE).performClick(); opens(s)
         // The list's own AI server row (the provider switch above it no longer hides it, D193).
         val c = launch(null)

@@ -1,10 +1,8 @@
 package dev.murmur.assistant
 
-import android.app.Activity
 import android.app.KeyguardManager
 import android.os.Looper
 import java.time.Duration
-import android.app.role.RoleManager
 import android.content.AttributionSource
 import android.content.IntentFilter
 import android.os.Bundle
@@ -17,15 +15,10 @@ import android.content.pm.PackageManager
 import dev.murmur.MurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
-import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SetupChecklist
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginTrampolineActivity
-import dev.murmur.ui.SettingsActivity
-import dev.murmur.ui.UiTestKit
-import dev.murmur.ui.UiTestKit.rowTitled
-import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -397,12 +390,6 @@ class AssistantTest {
         assertEquals("true", xml.getAttributeValue(ns, "supportsLaunchVoiceAssistFromKeyguard"))
     }
 
-    @Test fun theRowSaysOnWhileMurmurIsTheAssistant() {
-        shadowOf(ctx.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_ASSISTANT)
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
-        assertTrue(Assistant.ON in texts(a))
-    }
-
     private val google = ComponentName("com.google.android.x", "g.Rec")
     private val samsung = ComponentName("com.samsung.android.x", "s.Rec")
     private val other = ComponentName("org.example.voice", "o.Rec")
@@ -455,18 +442,4 @@ class AssistantTest {
         svc.start(null, callback(svc, got))
         assertEquals(listOf("onError(${SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE})"), got)
     }
-
-    @Test fun settingsRowOpensTheSystemChoiceAndExplainsIt() {
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
-        val t = texts(a)
-        for (want in listOf(Assistant.TITLE, Assistant.ROW, Assistant.OFF)) assertTrue(want, want in t)
-        // The setup steps and the side key button are gone: the row is the whole section.
-        assertFalse("How to set up" in t)
-        rowTitled(a, Assistant.ROW).performClick()
-        assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, shadowOf(a).nextStartedActivity.action)
-        shot(a)
-    }
-
-    /** The hub around the new entry, for the owner. */
-    private fun shot(a: Activity) = UiTestKit.drawPage(a, "assistant", "01-settings-hub")
 }

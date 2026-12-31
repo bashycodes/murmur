@@ -43,6 +43,6 @@ class ScreenSizeTest {
         File("build/reports/screens").apply { mkdirs() }.resolve("sizes.md").writeText(
             "| Screen | Rows | Headings | Words |\n|---|---|---|---|\n" + sizes.entries.joinToString("") { (n, s) -> "| $n | ${s.rows} | ${s.headings} | ${s.words} |\n" },
         )
-        assertTrue("$sizes", sizes.getValue("Settings").run { rows > 0 && words > 0 })
+        assertTrue("$sizes", sizes.getValue("Main SETTINGS").run { rows > 0 && words > 0 })
     }
 }

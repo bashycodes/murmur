@@ -351,7 +351,7 @@ class UseBubbleTest : LiveBubble() {
         val n = notes.allNotifications.single { it.extras.getString(Notification.EXTRA_TITLE) == "Stopped at ${app.settings.load().capMinutes} minutes" }
         assertEquals("Stopped at 1 minute", ctx.resources.getQuantityString(R.plurals.notif_limit_open_title, 1, 1))
         assertEquals("Tap to allow longer.", n.extras.getString(Notification.EXTRA_TEXT))
-        assertEquals(SettingsPages.Page.TIMING.name, shadowOf(n.contentIntent).savedIntent.getStringExtra(SettingsActivity.EXTRA_PAGE))
+        assertEquals(SettingsPages.Page.ADVANCED.name, shadowOf(n.contentIntent).savedIntent.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
     // ---- the hint ----

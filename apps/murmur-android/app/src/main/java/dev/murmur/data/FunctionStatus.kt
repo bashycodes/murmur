@@ -5,8 +5,8 @@ import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 
 /**
- * The one answer to "what runs this?", read from the Functions map (D178, D193): the drawer's engine
- * card, the Settings rows, Permissions' mic row and footer, and Server & diagnostics all use it, so
+ * The one answer to "what runs this?", read from the Functions map (D178, D193):
+ * the Settings rows, Permissions' mic row and footer, and Server & diagnostics all use it, so
  * no two screens disagree. A function with no choice reads as [Engine.OFF].
  */
 object FunctionStatus {

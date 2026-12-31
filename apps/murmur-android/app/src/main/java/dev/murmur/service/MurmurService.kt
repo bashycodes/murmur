@@ -547,7 +547,7 @@ class MurmurService : Service() {
             .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             // The page with "Longest dictation".
-            .setContentIntent(opens(SettingsActivity.intent(this, SettingsPages.Page.TIMING)))
+            .setContentIntent(opens(SettingsActivity.intent(this, SettingsPages.Page.ADVANCED)))
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_LIMIT_ID, n) }
     }

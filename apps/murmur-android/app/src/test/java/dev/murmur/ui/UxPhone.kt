@@ -213,7 +213,7 @@ internal class UxPhone {
 
     private fun settings() {
         val s = app.settings
-        s.firstRun = emptyList(); s.whatsNewPending = false
+        s.firstRun = emptyList()
         s.voiceActions = JSONObject().put("actions", JSONArray(PLUGINS.map { JSONObject().put("id", it.id).put("name", it.name) })).toString()
         val wheel = Carousel(hidden = setOf(Carousel.COPY_LAST)).run { withAutoPlaced(PLUGINS.filter { it.offered }.map { it.id }) ?: this }
         s.save(s.load().copy(
