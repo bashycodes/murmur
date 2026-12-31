@@ -329,7 +329,10 @@ class MurmurApp : Application() {
         )
 
     /** The language whose model the phone keeps loaded for the next dictation ([LanguageDefault.Resolved.load]). */
-    fun loadLanguage(s: Settings = settings.load()): String = resolveLanguage(s).load
+    fun loadLanguage(s: Settings = settings.load()): String = retryLoad ?: resolveLanguage(s).load
+
+    /** The language whose model a retry on this phone needs, while it runs. Not what [resolveLanguage] says: a call is in its own. */
+    @Volatile var retryLoad: String? = null
 
     /**
      * D119: the language the phone's language ID last heard (`he`, or `en` for the default

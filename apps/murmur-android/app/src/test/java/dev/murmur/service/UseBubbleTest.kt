@@ -16,6 +16,7 @@ import dev.murmur.bubble.BubblePositioner
 import dev.murmur.bubble.PreviewContent
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
+import dev.murmur.core.FakeMurmurCore
 import dev.murmur.core.RouteInfo
 import dev.murmur.core.Timings
 import dev.murmur.data.Carousel
@@ -23,6 +24,7 @@ import dev.murmur.data.DevSettings
 import dev.murmur.data.FailReason
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.LoadSet
 import dev.murmur.data.Retention
 import dev.murmur.data.SettingsPages
 import dev.murmur.debug.InsertOutcome
@@ -249,7 +251,7 @@ class UseBubbleTest : LiveBubble() {
         assertEquals(listOf("Not transcribed. ${FailReason.OTHER}", "Try again", "Use this phone", "Open Murmur server settings"), list(s))
     }
 
-    private val sentAs get() = ((app.engine.state.value as dev.murmur.EngineHolder.State.Ready).core as dev.murmur.core.FakeMurmurCore).lastConfig?.languages
+    private val sentAs get() = ((app.engine.state.value as dev.murmur.EngineHolder.State.Ready).core as FakeMurmurCore).lastConfig?.languages
 
     /** Dictated and failed in Hebrew; the setting (or the keyboard) says English by the time of the tap. */
     private fun failedInHebrew(): MurmurService {
@@ -270,25 +272,35 @@ class UseBubbleTest : LiveBubble() {
         assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), app.dev.load().functions)
     }
 
-    /** The phone holds the English model by then: neither that one nor the server gets the Hebrew recording. */
-    @Test fun useThisPhoneWaitsForTheLanguageThatWasSpoken() {
+    /** The phone holds the English model by then: the retry loads the Hebrew one, and what is dictated next gets its own again. */
+    @Test fun useThisPhoneLoadsTheModelOfTheLanguageThatWasSpoken() {
         val dir = java.io.File(app.engine.hebrewDir(), "example-hebrew").apply { mkdirs() }
         for (n in listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")) java.io.RandomAccessFile(java.io.File(dir, n), "rw").use { it.setLength(2_000_000) }
         java.io.File(dir, dev.murmur.data.HebrewModels.ENGINE_FILE).writeText("""{"engine":"parakeet","title":"Example Hebrew"}""")
         app.settings.hebrewModelPath = dir.path
+        app.settings.save(app.settings.load().copy(mockEngine = false))
+        val built = java.util.concurrent.CopyOnWriteArrayList<Pair<LoadSet, FakeMurmurCore>>()
+        val engine = app.engine
+        ReflectionHelpers.setField(app, "engine", dev.murmur.EngineHolder(app, builder = { set ->
+            FakeMurmurCore("The oat milk is in the fridge").let { built += set to it; dev.murmur.EngineHolder.State.Ready(it, "fake") }
+        }))
+        fun holds(set: LoadSet) = (app.engine.state.value as? dev.murmur.EngineHolder.State.Ready)?.core.let { c -> c != null && c === built.last().second && built.last().first == set }
         try {
             val s = failedInHebrew()
-            val before = sentAs
+            until("the English model") { app.engine.ensureLanguage(); holds(LoadSet.Default) }
             pick(s, "Use this phone")
             assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE), app.dev.load().functions)
-            assertEquals("Switch back to the language you spoke, then try again.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-            looper.idleFor(Duration.ofSeconds(1))
-            assertEquals("not sent anywhere", before, sentAs)
-            assertEquals(CommitStatus.ERROR.name, app.history.recent().single().status)
-            speak("he"); tapBubble(s); pick(s, "Try again")
             until("the text") { offered(s) != null }
-            assertEquals(listOf("he"), sentAs)
-        } finally { app.settings.hebrewModelPath = null; dir.deleteRecursively() }
+            assertEquals(listOf(LoadSet.Language("he") to listOf("he")), built.mapNotNull { (set, core) -> core.lastConfig?.let { set to it.languages } })
+            until("the next one's model") { holds(LoadSet.Default) }
+            record(s)
+            assertEquals(listOf("en"), built.last().second.lastConfig?.languages)
+            assertTrue(holds(LoadSet.Default))
+        } finally {
+            service?.destroy(); service = null
+            app.engine.unload(); ReflectionHelpers.setField(app, "engine", engine)
+            app.settings.hebrewModelPath = null; dir.deleteRecursively()
+        }
     }
 
     private fun offered(s: MurmurService) = ((s.now as? DictationState.Error)?.kind as? ErrorKind.FailedToPaste)?.also { assertTrue(it.show) }?.text

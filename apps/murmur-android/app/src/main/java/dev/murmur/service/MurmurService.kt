@@ -56,7 +56,6 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.LanguageDefault
 import dev.murmur.data.LanguageDefault.Resolved
-import dev.murmur.data.LoadSet
 import dev.murmur.data.PhoneFallback
 import dev.murmur.data.SettingsPages
 import dev.murmur.health.AccessibilityHealth
@@ -176,7 +175,6 @@ class MurmurService : Service() {
         private const val HOLD_HINT_AFTER = 3
         /** A second tap this soon after the one that starts a recording belongs to it. */
         private const val DOUBLE_TAP_MS = 500L
-        private const val SWITCH_BACK = "Switch back to the language you spoke, then try again."
         private const val COPY_DELAY_MS = 2000L
         const val COPY_AUTOHIDE_MS = 5000L
 
@@ -788,13 +786,15 @@ class MurmurService : Service() {
      * D35: History's "Retry with current settings" for row [id]: its recording through the full
      * pipeline with today's settings (route, engine, language, dictionary, style, AI cleanup),
      * styled for the original app. The text becomes the row's newest version; never inserted. [onBubble]: asked for on
-     * the bubble, which shows how it ends. [language]: the one it was spoken in, instead of today's.
+     * the bubble, which shows how it ends. [language]: the one it was spoken in, instead of today's;
+     * [load]: the one whose model this phone loads for it.
      */
-    private fun retry(id: Long, onBubble: Boolean = false, language: String? = null) {
+    private fun retry(id: Long, onBubble: Boolean = false, language: String? = null, load: String? = null) {
         if (id in app.retrying.value) return
         app.retrying.value = app.retrying.value + id
         scope.launch {
             val msg: String? = try {
+                if (load != null) { app.retryLoad = load; app.engine.ensureLanguage() }
                 val loaded = withContext(Dispatchers.IO) { runCatching { app.history.row(id) to app.history.audio.load(id) }.getOrNull() }
                 val row = loaded?.first
                 val pcm = loaded?.second
@@ -831,6 +831,7 @@ class MurmurService : Service() {
                 "Retry failed: ${e.message}"
             } finally {
                 app.retrying.value = app.retrying.value - id
+                if (load != null) { app.retryLoad = null; app.engine.dictionaryChanged() } // the next dictation's model again
             }
             app.historyRevision.value = app.historyRevision.value + 1
             msg?.let(::toast)
@@ -882,15 +883,11 @@ class MurmurService : Service() {
     }
 
     private fun tryAgain(f: Failed) {
-        val onPhone = speechPlace() == Engine.DEVICE
-        // The phone keeps the model for the next dictation's language, which would make nonsense of another one.
-        if (onPhone && models(f.phone.load) != models(app.loadLanguage())) return toast(SWITCH_BACK)
-        if (onPhone) app.engine.ensureLanguage()
-        retry(f.row ?: return, onBubble = true, language = if (onPhone) f.phone.language else f.sent)
+        // Another one may be using the model that this one would replace.
+        if (app.retrying.value.isNotEmpty()) return toast(dev.murmur.data.RetryLogic.RUNNING)
+        val phone = f.phone.takeIf { speechPlace() == Engine.DEVICE }
+        retry(f.row ?: return, onBubble = true, language = phone?.language ?: f.sent, load = phone?.load)
     }
-
-    private fun models(language: String) =
-        LoadSet.of(language, app.engine.hebrewModel() != null, app.settings.load().keepBothLanguages) { app.engine.defaultModelInstalled() }
 
     private fun open(page: Intent) { Assistant.open(this, page); controller.dismissError() }
 
@@ -1290,6 +1287,8 @@ class MurmurService : Service() {
     private fun beforeStart() {
         if (!micPromoted) promote(withMic = true)
         failed = null
+        // Nothing starts over a retry at work, which goes on with its model.
+        if (controller.state.value !is DictationState.Processing) app.retryLoad = null
         controller.cap = app.settings.load().sessionCap()
         // D37: the keyboard may have switched to (or from) Hebrew: load the model it needs.
         app.engine.ensureLanguage()
