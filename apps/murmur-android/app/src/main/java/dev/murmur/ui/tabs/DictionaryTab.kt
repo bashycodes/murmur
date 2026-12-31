@@ -59,7 +59,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
 
     override fun onHide() {
         app.team.removeListener(teamChanged)
-        beforeDismissAll = null
+        dismissed = emptyList()
     }
 
     private fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -151,8 +151,9 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
 
     /** False when none wait. */
     private fun LinearLayout.suggestions(): Boolean = with(ui) {
-        val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.ranked()
-        if (beforeDismissAll != null) addView(LinearLayout(activity).apply {
+        // Only hidden: a word the team has today may be gone from its list tomorrow.
+        val pending = app.suggestions.load().pruneKnown(app.dictationDictionary()).ranked()
+        if (dismissed.isNotEmpty()) addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(12), 0, dp(8))
             addView(tv(DISMISSED, TypeScale.ROW, p.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -162,7 +163,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             sectionLabel(SUGGESTED).layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            if (pending.size > 1) addView(chip("Dismiss all") { dismissAll() }.apply { background = ripple(null, 24); setPadding(dp(8), 0, dp(4), 0) })
+            if (pending.size > 1) addView(chip("Dismiss all") { dismissAll(pending.map { it.word }) }.apply { background = ripple(null, 24); setPadding(dp(8), 0, dp(4), 0) })
         })
         card { for (s in pending) suggestionRow(s) }
         true
@@ -179,19 +180,25 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
         })
     }
 
-    /** The suggestions before "Dismiss all": its Undo stays until the tab is left. */
-    private var beforeDismissAll: Suggestions? = null
+    /** What "Dismiss all" took: its Undo stays until the tab is left. */
+    private var dismissed = emptyList<Suggestion>()
 
-    private fun dismissAll() {
-        beforeDismissAll = app.suggestions.load()
-        app.suggestions.update { it.dismissAll() }
+    /** [shown]: a word learned since the list was drawn stays, nobody has seen it. */
+    private fun dismissAll(shown: List<String>) {
+        app.suggestions.update { now ->
+            dismissed += now.pending.filter { it.word in shown }
+            shown.fold(now) { s, word -> s.dismiss(word) }
+        }
         done(DISMISSED)
     }
 
+    /** Into the list as it is now: a dictation may have added to it since. */
     private fun undoDismissAll() {
-        val before = beforeDismissAll ?: return
-        app.suggestions.update { before }
-        beforeDismissAll = null
+        app.suggestions.update { now ->
+            val words = dismissed.map { it.word.lowercase() }.toSet()
+            Suggestions((now.pending + dismissed).distinctBy { it.word.lowercase() }.take(Suggestions.MAX_PENDING), now.dismissed - words)
+        }
+        dismissed = emptyList()
         done("Suggestions restored")
     }
 

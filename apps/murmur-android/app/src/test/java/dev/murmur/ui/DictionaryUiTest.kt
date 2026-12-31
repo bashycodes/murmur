@@ -215,8 +215,43 @@ class DictionaryUiTest {
     @Test fun aSuggestionTheDictionaryAlreadyProducesIsNotShown() {
         app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L), Suggestion("Quillon", "quill on", "pkg", 1L))) }
         store.replaceAll(listOf(DictEntry("hets ner", "Hetzner")))
+        teamServer(listOf(DictEntry("Velloria")))
+        app.suggestions.update { it.copy(pending = it.pending + Suggestion("Velloria", "vell oria", "pkg", 1L)) }
+        val before = app.suggestions.load()
         val (a, _) = tab(Tab.DICTIONARY)
         assertTrue("Quillon" in texts(a)); assertFalse("Hetzner" in texts(a))
+        assertFalse("the team's word is no suggestion", "Dismiss Velloria" in walk(a.window.decorView).map { it.contentDescription?.toString() })
+        // Hidden, not dropped: the team may take its word back.
+        assertEquals("looking writes nothing", before, app.suggestions.load())
+        teamServer(emptyList()); idle()
+        byDescription(a, "Dismiss Velloria")
+    }
+
+    @Test fun dismissAllTakesOnlyTheWordsShownAndUndoKeepsWhatWasLearnedSince() {
+        val (hetzner, quillon) = Suggestion("Hetzner", "hetsner", "pkg", 1L) to Suggestion("Quillon", "quill on", "pkg", 1L)
+        val (zorbit, vexmar) = Suggestion("Zorbit", "zor bit", "pkg", 2L) to Suggestion("Vexmar", "vex mar", "pkg", 3L)
+        fun learn(s: Suggestion) = app.suggestions.update { it.copy(pending = listOf(s) + it.pending) }
+        app.suggestions.update { Suggestions(listOf(hetzner, quillon), listOf("teh")) }
+        val (a, _) = tab(Tab.DICTIONARY)
+        val button = { label: String -> walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == label } }
+        learn(zorbit)
+        button("Dismiss all").performClick(); idle()
+        assertEquals(Suggestions(listOf(zorbit), listOf("teh", "hetzner", "quillon")), app.suggestions.load())
+        assertTrue("Zorbit" in texts(a))
+        learn(vexmar)
+        button("Undo").performClick(); idle()
+        assertEquals(Suggestions(listOf(vexmar, zorbit, hetzner, quillon), listOf("teh")), app.suggestions.load())
+        // A second "Dismiss all" before the Undo: it brings back both.
+        app.suggestions.update { Suggestions(listOf(hetzner, quillon)) }
+        a.frame.navView(Tab.HOME).performClick(); idle(); a.frame.navView(Tab.DICTIONARY).performClick(); idle()
+        button("Dismiss all").performClick(); idle()
+        learn(zorbit); learn(vexmar)
+        // Draws the tab again.
+        teamServer(listOf(DictEntry("Velloria"))); idle()
+        button("Dismiss all").performClick(); idle()
+        button("Undo").performClick(); idle()
+        assertEquals(setOf(hetzner, quillon, zorbit, vexmar), app.suggestions.load().pending.toSet())
+        assertTrue(app.suggestions.load().dismissed.isEmpty())
     }
 
     @Test fun dismissAllClearsEverySuggestionAndUndoStaysUntilTheTabIsLeft() {
