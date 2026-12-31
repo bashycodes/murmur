@@ -5,6 +5,7 @@ import dev.murmur.data.ShellPages.Tab
 import dev.murmur.health.AccessibilityHealth.Status
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -42,12 +43,12 @@ class ShellPagesTest {
     }
 
     /** What "Dictation isn't ready" follows: a required step only. */
-    @Test fun theFirstMissingRequiredStepIsFeatured() {
+    @Test fun onlyRequiredStepsAreMissing() {
         val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
-        assertEquals(SetupChecklist.Item.ACCESSIBILITY, ShellPages.featured(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED, batteryExempt = false)))?.item)
-        assertNull(ShellPages.featured(SetupChecklist.rows(allOk.copy(batteryExempt = false))))
+        assertEquals(listOf(SetupChecklist.Item.ACCESSIBILITY), ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED, batteryExempt = false))).map { it.item })
+        assertTrue(ShellPages.missing(SetupChecklist.rows(allOk.copy(batteryExempt = false))).isEmpty())
         // Connecting has no action: nothing to fix (yet).
-        assertNull(ShellPages.featured(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))))
+        assertTrue(ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))).isEmpty())
     }
 
     /** Settings › About: version and commit, no byline; Help opens the project page. */

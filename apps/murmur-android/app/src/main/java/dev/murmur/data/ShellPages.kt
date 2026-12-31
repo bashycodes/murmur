@@ -66,9 +66,9 @@ object ShellPages {
         s.currentStreak.toString() to "day streak",
     )
 
-    /** The first missing required step, which "Dictation isn't ready" on Home follows; one that is still connecting has nothing to tap. */
-    fun featured(rows: List<SetupChecklist.Row>): SetupChecklist.Row? =
-        rows.firstOrNull { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
+    /** The missing required steps, which "Dictation isn't ready" on Home follows; one that is still connecting has nothing to tap. */
+    fun missing(rows: List<SetupChecklist.Row>): List<SetupChecklist.Row> =
+        rows.filter { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
 
     // ---- Home ----
 

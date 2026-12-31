@@ -293,7 +293,7 @@ class OrgSetupUiTest {
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.DONE, app.org.step)
         val d = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, dev.murmur.data.SettingsPages.Page.ABOUT)).setup().visible().get()
-        rowTitled(d, "Reset places and keys").performClick(); idle()
+        rowTitled(d, "Reset servers and keys").performClick(); idle()
         answer(AlertDialog.BUTTON_POSITIVE)
         assertEquals("the file agrees", 1, native.did("forget").size)
         app.settings.save(app.settings.load().copy(language = "en"))
@@ -416,19 +416,19 @@ class OrgSetupUiTest {
         assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
         assertEquals(listOf(address, 443, TOKEN), listOf(d.host, d.port, d.token))
         assertEquals("this page's own edit", 7_000L, d.commitTimeoutBaseMs)
-        assertEquals("$address:443", field(c.get(), "Address").text.toString())
+        assertEquals("$address:443", field(c.get(), "Server address").text.toString())
     }
 
     /** Android ended that page with an unfinished edit: it comes back over the server it was typed for only. */
     @Test fun anUnfinishedEditOfTheOldServerNeverMeetsTheNewKey() {
         app.dev.save(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789"))
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
-        field(c.get(), "Address").setText("192.0.2.7:0"); idle()
+        field(c.get(), "Server address").setText("192.0.2.7:0"); idle()
         val out = Bundle(); c.pause().saveInstanceState(out).stop().destroy()
         fun back() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(out).visible().get()
-        assertEquals("192.0.2.7:0", field(back(), "Address").text.toString())
+        assertEquals("192.0.2.7:0", field(back(), "Server address").text.toString())
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
-        assertEquals("$address:443", field(back(), "Address").text.toString())
+        assertEquals("$address:443", field(back(), "Server address").text.toString())
     }
 
     /** The AI server page's test of the old address answers after the setup saved the new key. */
@@ -1118,7 +1118,7 @@ class OrgSetupUiTest {
         c.resume(); idle()
         assertTrue(OrgSetupActivity.RESET in texts(c.get()) && "Example Org" in texts(c.get()))
         assertFalse(OrgSetupActivity.TITLE in texts(c.get()))
-        assertEquals("$address:443", field(c.get(), "Address").text.toString())
+        assertEquals("$address:443", field(c.get(), "Server address").text.toString())
         // Leaving the page keeps the organization's server.
         c.pause()
         assertEquals(listOf(address, TOKEN), app.dev.load().run { listOf(host, token) })
