@@ -1,7 +1,5 @@
 package dev.murmur.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -27,7 +25,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
-import java.io.File
 
 /** D191: a plugin's own icon in the list, tile and shortcuts, the editor's picker, and its screenshots (build/reports/screens/plugin-icons/). */
 @RunWith(RobolectricTestRunner::class)
@@ -37,8 +34,6 @@ class PluginIconsUiTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }
     private val ctx get() = RuntimeEnvironment.getApplication()
-    private val out = File("build/reports/screens/plugin-icons").apply { mkdirs() }
-
     @After fun restore() { Plugins.native = before }
 
     private fun row(icon: String, sink: String = "webhook") = PluginRow("va_i1", "Timer", true, sink, icon = icon)
@@ -73,7 +68,7 @@ class PluginIconsUiTest {
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().visible().get()
         val icons = walk(rowTitled(a, "Add a task")).filterIsInstance<ImageView>().map { shadowOf(it.drawable).createdFromResId }
         assertTrue(icons.toString(), R.drawable.ic_pi_task_alt in icons)
-        shoot(a, "plugins-list.png")
+        shoot(a, "plugins-list")
     }
 
     @Test fun theEditorPicksAnIconAndSavesIt() {
@@ -85,7 +80,7 @@ class PluginIconsUiTest {
         val dialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
         val cells = walk(dialog.window!!.decorView).filterIsInstance<ImageButton>()
         assertEquals(PluginIcons.ALL.size, cells.size)
-        shootDialog(dialog, "editor-icon-picker.png")
+        shootDialog(dialog, "editor-icon-picker")
         cells.first { it.contentDescription == "alarm" }.performClick(); idle()
         assertTrue(UiTestKit.texts(a).contains("alarm"))
         saveEditor(a)
@@ -131,22 +126,7 @@ class PluginIconsUiTest {
         assertTrue(UiTestKit.texts(a).contains("alarm"))
     }
 
-    private fun shoot(a: android.app.Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        File(out, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shoot(a: android.app.Activity, name: String) = UiTestKit.drawPage(a, "plugin-icons", name)
 
-    private fun shootDialog(d: android.app.Dialog, name: String) {
-        val v = d.window!!.decorView
-        val bmp = Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(bmp))
-        File(out, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shootDialog(d: android.app.Dialog, name: String) = UiTestKit.draw(d.window!!.decorView, "plugin-icons", name)
 }

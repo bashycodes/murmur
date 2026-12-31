@@ -2,10 +2,6 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
@@ -13,7 +9,6 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
-import java.io.File
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,8 +30,6 @@ import org.robolectric.annotation.GraphicsMode
 class PrivacyShotUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val dev get() = MurmurApp.of(ctx).dev
-    private val out = File("build/reports/screens/privacy").apply { mkdirs() }
-
     @After fun reset() = dev.save(DevSettings.defaults())
 
     private fun mixed() = dev.save(dev.load().copy(host = "203.0.113.5", functions = mapOf(
@@ -44,20 +37,7 @@ class PrivacyShotUiTest {
         Fn.TRANSLATE to Engine.OFF, Fn.READ_ALOUD to Engine.SERVER,
     )))
 
-    /** [drawer]: the drawer's column, the last scroll view, not the page under it. */
-    private fun shot(a: Activity, name: String, drawer: Boolean = false) {
-        val shown = walk(a.window.decorView).filterIsInstance<ScrollView>().filter { it.isShown }
-        val scroll = if (drawer) shown.lastOrNull() else shown.firstOrNull()
-        val v = scroll?.getChildAt(0) ?: a.window.decorView
-        val w = scroll?.width ?: a.window.decorView.width
-        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), if (scroll != null) View.MeasureSpec.UNSPECIFIED else View.MeasureSpec.makeMeasureSpec(v.height, View.MeasureSpec.EXACTLY))
-        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-        val bmp = Bitmap.createBitmap(v.measuredWidth, v.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll?.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        v.draw(c)
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: Activity, name: String) = UiTestKit.drawPage(a, "privacy", name)
 
     @Test fun permissionsSaysWhereAudioGoesAndWhatLeaves() {
         mixed()
@@ -88,6 +68,6 @@ class PrivacyShotUiTest {
         walk(a.window.decorView).first { it.contentDescription == "Open menu" }.performClick()
         repeat(100) { idle(); if ("–" !in texts(a)) return@repeat; Thread.sleep(10) }
         assertTrue(texts(a).toString(), texts(a).any { it.startsWith("OpenRouter · ") })
-        shot(a, "drawer", drawer = true)
+        shot(a, "drawer")
     }
 }

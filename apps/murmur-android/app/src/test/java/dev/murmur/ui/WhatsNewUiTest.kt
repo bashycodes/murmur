@@ -2,18 +2,12 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.WhatsNew
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
-import java.io.File
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,8 +30,6 @@ import org.robolectric.annotation.GraphicsMode
 class WhatsNewUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
-    private val outDir = File("build/reports/screens/whats-new").apply { mkdirs() }
-
     @After fun seen() { app.settings.whatsNewPending = false }
 
     private fun started(a: Activity): List<Intent> = generateSequence { shadowOf(a).nextStartedActivity }.toList()
@@ -83,16 +75,5 @@ class WhatsNewUiTest {
 
     @Config(qualifiers = "night") @Test fun drawDark() = shot(launch(), "whats-new-dark")
 
-    private fun shot(a: Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        assertEquals(true, bmp.width > 0)
-        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: Activity, name: String) = UiTestKit.drawPage(a, "whats-new", name)
 }

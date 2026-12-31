@@ -1,13 +1,18 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import org.junit.Assert.assertTrue
+import org.robolectric.RuntimeEnvironment
+import java.io.File
 
 /** View-tree helpers shared by the Robolectric screen tests (MainUiTest, DictionaryUiTest, HistoryUiTest, ModelImportUiTest). */
 internal object UiTestKit {
@@ -67,7 +72,7 @@ internal object UiTestKit {
      * every test's in one map without a lock, and a thread left over from an earlier test can have damaged it.
      */
     fun awaitStartUp() {
-        org.robolectric.RuntimeEnvironment.getApplication()
+        RuntimeEnvironment.getApplication()
         for (t in Thread.getAllStackTraces().keys.filter { it.name in START_UP_THREADS }) {
             t.join(10_000)
             check(!t.isAlive) { "${t.name} is still running" }
@@ -76,7 +81,7 @@ internal object UiTestKit {
     }
 
     /** A phone whose first-run setup is over (D239): Home opens nothing by itself. */
-    fun pastFirstRun() { MurmurApp.of(org.robolectric.RuntimeEnvironment.getApplication()).settings.firstRun = emptyList() }
+    fun pastFirstRun() { MurmurApp.of(RuntimeEnvironment.getApplication()).settings.firstRun = emptyList() }
 
     /** A phone's status bar and buttons, which Robolectric has none of: a [DevUi.screen] gets its margins with them. */
     fun bars(a: Activity) {
@@ -87,20 +92,56 @@ internal object UiTestKit {
 
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
+    /** The three looks a screen is drawn in, on a small phone (360 dp wide). */
+    enum class Look(private val night: String, private val font: Float) {
+        LIGHT("notnight", 1f), DARK("night", 1f), DARK_LARGEST("night", 2f);
+
+        /** Ends the picture's name: `home-dark-largest.png`. */
+        val file = name.lowercase().replace('_', '-')
+
+        /** Screens opened in [f] have this look. */
+        fun <T> use(f: () -> T): T {
+            RuntimeEnvironment.setQualifiers("w360dp-h640dp-$night-xxhdpi")
+            RuntimeEnvironment.setFontScale(font)
+            try { return f() } finally { RuntimeEnvironment.setFontScale(1f) }
+        }
+    }
+
+    /** [v] as it is laid out, to build/reports/screens/[dir]/[name].png. */
+    fun draw(v: View, dir: String, name: String) {
+        val bmp = Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
+        save(bmp, dir, "$name.png")
+    }
+
+    /** The screen as [draw], with a page taller than the phone drawn to its end, as scrolling shows it (the drawer's, when it is open). */
+    fun drawPage(a: Activity, dir: String, name: String) {
+        val v = a.window.decorView
+        walk(v).filterIsInstance<ScrollView>().lastOrNull { it.isShown }?.let { s ->
+            s.scrollTo(0, 0)
+            val more = (s.getChildAt(0).height + s.paddingTop + s.paddingBottom - s.height).coerceAtLeast(0)
+            v.measure(View.MeasureSpec.makeMeasureSpec(v.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(v.height + more, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        }
+        draw(v, dir, name)
+    }
+
+    private fun save(bmp: Bitmap, dir: String, file: String) =
+        File("build/reports/screens/$dir").apply { mkdirs() }.resolve(file).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
     /** The whole scrolled page as a PNG under build/reports/screens/[dir] (the owner's screenshot). */
     fun shot(a: Activity, dir: String, name: String) = shot(a.window.decorView, dir, name)
 
     /** The same of a dialog's [decor]. */
     fun shot(decor: View, dir: String, name: String) {
-        val scroll = walk(decor).filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return
+        val scroll = walk(decor).filterIsInstance<ScrollView>().firstOrNull() ?: return
         val col = scroll.getChildAt(0)
         col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width.coerceAtLeast(1080), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
+        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
         (scroll.background ?: decor.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
         col.draw(c)
-        val out = java.io.File("build/reports/screens/$dir").apply { mkdirs() }
-        java.io.File(out, name).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        save(bmp, dir, name)
     }
 }

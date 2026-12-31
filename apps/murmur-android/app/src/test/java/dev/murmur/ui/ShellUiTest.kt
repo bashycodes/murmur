@@ -1,8 +1,6 @@
 package dev.murmur.ui
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
@@ -29,7 +27,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowToast
-import java.io.File
 
 /** App shell: bottom navigation, the drawer (stats, engines, links, extras, version) and Back. */
 @RunWith(RobolectricTestRunner::class)
@@ -65,11 +62,7 @@ class ShellUiTest {
         val a = launch()
         // The test machine's notices (engine library path) stay out of the owner's screenshot.
         (a.tab(Tab.HOME) as HomeTab).setNotices(emptyList()); idle()
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val out = File("build/reports/screens/shell").apply { mkdirs() }
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "shell", name)
         return a
     }
 

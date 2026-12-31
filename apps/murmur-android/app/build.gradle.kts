@@ -141,6 +141,8 @@ tasks.withType<Test>().configureEach {
     // ServerCatalogTest: the Android pins equal the shared catalogue's (one set of hashes), the ids and engines murmur-protocol's.
     systemProperty("murmur.catalogue", rootProject.file("../../crates/murmur-core/src/catalogue.rs").absolutePath)
     systemProperty("murmur.protocolLibrary", rootProject.file("../../crates/murmur-protocol/src/library.rs").absolutePath)
+    // tools/screens.sh: ScreensTest draws the screens whose name contains this ("" = all) in every look.
+    providers.gradleProperty("murmur.screens").orNull?.let { systemProperty("murmur.screens", it) }
     if (jniStubDir != null) {
         systemProperty("java.library.path", jniStubDir)
         systemProperty("murmur.jniStub", "1")

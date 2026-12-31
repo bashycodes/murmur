@@ -15,6 +15,7 @@ Core API: [`docs/core-architecture.md`](../../docs/core-architecture.md). The JN
 cd apps/murmur-android
 ./gradlew testDebugUnitTest assembleDebug     # APK: app/build/outputs/apk/debug/app-debug.apk
 tools/unit.sh                                  # same tests, compact summary
+tools/screens.sh [name-filter] [--out DIR]     # every screen as PNGs + index.html, no phone needed (below)
 tools/jni_stub/run.sh                   # link-test NativeMurmurCore against a host C stub of the JNI contract
 tools/build-native.sh                          # arm64 native libs into app/src/main/jniLibs/ (see INSTALL.md)
 tools/check_native_so.sh [apk]          # contract symbols, 16 KB alignment, NEEDED libs, plugin exports, cloud client (+ APK zipalign -P 16)
@@ -24,6 +25,11 @@ tools/host_native/run.sh [model.bin]    # real host murmur-ffi under the real Na
 tools/host_cloud/run.sh                 # D18: real host murmur-ffi (jni,cloud) under the shipped Kotlin cloud path vs a JVM mock provider
 tools/org_setup_e2e/run.sh              # D225: "Set up with my organization" from a fresh install to a dictation, against a real local murmur-server
 ```
+
+`tools/screens.sh` draws every screen with made-up data in light, dark and dark at the largest font, a long
+page to its end; `tools/screens.sh settings` only those with "settings" in their name. Run it before and after
+a UI change with two `--out` folders. A new screen needs a line in `ScreensTest`, which in a normal test run
+only opens each screen once.
 
 Install on a phone (sideload, permissions, model import, device checklist): [`INSTALL.md`](INSTALL.md).
 
