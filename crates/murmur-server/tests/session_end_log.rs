@@ -51,17 +51,30 @@ async fn server(f: impl FnOnce(&mut murmur_server::Config)) -> murmur_server::Se
     start(c).await
 }
 
-fn local_addr(ws: &Ws) -> SocketAddr {
-    match ws.get_ref() {
+/// A connection's client end, and how long the log was when it opened: the
+/// system may give it the port of an earlier test's closed connection.
+#[derive(Clone, Copy)]
+struct Peer {
+    addr: SocketAddr,
+    log_from: usize,
+}
+
+/// Call right after connecting.
+fn local_addr(ws: &Ws) -> Peer {
+    let addr = match ws.get_ref() {
         MaybeTlsStream::Plain(t) => t.local_addr().unwrap(),
         _ => unreachable!("tests connect over plain TCP"),
+    };
+    Peer {
+        addr,
+        log_from: logs().lock().unwrap().len(),
     }
 }
 
-/// Logged lines with `msg` from `peer`.
-fn lines(msg: &str, peer: SocketAddr) -> Vec<String> {
-    let needle = format!("peer={peer} ");
-    String::from_utf8_lossy(&logs().lock().unwrap())
+/// Lines with `msg` from `peer`, logged since it connected.
+fn lines(msg: &str, peer: Peer) -> Vec<String> {
+    let needle = format!("peer={} ", peer.addr);
+    String::from_utf8_lossy(&logs().lock().unwrap()[peer.log_from..])
         .lines()
         .filter(|l| l.contains(msg) && l.contains(&needle))
         .map(str::to_string)
@@ -69,7 +82,7 @@ fn lines(msg: &str, peer: SocketAddr) -> Vec<String> {
 }
 
 /// The `session ended` lines for `peer`, in order (call after `end_line`).
-fn session_lines(peer: SocketAddr) -> Vec<String> {
+fn session_lines(peer: Peer) -> Vec<String> {
     let v = lines(" session ended ", peer);
     for l in &v {
         assert!(!l.contains(TEXT), "no transcript: {l}");
@@ -79,7 +92,7 @@ fn session_lines(peer: SocketAddr) -> Vec<String> {
 
 /// The `disconnected` line for the connection from `peer`, after checking
 /// there is exactly one (waits up to 3 s for it, then 300 ms for a second).
-async fn end_line(peer: SocketAddr) -> String {
+async fn end_line(peer: Peer) -> String {
     let find = || lines(" disconnected ", peer);
     let t0 = Instant::now();
     while find().is_empty() && t0.elapsed() < Duration::from_secs(3) {
@@ -90,7 +103,8 @@ async fn end_line(peer: SocketAddr) -> String {
     assert_eq!(
         lines.len(),
         1,
-        "one disconnected line for {peer}: {lines:?}"
+        "one disconnected line for {}: {lines:?}",
+        peer.addr
     );
     let line = lines.into_iter().next().unwrap();
     assert!(!line.contains(TEXT), "no transcript: {line}");
@@ -151,6 +165,18 @@ async fn a_completed_dictation_logs_result_and_audio_bytes() {
     assert!(!line.contains("open_sid"), "{line}");
     assert!(line.contains("reason=\"client_closed\""), "{line}");
     assert!(line.contains("outcome=\"result\""), "{line}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reused_port_does_not_bring_an_older_connections_line() {
+    let s = server(|_| {}).await;
+    let mut ws = connect(s.addr(), Some(TOKEN)).await.unwrap();
+    let addr = local_addr(&ws).addr;
+    tracing::info!(peer = %addr, reason = "older", "disconnected");
+    let peer = local_addr(&ws);
+    ws.close(None).await.unwrap();
+    let line = end_line(peer).await;
+    assert!(!line.contains("older"), "{line}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
