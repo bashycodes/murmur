@@ -13,7 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Developer settings hub + sub-pages: per-page drafts, dirty / save gating, row subtitles. */
+/** The Murmur server page's draft, dirty / save gating, and the places' subtitles. */
 class DevPagesTest {
     private val saved = DevSettings.defaults().copy(host = "100.64.0.10", token = "tok_0123456789abcdef")
 

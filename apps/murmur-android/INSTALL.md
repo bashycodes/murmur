@@ -1,10 +1,12 @@
 # Installing Murmur on an Android phone
 
 Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
-model on the phone, with your own `murmur-server` (your LAN or a VPN, falling back to the phone's
-model), or, opt-in, with a cloud provider. It uses the internet only for the server address you
-enter, a cloud provider you turn on yourself and, without a server, the speech model you tap to
-download (from huggingface.co). It can also see whether the phone is on mobile data, to ask before
+model on the phone, with your own `murmur-server` (your LAN or a VPN), or, opt-in, with a cloud
+provider. It uses the internet only for the server address you
+enter, a cloud provider you turn on yourself, a plugin you add that sends to a web address and,
+without a server, the models you tap to download (from huggingface.co). A plugin can also hand your
+text to another app, such as Tasker or your email app. *Settings → Privacy & backup* lists what
+leaves the phone. It can also see whether the phone is on mobile data, to ask before
 an app update or a model uses it.
 
 Older releases also had `local` (no network) and `remote` (server only) APKs; they are retired.
@@ -12,23 +14,23 @@ Installing this APK over either one is an in-place update that keeps settings, d
 history.
 
 No internet at all (a home network with only your own server): see `docs/air-gapped.md`.
-The app then downloads its models from the server's library (each model
-screen → *From your server*), and an admin key manages the other devices' keys
-(Settings → *Murmur server* → *Users & keys*).
+The app then downloads its models from the server's library (*Get a model*, §2), and an admin key
+manages the other devices' keys (*Users & keys* on the Murmur server's page, §5b).
 
-Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free
-(APK about 14 MB, model 30–150 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
+Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free with
+a small speech model (30–190 MB) or 1 GB with the one the app recommends for English on a phone with
+4 GB of memory or more (661 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
 and roughly as much free RAM. Android 15 phones with 16 KB pages are supported: every
 `.so` is 16 KB aligned (checked by `tools/check_native_so.sh`).
 
 ## Live test on phone (VPN, ~10 minutes)
 
-The fastest end-to-end test of the whole system: phone → your `murmur-server` over a VPN, with
-the phone's own model as the fallback.
+The fastest end-to-end test of the whole system: phone → your `murmur-server` over a VPN, then the
+phone's own model.
 
 **Which APK.** `dist/murmur-debug.apk` (or `murmur-android-<version>-debug.apk` from a release):
-it talks to your server and falls back to the on-device engine (the mock engine works without any
-model), so it exercises both routes and the live "via …" label.
+it dictates with your server or with a model on the phone, and the mock engine works without any
+model.
 
 Build it on this PC with `tools/build-native.sh` then `tools/dist.sh` (`dist/` is git-ignored;
 `dist/sizes.txt` lists the size and SHA-256 of each APK it built).
@@ -55,56 +57,41 @@ Your VPN client (or `ip -4 addr`) shows the 100.x address; the Murmur key is the
 (e.g. your VPN's file transfer or typing it); never paste it into a chat.
 
 **2. Install + permissions (phone).** Copy the APK to the phone and open it in Files ("Install
-unknown apps" for Files), or use the platform-tools install command over USB. Open Murmur
-and grant, in this order: *Microphone* → *Display over other apps* → *Accessibility service*
-(Settings → Accessibility → Murmur → on; if the switch is greyed out: Settings → Apps →
-Murmur → ⋮ → *Allow restricted settings*, then retry) → *Notifications* → *Battery: allow
-background* (each is a row on the *Permissions* page, menu ☰ → Permissions: tap it). *Settings → Server & diagnostics* → *Engine* card must show
-*Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
+unknown apps" for Files), or use the platform-tools install command over USB. Open Murmur. Setup
+asks for the microphone, the bubble and Accessibility one page at a time (§4); *Finish setup* on
+Home opens what is still missing. *Settings → About Murmur → Copy report* must say
+`Library: murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
-**3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Murmur server*: host = the PC's
-`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Test connection* → `OK · median N ms … · parakeet`; Back saves it. *Settings → Functions →
-Speech to text*: pick *Murmur server* (applies at once). Plain `ws://` works to any address. To
-dictate on the phone instead, import a model (§2, §5) or tick *Settings → Server & diagnostics → Mock engine*, and pick
-*This phone*.
+**3. Point it at the server.** *Settings → Speech to text → Murmur server*: its page opens. Enter the
+PC's `100.x.y.z` (or its VPN DNS name) as *Address* and the *Key*, then tap *Connect*. The port is
+7313 unless you type another one (`100.x.y.z:7400`). Once it answered, both are saved and Speech to
+text runs there. Plain `ws://` works to any address. To dictate on the phone instead, get a model
+(§2) and pick *This phone*.
 
 **4. Smoke checklist (10 minutes).** Note the phone model, Android version and pass/fail per line.
-- [ ] Notes app, **tap** the bubble, say a sentence, tap again: the preview says `via server` and
-      the text is inserted. With *Settings → Timing & limits → Stop by itself after silence* on at 1.5 s
-      (off by default on a fresh install since D104; an install from before keeps 1.5 s), stop talking
-      instead: after ~1.5 s of silence the dictation ends by itself (hands-free endpointing).
-- [ ] Long dictation (30 s+, with pauses; live transcription, always on): the text appears well
-      under a second after you stop; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0.
-      *Settings → Speech to text* has no switch for it.
-- [ ] **Hold** the bubble: nothing records; the mode wheel opens (D154). Release in the middle or
-      outside it: cancelled, nothing recorded. The first hold ever shows *Holding now opens modes.
-      Tap to dictate.* once.
-- [ ] The *Developer settings* status card says *Last dictation* `Server · client N ms`
-      (*Status & server info* → *Active engine* has the full `Server 100.x…:7313 · …` line).
-- [ ] Start a long tap dictation, stop `murmur-server` (Ctrl+C) mid-sentence: the preview relabels to
-      `via phone · server unreachable` while you are still talking, and the inserted text is
-      complete (buffered audio replayed on the phone).
-- [ ] Start the server again; the next dictation goes `via server` (after the 5 s circuit backoff,
-      or *Developer settings → Status & server info → Reset circuit*).
-- [ ] Start dictating in Notes, tap ✓, and switch to another app's text field before the text
-      appears: nothing is inserted there; a toast says you switched fields and the bubble offers
-      *Paste* (S12). In a banking app or a password field the bubble stays hidden and Paste refuses.
+- [ ] Notes app, **tap** the bubble, say a sentence, tap again: the text is inserted. Its page
+      (Home, the arrow beside it) says under *Details* that the Murmur server made it.
+- [ ] With *Settings → Bubble → Stop when I go quiet* on at 1.5 s (off by default on a fresh install
+      since D104), stop talking instead: after about 1.5 s the dictation ends by itself.
+- [ ] Long dictation (30 s+, with pauses): the text appears well under a second after you stop; the
+      debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0.
+- [ ] **Hold** the bubble: nothing records; the half circle of modes opens (D154). Let go in the
+      middle or outside it: cancelled, nothing recorded.
+- [ ] Start a long dictation, stop `murmur-server` (Ctrl+C) mid-sentence: the dictation fails with
+      "Speech to text is set to the Murmur server, which can't be reached." and is kept on Home (D171).
+      Tap the bubble: *Try again*, *Use this phone* (with a speech model on the phone) and *Open Murmur
+      server settings*.
+- [ ] Start the server again and tap the failed dictation on Home: its text appears.
+- [ ] Start dictating in Notes, tap the bubble to stop, and switch to another app's text field before
+      the text appears: nothing is inserted there; a toast says you switched fields and the bubble
+      shows ✓ (tap a text field, then ✓ puts the text in), copy and ✕ (S12). In a banking app or a
+      password field the bubble is hidden.
 - [ ] Force a paste failure (e.g. dictate, then close the keyboard and leave the app): the toast
       says the text is on the clipboard **for 1 minute**; after a minute the clipboard holds your
       previous clip again, or is empty (S16; note the result, Android may refuse background
       clipboard access).
-- [ ] Tap ✕ while "Transcribing…": nothing is inserted, no history row is added.
-- [ ] Airplane mode on (VPN down): dictation still inserts from the phone engine, label
-      `via phone · server unreachable`.
-- [ ] **Never-fail fallback (D24)**: *Settings → Speech to text → Keep loaded while the server is used* **off**
-      (applies at once), stop `murmur-server` (or airplane mode). Tap the bubble and talk right away: the preview
-      shows `Loading phone model… · server unreachable` for a few seconds (Parakeet ≈ 1 GB), then
-      `via phone · …`; nothing you said is lost and the text is inserted. The debug line has
-      `connect_ms` (≈ the connect timeout), `local_cold: true` and `local_load_ms`. The next
-      dictation starts on the phone at once (`circuit_open`, model already loaded). Tap ✕ while
-      it is still loading: nothing is inserted.
-- [ ] Same with no model imported: the error says "Server unreachable (…) — phone fallback
-      unavailable: No speech model imported…".
+- [ ] Tap ✕ while "Transcribing…": nothing is inserted, no dictation is added to Home.
+- [ ] *Speech to text* on *This phone*, airplane mode on: dictation works.
 - [ ] logcat (`MurmurService`, `MurmurEngine`, `MurmurA11y`): no `blocking native call on the main
       thread`, no crash; the Murmur key never appears.
 
@@ -112,16 +99,15 @@ Record the results (and the stop → text latency for server vs phone) in `PROJE
 
 ### Debug log (what you said and how long it took)
 
-*Developer settings → Debug log & audio → Debug log* (includes transcripts) (off by default; unlock
-Developer settings first, see below). While it is on, every dictation
-writes **one JSON line** to logcat tag **`MurmurDebug`** and to the app-private file
+*Settings → About Murmur → Debug log* (it contains your text; off by default). While it is on, every
+dictation writes **one JSON line** to logcat tag **`MurmurDebug`** and to the app-private file
 `files/debug/dictations.jsonl` (newest 500 entries). Engine load failures, model import
 failures, failed server / cloud probes and accessibility health changes are logged there too.
-Nothing is uploaded: the file leaves the phone only when you tap *Share / Export*.
+Nothing is uploaded: the file leaves the phone only when you tap *Share*.
 
 Read it on the PC (USB or wireless debugging, platform tools): `logcat -s MurmurDebug:I` (run it
 through the platform tools' shell). On the phone: *View* lists the entries newest first;
-*Share / Export* sends the `.jsonl` to an app you choose; *Clear* empties it. Turning the
+*Share* sends the `.jsonl` to an app you choose; *Clear* empties it. Turning the
 toggle off asks whether to clear the file.
 
 One line per dictation; the fields are the same in the Windows app:
@@ -132,7 +118,7 @@ One line per dictation; the fields are the same in the Windows app:
 | `mode` | `tap` (hands-free); `hold` only in rows from before the mode wheel (D154) and debug WAV runs |
 | `route` / `fallback` | `local` / `remote` / `cloud`; why the first route was not used (`connect_failed`, `disconnected`, `circuit_open`, …) or why the start failed (`server_unavailable`, …) |
 | `engine` | Android: what produced the text: `whisper` / `parakeet` (phone), `server`, `cloud`, `mock`; `null` when no engine ran |
-| `model` | Android: the whisper file or Parakeet folder name, the server's ASR model from the last successful *Test connection* / save probe (`null` before one), or the cloud model |
+| `model` | Android: the whisper file or Parakeet folder name, the server's ASR model from the last good answer (`null` before one), or the cloud model |
 | `language` | Android: the language sent to the engine (`auto` = whisper detects it) |
 | `rtt_ms` | server round trip (server route only) |
 | `audio_ms` | audio length |
@@ -147,7 +133,7 @@ One line per dictation; the fields are the same in the Windows app:
 | `insert` | `{"outcome": inserted / paste_failed / target_changed / target_protected / empty / error / timeout / start_failed / cancelled, "steps": [insertion trail]}` |
 | `raw` / `text` | recogniser output / text inserted |
 | `error` (+ `stack`) | what went wrong |
-| `audio` | Android: file name of the kept WAV in `files/debug/audio/` (*Keep last dictation audio*), else `null` |
+| `audio` | Android: file name of the kept WAV in `files/debug/audio/` (*Keep last audio*), else `null` |
 | `source` | Android: where the audio came from: `mic`, or `wav` for a dictation fed from a WAV file (debug builds, *Feed a WAV file as the microphone* below); the viewer shows `source=wav` |
 | `llm` | `formatted` (AI text used), `llm_skipped_clean` (nothing for the AI to do: a normal result), `llm_timeout`, `llm_error: <code>` (cloud cleanup refused up front: no consent / key / budget, open circuit, `no_private_route`), `null` = AI off |
 | `llm_engine` / `llm_provider` / `llm_model` / `llm_cost_usd` | who ran the AI cleanup (`local`, `cloud`, `server`); with `cloud`, `llm_provider` says AI cleanup's cloud engine (`openrouter`, or `custom` = your LiteLLM proxy; the viewer shows "OpenRouter" / "LiteLLM"); its model; and the cost (OpenRouter's, or what your proxy reported, if anything) |
@@ -160,12 +146,12 @@ or `… no Parakeet model folder imported`, or `selected whisper, loaded none: �
 engine failed behind the server. (D21 schema additions on Android, 2026-10-23: `engine`,
 `model`, `language`, `audio`, event `engine_mismatch`.)
 
-**Keep last dictation audio (debug)** (*Developer settings → Debug log & audio*, off by default): saves
+**Keep last audio** (*Settings → About Murmur*; debug builds, or while it is on; off by default): saves
 what the microphone heard for the last 30 dictations as 16 kHz mono WAV files in the app's
 private storage, `files/debug/audio/<ts with - for :>.wav` (e.g. `2026-10-23T10-15-02.123Z.wav`
 for `"ts":"2026-10-23T10:15:02.123Z"`), linked from the line's `audio` field. Never for password
 fields, banking or excluded apps, nor for cancelled dictations; files older than 72 hours are
-deleted; *Clear audio* deletes them all. Nothing is uploaded. To replay one on the PC: copy it
+deleted; *Clear* below it deletes them all. Nothing is uploaded. To replay one on the PC: copy it
 out with the platform tools' `exec-out run-as dev.murmur cat files/debug/audio/<name>.wav >
 <name>.wav` (debug builds), then run it through `murmur-cli` with the same model and language.
 
@@ -180,7 +166,7 @@ result (`ok: hello.wav queued`, or the reason it refused).
 The WAV must be 16 kHz mono 16-bit PCM (`ffmpeg -i in.m4a -ar 16000 -ac 1 -c:a pcm_s16le
 hello.wav`); anything else is refused. The app then runs the normal pipeline on that audio
 instead of the mic: same 100 ms frames, route order, AI cleanup, insert guard, insertion into the
-focused field, History, and a debug log line with `"source":"wav"`. Without `fast` the audio plays
+focused field, Home, and a debug log line with `"source":"wav"`. Without `fast` the audio plays
 in real time as push-to-talk (the end of the WAV is the release); `fast` feeds it as fast as the
 engine takes it (keep such WAVs under 30 s: the start of a slow server session holds at most
 30 s). Refused while a dictation is running and in protected fields (password fields, banking and
@@ -198,7 +184,7 @@ always logged and since D22 also carries `wait=…ms segments=… pre_asr=…ms 
 phrase (cut in the middle of pauses ≥ 0.8 s) while you keep talking, so after you stop it only
 decodes the last phrase. Same text, less waiting on long dictations. Used on the phone engine
 and your own server; the cloud route never gets audio before you stop, so it is off there.
-Live preview and ✕ behave as before.
+The words on screen and ✕ behave as before.
 
 ### Release build
 
@@ -232,11 +218,11 @@ manifest asks for any network permission but INTERNET and ACCESS_NETWORK_STATE
 (`verifyDebugOnlyInternetPermission`).
 `check_native_so.sh` also requires the cloud STT client in the native library (D18).
 
-If you skip `build-native.sh`, the APK still installs, but the *Server & diagnostics* page's *Native engine* row
-says "Unavailable". Only the mock engine works in that build. Without the LLM plugin
-(`--no-llm`) dictation works, and turning on AI cleanup makes the *Server & diagnostics* page's *AI model on this phone* row
-say "Failed to load … plugin missing". If the home screen says **"Native library mismatch"**, the
-APK was packaged with a `libmurmur_ffi.so` that lacks the phone engine or the server route:
+If you skip `build-native.sh`, the APK still installs, but the report of *Settings → About Murmur*
+(*Copy report*) says `Library: unavailable`. Only the mock engine (*Settings → Advanced*, debug builds)
+works in that build. Without the LLM plugin (`--no-llm`) dictation works, and About Murmur says of
+AI cleanup on this phone "The AI model didn't load". If the report says **native library mismatch**,
+the APK was packaged with a `libmurmur_ffi.so` that lacks the phone engine or the server route:
 rebuild it with `tools/build-native.sh`.
 
 The whisper code is compiled for `armv8.2-a+dotprod+fp16`, which covers any big core from
@@ -247,34 +233,30 @@ cores, such as a Cortex-A53-only budget SoC. Rebuild for it:
 
 ## 2. Get a speech model
 
-**On the phone** (no Murmur server set, D238): install the app first (step 3), then *Settings →
-Engines → This phone → Choose a model*. Every row shows its languages and size, one is
-*Recommended*; tap *Download*. It asks first on mobile data. A stopped download goes on with
-*Resume*, also after the app was closed, and the model is in use when it is done. Skip the rest of
-this step and step 5.
+**On the phone** (D238): install the app first (step 3). *Use this phone* in setup downloads the model
+that fits the phone and its language. Later: *Settings → Speech to text*, the gear beside *This
+phone*, *Get a model* (*Get another model* once there is one). The page lists what the phone can run,
+speech and AI cleanup, each with its languages and size; the recommended one is first. Tap *Get*. It
+asks first on mobile data, and says so when the model would replace the one in use. A stopped download
+goes on where it was, also after the app was closed. Once it is there, it is the model this phone uses.
+Without a Murmur server the models come from huggingface.co. With one, the list is that server's, and nothing
+comes from the internet, also when the server doesn't answer. Skip the rest of this step and step 5.
 
 **On the PC**, to import a file by hand:
 
-Models are whisper.cpp **ggml** files (`ggml-*.bin`). They are not `.gguf`, `.pt` or
-`.onnx` files. Download one in a browser from the whisper.cpp model repository on Hugging
-Face, `https://huggingface.co/ggerganov/whisper.cpp/tree/main`:
+Models are whisper.cpp **ggml** files (`ggml-*.bin`). They are not `.pt` or `.onnx` files. Download
+one in a browser from the whisper.cpp model repository on Hugging Face,
+`https://huggingface.co/ggerganov/whisper.cpp/tree/main`:
 
 | File | Size | Use |
 |---|---|---|
-| `ggml-base.en-q5_1.bin` | ~57 MB | **Recommended.** English only, good accuracy |
+| `ggml-base.en-q5_1.bin` | ~57 MB | **Recommended** of these. English only, good accuracy |
 | `ggml-tiny.en-q5_1.bin` | ~31 MB | English only, fastest. Try this first on slow phones |
-| `ggml-base-q5_1.bin` | ~57 MB | Multilingual. Language defaults to the phone's (see below) |
+| `ggml-base-q5_1.bin` | ~57 MB | Many languages. The app calls it "Whisper base, smaller" |
 | `ggml-tiny.en.bin` / `ggml-base.en.bin` | 75 / 142 MB | Unquantised. The host tests use these, so they are the proven builds |
 
-The `.en` models are English only. The multilingual ones (no `.en`) also auto-detect the
-language, but detection is unreliable on short phone clips (a 2 s English dictation came out
-as Bulgarian on `base-q5_1` + auto). So *Settings → Language* now defaults to **Phone
-language**: with a multilingual whisper model loaded, the phone's language is used (if whisper
-supports it); with an English-only file, Parakeet, or no phone engine it stays auto. Pick
-*Auto-detect* or a language to override; an explicit choice is kept. A stored *Auto-detect*
-from before this change is treated as the default once. The *Server & diagnostics* page shows the language the
-next dictation uses ("Language: English (phone language)"). A direct link looks like
-`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin`.
+*Settings → Language* is *Automatic* unless you pick a language. Whisper finds the language of a
+short clip only roughly, so pick yours if the text comes out in another one.
 
 Copy the file to the phone's `Download/` folder, over USB file transfer or any way you like.
 
@@ -288,7 +270,7 @@ Do one of these:
   "Install unknown apps" for Files when Android asks.
 
 Coming from a retired `local` or `remote` APK: install this one over it (same signature).
-Settings, dictionary, history and the developer settings survive.
+Settings, dictionary and dictations survive.
 
 **Later versions** can come from your Murmur server, if its admin offers them
 (`docs/server-setup.md` "Offer app updates"). Home then says "Update available" with the version
@@ -299,235 +281,159 @@ Murmur again.
 **Another signing key.** When Home says that this Murmur has another signing key, it was built
 somewhere else than the release, and no release installs over it, by hand either. To change over:
 
-1. *Settings → Back up & restore → Export all data*, and save the file outside Murmur's own
-   folders, e.g. in Downloads.
+1. *Settings → Privacy & backup → Back up*, and save the file outside Murmur's own folders, e.g. in
+   Downloads.
 2. Uninstall Murmur, and install the release's APK.
-3. *Restore from a backup* in the same place. Your saved keys and the models aren't in the backup:
-   enter and import those again.
+3. *Restore a backup* on the first page of setup, or *Restore* in the same place later. Your saved keys
+   and the models aren't in the backup: enter and get those again.
 
 Updating keeps your data. Uninstalling deletes the imported model, the dictionary and the
 history.
 
 ## 4. Grant permissions (in order)
 
-Open **Murmur**. A fresh install opens a short setup that asks for these one page at a time (D239);
-after *Skip*, *Set up later* or an update, the **Permissions** page (menu ☰ → Permissions) lists each permission with its state on
-the right (*Granted*, *Allowed*, *On*) or the action that fixes it (*Grant*, *Allow*, *Turn on*);
-tap the row. While a required one is missing, a red banner at the top names it and *Setup* sits
-above *Status*.
+Open **Murmur**. A fresh install opens a short setup that asks for these one page at a time (D239,
+D264). After *Skip*, *Later* or an update, *Finish setup* on Home opens the pages of what is still
+missing.
 
-1. **Microphone**: tap the row (*Grant*), then *While using the app*.
-2. **Display over other apps**: tap the row (*Allow*) and switch it on. The bubble needs it.
-3. **Accessibility service**: tap the row (*Turn on*) → *Murmur* → on.
+1. **Microphone**: *Allow the microphone*, then *While using the app*.
+2. **Display over other apps**: *Open settings* and switch Murmur on. The bubble needs it.
+3. **Accessibility service**: *Open settings* → *Murmur* → on.
    - If you installed from Files or a browser (step 3, second option), Android 13+ greys
      the switch out as a **restricted setting**. Fix it in *Settings → Apps → Murmur →
      ⋮ (top right) → Allow restricted settings*, then try again. That line is there only after you
      tapped the greyed switch once. Android 15+ does the same to *Display over other apps*. USB
      installs aren't restricted.
-4. **Battery optimisation**: tap the row (*Allow*) → *Allow*. Without it Android may stop the
-   service and the bubble disappears.
-5. **Notifications** (optional) show the status, the session-limit warning and the
-   "Accessibility needs fixing" alert.
-6. **Keep it running: <phone maker>** (Xiaomi, Samsung, Huawei/Honor, OPPO/realme/OnePlus, vivo):
-   the last row of *Setup*; tap it to expand the phone-specific steps (Autostart, Never sleeping
-   apps, App launch…) and the *Open phone settings* button.
+4. **Battery**: Android asks after *Done* on the last page; say *Allow*. Without it Android may stop
+   Murmur and the bubble disappears. Later: *Settings → Bubble* says so, with *Fix*.
+5. **Notifications** (optional): Android asks after the microphone. They show the status, the warning
+   before a dictation gets too long, and when Accessibility needs fixing. Later: *Settings → Bubble*.
+6. **Keep Murmur running** (Xiaomi, Samsung, Huawei/Honor, OPPO/realme/OnePlus, vivo): *Settings →
+   About Murmur → Keep Murmur running* has the steps for your phone (Autostart, Never sleeping apps,
+   App launch…).
 
-**All files access** is not on this page: *Send to Samsung* on a call transcript (Samsung phones) opens
+**All files access** is not part of setup: *Send to Samsung* on a call transcript (Samsung phones) opens
 its screen on the first tap, and nothing else needs it (D245).
 
-If the *Accessibility service* row later says **Not responding** (banner: "the Accessibility
-service stopped responding"), the phone killed it without turning the switch off. Tap *Fix*,
-turn Murmur off and on again in Accessibility settings, then redo steps 4 and 6. The bubble
-shows a red **!** in that state; tapping it opens the Permissions page.
+If Accessibility stops answering, the phone killed it without turning the switch off. *Finish setup*
+then says **Murmur stopped responding**: tap *Open settings*, turn Murmur off and on again, then redo
+steps 4 and 6. The bubble shows a red **!** in that state; tapping it opens the same page.
 
-## 5. Import the model (SAF)
+## 5. Import a model by hand
 
-Menu ☰ → **Speech model** → **Import model file…**. The system file picker opens.
-Choose `Download/ggml-base.en-q5_1.bin`, or the model you copied. With a server set, the
-*Recommended* rows list whisper files with size / speed / quality; tapping one copies its download
-link (for the PC).
+*Settings → Speech to text*, the gear beside *This phone*, *Get a model* (or *Get another model*), and at the
+end of that list *Import a file*. Choose *A file* and pick `Download/ggml-base.en-q5_1.bin`, or the model you
+copied. The app copies it into its private storage and uses it; the original in `Download/` can be
+deleted afterwards.
 
-The app copies the file into its private storage (`files/models/`) and loads it. The
-original in `Download/` can be deleted afterwards. The import page's *Status* card shows it as
-*Active model*; the *Server & diagnostics* page's *Engine* card shows *Native engine* `murmur-ffi <version>+<commit>`
-(e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26) and *Speech engine* `Loaded: ggml-base.en-q5_1.bin`. To switch
-models, tap *Use* under another imported file. *Delete* (asks first) frees the space.
+*Models on this phone* lists what is there: tap one to use it, the bin deletes it (it asks first, and
+names what stops without it). *Settings → About Murmur → Copy report* says which one is loaded
+(`Speech engine: loaded: …`).
 
 ### Parakeet (optional)
 
-English-only, more accurate engine (D12). Without a server its page downloads it (step 2). By hand:
-on the PC, get the folder
-`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` (`tools/fetch-models.sh --parakeet`; ~661 MB:
-`encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`) and copy the whole
-folder to the phone. *Settings → Speech to text* → tap the model card (*Model on this phone*) → *Parakeet
-model folder → Import model folder…* and pick the folder; the app copies the four files into
-`files/parakeet/<name>/` and switches the engine. *Model on this phone → Whisper* switches back. If Parakeet fails to load (RAM, files), the
-app loads the whisper model instead and the *Server & diagnostics* page says "Parakeet failed: …".
-On the phone Parakeet decodes **greedy** (one recognizer; saves ≈ 0.6 GB RAM, dictionary words
-are not used as hotwords). *Developer settings → Engine options → On-device decoding (Parakeet)* switches to *Auto* (beam
-search with dictionary hotwords, plus a greedy recognizer) or *Beam only*; changing it reloads
-the engine.
+English-only, more accurate engine (D12), 661 MB. *Get a model* offers it on phones with enough
+memory. By hand: on the PC, get the folder `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
+(`tools/fetch-models.sh --parakeet`: `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`,
+`tokens.txt`), copy the whole folder to the phone, and pick it with *Import a file → A folder*. If
+Parakeet fails to load, the app uses the whisper model. On the phone Parakeet uses your dictionary's
+words as hints (beam search) once there is one, and decodes greedily while there is none (D68).
 
 ### Hebrew model (optional)
 
 Hebrew dictation on whisper has 51–67 % word errors; a Hebrew model brings that to ~27 %
-(`docs/proposals/hebrew-stt.md`). Without a server its page downloads it (step 2), with the
-language-detection file for Automatic. By hand: on the PC, download the four
-files from the pinned revision (`docs/findings/2026-10-30-hebrew-model-pins.md`):
+(`docs/proposals/hebrew-stt.md`). *Get a model* offers it, with the language-detection file that
+Automatic needs. By hand: on the PC, download the four files from the pinned revision
+(`docs/findings/2026-10-30-hebrew-model-pins.md`):
 
 - **zipformer-he** (default, 69 MiB): `ivrit-ai/zipformer2-66m-streaming-he`, folder `sherpa-onnx/`:
   `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`.
 - **parakeet-v3-he** (alternative, 642 MiB, ~1 GB RAM): `krut42/voice-parakeet-he-int8`, the same four names.
 
 Put them in one folder (or zip them; any folder depth inside the zip works), copy it to the phone
-(over Wi-Fi rather than a metered connection), then *Settings → Speech to text → Model on this
-phone → Hebrew model → Import model folder…* (or *Import .zip…*). The app copies the files into
-`files/hebrew/zipformer-he/` or `files/hebrew/parakeet-v3-he/` and checks each file's size and
-SHA-256 against the pins; anything else is refused with the file that differs.
+(over Wi-Fi rather than a metered connection), then *Import a file → A folder* (or *A file* for the
+zip). The app checks each file's size and SHA-256 against the pins; anything else is refused with the
+file that differs.
 
-Set *Settings → Language* to *Hebrew* (or leave *Phone language* on a Hebrew phone). The phone keeps
-**one** speech model in RAM: while the language is Hebrew it loads only the Hebrew model, and
-switching to another language reloads the default engine (a few seconds; the *Server & diagnostics* page shows
-"Loading the Hebrew speech model…"). If the Hebrew model fails to load, whisper is used and the
-debug log says "Hebrew model failed: …". Auto-detect stays English-first.
+Set *Settings → Language* to *Hebrew*, or leave it on *Automatic*. The phone keeps **one** speech model
+in memory: switching between Hebrew and another language loads the other model (a few seconds). With
+two models there, *Settings → Advanced → Keep both languages loaded* avoids that. If the Hebrew model
+fails to load, whisper is used and the debug log says "Hebrew model failed: …".
 
-## 5b. Server mode
+## 5b. Murmur server
 
-Given a server address and a key by an organization? **Set up with my organization** (in the first setup,
-or *Settings → Engines → Murmur server*) does all of this and gets the speech model (D225). It asks first when the server or its AI server is on the
-internet without encryption (D234): *Cancel* leaves the app as it was. By hand:
+Given a server address and a key by an organization? **Set up with my organization** (in setup, or on
+the Murmur server's page) does all of this and gets the speech model (D225). It asks first when the
+server or its AI server is on the internet without encryption (D234): *Cancel* leaves the app as it
+was. By hand:
 
 1. On the server box: run `murmur-server` (see `docs/protocol.md` / `crates/murmur-server`), bound
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
    paste into the app as the Murmur key.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
-3. Menu ☰ → **Settings** → **Engines** → *Murmur server* (Developer settings' old *Server* page opens it too):
-   host = the server's `100.x.y.z` or its VPN DNS name, port `7313`, *Paste* the key,
-   *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet"; leaving the page saves it.
-4. Dictate: the hub's status card shows *Last dictation* `Server · client N ms`; *Status &
-   server info → Active engine* shows `Server 100.x.y.z:7313 · …`.
-5. **Engines → Murmur server · Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
-   once). Over a VPN relay the handshake is 3+ round trips of 150-300 ms, which 800 ms
-   could not fit. After a successful *Test connection* the router raises it further to
-   `RTT × 6` (1.5-10 s) on slow paths; it never lowers what you set.
-6. **The server being down never loses a dictation** (D24, D171): the phone records at once and the
-   audio is kept; if the server can't be reached, the dictation stops with "Speech to text is set
-   to your server, which can't be reached." and stays in History for Retry. Nothing else takes
-   over: pick another engine in *Settings → Functions* (D178). With *Keep
-   loaded while the server is used* off it is loaded on demand ("Loading phone model…") and then stays
-   loaded. Dictation fails only when no route is possible (both engines off, or no phone model),
-   and the error says which.
+3. *Settings → Speech to text → Murmur server* opens its page: *Address* (`100.x.y.z` or the VPN DNS
+   name; port 7313 unless you type another), *Key*, *Connect*. Both are saved once the server
+   answered. If it didn't, *Save anyway* keeps them, but the job stays where it was. Later
+   the button says *Check connection*, until you change something. Changes you never sent with *Connect*
+   are saved when you leave the page, if they are valid.
+4. AI cleanup and Read aloud each have their own page under *Settings* and can run there too. After
+   AI cleanup moved, *Move them too* takes Translate along.
+5. Under *More* on the server's page: the speech and AI model in use, the certificate pin (a server
+   with its own certificate), and the time limits, in seconds. The one to connect is **2.5** by default (D24);
+   on a slow path the app raises it by itself, up to 10 s.
+6. With an admin key the page has *Users & keys*, to add and revoke other people's keys.
+7. **The server being down never loses a dictation** (D24, D171): the audio is recorded and kept. The
+   dictation stops with "Speech to text is set to the Murmur server, which can't be reached." and waits on
+   Home for another try. Nothing else takes over by itself: *Use this phone* on Home or on the bubble
+   moves Speech to text to the phone.
 
-## 5c. Cloud (opt-in, third party)
+## 5c. OpenRouter and your own AI server (opt-in)
 
-The *OpenRouter* engine page holds the app's online models (D78). It has one *Provider* switch with two
-choices, and only one is on at a time:
+Two more places a job can run on. Both are off until you connect them and pick them for a job. No extra
+permission: they use `INTERNET`.
 
-- **OpenRouter** (openrouter.ai, D28): **cloud speech-to-text** (your audio) and **text cleanup**
-  (the dictated text, not your voice).
-- **LiteLLM**, or any OpenAI-compatible server you run (vLLM, Ollama, …; D52): **text cleanup
-  only**. While it is picked, cloud speech-to-text is off and its switch reads "Not available".
+- **OpenRouter** (openrouter.ai, D28) is an online service: speech to text (your audio), AI cleanup,
+  Translate, and Commands & plugins (text, not your voice).
+- **AI server** is LiteLLM or any OpenAI-compatible server you run (vLLM, Ollama, …; D52): AI cleanup,
+  Translate, Commands & plugins, and Read aloud if it has a model that speaks.
 
-Each use is off by default and has its own consent; turning one on never turns the other on.
-LiteLLM's consent is tied to the host you typed. No extra permission: it uses `INTERNET`.
+**OpenRouter**
 
-The credentials live on *Settings → Engines*: the *OpenRouter* card (key) and the *Your own AI
-server* card (*Address*, optional *API key*, *Test connection*, *Model*). The OpenRouter page's
-*Set up in Engines →* row opens it and says what is set ("OpenRouter · key saved"). The steps
-below are for OpenRouter. With LiteLLM picked, the page hides the *Privacy* card and, under
-*Text cleanup*, the *Model*, *Provider choice* and *Time limit* rows.
+1. *Settings → Speech to text* (or *AI cleanup*) → *OpenRouter* opens its page. Paste a key from
+   openrouter.ai/keys and tap *Connect*. It is stored encrypted with the phone's key store, and shown
+   only by its last four characters.
+2. Before the first job moves there, a dialog says what that job sends. Each job asks by itself; after a
+   restored backup, one OK covers every job that ran there.
+3. The page shows what this month cost, your *Monthly budget* (OpenRouter pauses once it is reached;
+   empty = no limit), the *Speech model* and the *AI model*. *Only providers that keep nothing* is on by
+   default; turning it off asks first.
+4. The model list has a search, which also takes a model id that isn't listed. The filter icon narrows
+   it (transcription, fast, free, keeps nothing).
+5. *More* has *Provider choice* and *Send dictionary words*.
 
-Open it from *Settings → Engines → OpenRouter*:
+**AI server**: *Address*, *Key* if it needs one, *Connect*, then its *Model*, from the server's own list.
 
-1. **API key** (*Settings → Engines → OpenRouter*): paste a key from openrouter.ai/keys (*Paste*),
-   *Save key*. It is stored only Keystore-encrypted; the card shows `••••` + the last 4 characters
-   and other accessibility services only see "set (hidden)". *Test* → "Key OK · <label> · credit
-   left $x of $y · this month $z" (and a warning if the key has no credit limit). One key serves both uses.
-2. **Privacy**: *Zero-retention providers only* and *Deny data collection* are on; turning
-   either off asks first ("Some providers may keep or train on your audio and text").
-3. **Speech-to-text**: pick *OpenRouter* for *Speech to text* in *Settings → Functions* (D178). The
-   dialog "Send your voice to OpenRouter?" says the audio leaves the phone; *Send audio to
-   OpenRouter* records consent.
-   *Model* opens the model picker (default `openai/whisper-large-v3-turbo`, about $0.012-0.04
-   per hour of audio). *Test speech-to-text* uploads a 3 s public-domain clip → "OK · heard "And
-   so, my fellow Americans" · N ms · $… · <model>".
-4. **Text cleanup**: pick *OpenRouter* (or your own AI server) for *AI cleanup*, *Translate* or
-   *Commands & plugins* in *Settings → Functions*. OpenRouter's own dialog ("Send dictated
-   text to OpenRouter?") lists exactly what is sent: the dictated words, the kind of app, your
-   style and your dictionary words; *What cleanup sends* adds text around the cursor, on-screen
-   words or the app name, each off by default. Each function picks its own engine, so AI cleanup
-   can use OpenRouter while Translate uses the AI server (D200); *Provider choice* (fastest by default); *Time limit* (2500 ms, 800-8000: after it the
-   formatted text is pasted and the request is cancelled). It runs on phone and cloud dictations,
-   never on your own server's. With it on, the cleanup step runs even when the local AI is off.
-5. **Model picker**: every OpenRouter model that can do the job, from the list OpenRouter
-   publishes (cached 24 h; an offline list is built in; refreshed only when the OpenRouter page
-   or the picker opens, or a use is switched on). Search by name or id; chips *Transcription* /
-   *Chat audio* (speech) or *Text* (cleanup), *Zero-retention only* (on), *Fast providers*,
-   *Free*. Each row: name (★ = recommended), id, price (per hour of audio, or ≈ per dictation),
-   context length, badges (`ZDR`, `fast`, `may paraphrase` for chat models used as speech-to-text,
-   `blocked by account`). *Use custom model id…* takes any id (e.g. a `:nitro` variant), checked
-   as you type.
-6. **Usage**: "Speech $x · Cleanup $y · this month", one *Monthly budget* for both (they pause
-   once it is reached), *Reset counters*.
+If AI cleanup takes too long, the formatted text is typed without it. The limit is *Settings →
+Advanced → Give up on AI cleanup after*.
 
-Upgrading from 0.4.0 or older: on the first start the old provider list is converted once. An
-OpenRouter entry keeps its key, model and consent; every other provider and its stored key is
-deleted. If another provider was the active one, cloud speech-to-text is switched off (not moved
-to OpenRouter). A banner on *Developer settings* and on the OpenRouter page says what changed
-until you tap *Dismiss*.
+## Where things are
 
-## Settings layout
+Four tabs: *Home*, *Dictionary*, *Plugins*, *Settings*. Every change in Settings applies at once; an
+address or a key is checked with *Connect* first.
 
-Menu ☰ → *Settings*: a top bar with back, a warning callout while something blocks dictation
-(e.g. "AI cleanup is on but no GGUF model is imported"), then grouped rows that each show their
-current value and open a page:
-
-| Section · row | Page contents | Applies |
-|---|---|---|
-| General · *Language* | Dictation language (Phone language first) | at once |
-| General · *Theme* | Dark, Light or System (follows the phone) | at once |
-| General · *Style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal). Opens the *Style* tab | at once |
-| Style tab · app icons → *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
-| General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
-| General · *Read aloud* | Reading speed (0.5–2×); *Engine* (which one reads: *Settings → Functions*); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed | at once |
-| General · *Excluded apps* | Built-in banking and payment apps (read-only), then a searchable list of launcher apps with a checkbox each; saved ones first, also when not installed | at once |
-| General · *Timing & limits* | *Stop by itself after silence* switch, *After* slider (0.3–10 s) when on; *Longest dictation* stepper (1–20 min) | at once |
-| Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
-| Models · *Speech to text* | *Engine* (chosen on *Functions*). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
-| Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Murmur server, then rules" | at once (reloads) |
-| Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Murmur server, AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first (every time a function moves onto it); a pick that moves another function (one cloud provider) names it in the same dialog, and Cancel changes nothing. This phone for a text function loads the AI model; none on it unloads it. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Murmur server · AI cleanup: This phone" | at once |
-| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Murmur server* (host, port, certificate pin, Murmur key, timeouts; *Test connection*; *Organization*: *Set up with my organization* or *Reset to organization defaults*; *Users & keys* with an admin key), *AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Murmur server: connected · 41 ms") | on leaving the page (server), at once (keys) |
-| Engines · *OpenRouter* | The OpenRouter page (§5c); the row shows this month's cost | at once |
-| Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
-| Back up & restore | *Export all data*, *Restore from a backup* | – |
-| Advanced | *Server & diagnostics* (holds the *Mock engine* switch) | at once |
-| About | version | – |
-
-The rule: every change applies at once and shows a short "Saved". Engines › *Murmur server* saves
-valid edits when you leave the page or the app; invalid ones ask *Discard changes?*. The
-*Server & diagnostics*' *Language* and *AI cleanup* lines open their pages.
-
-## Developer settings layout
-
-A hub with grouped cards; each row shows its current value and opens a focused page:
-
-| Hub row | Page contents | Save |
-|---|---|---|
-| *Status* card | route in use, last dictation engine + `client_ms`, circuit; *Status & server info* → active engine, circuits, server info (last probe), native library; *Reset circuit* | – |
-| *Speech to text* | Opens *Settings → Speech to text* (engines on/off and their order moved there) | at once |
-| *Engine options* | Engine badge, Parakeet decoding (both apply at once); *Test session* | – |
-| *Engines* | Opens *Settings → Engines* (your server's address and key moved there; an old link to the *Server* page lands there too) | – |
-| *OpenRouter* | The OpenRouter page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
-| *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
-| *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
-
-Changes apply at once; typed server fields are on *Settings → Engines › Murmur server*, which
-saves valid edits on leaving and asks *Discard changes?* for invalid ones. Secrets never appear in the accessibility
-tree (other accessibility services only see "set (hidden)").
-
-## Unlocking Developer settings
-
-Developer settings are hidden until you tap the version row (*Settings → About*) 7 times.
+| Settings row | What is there |
+|---|---|
+| Speech to text | *Runs on*: This phone, Murmur server, OpenRouter. Tap one to use it; the gear beside it opens its settings and models. A row for Hebrew speech when that runs somewhere else |
+| AI cleanup | *Runs on* (also Off and AI server), model, strength, *Translate into*; Translate and Commands & plugins, which can run elsewhere |
+| Read aloud | *Runs on*, speed, a voice for each language you use |
+| Language | Automatic or one language, with a search. Offers the speech model a language needs |
+| Style | One row for each group of apps, and the apps you moved to another group |
+| Bubble | Show it, hide it for 15 minutes, its size, words as you speak, stop when you go quiet, *Hold the bubble*, *Start with the side button*, *Hidden in apps* |
+| Call recordings | Transcripts of recorded calls, *Transcribe new calls* |
+| Theme | System (like the phone), light or dark |
+| Privacy & backup | What leaves this phone, each line opening the page where you change it; how long dictations and recordings are kept; back up, restore, delete |
+| Advanced | Longest dictation, the time limit for AI cleanup, how the resting bubble looks, shaking, what stays loaded |
+| About Murmur | Version, whether everything works, *Copy report*, Insights, *Keep Murmur running* (some phones), help, debug log, *Reset places and keys* |
 
 ## 6. AI cleanup (optional)
 
@@ -535,64 +441,61 @@ Formatting always runs without it (D199): the phone already
 handles spoken punctuation, "quote … unquote", "in parentheses", "dash", fillers, "scratch that",
 numbers, lists and your *Style* (chats casual: no final period). A small local language
 model can additionally polish each transcript: run-on sentences, leftover fillers, corrections.
-It is **off by default** and never uses the network.
+It is **off by default**, and on this phone it never uses the network.
+
+*Get a model* (§2) has them under *AI cleanup*, the recommended one for your phone first; then choose
+*Settings → AI cleanup → This phone*. By hand:
 
 1. On the PC, download one GGUF file in a browser:
 
    | File | Size | Use |
    |---|---|---|
-   | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | ~490 MB | **Recommended.** Fast; fixes punctuation and casing, misses some backtracking |
+   | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | ~490 MB | Fast; fixes punctuation and casing, misses some corrections |
    | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | ~1.1 GB | Best quality, about 3× slower. Flagship phones with 8 GB+ RAM |
 
    From `https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF` (or `…1.5B…`), file
    *Files and versions* → the `q4_k_m` file.
 2. Copy it to the phone's `Download/`.
-3. *Settings → AI cleanup → AI cleanup model → Import model file…*. The import refuses non-GGUF files
-   and checks free space; a 1 GB copy takes a minute.
-4. *Settings → AI cleanup → Clean up with local AI* → on, pick the strength (both apply at once). The *Server & diagnostics* page's
-   *AI model on this phone* row shows `qwen2.5-…gguf` once it has loaded (10–60 s; a little longer than in 0.2,
-   because the model's instructions are prepared at load).
+3. *Import a file* (§5), *A file*, and pick it. Then *Settings → AI cleanup → This phone*. The app
+   checks the file and the free space; a 1 GB copy takes a minute.
+4. Pick the *Strength*. Loading the model takes 10–60 s the first time.
 
-When the formatted text leaves nothing for the model to do, it is skipped: History and
-Developer → *Active engine* show *AI not needed (already clean)*, a normal result. If cleanup
-takes longer than 3 s, fails or answers with nothing, the formatted transcript is inserted
-instead (History shows *AI too slow, formatted text used* / *AI result not used (llm_empty)*).
-The AI's answer is otherwise used as it gave it (D59).
+When the formatted text leaves nothing for the model to do, it is skipped. If cleanup takes longer than
+3 s, fails or answers with nothing, the formatted text is typed instead. A dictation's page (Home, the
+arrow beside it) says which under *Details*. The AI's answer is otherwise used as it gave it (D59).
 
 ## 7. Use it
 
-Menu ☰ → **Bubble** switch. Focus any text field and the bubble appears by the
-keyboard:
+The bubble is on the screen's edge (*Settings → Bubble → Show the bubble*; off also frees the speech
+model's memory):
 
-- **tap** starts hands-free dictation; tap again to stop and insert;
-- **hold** opens the mode wheel: slide to Command Mode, Translate or a plugin and let go to start
-  listening in that mode (tap to stop); let go in the middle or outside to cancel. More than three
-  plugins: your three most-used and *More* (rest on it for the next ones, let go on it for the list);
-- drag the bubble to move it; drop it on the **zZ** target at the bottom to snooze it for
-  10 minutes; **shake** the phone to bring it back (or tap the notification);
-- after 5 s of no use it shrinks to a dot; a tap restores it;
-- **Command Mode** is on the wheel while text is selected: hold, slide to ✎, let go, say what to do
-  ("make it shorter", "translate to Spanish"); the selection is replaced by the rewrite, the rest of
-  the text stays. It stops on a pause or ✓; ✕ cancels. Needs AI cleanup
-  (the on-device model, or cloud text cleanup, OpenRouter or LiteLLM, with *Send text around the cursor* on). With
-  *Settings → Bubble → Command mode → Always* it is always there and, without a selection, writes
-  what you describe at the cursor. Refused in password / number / phone / URL fields, banking and
-  excluded apps.
+- **tap** starts a dictation; tap again to stop and type. ✕ throws it away;
+- **hold** opens a half circle: slide to Command Mode, Translate or a plugin and let go to start
+  listening in that mode (tap to stop); let go in the middle or outside to cancel. What it shows and in
+  which order: *Settings → Bubble → Hold the bubble*. What doesn't fit is behind *More*;
+- **drag** it to move it, or onto **Hide 15 min** at the bottom to hide it for 15 minutes. **Shake** the
+  phone or tap *Show now* to bring it back sooner. *Never in <app>* hides it in that app for good;
+- after 5 s of no use it shrinks; a tap starts a dictation as always;
+- after a **failure** a tap lists what helps: try again, use this phone, or open the settings;
+- **Command Mode** (hold, slide to ✎): with text selected, say what to do with it ("make it shorter",
+  "translate to Spanish") and the selection is replaced; without a selection it writes what you
+  describe at the cursor. It stops on a tap, or on a pause with *Settings → Bubble → Stop when
+  I go quiet* on; ✕ cancels. It needs AI for *Commands & plugins*
+  (*Settings → AI cleanup*). Refused in password / number / phone / URL fields, banking and hidden apps.
 
-With *Settings → Bubble → Live preview* on (off by default), the line above the bubble shows
-the live transcript while you speak. "Can't hear you" means 3 s of silence; "No speech detected"
-means nothing was inserted. Menu ☰ → *History* lists dictations by day; tap one for the full text,
-the raw transcript and per-stage timings. A dictation that never reached its field (you switched
-fields, a protected field) says **Not inserted — tap to copy**: tap the row to copy it. Its detail
-page says why (*You switched apps*, *Protected field*, *Couldn't paste*) and offers *Insert with
-the bubble*: go back to the app, tap the field, then ✓ on the bubble. The badge names where it was
-transcribed (*Phone*, *Murmur server*, *Cloud*) for dictations saved from 0.4.0 on.
+With *Settings → Bubble → Show words as I speak* on (off by default), the line above the bubble shows
+the words while you speak. "Can't hear you" means 3 s of silence; "No speech detected" means nothing was
+typed.
+
+**Home** lists every dictation, newest first, with a search. Tap one to copy it. One that never reached
+its field says *Not typed in. Tap to copy.* One that failed says why; tap it to try again. The arrow
+opens its page: *Edit* the text, use an earlier version again, see what was heard and how long it took.
 
 ### Dictate from a button (side key, Routines, Edge panel)
 
 **Murmur › Dictate**, the shortcut on the Murmur icon (long-press it), starts a hands-free
 dictation with no screen: the bubble shows it recording. Usually that is at once; the first press
-after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble, or ✓) to stop. The text
+after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble) to stop. The text
 goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
 as the *Run plugin* tile does. The app you were in stays in front (D195).
@@ -623,7 +526,7 @@ than 2 plugins on, or no AI set up, it is a plain dictation. Same unlock and per
 - **RegiStar / Routines / home screen**: as above, pick *Murmur › Auto*.
 - **Automation apps**: the intent above plus the string extra `plugin_id` = `auto`. Any other
   `plugin_id` is ignored there (it dictates); to run a named plugin, use the automation intent of
-  Menu › Plugins › *Allow automation apps* (D157).
+  *Plugins → ⋮ → Automation apps* (D157).
 
 ### Read aloud or a plugin on selected text
 
@@ -635,6 +538,8 @@ Three ways in, for the apps that allow each (D160, D163, D183):
 - **Selection menu → Share → Murmur** (D183): works wherever the menu has *Share*, e.g. a chat
   app whose menu has only *Copy* and *Share*. The sheet lists *Read aloud* first, then every plugin that
   is on (D190; a Paste here plugin's answer replaces an editable selection, else shows in a card).
+  It works with the bubble off too: a plugin then waits a moment for the speech engine, and *Cancel* during
+  that wait sends nothing (D265).
 - **Hold the bubble** (D160): with text selected, the wheel offers *Read aloud* and the plugins.
   Needs accessibility to read the selection; some apps don't expose it ("Nothing to pick").
 
@@ -644,7 +549,7 @@ Say "do not disturb until 3pm" or "silence my phone for 45 minutes": the **Do no
 turns the phone's Do Not Disturb on through Tasker and off again at that time. No root and no
 wireless debugging; Tasker does the switching.
 
-1. In Murmur: *Plugins › New plugin › Do not disturb*, then Save. It sends to Tasker with its own
+1. In Murmur: *Plugins › + › Do not disturb* (listed once Tasker is installed), then Save. It sends to Tasker with its own
    action, `dev.murmur.action.DND` (not the shared `PLUGIN_RESULT` of other Tasker plugins), and
    the extras `%until` (end time, `15:00`, or `2026-12-10T07:00` when not today), `%minutes`
    (whole minutes until then, rounded up) and `%mode` (`priority`, `alarms` or `silence`;
@@ -672,7 +577,7 @@ Not Disturb stays on until you turn it off.
 Say "play Bohemian Rhapsody by Queen" or "put on some <song>" (any language; names stay as said):
 the **Play a song** plugin asks Spotify to play the best match, with no tapping.
 
-1. In Murmur: *Plugins › New plugin › Play a song*, then Save. It sends to Tasker with its own
+1. In Murmur: *Plugins › + › Play a song* (listed once Tasker is installed), then Save. It sends to Tasker with its own
    action, `dev.murmur.action.PLAY_SONG`, and the extras `%song`, `%artist` (empty when not said)
    and `%query` (the song and artist together). The bubble says "Playing “…”".
 2. In Tasker, *Tasks › +*, name it `MurmurPlaySong`, and add *System › Send Intent*:
@@ -701,18 +606,17 @@ press stops it. This replaces your current assistant.
 **On the lock screen** (D176, D179) it works without the unlock, for everything: a dictation, or Auto and
 the plugin it picks (Home Assistant included). A plugin's own shortcut works the same way, also when
 an app such as RegiStar runs it from the side key. Murmur stays over the lock screen while it
-records and while its card is up, so the bubble (with its ✓ to stop) and the result show there; with
+records and while its card is up, so the bubble and the result show there; with
 no text field, the result card shows over the lock screen until you close it or the screen goes off.
-To stop a recording: the side key's long press again, the bubble's ✓, or a short press on the
-power key (the screen goes off and the dictation is kept, in History as usual). Copy works while
-locked; pasting needs the unlock. Murmur's own screens (History,
+To stop a recording: the side key's long press again, a tap on the bubble, or a short press on the
+power key (the screen goes off and the dictation is kept on Home as usual). Copy works while
+locked; pasting needs the unlock. Murmur's own screens (Home,
 Settings, Plugins) never show over the lock screen: a tap that opens one asks for the unlock first.
 The Dictate and Auto shortcuts on the Murmur icon, the Quick Settings tile and the
 `dev.murmur.action.DICTATE` intent still ask for the unlock first.
 
 1. **Settings › Apps › Default apps › Digital assistant app** → *Device assistance app* → *Murmur*
-   (or Murmur's Settings › Digital assistant › *Use Murmur as the digital assistant*, which opens
-   that screen).
+   (or Murmur's *Settings › Bubble › Start with the side button*, which opens that screen).
 2. **Settings › Advanced features › Side button › Press and hold** → *Digital assistant*. Otherwise
    the long press opens the power menu (the power menu stays in the quick panel).
 3. To switch back, pick your previous assistant on the same screen as step 1.
@@ -721,245 +625,117 @@ While Murmur is the assistant, Android also routes apps that ask the system for 
 recognition to Murmur; Murmur passes those requests on to the phone's own recognizer (Google's or
 Samsung's), so they keep working.
 
-## Screens
-
-Every screen uses the app design (top bar, cards, light and dark):
-
-| Screen | Contents |
-|---|---|
-| Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes with the quick note pinned on top, Insights, History, Calls, a Bubble switch), version. Back closes the drawer first |
-| Home | notices while dictation can't start (they open Permissions / Settings); a slim search field (filters all saved dictations, × clears); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
-| Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); footer: what leaves the phone, from Functions. The engine status moved to Server & diagnostics → *Engine* |
-| Dictionary / Snippets tabs | search, cards (*heard → word*, *say → paste*), **+** to add, tap to edit, TalkBack action / long-press to delete; *Suggestions* card above the words while any wait; top-bar *Import or export* (JSON). Edit page: *Save* and *Delete* in the top bar (Save when changed + valid), Discard prompt, *Snippet* switch |
-| Style tab | group pills (Personal / Work / Email / Other), the phone's apps in that group (**+** adds one), a card per style with its rule and an example; a tap saves it |
-| History | *Keep dictations* (→ Settings · History), *Show the raw transcript*, search from 8 entries, cards grouped by day (text, time · app, route tag, result badge, *Copy*, ⋮ *Open details* / *Delete*); *Clear all* in the top bar. Detail: text, raw transcript, when / app / result / inserted / timings, *Copy*, *Delete dictation* |
-| Insights | words / wpm / day streak with "N× your typing speed"; *Last 7 days* (words-per-day bars + total), *Totals* (Words dictated, Dictations, Average speed, Current / Longest streak, Time saved vs typing at 40 words/min), *Top apps* (bars by words, app names), *Reset stats* (asks first). Counts only, in `files/insights.json`; kept when History is cleared |
-| Notes | **+** (*New note*), search (by content), notes as cards (first line, last changed · more text, *Pinned* badge) under *Pinned* and *Notes*; tap opens the note editor, ⋮ / long-press / TalkBack actions: *Pin* or *Unpin*, *Share*, *Delete* (asks). The *Quick note* (the old Scratchpad) is one of them, pinned by default |
-| Note editor (Quick note, any note) | word count, *Copy all*, *Share*, *Clear* (asks), one big field; saves as you go; the only screen of ours with the bubble |
-| Speech model / Parakeet model / AI cleanup model | *Status* (Active model, Size, Engine), *Import model file…* / *Import model folder…* with progress and errors under it, *Recommended* (tap = copy download link; without a server the speech pages have *Download* there instead), *Imported* (*Use*, *Delete* asks first) |
-| Engines (Settings → Engines) | *This phone*, *Murmur server*, *AI server*, *OpenRouter* cards, each with its status badge and Test |
-| OpenRouter (Settings → Engines → OpenRouter) | *Provider* (OpenRouter / LiteLLM) and *Set up in Engines →*, *Privacy*, *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
-| Model picker (Cloud → Model) | *In use*, list source + *Refresh*, search, filter chips, rows (name, id, price, context, badges), *Use custom model id…* |
-
 ## Device test checklist
 
-**Developer settings (D17)**
-- [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings
-      visible in *Settings → Advanced*. Host validation (*Engines › Murmur server*): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
-      `a_b.com` show inline errors, and Back asks *Discard changes?*.
-- [ ] Server off: dictation works on the phone (Server & diagnostics `Loaded: client: …`); *Test
-      session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.
-- [ ] Server up (VPN): *Test connection* shows median RTT + server version;
-      dictation → last engine `Server …`, optional badge `[S]` on the preview line; Server info
-      shows "pipeline ✓".
-- [ ] Airplane mode (or `systemctl stop murmur-server`): dictation still inserts, last
-      engine `Client (on-device) · fallback: connect_failed`, no words lost; a second dictation
-      within 5 s shows `circuit_open`; Circuit row "open until hh:mm:ss"; *Reset circuit* closes it.
-- [ ] Wrong Murmur key: Test connection "auth_failed: Murmur key rejected"; dictation falls back
-      to the client and the circuit stays open until the server settings change.
-- [ ] Kill the server mid-dictation (long hands-free session): the text is complete
-      (fallback `disconnected`, buffered audio replayed).
-- [ ] Both engines off (*Settings → Speech to text*) → the red "Dictation disabled" banner (also on the hub's status card); tapping the bubble
-      toasts "Dictation disabled — enable server or client in Developer settings".
-- [ ] *Settings* hub: every row's grey line matches its page; toggling *Bubble → Live preview*
-      changes the hub row on Back without *Save*; *Timing & limits* and *Excluded apps* save each
-      change at once with a short "Saved" (minutes stop at 1 and 20); TalkBack reads
-      each switch row as one switch and each choice as a radio button; dark mode follows the phone.
-- [ ] Settings changes apply to the next dictation without reloading the model (Server & diagnostics
-      keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.
-- [ ] The Murmur key survives an app restart (Keystore); *Clear*, then Back, removes it. With TalkBack (or a
-      UI dump) its field reads "set (hidden)", also after *Show*.
-- [ ] Parakeet (6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
-      dictation accuracy and latency; hotwords work (`TMPDIR` = cache dir); low-RAM phone falls back to whisper.
-- [ ] core-p1: "comma"/"period" spoken → punctuation (always, no switch);
-      "um uh" only → "Only filler words heard"; "… press enter" sends Enter once in a chat.
-- [ ] Keyboard language (D58): the keyboard active when you stop decides. Start on English, switch to Hebrew,
-      stop → Hebrew text (the bubble may say "Loading the Hebrew speech model…" first, then it inserts); the
-      same keyboard throughout → no reload. With *Keep both languages loaded* there is never a load. Debug
-      line: `start_language`, `stop_language`, `language`, `language_source`.
-
-None of this can be checked on the build machine. Record the results in
-`PROJECT_CONTEXT.md`.
-
+None of this can be checked on the build machine. Record the results in `PROJECT_CONTEXT.md`.
 Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, `MurmurEngine`.
 
-**OpenRouter (D28)** — the APK and a real OpenRouter key; record model,
-latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CONTEXT.md`
-- [ ] Upgrade over a 0.4.0 install that had a Groq provider active: the hub shows "Cloud speech-to-text now
-      uses OpenRouter only. Groq was removed and its key deleted…"; cloud speech-to-text is off; *Dismiss* hides it.
-- [ ] Fresh install: both opt-ins off, both privacy switches on. *Paste* + *Save key*: the field empties and
-      `Stored key: ••••abcd`; *Check key* → "Key OK · … · credit left …"; a wrong key → "auth_failed: key rejected".
-- [ ] *Settings → Functions → Speech to text* → *OpenRouter*: "Send your voice to OpenRouter?"; *Cancel* changes
-      nothing; accept → the tile shows OpenRouter. Text cleanup stays as it was.
-- [ ] *Test speech-to-text* → "OK · heard "And so, my fellow Americans…" · N ms · $…".
-- [ ] Dictate 10 s in Notes: preview badge `[C]` even with *Engine badge* off; *Active engine* `cloud ·
-      OpenRouter · openai/whisper-large-v3-turbo · $…`; Usage "Speech $… · Cleanup $0".
-- [ ] *Functions → AI cleanup* → *OpenRouter*: its own dialog lists what is sent; turn *Send app name* on and
-      reopen the dialog (off → on): it now names the app's name. Dictate a messy sentence ("um so like
-      send it tomorrow comma ok"): History shows *AI cleaned*; the debug line has `llm_engine: cloud`,
-      `llm_cost_usd`; Usage "Cleanup $…". A clean sentence logs `llm: llm_skipped_clean` and costs nothing.
-- [ ] Model picker: list shows *Offline list (snapshot 2026-12-06)* until refreshed, then *Live list ·
-      refreshed hh:mm*; *Chat audio* chip lists chat models with "may paraphrase" (picking one warns first);
-      *Zero-retention only* off shows more; *Use custom model id…* rejects `Bad Id`, accepts
-      `meta-llama/llama-3.1-8b-instruct:nitro`.
-- [ ] Airplane mode, cloud speech first and on-device second: text from the phone model, toast "Cloud STT
-      failed (no internet); used on-device"; cleanup falls back to the phone AI (or formatted text) within
-      the time limit, no words lost.
-- [ ] Pick a model without a zero-retention provider with ZDR on (custom id `openai/gpt-transcribe`): toast /
-      status "no zero-retention provider serves this model".
-- [ ] Monthly budget lower than this month's cost → "monthly budget reached"; *Reset counters* resumes.
-- [ ] *Reset to defaults* (Developer) deletes the key (`no key`) and turns both uses off; usage survives.
-- [ ] logcat (`MurmurEngine`, `MurmurService`, `MurmurDebug`) never shows the key (search for its last 8 characters).
+**Install and setup**
+- [ ] Over a retired `local` or `remote` install: dictionary and dictations are kept.
+- [ ] Fresh install: the five pages; *Use this phone* downloads while you go on; *Later* leads to Home,
+      where *Finish setup* opens only what is missing. The battery question comes after *Done*.
+- [ ] *Keep Murmur running* (*Settings → About Murmur*) opens the vendor's autostart / battery screen
+      (record the phone model and which screen opened, or that it fell back to app info).
+- [ ] Ghost check: with the service on, force-stop Murmur from App info, reopen it. Within ~15–60 s
+      *Finish setup* says *Murmur stopped responding*. Toggle Accessibility off/on → it is gone.
+- [ ] Reboot the phone: the bubble comes back without opening the app (accessibility on), or a "Turn
+      Murmur back on" notification appears (accessibility off).
+- [ ] *Settings → Bubble → Show the bubble* off, then reboot: the bubble stays off.
+- [ ] Update in place (reinstall with `-r`): the service restarts (MY_PACKAGE_REPLACED).
+
+**Places**
+- [ ] Murmur server: an address like `http://x/y`, `256.1.1.1` or `a_b.com` shows an error under the field,
+      and Back asks *Discard changes?*. *Connect* with a wrong key says so and saves nothing; Back then asks
+      *Not connected. Save anyway?*. A valid address typed without *Connect* is saved on Back.
+- [ ] Server up (VPN): *Connect* works, the page says so, and *Speech to text* runs there. Server off:
+      Settings says *Can't reach it* on the row, and a dictation fails with the reason and is kept.
+- [ ] Kill the server mid-dictation (long session): the recording is complete and *Try again* gives the
+      whole text.
+- [ ] The Murmur key survives an app restart. A UI dump of its field never shows it.
+- [ ] Changing a setting applies to the next dictation without loading the model again (logcat
+      `MurmurEngine`).
+
+**OpenRouter (D28)**, with a real key; record model, latency (stop → text) and cost in
+`docs/cloud-stt.md` / `PROJECT_CONTEXT.md`
+- [ ] A wrong key: *Connect* says it was refused and nothing is saved. The right one: connected.
+- [ ] *Speech to text → OpenRouter*: "Send your voice to OpenRouter?"; *Cancel* changes nothing; accept →
+      it runs there. AI cleanup stays as it was and asks by itself.
+- [ ] Dictate 10 s: the text comes, and the page's cost of this month goes up.
+- [ ] Model list: search finds a model; an id that isn't listed is offered; a chat model for speech warns
+      that it may paraphrase.
+- [ ] A model without a provider that keeps nothing, with that switch on: the dictation says so.
+- [ ] Monthly budget lower than this month's cost: the page and the next dictation say it is reached.
+- [ ] *Reset places and keys* (*About Murmur*) deletes the key.
+- [ ] logcat (`MurmurEngine`, `MurmurService`, `MurmurDebug`) never shows the key (search for its last 8
+      characters).
 
 **Native engine / packaging**
-- [ ] The *Server & diagnostics* page's *Native engine* row shows `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26), not "Unavailable". This is
-      the first time `System.loadLibrary` runs on bionic: `libc++_shared.so` is resolved,
-      and there is no `dlopen` error under `MurmurEngine`.
+- [ ] *Copy report* says `Library: murmur-ffi <version>+<commit>`, not "unavailable", and there is no
+      `dlopen` error under `MurmurEngine`.
 - [ ] Android 15 / 16 KB-page device (e.g. Pixel 8+ with the 16 KB developer option): the
       app installs and no "page size compatibility" dialog appears.
-- [ ] Model import: progress under *Import model file…*, then *Active model* in the page's *Status* card. Note the model load time ("Loading
-      model…" → "Loaded").
-- [ ] Real ASR latency. Dictate about 10 s, then measure the time from stop to text
-      appearing. Note the model, the phone and the SoC. On the host (x86, loaded) tiny.en
-      takes about 5.5 s and base.en about 12–17 s for 11 s of audio; a modern phone should
-      beat that.
+- [ ] Get a model, and import one by hand: progress shows, then the model is in use.
+- [ ] Real latency. Dictate about 10 s, then measure the time from stop to text. Note the model, the
+      phone and the SoC.
+- [ ] Parakeet (6–8 GB phone): accuracy and latency; a phone with little memory falls back to whisper.
 - [ ] No `SIGILL`, i.e. the CPU supports dotprod/fp16 (see §1).
-- [ ] A 60 s dictation transcribes completely, with no words missing in the middle, and
-      the bubble waveform stays smooth. The shell doesn't surface the core's
-      `dropped_samples` yet.
+- [ ] A 60 s dictation transcribes completely, with no words missing in the middle.
 
-**AI cleanup** (`tools/build-native.sh --whisper --llm`; host-proven with Qwen2.5 0.5B/1.5B)
-- [ ] The *Server & diagnostics* page's *AI model on this phone* row shows `qwen2.5-0.5b-instruct-q4_k_m.gguf`, not "Failed to
-      load". This is the first `System.loadLibrary("murmur_llm")` plus the core's
-      `dlopen("libmurmur_llm.so")` on bionic. Note the load time (switch on → line appears).
-- [ ] Dictate "um so I think we should meet tomorrow at noon". History shows *AI cleaned*
-      and its detail page (Technical details) `AI … ms`. Note the speech / AI ms, phone and SoC. Over 3 s → `llm_timeout` and the raw
-      text (expected on slow phones; then try 0.5B or turn it off).
-- [ ] Whisper and the LLM loaded together: no crash, no low-memory kill of the service
-      while switching apps (both ggml copies coexist: `libmurmur_ffi.so` keeps whisper's, the
-      plugin its own).
-- [ ] No `SIGILL` in the LLM (same dotprod/fp16 arch flags as whisper).
-- [ ] AI cleanup off → History shows *Transcript* and no `llm` time.
-- [ ] AI cleanup off: "she said quote hello unquote" comes out with `"hello"` in quotation marks
-  (formatting rules run without the model, D27).
+**AI cleanup**
+- [ ] A model on this phone loads (note the time). Dictate "um so I think we should meet tomorrow at
+      noon": the dictation's page shows *What was heard* and the cleaned text.
+- [ ] Whisper and the AI model loaded together: no crash, no low-memory kill while switching apps.
+- [ ] AI cleanup off: "she said quote hello unquote" comes out with `"hello"` in quotation marks (D27).
 
-**Style** (D27)
-- [ ] *Settings* hub row *Style* reads `Chats casual · Email formal` on a fresh install.
-- [ ] WhatsApp / Messages: "sounds good see you there" ends without a final period; Gmail: the same words keep it.
-- [ ] *Style → Work messages → Formal* applies at once: the next Slack dictation keeps the period.
-- [ ] *Style per app*: *Add app* → Keep → Personal; a Keep dictation now drops the final period. Recently dictated-into apps head the list; search finds an app by name; the group dropdown and remove apply at once.
-- [ ] Developer debug log line shows `style` (`casual` in a chat app) and `llm` (`llm_skipped_clean` reads
-  *AI not needed (already clean)* in the viewer).
+**Style (D27)**
+- [ ] WhatsApp / Messages: "sounds good see you there" ends without a final period; Gmail: the same words
+      keep it. *Settings → Style → Work → Formal*: the next Slack dictation keeps the period.
+- [ ] An app moved to another group follows that group's style at the next dictation.
 
-**Robustness (P1)**
-- [ ] Drag the Ready bubble: the zZ target appears at the bottom after ~¼ s and grows when
-      the bubble is near; drop → toast "Snoozed for 10 min", bubble gone, notification
-      "Dictation bubble snoozed". Tap the notification → it is back. Snooze again; shake twice → it is
-      back with a click haptic. On the lock screen a shake does nothing.
-- [ ] With no text field focused, shake → the bubble appears for 10 s, then hides.
-- [ ] Ready bubble shrinks to a dot after 5 s; tap → full size and dictation starts.
-- [ ] Battery step: the system "Allow app to always run in background?" dialog appears.
-- [ ] OEM button opens the vendor's autostart / battery screen (record the phone model and
-      which screen opened, or that it fell back to app info).
-- [ ] Ghost check: with the service on, force-stop Murmur from App info, reopen it.
-      Within ~15–60 s the Permissions page says "switched on but not responding" and the service
-      notification shows the ghost text. Toggle off/on → "On".
-- [ ] Reboot the phone: the bubble service comes back without opening the app (accessibility
-      on), or a "Turn Murmur back on" notification appears (accessibility off).
-- [ ] Update in place (reinstall with `-r`): the service restarts (MY_PACKAGE_REPLACED).
-- [ ] *Bubble* switch off: the service stays stopped (the a11y watchdog and the boot receiver
-      respect it); switching it on brings it back.
-
-**Live preview / silence**
-- [ ] Fresh install: *Live preview* is off and no transcript shows while speaking; turn it on.
-- [ ] While speaking for 5+ s, the preview line fills with words (1.5 s cadence) and
-      dims while processing; the final insert can differ from it.
-- [ ] Note the extra CPU: with preview on, commit latency rises slightly (partial decode
-      aborted). If it's bad on the phone, turn *Live preview* off.
-- [ ] Mute the mic / cover it: after 3 s "Can't hear you. Check the microphone."; stop →
-      "No speech detected. Nothing was inserted." and nothing is typed.
-
-**Dictionary & history**
-- [ ] *Dictionary* tab → **+**: "jason" → "JSON" (*Save* enables only once valid;
-      a duplicate word shows its error under the field), dictate "jason file" → "JSON file". Edit it, delete it.
-- [ ] *Snippets* tab → **+**: "my address" → multi-line text; say only "my address" → the text.
-- [ ] Learn from my edits (real engine; the mock engine suggests nothing): dictate "mer mur" into
-      Notes, change it to "Murmur" within 45 s and leave it → toast "Dictionary suggestion: Murmur"; the *Dictionary* tab's *Suggestions* card lists it. *Add* puts it in the dictionary; a second suggestion
-      *Dismiss*ed and the same edit repeated is not suggested again. Switch the field or app mid-watch:
-      nothing more is read (debug log `learn_edit end=focus_changed`). *Settings → Learn from my edits*
-      off → no `learn_edit` event after a dictation. Never in a password field (no bubble there anyway).
-- [ ] Quick note (long-press the app icon → *Note*; the Scratchpad before Notes): the keyboard
-      opens and the bubble shows; dictate twice → each text appears **once** (`MurmurA11y` log `insert
-      SUCCESS_TEXT_FOUND`, no `node_tier` step); swipe the app away from Recents and reopen → the text is
-      still there. *Copy all* pastes elsewhere; *Share* opens the share sheet; *Clear* asks, then empties
-      it (still empty after reopening). In *Settings* fields the bubble stays hidden. With *Learn from my
-      edits* on, correcting a dictated word here behaves as in other apps (a suggestion, nothing else).
-- [ ] Notes (*Menu ☰ → Notes*): on a phone that used the Scratchpad, its text is there as the
-      pinned *Quick note*. *New note*, dictate with the bubble, back → the note is listed by its first
-      line with the time; make three, swipe the app away from Recents, reopen → all three are there.
-      The bubble shows in every note editor but not on the list (search box included). Search finds a
-      word from the middle of a note. ⋮ → *Pin* moves it to *Pinned*; *Share* opens the share sheet;
-      *Delete* asks, then the note is gone (still gone after reopening). Back out of an untouched *New
-      note* → no empty note listed. Long-press the app icon → *New note*: a fresh note opens with the
-      keyboard up (dictation starts on a bubble tap, not by itself).
-- [ ] Insights (*Menu ☰ → Insights*): on an install that already has History, the first open
-      shows those dictations counted (words, top apps by name, bars on their days). Dictate a 10-word
-      sentence in Notes and come back: *Words dictated* +10, *Dictations* +1, today's bar grows, *Current
-      streak* ≥ 1 day; *Time saved* says "Compared with typing at 40 words/min". *History → Clear all*,
-      then reopen Insights: numbers unchanged. *Settings → Keep history → Never*, dictate: Insights still
-      counts it. *Reset stats* asks first; *Reset* → all zero (and History is not re-added after an
-      app restart). Next day without dictating: *Current streak* keeps yesterday's run.
-- [ ] Back up & restore (*Settings → Back up & restore*): *Export all data* opens the system file
-      picker with `murmur-backup-<date>.json`; save it to Downloads or Drive. Open the file: no
-      `token`, `key_sealed` or `sk-or-` text in it. Uninstall the app (or *Clear storage*), reinstall,
-      *Restore from a backup* → pick the file → the dialog lists notes, dictations, dictionary words,
-      snippets, Insights days and settings; *Replace* → toast, Settings reopens with the old values.
-      Notes (with pins), History, Dictionary, Insights and the Cloud / server choices are back;
-      the OpenRouter key and Murmur key are empty (enter them again) and models need re-importing.
-      Picking a dictionary export or a photo → "not a Murmur backup", nothing changed.
-- [ ] Command Mode (needs AI cleanup: local model, or OpenRouter cleanup with *Send text around the
-      cursor* on). In Notes type "Hi team. The meeting that we planned for tomorrow has been moved to
-      Friday afternoon. Thanks!", select the middle sentence, hold the bubble: the wheel offers **✎** (not
-      without a selection). Slide to ✎, let go, say "make it shorter": the line above the bubble reads
-      *Command: make it shorter*, then *Command: rewriting…*; only the selected sentence changes, "Hi
-      team." and "Thanks!" stay, the cursor sits after the new text (`MurmurA11y` log `command replace
-      ok=true`). History: a *Command* row; its page shows *Instruction*, *Original selection*, *Result*;
-      Insights unchanged. Gmail / WhatsApp / Chrome text box: same (a field without `ACTION_SET_TEXT`
-      goes through the keyboard connection). Select text in a password field, a PIN field, a banking app:
-      no ✎ there (no bubble) — and via *Always*, picking ✎ says "Command Mode is off in password,
-      sensitive and banking fields", nothing recorded. Turn AI cleanup off (and OpenRouter cleanup off):
-      pick ✎, speak → error tone, "Command Mode needs AI: …", the text is unchanged. With only OpenRouter
-      cleanup and *Send text around the cursor* off → "Command Mode would send the selection to
-      OpenRouter: …", unchanged. Change the selected text with the keyboard while it is rewriting →
-      error tone, text unchanged, bubble offers ✓ / ⧉ for the answer. *Command mode → Always*, no
-      selection, "write a two-line thank-you note" → written at the cursor. *Off* → no ✎ on the wheel ever.
-- [ ] History: rows grouped under *Today*; search finds the row; *Show the raw transcript* shows the
-      pre-cleanup text; a row's detail page has *Copy* and *Delete dictation* (asks first).
-- [ ] Switch fields while a dictation is processing: its History row says *Not inserted — tap to copy*;
-      tapping it copies the text (toast "Copied"). Its detail page says *You switched apps*; *Insert with
-      the bubble* → open another app's field → ✓ on the bubble types it there. The notification's copy
-      and History's copy give the same text (a list keeps its line breaks).
-- [ ] TalkBack: Permissions page rows read as one item each ("Microphone, Granted…"); *Keep it running*
-      announces expanded / collapsed; Dictionary rows offer *Delete* in the actions menu.
-
-**Shell** (mock engine: *Settings → Server & diagnostics → Mock engine*, then the real engine)
+**Bubble**
 - [ ] Tap dictation into Notes, WhatsApp, the Chrome URL bar and a notification reply.
-- [ ] Mode wheel (D154): hold the bubble docked right, then left, high and low on the screen and just
-      above the keyboard: the half circle opens away from the edge, every slice fully on screen. Slide
-      over the slices: each grows, shows its name, and the phone ticks. Release on Translate / a plugin:
-      listening starts in that mode, a tap stops it. With 6 plugins: the 3 most-used + *More*; rest on
-      *More* → the next plugins + *Back*; release on *More* → the list; pick one there. TalkBack on: the
-      bubble's actions menu lists *Command Mode*, *Translate*, *Run …*, *More modes*; each works with no
-      drag; double-tap-and-hold opens the list.
-- [ ] In a password field the bubble is hidden and nothing is inserted.
-- [ ] The bubble is hidden in a banking app.
-- [ ] Insertion fallbacks: commitText vs ACTION_SET_TEXT vs clipboard. `MurmurA11y` prints
-      which step was taken.
-- [ ] The FGS microphone promotion works on Android 14+, and dictation keeps going with the
-      screen locked or the app in the background.
-- [ ] Session cap: warning about 61 s before the cap (default 5 min), then auto-stop and
-      insert.
-- [ ] Check MIC-source audio quality. `MicRecorder` uses MIC; VOICE_RECOGNITION is untried
-      and needs a code change.
-- [ ] Airplane mode on and off makes no difference. The app has no network permission, and
-      nothing in Settings mentions accounts or sync.
+- [ ] Drag the resting bubble in an app without a text field: *Hide 15 min* appears at the bottom and
+      grows when the bubble is near; drop → "Hidden for 15 minutes", and a notification with *Show now*.
+      Shake → it is back. On the lock screen a shake does nothing.
+- [ ] With the bubble shown only in text fields and none focused, shake → it appears for 10 s.
+- [ ] Hold the bubble docked right, then left, high and low on the screen and just above the keyboard: the
+      half circle opens away from the edge, every slice fully on screen. Let go on Translate / a plugin:
+      listening starts in that mode, a tap stops it. TalkBack on: the bubble's actions menu lists the same,
+      each works with no drag.
+- [ ] Six or more plugins on: *More* is on the half circle; stay on it for the next ones, on *Back* for the
+      first ones, or let go on *More* for a list of all.
+- [ ] In a password field and a banking app the bubble is hidden and nothing is inserted.
+- [ ] Insertion fallbacks: commitText vs ACTION_SET_TEXT vs clipboard. `MurmurA11y` prints which step was
+      taken.
+- [ ] Dictation keeps going with the screen locked or the app in the background (Android 14+).
+- [ ] Longest dictation: a warning about 61 s before the end (default 5 min), then it stops and types.
+- [ ] *Show words as I speak* on: words appear while you speak and the final text can differ.
+- [ ] Mute the mic / cover it: after 3 s "Can't hear you. Check the microphone."; stop → "No speech
+      detected", nothing is typed.
+- [ ] Keyboard language (D58), only where *Keyboard language* is set: the keyboard active when you stop
+      decides. Start on English, switch to Hebrew, stop → Hebrew text.
+- [ ] Command Mode: select the middle one of three sentences, hold the bubble, slide to ✎, say "make it
+      shorter": only that sentence changes. Without a selection, "write a two-line thank-you note" writes at
+      the cursor. Change the selection while it rewrites → error, text unchanged.
+- [ ] Command Mode in Chrome's address bar: "Command Mode is off in password, sensitive and banking fields".
+
+**Dictionary, dictations, notes**
+- [ ] *Dictionary* → **+**: "jason" → "JSON", dictate "jason file" → "JSON file". Edit it, delete it.
+- [ ] A snippet: "my address" → several lines, *Insert exactly as written* on (the switch shows once
+      *When I say* is filled); say only "my address" → the
+      text.
+- [ ] Learn from my edits (real engine): dictate "mer mur" into Notes, change it to "Murmur" within 45 s and
+      leave it → it is under *Suggested* in Dictionary. ✓ adds it. One you dismissed is not suggested again.
+      Switched off (*Dictionary*) → no `learn_edit` event after a dictation.
+- [ ] Switch fields while a dictation is processing: on Home it says *Not typed in. Tap to copy.*; tapping
+      it copies the text.
+- [ ] Quick note (long-press the app icon → *Note*): the keyboard opens and the bubble shows; dictate twice
+      → each text appears **once**; swipe the app away from Recents and reopen → the text is still there.
+- [ ] Notes (the icon on Home): make three, swipe the app away, reopen → all there. Search finds a word from
+      the middle of a note. ⋮ → *Pin* moves one under *Pinned*, at the top. *Delete* asks, then the note is gone. Back out of an untouched new note → no empty
+      note listed.
+- [ ] Insights: a 10-word dictation counts +10 words; *Delete all dictations* leaves the numbers; its own
+      reset asks first.
+- [ ] *Privacy & backup → Back up*: no `token`, `key_sealed` or `sk-or-` in the file. Reinstall, *Restore* →
+      notes, dictations, dictionary, Insights and settings are back; keys and models are not. A photo or a
+      dictionary export as the file → refused, nothing changed.

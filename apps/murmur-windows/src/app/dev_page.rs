@@ -1,4 +1,4 @@
-//! Developer pages: engines and server settings, debug log, setup's
+//! Engines and server settings, debug log, setup's
 //! server snapshot, connection and session tests.
 
 use super::*;

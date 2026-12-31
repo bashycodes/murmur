@@ -92,7 +92,7 @@ pub enum Prefer {
     Client,
 }
 
-/// Router settings (Developer page; §5). Every field has a default.
+/// Router settings (§5). Every field has a default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RouterConfig {
@@ -952,7 +952,7 @@ pub struct Rtt {
     pub max: u32,
 }
 
-/// Outcome of a health probe (Developer page "Test connection").
+/// Outcome of a health probe (the apps' connection check).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HealthReport {
@@ -1063,7 +1063,7 @@ pub struct RouteCheck {
     pub skip: Option<BackendError>,
 }
 
-/// Developer page "Active engine" + "Circuit" + "Server info" rows.
+/// The active engine, the circuits and the server's info, for the apps' status lines.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RouteStatus {
@@ -1147,7 +1147,7 @@ pub struct CleanupStatus {
 /// Errors from `Router::start_session` (stable snake_case kinds).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RouterError {
-    #[error("no_engine_enabled: turn on Allow server or Allow client in Developer settings")]
+    #[error("no_engine_enabled: no engine can run; choose one in Settings")]
     NoEngineEnabled,
     #[error("local_not_ready: local model not loaded")]
     LocalNotReady,

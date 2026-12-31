@@ -226,7 +226,7 @@ pub fn system_store() -> Arc<dyn CredentialStore> {
     }
 }
 
-/// What the Developer page may know about a key.
+/// What the pages may know about a key.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct KeyState {
     pub set: bool,

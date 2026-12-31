@@ -292,7 +292,7 @@ class ScreensTest {
         )
     }
 
-    /** Each function's engine, as the Functions page chooses it. */
+    /** Each function's engine, as its page chooses it. */
     private fun choose() {
         phone()
         var st = app.settings.load()

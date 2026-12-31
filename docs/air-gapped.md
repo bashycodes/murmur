@@ -85,7 +85,7 @@ exits with an error. Run it again to resume a cut download; files
 already checked are skipped.
 
 Each folder's name is the id the apps know the model by. "PC" is the
-Windows app, "phone" the Android hybrid app; both get their models from
+Windows app, "phone" the Android app; both get their models from
 the server. Sizes in MB.
 
 | Purpose | Folder | Size | Used by | |
@@ -114,7 +114,7 @@ Not on the list, and not needed:
   code): only if you set `vad_model_path` on the server; the built-in
   speech detection needs no model.
   `https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin`
-* The links on the Android model screens and in `tools/fetch-models.sh`
+* Some links in `tools/fetch-models.sh`
   point at the newest upstream version, not a fixed one; the list above
   has the same files, fixed. `fetch-models.sh`'s default
   `ggml-tiny.en.bin` and `jfk.wav` are only for tests.
@@ -128,8 +128,8 @@ Not on the list, and not needed:
 * **WebView2 offline installer** (215 MB), only for a Windows 10 PC that
   lacks WebView2 (Windows 11 always has it): without it the installer
   tries to download it. `https://go.microsoft.com/fwlink/?linkid=2124701`
-* **Android APK:** `murmur-android-<version>-debug.apk` (uses
-  the server, falls back to the phone's own model). The release APKs are
+* **Android APK:** `murmur-android-<version>-debug.apk` (speech
+  runs on the server or on the phone, wherever you set it). The release APKs are
   signed with the project's fixed debug key, not with your machine's own
   debug key: switching between a release APK and one you built yourself
   means uninstalling first, which wipes the app's settings and models.
@@ -284,10 +284,10 @@ sudo murmur-server keys add owner --admin
 (Docker made this key on its first start:
 `docker exec murmur-server cat /data/admin.token` shows it.)
 
-It prints the secret once. Paste it into your own app (Settings → Engines →
-Murmur server → **Murmur key**). From then on you can manage keys from the app instead:
-**Users & keys** appears in Settings on Windows and under Settings → Your
-server on Android, but only for an admin key. There you create a key per
+It prints the secret once. Paste it into your own app, on the Murmur server's
+page (§5). From then on you can manage keys from the app instead:
+**Users & keys** appears on the Murmur server's page, but only for an admin
+key. There you create a key per
 device (the secret is shown once: copy it into that device's app), see each
 key's last use, dictations and model downloads, and revoke a key. A revoked
 key is refused within a few seconds; the others keep working. The server
@@ -304,21 +304,24 @@ on the USB stick and delete the file afterwards.
 Install the apps from the files you carried over: the Windows installer,
 and on Android the APK (allow installing from files once).
 
-In each app open Settings → Engines → Murmur server: the server's address (Windows **Address**,
-Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the
-**Murmur key**, and the TLS pin if you use TLS. **Test connection**
-says `Connected.` on Windows.
+Open the Murmur server's page. Windows: Settings → Engines → Murmur server.
+Android: Settings → Speech to text → Murmur server. Enter the server's address
+(`hostname -I` on the server shows it), port `7313` (Android uses it unless you
+type another one after the address) and the key, and the certificate pin if you
+use TLS (Android: under *More*). Then press **Test connection** on Windows,
+**Connect** on Android.
 
-**Windows.** Settings → Murmur server → **Models on your server** lists the
+**Windows.** Settings → Engines → Murmur server → **Models on your server** lists the
 library. Press Download (it asks first), and the model is checked,
 installed and selected; **Use** switches to one you already have. AI
 cleanup and Hebrew models come the same way. With a server set, downloads
 come from it (Download models from: **Murmur server**, the default; setup's
-model steps offer it too, D79) and the app never contacts Hugging Face.
+model steps offer it too, D79) and the app contacts Hugging Face only if you
+pick **Hugging Face** there.
 
-**Android.** Each model screen (Speech model, Parakeet, Hebrew
-model, AI cleanup) has **From your server**: tap *Show models on your
-server*, then Download. A cut-off download resumes; Cancel keeps nothing.
+**Android.** Settings → Speech to text, the gear beside *This phone*, **Get
+a model** lists the server's models that fit the phone, for speech and AI cleanup. Tap *Get*. A
+cut-off download resumes.
 With a server set, the app never contacts Hugging Face.
 
 **Newer versions.** Put a release's `update.json`, Windows installer and APK in
@@ -330,25 +333,28 @@ a folder on the server, and the apps offer it with one click
 If a device can't reach the server, copy the model files to it yourself:
 
 * **Windows:** in setup, **Use model files on this PC…**, or later
-  Settings → Speech to text → Advanced → **Import from folder…**: pick the
+  Settings → Functions → Speech to text → Advanced → **Import from folder…**: pick the
   unzipped `library/` folder and the English, Hebrew and language
   auto-detect models in it are found by their files and set up together.
-  For one model, Settings → Speech to text (or AI cleanup) → **Import from
+  For one model, Settings → Functions → Speech to text (or AI cleanup) → **Import from
   file…** next to it: pick its folder, a `.zip`, or the file. Each file is
   checked against the built-in fingerprint.
-* **Android:** Speech model → *Import model file…*; Parakeet and Hebrew →
-  *Import model folder…* or *Import .zip…* (`apps/murmur-android/INSTALL.md`
-  §5).
+* **Android:** the same list ends with **Import a file**: a model file, a
+  `.zip`, or a folder (`apps/murmur-android/INSTALL.md` §5).
 
 ## 6a. Bigger AI cleanup from a LiteLLM server
 
 If the closed network has a LiteLLM proxy (or any OpenAI-compatible server)
-in front of a larger model, the apps can use it for AI cleanup: Windows and
-the Android hybrid APK, on the cleanup settings page, set the cloud entry's
-provider to **Custom server**, enter its address (e.g. `http://10.0.0.5:4000`),
-the key if it needs one, and pick a model from **Load models**. Put that entry
-first in the cleanup order. Speech-to-text is not affected (D52). Over plain
-`http://` the key and dictated text are not encrypted on the network.
+in front of a larger model, the apps can use it for AI cleanup. Its address
+looks like `http://10.0.0.5:4000`; the key is only for a server that needs one.
+
+* **Windows:** Settings → Engines → AI server: the address, the key and a
+  model. Then Settings → Functions → AI cleanup: pick the AI server.
+* **Android:** Settings → AI cleanup → AI server: **Address**, **Key**,
+  **Connect**, then **Model**.
+
+Speech to text stays where it is. Over plain `http://` the key and dictated
+text are not encrypted on the network.
 
 ## Checking it
 

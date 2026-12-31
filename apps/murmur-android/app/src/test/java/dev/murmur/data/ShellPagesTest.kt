@@ -51,7 +51,7 @@ class ShellPagesTest {
         assertTrue(ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))).isEmpty())
     }
 
-    /** Settings › About: version and commit, no byline; Help opens the project page. */
+    /** About Murmur: version and commit, no byline; Help opens the project page. */
     @Test fun aboutNamesTheBuildAndTheProject() {
         val build = AppBuild(version = "1.3.0", code = 10300, build = "abc1234", full = "1.3.0+abc1234")
         assertEquals("Version 1.3.0 · abc1234", build.label())

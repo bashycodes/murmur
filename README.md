@@ -45,8 +45,9 @@ tools/fetch-models.sh --llm 0.5b      # Qwen2.5-Instruct Q4_K_M GGUF for LLM cle
 tools/fetch-models.sh --parakeet      # Parakeet-TDT-0.6B-v2 int8 (sherpa-onnx)
 ```
 
-The apps download a model only when you press Download, and with a server
-set only from that server's model library.
+The apps download a model only when you ask for it. With a server set it
+comes from that server's model library; on Windows you can pick Hugging Face
+instead.
 
 ## Your own server
 
@@ -62,8 +63,8 @@ docker run -d --name murmur-server --restart unless-stopped -p 0.0.0.0:7313:7313
 docker exec murmur-server cat /data/admin.token     # the admin key
 ```
 
-Then in each app: Settings → Murmur server (Windows: Settings → Engines): this machine's address
-(`hostname -I`), port 7313, the key. Guide: [`docs/server-setup.md`](docs/server-setup.md)
+Then connect each app to this machine's address (`hostname -I`), port 7313, with the key.
+Windows: Settings → Engines → Murmur server. Android: Settings → Speech to text → Murmur server. Guide: [`docs/server-setup.md`](docs/server-setup.md)
 (without Docker: [`docs/server-advanced.md`](docs/server-advanced.md)).
 
 ## Other apps
@@ -80,11 +81,15 @@ Owner guide: [`docs/air-gapped.md`](docs/air-gapped.md).
 
 ## Privacy
 
-* No third-party servers: no cloud ASR, no cloud LLM, no telemetry, no
-  accounts. Audio and text stay on the user's devices.
+* Audio and text stay on your devices and on a server you run yourself. They
+  go to an online service only if you connect one and choose it for a job
+  (OpenRouter, or an AI server that isn't yours), or if you add a plugin that
+  sends what you say to a web address or another app. The app asks before
+  anything goes to OpenRouter. No telemetry, no Murmur account.
 * The Android app may use the internet, for the user's own server, an opt-in
-  cloud provider and, on a phone without a server, the speech model the user taps
-  to download (from huggingface.co). It may see whether it is on mobile data, to
+  cloud provider, plugins the user adds that send to a web address and, on a
+  phone without a server, the models the user taps to download (from
+  huggingface.co). It may see whether it is on mobile data, to
   ask before a download uses it. A build gate enforces that no other network
   permission sneaks in.
 * The optional hybrid mode (`docs/hybrid-architecture.md`) streams to a
