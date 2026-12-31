@@ -119,10 +119,15 @@ class PrivacyShotUiTest {
             val what = "$functions keep=$keep $retention debug=$debug"
             val t = texts(a)
             for (e in away) {
-                val line = t.filter { it.startsWith("Sent to ${names[e]}: ") }
+                val line = t.filter { it.startsWith("Sent to ${names[e]}: ") || it.endsWith("peech is sent to ${names[e]}.") }
                 val sent = all.filterValues { it == e }.keys
                 assertEquals(what, if (sent.isEmpty()) 0 else 1, line.size)
-                for (f in sent) assertTrue("$what: ${f.title} in $line", f.title in line.single())
+                // Speech on its own has a sentence, which covers Hebrew that goes the same way.
+                for (f in sent) assertTrue("$what: ${f.title} in $line", f.title in line.single() || when (f) {
+                    Fn.SPEECH -> line.single().startsWith("Speech is sent")
+                    Fn.HEBREW_SPEECH -> "peech is sent" in line.single()
+                    else -> false
+                })
             }
             assertEquals(what, all.values.none { it in away }, "Nothing leaves this phone" in t)
             assertTrue(what, t.none { "stays on this phone" in it || "stay on this phone" in it })
