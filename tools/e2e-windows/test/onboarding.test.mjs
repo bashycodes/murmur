@@ -17,7 +17,7 @@ const entry = {
 };
 
 test("the recommended id is the one the onboarding page offers", () => {
-  const page = readFileSync(new URL("../../../apps/murmur-windows/ui/src/onboarding/index.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../../apps/murmur-windows/ui/src/onboarding/model.ts", import.meta.url), "utf8");
   assert.match(page, new RegExp(`const PARAKEET_ID = "${RECOMMENDED_ID}"`));
 });
 

@@ -73,6 +73,12 @@ jobs:
       # D198: one name per concept; retired UI names stay out of both apps.
       - name: UI names
         run: tools/checks/ui-names_test.sh && tools/checks/ui-names.sh
+      # The laptop test harness's own logic and the replay score report: no
+      # laptop, no models. One harness test reads the setup page's source.
+      - name: Harness and replay score tests
+        run: |
+          node --test tools/e2e-windows/test/*.test.mjs
+          python3 -I tools/replay/test_score.py
       # The android-build native gate on a stub toolchain: no SIGPIPE flake,
       # and a failure names its check.
       - name: Native gate test
