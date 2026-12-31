@@ -6,6 +6,7 @@ use crate::core_api::{CleanupLevel, SessionConfig, StyleBucket, Styles};
 use crate::dictation::Policy;
 use crate::hotkeys::{Bindings, Chord, Key};
 use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
+use murmur_core::files::write_atomic;
 use murmur_core::plugins_file::{from_server, Choice, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1177,21 +1178,10 @@ impl Prefs {
     }
 }
 
-/// Pretty JSON to `path`, atomically (tmp + rename) so a crash never leaves
-/// half a file. Creates the folder. Each write has its own tmp file, so
-/// concurrent writes of one file never share (and tear) one.
+/// Pretty JSON to `path` with [`write_atomic`].
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
-    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    let json = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    write_atomic(path, &json)
 }
 
 #[cfg(test)]
@@ -1526,7 +1516,8 @@ mod tests {
         let (q, o) = Prefs::load(&path);
         assert_eq!(o, LoadOutcome::Loaded);
         assert_eq!(q, p);
-        assert!(!path.with_extension("json.tmp").exists());
+        let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(files, 1, "no tmp file");
         let _ = std::fs::remove_dir_all(&d);
     }
 

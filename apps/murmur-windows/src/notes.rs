@@ -220,7 +220,7 @@ impl NoteStore {
     /// the note's updated (and first time, created) time in the index.
     pub fn save(&self, id: &str, text: &str) -> Result<(), String> {
         let path = self.path(id)?;
-        write_atomic(&self.dir, &path, text.as_bytes())?;
+        write_file(&path, text.as_bytes())?;
         let now = (self.clock)();
         self.update_index(|ix| {
             let e = ix.notes.entry(id.to_string()).or_default();
@@ -399,7 +399,7 @@ impl NoteStore {
         let mut index = Index::default();
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
         for n in notes {
-            write_atomic(&self.dir, &self.path(&n.id)?, n.text.as_bytes())?;
+            write_file(&self.path(&n.id)?, n.text.as_bytes())?;
             let e = IndexEntry {
                 pinned: n.pinned,
                 created_ms: n.created,
@@ -434,19 +434,12 @@ impl NoteStore {
         ix.notes
             .retain(|id, _| id == SCRATCHPAD || self.path(id).is_ok_and(|p| p.is_file()));
         let json = serde_json::to_vec_pretty(&ix).map_err(|e| e.to_string())?;
-        write_atomic(&self.dir, &self.dir.join(INDEX_FILE), &json)
+        write_file(&self.dir.join(INDEX_FILE), &json)
     }
 }
 
-/// tmp + rename in `dir` (created if missing).
-fn write_atomic(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let err = |e: std::io::Error| format!("{}: {e}", path.display());
-    std::fs::create_dir_all(dir).map_err(err)?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes).map_err(err)?;
-    std::fs::rename(&tmp, path).map_err(err)
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    murmur_core::files::write_atomic(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn file_ms(path: &Path) -> Option<u64> {
@@ -634,7 +627,8 @@ mod tests {
         assert_eq!(s.load(SCRATCHPAD).unwrap(), text);
         // A new store over the same folder (the app restarted) sees it.
         assert_eq!(NoteStore::new(&dir).load(SCRATCHPAD).unwrap(), text);
-        assert!(!dir.join("scratchpad.txt.tmp").exists());
+        let files = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(files, 2, "the note and the index, no tmp file");
         s.save(SCRATCHPAD, "").unwrap();
         assert_eq!(s.load(SCRATCHPAD).unwrap(), "", "cleared stays cleared");
         let _ = std::fs::remove_dir_all(&dir);

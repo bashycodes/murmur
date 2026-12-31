@@ -14,6 +14,7 @@
 
 use crate::core_api::DictEntry;
 use crate::history::History;
+use murmur_core::files::write_atomic;
 use murmur_core::insights::{Aggregates, LocalDate, Summary, DEFAULT_TYPING_WPM};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -216,17 +217,12 @@ impl InsightsStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string(&FileShape {
+        let json = serde_json::to_vec(&FileShape {
             data: &self.data,
             extra: &self.extra,
         })
         .map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        write_atomic(path, &json)
     }
 
     /// What [`Self::save`] writes.
