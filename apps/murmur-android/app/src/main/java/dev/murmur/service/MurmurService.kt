@@ -99,7 +99,6 @@ import kotlinx.coroutines.withContext
 class MurmurService : Service() {
     companion object {
         const val ACTION_SHOW = "dev.murmur.action.SHOW"
-        const val ACTION_RELOAD_ENGINE = "dev.murmur.action.RELOAD_ENGINE"
         /** Settings → Bubble: "Hide for 15 minutes". */
         const val ACTION_SNOOZE = "dev.murmur.action.SNOOZE"
         const val ACTION_UNSNOOZE = "dev.murmur.action.UNSNOOZE"
@@ -374,10 +373,11 @@ class MurmurService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 app.settings.serviceStoppedByUser = true
+                controller.cancel() // before its engine goes
+                app.engine.unload()
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_RELOAD_ENGINE -> { controller.cap = app.settings.load().sessionCap(); app.engine.reload(); updateShakeListener() }
             ACTION_SNOOZE -> snooze(card = false)
             ACTION_UNSNOOZE -> showNow()
             ACTION_COPY_UNSENT -> {
@@ -1280,13 +1280,16 @@ class MurmurService : Service() {
     fun startPlugin(id: String, appLabel: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
-        beforeStart()
-        // Without the microphone type Android hands the recorder silence: say so instead of recording.
-        if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
-            app.debugLog.event("plugin_mic_refused", "")
-            toast(MIC_REFUSED)
-            syncForeground() // nothing starts: drop a fallback `specialUse` promotion
-            return
+        // Only a start gets the engine ready: over a dictation it could free the one in use (D68, D265).
+        if (controller.state.value !is DictationState.Recording && controller.state.value !is DictationState.Processing) {
+            beforeStart()
+            // Without the microphone type Android hands the recorder silence: say so instead of recording.
+            if (hasMic() && !micPromoted) {
+                app.debugLog.event("plugin_mic_refused", "")
+                toast(MIC_REFUSED)
+                syncForeground() // nothing starts: drop a fallback `specialUse` promotion
+                return
+            }
         }
         controller.startPlugin(id, appLabel)
     }
