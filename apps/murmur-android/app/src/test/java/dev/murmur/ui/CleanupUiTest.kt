@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.app.Activity
 import android.widget.Switch
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.DevSettings
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
@@ -21,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /** AI cleanup: where it runs on top, then its strength and the jobs that use the same AI. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class CleanupUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

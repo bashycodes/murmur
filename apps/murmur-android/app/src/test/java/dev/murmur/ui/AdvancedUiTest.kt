@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.DevSettings
 import dev.murmur.data.LlmOutcome
 import dev.murmur.data.Settings
@@ -30,7 +31,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 
 /** Settings › Advanced: every control applies at once. Draws the page to app/build/reports/screens/advanced/. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class AdvancedUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

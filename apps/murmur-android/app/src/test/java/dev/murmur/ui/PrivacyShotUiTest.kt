@@ -5,6 +5,7 @@ import android.content.DialogInterface
 import android.view.ViewGroup
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.DevSettings
 import dev.murmur.data.FakeAndroidKeystore
@@ -41,7 +42,7 @@ import org.robolectric.shadows.ShadowAlertDialog
  * app/build/reports/screens/privacy/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PrivacyShotUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

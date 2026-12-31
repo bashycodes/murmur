@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Switch
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.assistant.Assistant
 import dev.murmur.bubble.BubbleStatus
 import dev.murmur.data.FakePluginsNative
@@ -47,7 +48,7 @@ import java.util.Date
 
 /** Settings › Bubble and the pages it opens: every control applies at once. Draws them to app/build/reports/screens/bubble-page/. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class BubblePageUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

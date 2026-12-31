@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.calls.AutoCalls
 import dev.murmur.calls.AutoQueue
 import dev.murmur.calls.CallJobService
@@ -60,7 +61,7 @@ import java.io.File
 
 /** D46 Calls page: list, open, copy, delete, pick, progress + cancel. Synthetic transcripts. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class CallsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -292,7 +293,6 @@ class CallsUiTest {
     }
 
     private fun withQueue(block: (AutoQueue, FakeIndex) -> Unit) {
-        UiTestKit.awaitStartUp()
         val idx = FakeIndex()
         val q = AutoQueue(File(ctx.filesDir, "calls-auto.json"), idx)
         app.autoCalls = q
@@ -470,7 +470,6 @@ class CallsUiTest {
     }
 
     @Test fun mediaIsMutedForTheCallAndNotWhileItPlays() {
-        UiTestKit.awaitStartUp() // its SamsungSend.recover() undoes a mute it finds
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         val music = android.media.AudioManager.STREAM_MUSIC
         audio.setStreamVolume(music, 5, 0)

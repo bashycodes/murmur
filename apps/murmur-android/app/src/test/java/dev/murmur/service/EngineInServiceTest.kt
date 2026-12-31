@@ -4,7 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import dev.murmur.EngineHolder
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.audio.AudioSwitch
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.FakeMurmurCore
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 
 /** D265: when the real service loads, keeps and lets go of the engine. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class EngineInServiceTest : LiveBubble() {
     private val built = CopyOnWriteArrayList<FakeMurmurCore>()
     /** What the next dictation needs: BEAM once the dictionary has its first word (D68). */

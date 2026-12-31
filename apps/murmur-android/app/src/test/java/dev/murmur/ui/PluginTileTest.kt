@@ -6,6 +6,7 @@ import android.service.quicksettings.Tile
 import android.widget.RadioButton
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
 import dev.murmur.ui.UiTestKit.idle
@@ -29,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
  * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Settings › Plugins.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginTileTest {
     private val fake = FakePluginsNative()

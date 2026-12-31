@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgNative
 import dev.murmur.admin.OrgSetup
 import dev.murmur.admin.OrgSetup.Step
@@ -73,7 +74,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * (murmur-remote, `crates/murmur-ffi/tests/admin.rs`); OrgSetupHostTest runs both against a real server.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OrgSetupUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

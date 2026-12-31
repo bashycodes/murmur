@@ -3,7 +3,7 @@ package dev.murmur.ui
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.SettingsPages.Page
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
  * on Functions) and the phone's voice per language. It also draws the page to app/build/reports/screens/read-aloud.png.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReadAloudVoicePickerTest {
     private fun walk(v: View, out: MutableList<View> = ArrayList()): List<View> {

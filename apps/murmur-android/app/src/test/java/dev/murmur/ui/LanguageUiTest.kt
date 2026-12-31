@@ -9,6 +9,7 @@ import android.view.inputmethod.InputMethodSubtype
 import android.widget.Button
 import android.widget.EditText
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
@@ -45,7 +46,7 @@ import java.util.concurrent.CountDownLatch
 
 /** Settings › Language: the two lists, the search, and the speech model a language still needs. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class LanguageUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.ResolveInfo
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsStore
 import dev.murmur.policy.AppCategorizer.Category
@@ -29,7 +30,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 
 /** Settings › Style, its apps: a row per moved app, the "Another app" picker, the dialog of both, and what is stored. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class AppStylesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

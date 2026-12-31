@@ -9,6 +9,7 @@ import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgNative
 import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.AsrEngine
@@ -59,7 +60,7 @@ import java.time.Duration
 
 /** Home says one problem at a time, the worst first, with the button that solves it; an update always shows under it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeNoticesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -74,7 +75,6 @@ class HomeNoticesUiTest {
 
     /** A phone that is all set up and dictates with its own model. */
     @Before fun setUp() {
-        UiTestKit.awaitStartUp()
         UiTestKit.pastFirstRun()
         library(NativeMurmurCore.LibraryState.Loaded("murmur-ffi")).let { was -> restore += { library(was) } }
         PhoneModels.source.let { was -> restore += { PhoneModels.source = was } }

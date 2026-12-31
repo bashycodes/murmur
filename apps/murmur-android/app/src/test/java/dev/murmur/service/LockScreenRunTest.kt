@@ -3,7 +3,7 @@ package dev.murmur.service
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Looper
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,7 +21,7 @@ import java.time.Duration
 
 /** D179: what the service does when the lock-screen run's cover goes, and with a start that arrives after it went. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class LockScreenRunTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val keyguard get() = shadowOf(ctx.getSystemService(KeyguardManager::class.java))

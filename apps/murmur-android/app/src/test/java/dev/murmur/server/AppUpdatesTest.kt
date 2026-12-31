@@ -5,11 +5,11 @@ import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.os.Looper
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.calls.CallJobs
 import dev.murmur.calls.CallRequest
 import dev.murmur.receiver.BootReceiver
 import dev.murmur.server.AppUpdates.View
-import dev.murmur.ui.UiTestKit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +27,7 @@ import java.time.Duration
 
 /** D233: when the app asks for an update, what one tap does, and when nothing may happen. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class AppUpdatesTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val server = FakeUpdateCalls()
@@ -50,7 +50,6 @@ class AppUpdatesTest {
     }
 
     @Before fun setUp() {
-        UiTestKit.awaitStartUp() // its SamsungSend.recover() counts as a send, and an install waits for that
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         mobileData(app, false)

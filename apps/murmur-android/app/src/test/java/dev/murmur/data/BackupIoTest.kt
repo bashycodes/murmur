@@ -2,6 +2,7 @@ package dev.murmur.data
 
 import android.content.Context
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.DictEntry
 import dev.murmur.learn.Suggestion
 import dev.murmur.learn.Suggestions
@@ -17,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /** Back up & restore against the app's real stores: every store out and back, secrets never out. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class BackupIoTest {
     private val app get() = RuntimeEnvironment.getApplication() as MurmurApp
     private fun prefs(n: String) = app.getSharedPreferences(n, Context.MODE_PRIVATE)

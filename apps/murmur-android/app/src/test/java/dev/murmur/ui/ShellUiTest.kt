@@ -6,6 +6,7 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Settings
@@ -27,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** App shell: bottom navigation, Back, which tab opens, and what a recreation keeps. What is on a tab is its own test's. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class ShellUiTest {
     @Before fun setUpDone() = UiTestKit.pastFirstRun()
 

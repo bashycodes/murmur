@@ -10,7 +10,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.widget.Button
 import android.widget.TextView
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.bubble.HideTargetView
 import dev.murmur.session.DictationState
@@ -43,7 +43,7 @@ import java.time.Duration
  * every way back. Draws each step to app/build/reports/screens/ux-bubble/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w390dp-h844dp-xhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HideBubbleTest : LiveBubble() {
     private inner class Drag(val s: MurmurService) {

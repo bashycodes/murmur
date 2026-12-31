@@ -1,6 +1,6 @@
 package dev.murmur.ui
 
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.ui.UiTestKit.texts
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,7 +16,7 @@ import org.robolectric.annotation.GraphicsMode
  * page to app/build/reports/screens/speech/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SpeechShotUiTest {
     @Test fun thePhonePageShowsItsModelAndDrawsIt() {

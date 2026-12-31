@@ -1,7 +1,7 @@
 package dev.murmur.ui
 
 import android.content.Intent
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
@@ -20,7 +20,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 
 /** A phone with every place set up and its jobs spread over them ([UxSafetyTest] has one with fewer). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 class PlacesUiTest {
     private val phone = UxPhone()
     private val app get() = phone.app

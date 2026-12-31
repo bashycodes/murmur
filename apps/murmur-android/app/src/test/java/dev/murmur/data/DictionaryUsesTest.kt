@@ -1,6 +1,6 @@
 package dev.murmur.data
 
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.DictEntry
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 
 /** D213: use counts persist, survive an edit, and never fire the engine's dictionary reload. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class DictionaryUsesTest {
     @Test fun recordUseCountsTheNamedEntriesAndPersists() {
         val ctx = RuntimeEnvironment.getApplication()

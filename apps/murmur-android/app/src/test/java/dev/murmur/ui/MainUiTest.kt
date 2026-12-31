@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.content.ClipboardManager
 import android.view.View
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.ui.UiTestKit.idle
@@ -25,7 +26,7 @@ import org.robolectric.shadows.ShadowToast
 
 /** Home tab: every dictation as a card by day (a tap copies or retries, the chevron opens it), search, empty state. Its notices: HomeNoticesUiTest. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class MainUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

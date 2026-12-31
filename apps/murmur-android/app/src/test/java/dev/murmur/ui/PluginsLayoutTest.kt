@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.view.View
 import android.widget.ScrollView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.automation.Automation
 import dev.murmur.automation.AutomationStore
 import dev.murmur.data.FakePluginsNative
@@ -28,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
  * to app/build/reports/screens/plugins-layout/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginsLayoutTest {
     private val fake = FakePluginsNative()

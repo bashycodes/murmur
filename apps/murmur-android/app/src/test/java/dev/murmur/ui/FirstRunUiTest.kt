@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.PasteKey
 import dev.murmur.data.Backup
@@ -83,7 +84,7 @@ import java.util.Locale
  * who gets the setup and its order in FirstRunTest. Draws every page to app/build/reports/screens/first-run/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FirstRunUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

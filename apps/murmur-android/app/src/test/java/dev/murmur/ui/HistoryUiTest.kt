@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.app.Activity
 import android.view.View
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryPages
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.PluginTrace
@@ -28,7 +29,7 @@ import org.robolectric.shadows.ShadowToast
 
 /** The page of one dictation: its text and buttons, correcting it, earlier versions, how it was made. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class HistoryUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

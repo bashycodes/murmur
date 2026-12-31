@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.HealthReport
 import dev.murmur.data.DevPages
 import dev.murmur.data.EngineStatus
@@ -44,7 +45,7 @@ import dev.murmur.data.Functions.Fn
  * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class EnginesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.database.sqlite.SQLiteDatabase
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 
 /** history.db v3 (insert outcome + route) and the upgrade from a v2 file saved by 0.3.0. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class HistoryStoreTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
 

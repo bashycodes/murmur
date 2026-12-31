@@ -4,6 +4,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.widget.EditText
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.NotesView
 import dev.murmur.ui.UiTestKit.idle
@@ -27,7 +28,7 @@ import java.io.File
 
 /** Notes list: titles, Quick note pinned, search, New, Pin, Share, Delete, no bubble here. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class NotesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

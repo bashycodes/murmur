@@ -2,6 +2,7 @@ package dev.murmur.core
 
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.CloudPage
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.LiteLLM
@@ -22,7 +23,7 @@ import kotlin.concurrent.thread
 
 /** D228 through the real native library (tools/host_cloud/run.sh): what an AI server on this machine really gets. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class KeyAddressHostTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val ai = ServerSocket(0, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))

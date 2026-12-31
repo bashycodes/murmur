@@ -7,7 +7,7 @@ import android.widget.EditText
 import android.widget.Switch
 import android.widget.TextView
 import dev.murmur.EngineHolder
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.CleanupLevel
 import dev.murmur.core.FakeMurmurCore
 import dev.murmur.core.LearnCandidate
@@ -47,7 +47,7 @@ import java.io.File
  * dialogs are not counted.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp")
 class TapTableTest {
     private val phone = UxPhone()
     private val app get() = phone.app

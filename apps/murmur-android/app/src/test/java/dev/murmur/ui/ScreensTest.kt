@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.admin.AdminApi
 import dev.murmur.admin.AdminResult
 import dev.murmur.admin.CreatedKey
@@ -102,7 +103,7 @@ import java.time.Duration
  * A new screen gets a line in [screens]; a new settings page, function or engine is there by itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
     @get:Rule val errors = ErrorCollector()
@@ -234,7 +235,7 @@ class ScreensTest {
     private fun library(s: Any?): Any? = NativeMurmurCore::class.java.getDeclaredField("state").run { isAccessible = true; get(null).also { set(null, s) } }
 
     @Before fun setUp() {
-        UiTestKit.awaitStartUp()
+        RuntimeEnvironment.getApplication() // it starts before the fakes are in place
         FakeAndroidKeystore.install(); restore += { FakeAndroidKeystore.remove() }
         library(NativeMurmurCore.LibraryState.Loaded("murmur-ffi")).let { was -> restore += { library(was) } }
         LiteLLM.check.let { was -> restore += { LiteLLM.check = was } }; FakeCustomAddress.install()

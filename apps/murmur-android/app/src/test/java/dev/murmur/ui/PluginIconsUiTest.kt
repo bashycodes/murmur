@@ -4,7 +4,7 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ScrollView
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.PluginRow
@@ -28,7 +28,7 @@ import org.robolectric.shadows.ShadowDialog
 
 /** D191: a plugin's own icon in the list, tile and shortcuts, the editor's picker, and its screenshots (build/reports/screens/plugin-icons/). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginIconsUiTest {
     private val fake = FakePluginsNative()

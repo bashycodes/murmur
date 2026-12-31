@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
  * seams (a fake core per route, each held at a latch), so the real load sequencing is exercised.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class EngineHolderTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Button
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.FakeMurmurCore
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.LoadSet
@@ -45,7 +46,7 @@ import java.util.concurrent.TimeUnit
  * (app/build/reports/screens/share/).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginShareTest {
     private val fake = FakePluginsNative()
@@ -66,7 +67,7 @@ class PluginShareTest {
     private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
     private val all = listOf(notes, lights, card, paste, ai, off)
 
-    @Before fun sync() { UiTestKit.awaitStartUp(); PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
+    @Before fun sync() { PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
     @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore }
 
     private fun share(text: CharSequence?, shortcut: String? = null) = Intent(ctx, PluginShareActivity::class.java)

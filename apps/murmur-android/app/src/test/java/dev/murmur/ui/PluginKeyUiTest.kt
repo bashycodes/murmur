@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.widget.Button
 import com.sun.net.httpserver.HttpServer
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FakePluginsNative
@@ -32,7 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** D256: a webhook's key header: typed in the editor, kept apart from the plugin, sent to its own address only. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginKeyUiTest {
     private val fake = FakePluginsNative()

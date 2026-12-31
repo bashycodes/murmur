@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.BubbleOverlay
 import dev.murmur.bubble.BubblePositioner
 import dev.murmur.bubble.BubbleUi
@@ -38,7 +39,7 @@ import java.io.File
  * The one-time timeout hint by the bubble, drawn to app/build/reports/screens/cleanup-timeout/ (Give up after: AdvancedUiTest).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CleanupTimeoutUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()

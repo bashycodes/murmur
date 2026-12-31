@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.EditText
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.notes.DocumentStore
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
@@ -26,7 +27,7 @@ import java.io.File
 
 /** Note editor (Quick note + notes): restore on open, save on pause, Copy / Share / Delete, dictation screen, note ids. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class NoteEditorUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)

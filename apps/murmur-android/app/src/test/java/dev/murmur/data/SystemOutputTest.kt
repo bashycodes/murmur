@@ -4,7 +4,7 @@ import android.content.Intent
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
-import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.idle
@@ -29,7 +29,7 @@ import java.time.ZoneId
 
 /** D169: each phone-app output's intent and its fields, the missing-app failure, and the editor. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SystemOutputTest {
     private val app get() = RuntimeEnvironment.getApplication()

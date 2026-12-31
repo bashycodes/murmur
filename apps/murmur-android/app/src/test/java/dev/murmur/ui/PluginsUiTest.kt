@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.widget.Switch
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
 import dev.murmur.data.ShellPages.Tab
@@ -21,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /** Settings › Plugins: rows like the PC's, switches, empty state, the editor's read-only state and the privacy sheet. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class)
+@Config(sdk = [34], application = TestMurmurApp::class)
 class PluginsUiTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }

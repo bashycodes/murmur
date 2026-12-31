@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Button
 import dev.murmur.MurmurApp
+import dev.murmur.TestMurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
@@ -51,7 +52,7 @@ import java.util.concurrent.CountDownLatch
  * (D238). That list is the shared one, as murmur-ffi gives it (fixture); the client is tested in murmur-remote.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhoneModelsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
