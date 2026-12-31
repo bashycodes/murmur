@@ -131,6 +131,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Security
 
 - Windows, Android and murmur-server: updated networking and data libraries with known security problems, one of them a memory error in the Windows app's connection to a Murmur server.
+- Windows: updated SQLite, the library that stores History, which had a known security problem. The History you have stays.
 
 ## [2.6.3] - 2026-12-20
 
