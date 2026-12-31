@@ -67,20 +67,31 @@ internal class HideCard(private val context: Context) {
                 })
             })
         }
-        val w = px(WIDTH_DP)
-        root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        val h = minOf(root.measuredHeight, maxHeight)
         val lp = WindowManager.LayoutParams(
-            w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            px(WIDTH_DP), 0, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; this.title = "MurmurHidden" }
-        place(w, h).let { lp.x = it.x; lp.y = it.y }
+        fit(root, lp, maxHeight, place)
         if (runCatching { wm.addView(root, lp) }.isFailure) return
         view = root
         main.postDelayed(close, stays)
         root.announceForAccessibility(listOfNotNull(title, detail).joinToString(" "))
+    }
+
+    /** The open card again, where the screen or the keyboard leaves room now. */
+    fun place(maxHeight: Int, place: (Int, Int) -> BubblePositioner.Pos) {
+        val v = view ?: return
+        val lp = v.layoutParams as WindowManager.LayoutParams
+        fit(v, lp, maxHeight, place)
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    private fun fit(v: View, lp: WindowManager.LayoutParams, maxHeight: Int, place: (Int, Int) -> BubblePositioner.Pos) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        lp.height = minOf(v.measuredHeight, maxHeight)
+        place(lp.width, lp.height).let { lp.x = it.x; lp.y = it.y }
     }
 
     fun hide() {

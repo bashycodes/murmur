@@ -137,6 +137,37 @@ class HideBubbleTest : LiveBubble() {
     }
 
     @Test fun theDotIsTheWholeBubbleWhileDragged() {
+    @Test fun theTargetFollowsAKeyboardAndARotation() {
+        val s = start()
+        val d = Drag(s)
+        val t = s.overlay.targetView!!
+        val low = lp(t).y
+        app.keyboardTop.value = 1000; looper.idle()
+        assertTrue("above the keyboard: ${lp(t).y}", lp(t).y + lp(t).height < 1000)
+        app.keyboardTop.value = null; looper.idle()
+        assertEquals(low, lp(t).y)
+        RuntimeEnvironment.setQualifiers("+land"); s.onConfigurationChanged(ctx.resources.configuration); looper.idle()
+        val m = ctx.resources.displayMetrics
+        assertEquals("the middle of the turned screen", m.widthPixels / 2f, centre(t).first, 2f)
+        d.overTarget().drop()
+        assertFalse("near is where the pill is", s.shown)
+    }
+
+    @Test fun aKeyboardMovesTheCardUp() {
+        app.settings.bubblePosition.save(dev.murmur.bubble.BubblePositioner.Saved(dev.murmur.bubble.BubblePositioner.Side.RIGHT, 99))
+        try {
+            val s = start()
+            hide(s)
+            val before = lp(s.overlay.hideCardView!!).y
+            app.keyboardTop.value = 1000; looper.idle()
+            assertTrue(before + lp(s.overlay.hideCardView!!).height > 1000)
+            lp(s.overlay.hideCardView!!).let { assertTrue("${it.y} + ${it.height}", it.y >= 0 && it.y + it.height <= 1000) }
+        } finally {
+            app.keyboardTop.value = null
+            app.settings.bubblePosition.save(dev.murmur.bubble.BubblePositioner.Saved(dev.murmur.bubble.BubblePositioner.Side.RIGHT, dev.murmur.bubble.BubblePositioner.DEFAULT_Y_INDEX))
+        }
+    }
+
         val s = start()
         val dot = centre(s.overlay.view)
         assertTrue(s.overlay.view.ui.minimized)

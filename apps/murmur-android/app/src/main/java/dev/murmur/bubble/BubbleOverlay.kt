@@ -147,6 +147,14 @@ class BubbleOverlay(
         keyboardTop = top
         closeWheel() // its area and centre were for the old keyboard
         update()
+        placeAgain()
+    }
+
+    /** The screen or the keyboard changed: the hide target and the card go where they belong now. */
+    private fun placeAgain() {
+        target.place(snoozeGeometry())
+        if (target.shown) target.setNear(snoozeGeometry().isNear(centerX(), centerY()))
+        hideCard.place(cardRoom(), ::cardSpot)
     }
 
     private fun positioner(): BubblePositioner {
@@ -178,11 +186,11 @@ class BubbleOverlay(
         val m = context.resources.displayMetrics
         val p = positioner().refit(placedW, placedH, bubbleW(), bubbleH()) ?: return false
         closeWheel() // rotated or resized: the wheel was laid out for the old screen
-        hideCard.hide()
         snapAnim?.cancel()
         params.x = p.x; params.y = p.y
         placedW = m.widthPixels; placedH = m.heightPixels
         update()
+        placeAgain()
         return true
     }
 
@@ -394,18 +402,21 @@ class BubbleOverlay(
     internal val targetView: View? get() = target.view
 
     /** Says what hiding did, where the bubble rests; [rows]: a label and what it does. */
-    fun showHideCard(title: String, detail: String?, rows: List<Pair<String, () -> Unit>>) {
+    fun showHideCard(title: String, detail: String?, rows: List<Pair<String, () -> Unit>>) =
+        hideCard.show(title, detail, rows, cardRoom(), ::cardSpot)
+
+    private fun cardRoom() = wheelArea().let { it.bottom.toInt() - it.top.toInt() }
+
+    private fun cardSpot(cw: Int, ch: Int): BubblePositioner.Pos {
         val area = wheelArea()
         val w = bubbleW(); val h = bubbleH()
         val p = positioner().position(w, h)
         val screenW = context.resources.displayMetrics.widthPixels
-        val top = area.top.toInt(); val bottom = area.bottom.toInt()
-        hideCard.show(title, detail, rows, bottom - top) { cw, ch ->
-            BubblePositioner.Pos(
-                (if (p.x + w / 2 < screenW / 2) p.x else p.x + w - cw).coerceIn(0, maxOf(0, screenW - cw)),
-                positioner().shownY(p.y, h).coerceIn(top, maxOf(top, bottom - ch)),
-            )
-        }
+        val top = area.top.toInt()
+        return BubblePositioner.Pos(
+            (if (p.x + w / 2 < screenW / 2) p.x else p.x + w - cw).coerceIn(0, maxOf(0, screenW - cw)),
+            positioner().shownY(p.y, h).coerceIn(top, maxOf(top, area.bottom.toInt() - ch)),
+        )
     }
 
     fun closeHideCard() = hideCard.hide()
@@ -598,11 +609,17 @@ class BubbleOverlay(
             if (shown) return
             val v = HideTargetView(context)
             v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-            val (cx, cy) = g.center()
             lp.width = v.measuredWidth; lp.height = v.measuredHeight
-            lp.x = (cx - lp.width / 2f).toInt(); lp.y = (cy - lp.height / 2f).toInt()
+            centre(g)
             if (runCatching { wm.addView(v, lp) }.isSuccess) view = v
         }
+
+        private fun centre(g: SnoozeTarget) {
+            val (cx, cy) = g.center()
+            lp.x = (cx - lp.width / 2f).toInt(); lp.y = (cy - lp.height / 2f).toInt()
+        }
+
+        fun place(g: SnoozeTarget) { view?.let { centre(g); runCatching { wm.updateViewLayout(it, lp) } } }
 
         fun setNear(n: Boolean) { view?.near = n }
 
