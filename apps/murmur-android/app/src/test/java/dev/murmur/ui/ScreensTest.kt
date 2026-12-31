@@ -157,7 +157,6 @@ class ScreensTest {
         screen("dictionary-new") { open(DictionaryActivity.editIntent(ctx, Kind.WORDS, null)) }
         screen("snippets-edit") { open(DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "my address")) }
 
-        screen("history") { open<HistoryActivity>() }
         screen("history-details") { open(HistoryActivity.detailIntent(ctx, app.history.recent().first().id)) }
         screen("insights") { open<InsightsActivity>() }
         screen("notes") { open<NotesActivity>() }

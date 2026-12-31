@@ -119,7 +119,7 @@ object RetryLogic {
     /** The History page's choices (0 = off); the organization setup takes only these (`KEEP_RECORDINGS` in murmur-protocol). */
     val KEEP_CHOICES = listOf(0, 5, 10, 20, 50, 100)
 
-    const val RETRY_LABEL = "Retry with current settings"
+    const val RETRY_LABEL = "Retry"
     const val GONE = "The recording is no longer kept"
     const val BUSY = "Finish the current dictation first"
     const val RUNNING = "A retry is already running"
@@ -147,17 +147,13 @@ object RetryLogic {
     ): Boolean = keep > 0 && retention.stores && !command && !protectedField && !protectedApp &&
         outcome != InsertOutcome.TARGET_PROTECTED
 
-    /** Card ⋮ menu: Retry only while the recording is kept (never for a command row). */
-    enum class MenuItem(val label: String) { DETAILS("Open details"), RETRY(RETRY_LABEL), DELETE("Delete") }
-
-    fun menu(row: HistoryRow, hasAudio: Boolean): List<MenuItem> =
-        listOfNotNull(MenuItem.DETAILS, MenuItem.RETRY.takeIf { canRetry(row, hasAudio) }, MenuItem.DELETE)
-
+    /** Only while the recording is kept, never for a command row. */
     fun canRetry(row: HistoryRow, hasAudio: Boolean) = hasAudio && !row.isCommand
 
     /** Why a retry gave no new version, or null when [r] is one. */
     fun failure(r: CommitResult): String? = when {
-        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null } ?: "Transcription failed"
+        // The core's own words for a panic name a place in the code.
+        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { if ("internal error" in it) FailReason.OTHER else it } ?: "Transcription failed"
         r.status == CommitStatus.EMPTY || r.historyText.isBlank() -> EMPTY
         else -> null
     }

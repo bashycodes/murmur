@@ -8,10 +8,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
- * History (ui/HistoryActivity): a list grouped by day ("Today", "Yesterday", …) of dictation
- * cards like the Home tab's (AndroidHome.dc.html: the text, time + target app, route tag,
- * engine-outcome badge, Copy and ⋮) and a detail page. Search and raw-vs-formatted text stay in
- * [HistoryView]; this only formats.
+ * Home's saved dictations (ui/HomeTab: cards grouped by day) and the page of one
+ * (ui/HistoryActivity). Search and raw-vs-formatted text stay in [HistoryView]; this only formats.
  */
 object HistoryPages {
     data class Group(val label: String, val rows: List<HistoryRow>)
@@ -49,11 +47,17 @@ object HistoryPages {
     /** A card's text: everything the row shows (formatted, or raw with [raw]), else [FailReason.noText]. */
     fun cardText(r: HistoryRow, raw: Boolean): String = HistoryView.text(r, raw).trim()
 
-    /** A card's TalkBack text: "text. 9:37 AM · app, Murmur server, AI cleaned, Not inserted — tap to copy". */
+    /** A card's TalkBack text: "text. 9:37 AM · app, Murmur server, AI cleaned, Not typed in. Tap to copy.". */
     fun cardDescription(text: String, meta: String, route: String?, outcome: String, flag: String?): String =
         (if (text.trimEnd().lastOrNull() in SENTENCE_END) "$text " else "$text. ") + listOfNotNull(meta, route, outcome.ifEmpty { null }, flag).joinToString(", ")
 
     private val SENTENCE_END = setOf('.', '!', '?', '…')
+
+    /** What was typed (D90's translation too), else [HistoryView.text]: Home's card, and the page of one dictation. */
+    fun shown(r: HistoryRow): String = (r.transformed ?: HistoryView.text(r, raw = false)).trim()
+
+    /** What the speech engine heard (a command's instruction), when it says something [HistoryView.text] doesn't; else null. */
+    fun heard(r: HistoryRow): String? = r.asrText.trim().takeIf { it.isNotEmpty() && it != HistoryView.text(r, raw = false).trim() }
 
     fun app(r: HistoryRow): String = r.appId?.takeIf { it.isNotBlank() } ?: "Unknown app"
 
@@ -86,19 +90,24 @@ object HistoryPages {
      * worth recovering. [HistoryRow.inserted] decides (rows saved before v3 have no outcome);
      * [reason] says why from [HistoryRow.insertOutcome].
      */
-    fun notInserted(r: HistoryRow) = !r.inserted && hasText(r) && !pluginDone(r) &&
+    fun notInserted(r: HistoryRow) = !wasInserted(r) && hasText(r) && !pluginDone(r) &&
         runCatching { dev.murmur.core.CommitStatus.valueOf(r.status) }.getOrNull().let {
             it == dev.murmur.core.CommitStatus.FORMATTED || it == dev.murmur.core.CommitStatus.RAW_TRANSCRIPT
         }
+
+    /** Typed in when it was dictated, or later with the bubble's ✓, which only sets the outcome. */
+    fun wasInserted(r: HistoryRow) = r.inserted || r.insertOutcome == dev.murmur.debug.InsertOutcome.INSERTED
 
     /** A plugin sent it or showed it: it was never meant for a field. */
     private fun pluginDone(r: HistoryRow) =
         r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SENT || r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SHOWN
 
-    fun flag(r: HistoryRow): String? = if (notInserted(r)) "Not inserted — tap to copy" else null
+    const val NOT_TYPED = "Not typed in. Tap to copy."
+
+    fun flag(r: HistoryRow): String? = if (notInserted(r)) NOT_TYPED else null
 
     /** Why it was not inserted ([HistoryRow.insertOutcome]); null when inserted or unknown. */
-    fun reason(r: HistoryRow): String? = if (r.inserted) null else reasonOf(r.insertOutcome)
+    fun reason(r: HistoryRow): String? = if (wasInserted(r)) null else reasonOf(r.insertOutcome)
 
     /** Why a dictation with [outcome] was not inserted; null when unknown. */
     fun reasonOf(outcome: String?): String? = when (outcome) {
@@ -157,8 +166,8 @@ object HistoryPages {
 
     /**
      * A15: the detail page's one-line summary: what happened and how long it took
-     * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s"). "Not inserted" is
-     * left to the banner under it.
+     * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s"). A dictation that was not
+     * typed in gets no word for it here: the row "Inserted" says so.
      */
     fun summary(r: HistoryRow, t: PluginTrace?): String {
         val noPick = if (t?.auto != null && t.auto.picked == null) "Auto found no plugin" else null
@@ -171,7 +180,7 @@ object HistoryPages {
             }
             "${if (picked != null) "Auto " else ""}$verb ${picked ?: it.plugin}".replaceFirstChar(Char::uppercase)
         }
-        val what = plugin ?: if (r.inserted && !r.isCommand) "Inserted" else null
+        val what = plugin ?: if (wasInserted(r) && !r.isCommand) "Inserted" else null
         return listOfNotNull(noPick, what, if (plugin == null) HistoryView.label(r) else null, seconds(r.totalMs)).joinToString(" · ")
     }
 
@@ -221,8 +230,8 @@ object HistoryPages {
 
     fun empty(retention: Retention, query: String, total: Int): Empty {
         val q = query.trim()
-        if (total > 0 && q.isNotEmpty()) return Empty("Nothing matches “$q”", "Search looks at the inserted and the raw text.")
-        return if (retention == Retention.NEVER) Empty("No dictations yet", "History is set to Never save. Change it under Keep dictations.")
-        else Empty("No dictations yet", "Each dictation appears here, newest first. It stays on this phone.")
+        if (total > 0 && q.isNotEmpty()) return Empty("Nothing matches “$q”", "")
+        return if (retention == Retention.NEVER) Empty("Dictations are not saved", "Change this in Settings › Privacy & backup.")
+        else Empty("Nothing here yet", "Tap a text box in any app, then the bubble, and speak.")
     }
 }

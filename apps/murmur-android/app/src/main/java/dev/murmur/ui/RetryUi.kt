@@ -2,15 +2,9 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.content.Intent
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import dev.murmur.MurmurApp
-import dev.murmur.data.HistoryVersion
-import dev.murmur.data.RetryLogic
 import dev.murmur.service.MurmurService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
-/** D35 "Retry with current settings" on Home and in History: start it, watch it, show versions. */
+/** D35 Retry on Home and on a dictation's page: start it, watch it. */
 internal object RetryUi {
     const val NEEDS_SERVICE = "Retry needs Murmur running: turn it on, then try again."
     const val STARTED = "Retrying with your current settings…"
@@ -56,7 +50,7 @@ internal object RetryUi {
         if (view.isAttachedToWindow) begin()
     }
 
-    /** A watch bound to an activity's resume / pause (History). */
+    /** A watch bound to an activity's resume / pause (a dictation's page). */
     class Watch(private val activity: Activity, private val onChange: () -> Unit) {
         private var job: Job? = null
         fun resume() {
@@ -67,47 +61,5 @@ internal object RetryUi {
             }
         }
         fun pause() { job?.cancel(); job = null }
-    }
-
-    /**
-     * Numbered pills (0 = the original, newest last and selected); a tap shows that version in
-     * [target] ([newestText] for the newest, as the card shows it; view only: Copy and the rest keep using the newest). Older versions are dimmed.
-     */
-    fun DevUi.versionPills(versions: List<HistoryVersion>, target: TextView, newestText: String, describe: (String) -> Unit = {}): View? {
-        val labels = RetryLogic.pills(versions)
-        if (labels.isEmpty()) return null
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "Versions"
-        }
-        val pills = mutableListOf<TextView>()
-        fun select(i: Int) {
-            val v = versions[i]
-            val newest = i == versions.lastIndex
-            target.text = if (newest) newestText else v.shown
-            target.alpha = if (newest) 1f else 0.62f
-            describe(target.text.toString())
-            pills.forEachIndexed { j, t ->
-                val on = j == i
-                t.background = rounded(if (on) p.accent else p.tonal, 12)
-                t.setTextColor(if (on) p.onAccent else p.text)
-                t.isSelected = on
-                t.contentDescription = "Version ${versions[j].n}" + (if (j == 0) ", original" else "") +
-                    (if (j == versions.lastIndex) ", newest" else "") + (if (on) ", shown" else "")
-            }
-        }
-        labels.forEachIndexed { i, label ->
-            val t = tv(label, 13f, p.text, TypeScale.W_MEDIUM).apply {
-                gravity = Gravity.CENTER
-                minWidth = dp(32); minHeight = dp(32)
-                setPadding(dp(10), 0, dp(10), 0)
-                isClickable = true; isFocusable = true
-                setOnClickListener { select(i) }
-            }
-            pills += t
-            row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-        }
-        select(versions.lastIndex)
-        return row
     }
 }

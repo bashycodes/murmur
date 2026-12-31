@@ -65,7 +65,8 @@ class HistoryPagesTest {
     @Test fun notInsertedRowsOfferCopy() {
         val r = row(1, now, inserted = false)
         assertTrue(HistoryPages.notInserted(r))
-        assertEquals("Not inserted — tap to copy", HistoryPages.flag(r))
+        assertEquals("Not typed in. Tap to copy.", HistoryPages.flag(r))
+        assertNull("typed in later, with the bubble's ✓", HistoryPages.flag(r.copy(insertOutcome = "inserted")))
         assertFalse(HistoryPages.notInserted(row(2, now)))
         assertNull(HistoryPages.flag(row(2, now)))
         // Nothing to recover from an empty or failed dictation.
@@ -98,6 +99,16 @@ class HistoryPagesTest {
         assertEquals("1. eggs\n2. milk", HistoryPages.copyText(r))
         assertEquals("first eggs second milk", HistoryPages.copyText(r.copy(finalText = "")))
         assertEquals("never the (no speech) placeholder", "", HistoryPages.copyText(r.copy(finalText = "", asrText = "")))
+    }
+
+    @Test fun aCardShowsWhatItsCopyGives() {
+        val r = row(1, now, "See you soon.").copy(asrText = "see you soon", transformed = "À bientôt.")
+        assertEquals("À bientôt.", HistoryPages.shown(r))
+        assertEquals("À bientôt.", HistoryPages.copyText(r))
+        assertEquals("See you soon.", HistoryPages.shown(r.copy(transformed = null)))
+        assertEquals("see you soon", HistoryPages.heard(r))
+        assertNull("the same words", HistoryPages.heard(row(1, now)))
+        assertNull("they are shown already", HistoryPages.heard(row(1, now, "").copy(asrText = "see you")))
     }
 
     @Test fun timingsLineForTheLatencyChecklist() {
@@ -140,8 +151,8 @@ class HistoryPagesTest {
     }
 
     @Test fun emptyStates() {
-        assertEquals("No dictations yet", HistoryPages.empty(Retention.KEEP, "", 0).title)
-        assertTrue(HistoryPages.empty(Retention.NEVER, "", 0).hint, "Never save" in HistoryPages.empty(Retention.NEVER, "", 0).hint)
+        assertEquals(HistoryPages.Empty("Nothing here yet", "Tap a text box in any app, then the bubble, and speak."), HistoryPages.empty(Retention.KEEP, "", 0))
+        assertEquals(HistoryPages.Empty("Dictations are not saved", "Change this in Settings › Privacy & backup."), HistoryPages.empty(Retention.NEVER, "", 0))
         assertEquals("Nothing matches “bus”", HistoryPages.empty(Retention.KEEP, "bus", 3).title)
     }
 
