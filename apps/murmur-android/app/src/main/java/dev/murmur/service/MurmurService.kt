@@ -1310,9 +1310,9 @@ class MurmurService : Service() {
             return WheelContent(ModeWheel.items(
                 set.carousel.wheel(plugins.keys.toList(), routable), plugins, field,
                 translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2),
-                // D179: no Copy last over the lock screen (it could copy a dictation from before the lock).
-                lastText = lastText != null && !isLocked(),
-            ))
+                lastText = last,
+                // Every item is off, or none fits here.
+            ).ifEmpty { listOfNotNull(WheelItem.CopyLast.takeIf { last }) })
         }
 
         override fun onWheelOpen() {
@@ -1342,6 +1342,8 @@ class MurmurService : Service() {
             }
             when (item) {
                 // Command Mode: say the instruction; it ends on silence, ✓ or a tap.
+            // D179: no Copy last over the lock screen (it could copy a dictation from before the lock).
+            val last = lastText != null && !isLocked()
                 WheelItem.Command -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleCommand() }
                 // D90: speak; it is typed translated. Ends on silence, ✓ or a tap.
                 WheelItem.Translate -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleTranslate() }

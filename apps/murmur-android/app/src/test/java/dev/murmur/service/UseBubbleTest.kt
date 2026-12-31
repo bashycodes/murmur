@@ -184,6 +184,9 @@ class UseBubbleTest : LiveBubble() {
         MurmurService::class.java.getDeclaredField("lastText").apply { isAccessible = true }.set(s, "Oat milk")
         assertEquals(listOf("Copy last"), hold(s))
         keyguard.setKeyguardLocked(true)
+        app.settings.save(app.settings.load().copy(carousel = Carousel(hidden = setOf(Carousel.READ_ALOUD, Carousel.COPY_LAST))))
+        s.state(DictationState.Idle)
+        assertEquals("items on, but they need a text field", listOf("Copy last"), hold(s))
         assertNull("locked", hold(s))
     }
 

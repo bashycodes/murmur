@@ -32,10 +32,6 @@ class CarouselTest {
         assertEquals(listOf(plugin("b"), TRANSLATE, READ_ALOUD, COPY_LAST, plugin("c"), AUTO), c.wheel(ids))
     }
 
-    @Test fun withEveryItemOffTheWheelStillOffersCopyLast() {
-        assertEquals(listOf(COPY_LAST), Carousel(hidden = Carousel().keys(ids).toSet()).wheel(ids))
-    }
-
     @Test fun migrationFreezesTodaysMostUsedOrderThenNewPluginsGoLast() {
         val c = Carousel.migrate(null, null, mapOf("c" to 3, "b" to 1, "a" to 0))
         assertEquals("nothing moves on upgrade", listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("c"), plugin("b"), plugin("a"), AUTO), c.wheel(ids))
