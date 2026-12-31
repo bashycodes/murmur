@@ -153,6 +153,34 @@ class HistoryUiTest {
         assertEquals(listOf("Save", "Cancel"), buttons(c.get()))
     }
 
+    /** A retry or "Use this" can finish while the text is edited: without a change of one's own, the newest text shows. */
+    @Test fun leavingTheEditorShowsTheNewestText() {
+        val id = add("First words.")!!
+        val a = page(id)
+        for ((n, leave) in listOf("Cancel", "Save").withIndex()) {
+            tapText(a, if (n == 0) "First words." else "Words 0.")
+            app.history.applyCorrection(id, "Words $n.")
+            app.historyRevision.value += 1
+            repeat(20) { idle(); Thread.sleep(5) }
+            assertNotNull("still editing", field(a))
+            tap(a, leave)
+            assertTrue("$leave: ${texts(a)}", "Words $n." in texts(a))
+            tap(a, "Copy")
+            assertEquals("Words $n.", clip())
+            assertEquals("$leave writes nothing", n + 2, app.history.versions(id).size)
+        }
+        // The same with an earlier version taken while editing.
+        rowTitled(a, HistoryActivity.VERSIONS).performClick(); idle()
+        tapText(a, "Words 1.")
+        tap(a, HistoryActivity.USE_THIS)
+        val used = settle(a) { app.history.versions(id).size == 4 }.let { app.history.row(id)!!.finalText }
+        assertTrue(used, used != "Words 1.")
+        repeat(20) { idle(); Thread.sleep(5) }
+        tap(a, "Cancel")
+        tap(a, "Copy")
+        assertEquals(used, clip())
+    }
+
     /** D68: saving a text with a new name asks once, and Add puts it in the Dictionary. */
     @Test fun aNewNameIsOfferedForTheDictionaryOnce() {
         val core = object : dev.murmur.core.MurmurCore by dev.murmur.core.FakeMurmurCore() {

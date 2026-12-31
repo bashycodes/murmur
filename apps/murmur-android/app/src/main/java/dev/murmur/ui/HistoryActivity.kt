@@ -221,7 +221,8 @@ class HistoryActivity : Activity() {
 
     private fun save(r: HistoryRow) = ui.filledButton("Save") { save(r, draft.orEmpty().trim()) }
 
-    private fun cancel(r: HistoryRow) = quieter("Cancel") { stopEditing(); render(r) }
+    // [row]: a retry or "Use this" can have changed it while [r] was edited.
+    private fun cancel(r: HistoryRow) = quieter("Cancel") { stopEditing(); render(row ?: r) }
 
     /** Side by side under a card and as wide as it is; [inCard]: under a text in it. */
     private fun LinearLayout.buttons(vararg all: Button, inCard: Boolean = false) = with(ui) {
@@ -294,7 +295,7 @@ class HistoryActivity : Activity() {
     private fun save(r: HistoryRow, after: String) {
         if (saving) return
         val before = HistoryView.text(r, raw = false).trim()
-        if (after.isEmpty() || after == before) { stopEditing(); render(r); ui.announce(CORRECT_UNCHANGED); return }
+        if (after.isEmpty() || after == before) { stopEditing(); render(row ?: r); ui.announce(CORRECT_UNCHANGED); return }
         saving = true
         thread(name = "history-correct") {
             val saved = runCatching { app.history.applyCorrection(r.id, after) }
