@@ -1,13 +1,21 @@
 package dev.murmur.ui
 
+import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.assistant.Assistant
+import dev.murmur.data.AppTheme
 import dev.murmur.data.AppVersion
-import dev.murmur.data.SettingsPages
+import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.Functions.Fn
+import dev.murmur.data.Plugins
+import dev.murmur.data.Settings
+import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.UiTestKit.idle
@@ -27,28 +35,26 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowSettings
-import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** App shell: bottom navigation, the drawer (stats, engines, links, extras, version) and Back. */
+/** App shell: bottom navigation, Back, which tab opens, and that everything the drawer and the old settings home had is on a tab or a page. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class ShellUiTest {
     @Before fun setUpDone() = UiTestKit.pastFirstRun()
 
-    @After fun reset() { ShadowSettings.setCanDrawOverlays(false) }
+    @After fun reset() { app.settings.whatsNewPending = false; app.settings.save(Settings()) }
+
+    private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 
     private fun launch() = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get().also { idle() }
-
-    private fun openDrawer(a: MainActivity) {
-        walk(a.window.decorView).first { it.contentDescription == "Open menu" }.performClick()
-        repeat(100) { idle(); if ("–" !in texts(a)) return; Thread.sleep(10) }
-    }
 
     @Test fun bottomNavShowsFourTabsWithHomeSelected() {
         val a = launch()
         assertEquals(Tab.HOME, a.current)
+        val nav = a.frame.nav
+        assertEquals(listOf("Home", "Dictionary", "Plugins", "Settings"), (0 until nav.childCount).map { nav.getChildAt(it).contentDescription })
         for (t in Tab.entries) {
             val v = a.frame.navView(t)
             assertEquals(t.label, v.contentDescription)
@@ -110,153 +116,105 @@ class ShellUiTest {
 
     private fun ui(a: MainActivity) = DevUi(a)
 
-    @Test fun drawerShowsStatsEnginesLinksExtrasAndVersion() {
-        val a = launch()
-        openDrawer(a)
-        assertTrue(a.frame.drawerOpen)
-        val t = texts(a)
-        for (want in listOf(
-            "words", "wpm", "day streak", "Engines", "Speech to text", "AI cleanup", "Settings", "Permissions", "Help",
-            "Notes", "Insights", "History", "Calls", "Plugins", "Bubble",
-        )) assertTrue("$want in $t", want in t)
-        assertTrue(ShellPages.versionLine(AppVersion.current.version) in t)
-        // UX A14: Settings has these; the quick note is pinned on top of Notes; one Bubble switch.
-        for (gone in listOf("Quick note", "Speech model", "Server & diagnostics", "Start / show bubble", "Stop bubble")) assertFalse(gone, gone in t)
-        // Nothing granted under Robolectric: mic, overlay, a11y, battery, notifications.
-        assertTrue(t.toString(), "5 to fix" in t)
-        assertEquals(
-            "Permissions, 5 to fix: Microphone, Display over other apps, Accessibility service, Battery optimisation, Notifications",
-            rowTitled(a, "Permissions").contentDescription,
-        )
-        // Main content is hidden from TalkBack while the drawer is open.
-        val host = a.frame.host.parent as View
-        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, host.importantForAccessibility)
-        assertTrue(walk(a.window.decorView).any { it.isClickable && it.contentDescription?.startsWith("Speech to text: ") == true })
-        assertTrue(walk(a.window.decorView).any { it.isClickable && it.contentDescription?.startsWith("AI cleanup: ") == true })
-        UiTestKit.assertTouchTargets(a, "drawer")
-    }
+    private fun back(a: MainActivity) { @Suppress("DEPRECATION") a.onBackPressed(); idle() }
 
-    @Test fun drawerLinksGoWhereTheySayAndCloseTheDrawer() {
-        val a = launch()
-        openDrawer(a)
-        rowTitled(a, "Permissions").performClick()
-        assertEquals(PermissionsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
-        assertFalse(a.frame.drawerOpen)
-        openDrawer(a)
-        rowTitled(a, "Help").performClick()
-        val help = shadowOf(a).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, help.action)
-        assertEquals(ShellPages.PROJECT_URL, help.dataString)
-        for ((title, cls) in listOf("Settings" to SettingsActivity::class.java, "Notes" to NotesActivity::class.java, "Insights" to InsightsActivity::class.java, "History" to HistoryActivity::class.java, "Plugins" to PluginsActivity::class.java)) {
-            openDrawer(a)
-            rowTitled(a, title).performClick()
-            assertEquals(title, cls.name, shadowOf(a).nextStartedActivity.component?.className)
+    @Test fun backGoesHomeThenLeaves() {
+        for (t in Tab.entries - Tab.HOME) {
+            val a = launch()
+            a.frame.navView(t).performClick(); idle()
+            assertEquals(t, a.current)
+            back(a)
+            assertEquals(Tab.HOME, a.current)
+            assertFalse(a.isFinishing)
+            back(a)
+            assertTrue("$t", a.isFinishing)
         }
-    }
-
-    @Test fun bubbleSwitchStartsTheBubbleOrSaysWhatIsMissing() {
-        val a = launch()
-        openDrawer(a)
-        val row = rowTitled(a, "Bubble")
-        assertEquals(android.widget.Switch::class.java.name, row.createAccessibilityNodeInfo().className)
-        row.performClick()
-        assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Allow Display over other apps first"))
-        assertFalse("no overlay permission: stays off", row.createAccessibilityNodeInfo().isChecked)
-        assertTrue("a switch keeps the drawer open", a.frame.drawerOpen)
-        ShadowSettings.setCanDrawOverlays(true)
-        row.performClick()
-        assertEquals(dev.murmur.service.MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService?.action)
-        assertTrue(row.createAccessibilityNodeInfo().isChecked)
-        // The service never came up (not run here): the switch shows that.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
-        assertFalse(row.createAccessibilityNodeInfo().isChecked)
-    }
-
-    @Test fun backFromATabOpenedBySettingsReturnsToSettings() {
-        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        val a = c.get().also { idle() }
-        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
-        @Suppress("DEPRECATION") a.onBackPressed()
-        assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
-        assertFalse(a.isFinishing)
-        // Once only: the next Back leaves as usual.
-        @Suppress("DEPRECATION") a.onBackPressed()
-        assertEquals(null, shadowOf(a).nextStartedActivity)
-    }
-
-    /** Leaving the shell (Home key, a drawer page) ends the way back to Settings. */
-    @Test fun leavingTheShellForgetsSettings() {
-        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        val a = c.get().also { idle() }
-        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
-        c.pause().stop(); c.restart().start().resume(); idle()
-        @Suppress("DEPRECATION") a.onBackPressed()
-        assertEquals(null, shadowOf(a).nextStartedActivity)
-    }
-
-    /** Picking another tab ends it too. */
-    @Test fun changingTabForgetsSettings() {
-        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        val a = c.get().also { idle() }
-        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
-        a.frame.navView(Tab.HOME).performClick(); idle()
-        @Suppress("DEPRECATION") a.onBackPressed()
-        assertEquals(null, shadowOf(a).nextStartedActivity)
     }
 
     @Test fun aTabIntentBringsTheShellBackOnThatTab() {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         idle()
-        c.newIntent(MainActivity.intent(c.get(), Tab.STYLE)); idle()
-        assertEquals(Tab.STYLE, c.get().current)
-    }
-
-    private fun engineLine(a: MainActivity, label: String) =
-        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("$label: ") == true }
-
-    @Test fun drawerEngineLinesOpenTheirSettingsPage() {
-        // Owner report: both lines opened Developer settings.
-        val a = launch()
-        // D178: both open Settings → Functions, where each one's engine is chosen.
-        for (label in listOf("Speech to text", "AI cleanup")) {
-            val dest = SettingsPages.Page.FUNCTIONS
-            openDrawer(a)
-            engineLine(a, label).performClick()
-            val i = shadowOf(a).nextStartedActivity
-            assertEquals(label, SettingsActivity::class.java.name, i.component?.className)
-            assertEquals(label, dest.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-            assertFalse(a.frame.drawerOpen)
+        c.newIntent(MainActivity.intent(c.get(), Tab.PLUGINS)); idle()
+        assertEquals(Tab.PLUGINS, c.get().current)
+        // A shortcut or link from before the four tabs.
+        for ((old, tab) in listOf("STYLE" to Tab.SETTINGS, "SNIPPETS" to Tab.DICTIONARY)) {
+            val i = Intent(c.get(), MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, old)
+            c.newIntent(i); idle()
+            assertEquals(old, tab, c.get().current)
+            assertEquals("$old, a fresh start", tab, Robolectric.buildActivity(MainActivity::class.java, i).setup().get().current)
         }
     }
 
-    @Test fun permissionsCountRefreshesOnReturn() {
+    @Test fun recreationKeepsTheTab() {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        val a = c.get().also { idle() }
-        openDrawer(a)
-        assertTrue("5 to fix" in texts(a))
-        // Granted in system settings meanwhile; back in the app the open drawer re-reads.
-        shadowOf(a.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        c.pause().resume(); idle()
-        val t = texts(a)
-        assertTrue(t.toString(), "4 to fix" in t)
-        assertFalse(rowTitled(a, "Permissions").contentDescription.toString().contains("Microphone"))
+        idle()
+        c.get().frame.navView(Tab.SETTINGS).performClick(); idle()
+        c.recreate(); idle()
+        assertEquals(Tab.SETTINGS, c.get().current)
+        assertTrue(c.get().frame.navView(Tab.SETTINGS).isSelected)
     }
 
-    @Test fun backClosesTheDrawerFirst() {
-        val a = launch()
-        openDrawer(a)
-        assertTrue(a.frame.drawerOpen)
-        @Suppress("DEPRECATION") a.onBackPressed()
-        assertFalse(a.frame.drawerOpen)
-        assertFalse(a.isFinishing)
-        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, (a.frame.host.parent as View).importantForAccessibility)
+    /** Picking a theme recreates the open screens (the system does, through the night mode): the Settings tab stays. */
+    @Test fun aThemeChangeKeepsTheSettingsTab() {
+        val c = Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(RuntimeEnvironment.getApplication(), Tab.SETTINGS)).setup().visible()
+        idle()
+        rowTitled(c.get(), "Theme").performClick()
+        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(1); idle()
+        assertEquals(AppTheme.LIGHT, app.settings.load().theme)
+        c.configurationChange(Configuration(c.get().resources.configuration).apply { uiMode = Configuration.UI_MODE_NIGHT_YES or Configuration.UI_MODE_TYPE_NORMAL }); idle()
+        assertEquals(Tab.SETTINGS, c.get().current)
+        assertEquals("Theme, Light", rowTitled(c.get(), "Theme").contentDescription)
     }
 
-    @Test fun scrimClosesTheDrawerAndReadsAsClose() {
+    /** D181's page is gone: an upgrade from 1.x opens nothing, and the mark is cleared. */
+    @Test fun anUpgradeOpensNothing() {
+        app.settings.whatsNewPending = true
         val a = launch()
-        openDrawer(a)
-        a.frame.scrim.performClick()
-        assertFalse(a.frame.drawerOpen)
-        assertEquals("Close menu", a.frame.scrim.contentDescription)
+        assertEquals(null, shadowOf(a).nextStartedActivity)
+        assertFalse(app.settings.whatsNewPending)
+    }
+
+    private fun page(p: Page) = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(RuntimeEnvironment.getApplication(), p)).setup().visible().get().also { idle() }
+
+    private fun shows(a: Activity): Set<String> = (texts(a) + walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }).toSet()
+
+    /** Every row of the old settings home, its pages and the drawer, and where it is now. */
+    @Test fun everyOldRowIsOnSomePage() {
+        fun tab(t: Tab) = launch().also { it.frame.navView(t).performClick(); idle() }
+        fun fn(f: Fn) = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(RuntimeEnvironment.getApplication(), f)).setup().visible().get()
+        val now: List<Pair<() -> Activity, List<String>>> = listOf(
+            { tab(Tab.HOME) } to listOf("Notes"),
+            { tab(Tab.DICTIONARY) } to listOf("Learn from my edits", "Import or export"),
+            { tab(Tab.PLUGINS) } to listOf(PluginsActivity.IMPORT, PluginsActivity.EXPORT, PluginsActivity.NEW, PluginsActivity.AUTOMATION),
+            { tab(Tab.SETTINGS) } to listOf("Engines", "Functions", "Language", "Theme", "Style", "Bubble", "Call recordings"),
+            { page(Page.BUBBLE) } to listOf("Bubble", "Everywhere", "In text fields", "Bubble size", "Live preview", "Stop by itself after silence", "After", Assistant.ROW, "Excluded apps", "Permissions"),
+            { page(Page.HOLD) } to listOf("Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Change order", "Translate into"),
+            { page(Page.ADVANCED) } to listOf("Longest dictation", "GIVE UP AFTER", "Shrink bubble", "Shrink to a dot", "Shake to restore", "Keep both languages loaded", "Keep loaded while the server is used"),
+            { page(Page.PRIVACY) } to listOf("KEEP DICTATIONS", "KEEP RECORDINGS FOR RETRY", "Export all data", "Restore from a backup"),
+            { page(Page.ABOUT) } to listOf(AppVersion.current.versionLabel(), "Insights", "Help", ShellPages.SOURCE_TITLE, "Debug log", "Server & diagnostics"),
+            { fn(Fn.CLEANUP) } to listOf("STRENGTH", "GIVE UP AFTER", "Translate into"),
+            { fn(Fn.READ_ALOUD) } to listOf("Reading speed", "VOICE PER LANGUAGE"),
+        )
+        val native = Plugins.native
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        try {
+            for ((open, rows) in now) {
+                val s = shows(open())
+                for (r in rows) assertTrue("$r in $s", r in s)
+            }
+        } finally { Plugins.native = native }
+    }
+
+    @Test fun pluginsTabImportsAndExportsThroughThePluginsScreen() {
+        val a = launch()
+        a.frame.navView(Tab.PLUGINS).performClick(); idle()
+        walk(a.window.decorView).single { it.contentDescription == PluginsActivity.IMPORT }.performClick()
+        val c = Robolectric.buildActivity(PluginsActivity::class.java, shadowOf(a).nextStartedActivity).setup()
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, shadowOf(c.get()).nextStartedActivityForResult.intent.action)
+        // Recreated behind the file picker: no second picker, and a cancelled one closes the screen.
+        c.recreate()
+        assertTrue(generateSequence { shadowOf(c.get()).nextStartedActivityForResult }.none { it.intent.action == Intent.ACTION_OPEN_DOCUMENT })
+        shadowOf(c.get()).callOnActivityResult(40, Activity.RESULT_CANCELED, null)
+        assertTrue(c.get().isFinishing)
     }
 }

@@ -402,7 +402,7 @@ class AssistantTest {
 
     @Test fun theRowSaysOnWhileMurmurIsTheAssistant() {
         shadowOf(ctx.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_ASSISTANT)
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get()
         assertTrue(Assistant.ON in texts(a))
     }
 
@@ -460,17 +460,17 @@ class AssistantTest {
     }
 
     @Test fun settingsRowOpensTheSystemChoiceAndExplainsIt() {
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get()
         val t = texts(a)
-        for (want in listOf(Assistant.TITLE, Assistant.ROW, Assistant.OFF)) assertTrue(want, want in t)
-        // The setup steps and the side key button are gone: the row is the whole section.
+        for (want in listOf(Assistant.ROW, Assistant.OFF)) assertTrue(want, want in t)
+        // The setup steps and the side key button are gone: there is only the row.
         assertFalse("How to set up" in t)
         rowTitled(a, Assistant.ROW).performClick()
         assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, shadowOf(a).nextStartedActivity.action)
         shot(a)
     }
 
-    /** The hub around the new entry, for the owner. */
+    /** The page around the row, for the owner. */
     private fun shot(a: Activity) {
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         val col = scroll.getChildAt(0)

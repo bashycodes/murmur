@@ -8,18 +8,18 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
- * The app shell (ui/MainActivity, docs/design/app-design/AndroidHome / AndroidNav / AndroidDrawer):
- * bottom-navigation model, the Home tab's card lines and the drawer's lines. Formatting only; the
+ * The app shell (ui/MainActivity, docs/design/app-design/AndroidHome / AndroidNav): bottom-navigation
+ * model, the Home tab's card lines and the engine lines. Formatting only; the
  * activity reads the stores and hands the values in.
  */
 object ShellPages {
-    /** Bottom navigation, in AndroidNav.dc.html order. */
-    enum class Tab(val label: String) { HOME("Home"), DICTIONARY("Dictionary"), STYLE("Style"), SNIPPETS("Snippets") }
+    /** Bottom navigation, in order. */
+    enum class Tab(val label: String) { HOME("Home"), DICTIONARY("Dictionary"), PLUGINS("Plugins"), SETTINGS("Settings") }
 
-    /** The app's name: Home top bar, drawer title. */
+    /** The app's name: Home's top bar. */
     const val APP_NAME = "Murmur"
 
-    /** The project page: Help in the drawer and Settings → About's source row open it. */
+    /** The project page: Settings → About's Help and source rows open it. */
     const val PROJECT_URL = "https://github.com/bashycodes/murmur"
 
     /**
@@ -29,10 +29,15 @@ object ShellPages {
     const val SOURCE_TITLE = "Source on GitHub"
     const val SOURCE_DESCRIPTION = "$SOURCE_TITLE, opens in your browser"
 
-    /** Home shows this many recent dictations; History (drawer) has them all. */
+    /** Home shows this many recent dictations; History has them all. */
     const val HOME_LIMIT = 100
 
-    fun tabOf(name: String?): Tab = Tab.entries.firstOrNull { it.name == name } ?: Tab.HOME
+    /** The tab an intent names; Style is a page of Settings now, and the snippets are on Dictionary. */
+    fun tabOf(name: String?): Tab = when (name) {
+        "STYLE" -> Tab.SETTINGS
+        "SNIPPETS" -> Tab.DICTIONARY
+        else -> Tab.entries.firstOrNull { it.name == name } ?: Tab.HOME
+    }
 
     // ---- numbers ----
 

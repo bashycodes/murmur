@@ -57,7 +57,7 @@ class CarouselUiTest {
     }
 
     private fun launch(): Activity =
-        Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get()
+        Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HOLD)).setup().visible().get()
 
     private fun shot(a: Activity, name: String) {
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
@@ -73,8 +73,7 @@ class CarouselUiTest {
 
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())
-        for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights",
-            "BUBBLE", "Everywhere", "Bubble size", "Shrink to a dot", "Shake to restore", "Live preview")) assertTrue(want, want in t)
+        for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights")) assertTrue(want, want in t)
         // Off ("Reply politely", "Meeting digest") or not runnable here ("Start coding agent"): not listed.
         for (gone in listOf("Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
         assertTrue("Copy last starts hidden", !rowTitled(launch(), "Copy last").createAccessibilityNodeInfo().isChecked)

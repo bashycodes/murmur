@@ -58,7 +58,13 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
     }.first.also { v -> view = v; RetryUi.watch(activity, v) { load() } }
 
-    override fun onShow() = load()
+    val problems = HomeNotices(activity, ui, ::setNotices)
+
+    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_scr_snippet, "Notes") { activity.startActivity(Intent(activity, NotesActivity::class.java)) })
+
+    override fun onShow() { load(); problems.start() }
+
+    override fun onHide() = problems.stop()
 
     /** A5: History's search field, slimmer, with a × that clears it. Hidden until there is something to search. */
     private fun searchBox(): View = with(ui) {

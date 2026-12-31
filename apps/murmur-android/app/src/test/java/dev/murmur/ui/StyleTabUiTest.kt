@@ -10,7 +10,7 @@ import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.core.Style
 import dev.murmur.core.Styles
-import dev.murmur.data.ShellPages.Tab
+import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsStore
 import dev.murmur.policy.AppCategorizer.Category
 import dev.murmur.ui.UiTestKit.idle
@@ -31,7 +31,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 
-/** Style tab (AndroidStyle.dc.html): group tabs, the group's apps, style cards that save on tap. */
+/** Settings › Style (AndroidStyle.dc.html): group tabs, the group's apps, style cards that save on tap. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class StyleTabUiTest {
@@ -50,7 +50,6 @@ class StyleTabUiTest {
     }
 
     @Before fun apps() {
-        UiTestKit.pastFirstRun()
         install("com.google.android.gm", "Gmail")
         install("com.whatsapp", "WhatsApp")
         install("com.Slack", "Slack")
@@ -63,38 +62,34 @@ class StyleTabUiTest {
         idle()
     }
 
-    private fun appRow(a: MainActivity): View? = walk(a.window.decorView).firstOrNull { it.contentDescription?.startsWith("Apps in ") == true }
+    private fun appRow(a: SettingsActivity): View? = walk(a.window.decorView).firstOrNull { it.contentDescription?.startsWith("Apps in ") == true }
 
-    /** The shell with the Style tab selected, its apps loaded. */
-    private fun launch(): Pair<MainActivity, StyleTab> {
-        val a = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get().also { idle() }
-        a.frame.navView(Tab.STYLE).performClick()
-        idle()
+    /** Settings › Style, its apps loaded. */
+    private fun launch(): SettingsActivity {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.STYLE)).setup().visible().get()
         settle { appRow(a) != null }
-        return a to a.tab(Tab.STYLE) as StyleTab
+        return a
     }
 
-    private fun tab(a: MainActivity, label: String): TextView =
+    private fun tab(a: SettingsActivity, label: String): TextView =
         walk(a.window.decorView).filterIsInstance<TextView>().single { it.text.toString() == label && it.isClickable }
 
-    private fun card(a: MainActivity, name: String): View =
+    private fun card(a: SettingsActivity, name: String): View =
         walk(a.window.decorView).single { it.isClickable && it.contentDescription?.startsWith("$name. ") == true }
 
-    @Test fun styleIsAnEmbeddedTabShowingTheGroupAppsAndStyles() {
-        val (a, _) = launch()
-        assertEquals(Tab.STYLE, a.current)
-        assertTrue(a.frame.navView(Tab.STYLE).isSelected)
-        assertEquals(null, shadowOf(a).nextStartedActivity)
+    @Test fun stylePageShowsTheGroupAppsAndStyles() {
+        val a = launch()
+        assertEquals("Style", a.title.toString())
         val t = texts(a)
         for (want in listOf("Personal", "Work", "Email", "Code", "Other", "Used when you dictate into chat apps for friends and family", "Formal", "Casual", "Very casual", "Capitals, lighter punctuation"))
             assertTrue("$want in $t", want in t)
         assertTrue("English only" !in t.joinToString())
         assertEquals("Apps in Personal: WhatsApp", appRow(a)!!.contentDescription)
-        UiTestKit.assertTouchTargets(a, "style tab")
+        UiTestKit.assertTouchTargets(a, "style page")
     }
 
     @Test fun groupTabsReadAsCheckableAndSwitchAppsAndStyle() {
-        val (a, st) = launch()
+        val a = launch()
         val personal = tab(a, "Personal").createAccessibilityNodeInfo()
         assertTrue(personal.isCheckable); assertTrue(personal.isChecked)
         assertFalse(tab(a, "Email").createAccessibilityNodeInfo().isChecked)
@@ -102,7 +97,6 @@ class StyleTabUiTest {
 
         tab(a, "Email").performClick()
         idle()
-        assertEquals(Category.EMAIL, st.category)
         assertTrue(tab(a, "Email").createAccessibilityNodeInfo().isChecked)
         assertTrue("Used when you dictate into email" in texts(a))
         assertEquals("Apps in Email: Gmail", appRow(a)!!.contentDescription)
@@ -115,17 +109,16 @@ class StyleTabUiTest {
 
     /** D134: the Code tab shows its one fixed style. */
     @Test fun codeTabShowsTheCodeStyle() {
-        val (a, st) = launch()
+        val a = launch()
         tab(a, "Code").performClick()
         idle()
-        assertEquals(Category.CODE, st.category)
         assertTrue("Used in terminals, code editors and AI chats" in texts(a))
         assertTrue(card(a, "Code").createAccessibilityNodeInfo().isChecked)
         assertFalse("Formal" in texts(a))
     }
 
     @Test fun tappingAStyleCardSavesItForThatGroupOnly() {
-        val (a, _) = launch()
+        val a = launch()
         tab(a, "Work").performClick()
         idle()
         card(a, "Very casual").performClick()
@@ -138,7 +131,7 @@ class StyleTabUiTest {
     }
 
     @Test fun plusOpensTheAddAppPickerAndPutsTheAppInTheShownGroup() {
-        val (a, _) = launch()
+        val a = launch()
         walk(a.window.decorView).single { it.contentDescription == "Add an app to Personal" }.performClick()
         idle()
         val picker = ShadowAlertDialog.getLatestAlertDialog()
@@ -153,37 +146,20 @@ class StyleTabUiTest {
         assertEquals("Apps in Personal: Slack, WhatsApp", appRow(a)!!.contentDescription)
     }
 
-    /** UX A22: the group's icons open Style per app (Settings has no Writing style page any more). */
+    /** UX A22: the group's icons open Style per app. */
     @Test fun appIconsOpenStylePerApp() {
-        val (a, _) = launch()
+        val a = launch()
         val icons = appRow(a)!!
         assertTrue(icons.createAccessibilityNodeInfo().actionList.any { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && it.label == StyleTab.OPEN_APP_STYLES })
         icons.performClick()
         val i = shadowOf(a).nextStartedActivity
         assertEquals(SettingsActivity::class.java.name, i.component?.className)
-        assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-    }
-
-    /** Owner flow: Settings → Style, Style per app and back, any number of times; Back then ends in Settings. */
-    @Test fun backReturnsToSettingsAfterStylePerAppRoundTrips() {
-        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        val a = c.get().also { idle() }
-        repeat(3) {
-            // Settings → Style row (singleTask clears Settings off the task).
-            c.pause().stop(); c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); c.restart().start().resume()
-            settle { appRow(a) != null }
-            appRow(a)!!.performClick()
-            assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
-            c.pause().stop(); c.restart().start().resume(); idle()
-            @Suppress("DEPRECATION") a.onBackPressed()
-            assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
-            assertFalse(a.isFinishing)
-        }
+        assertEquals(Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
     /** A group with no apps has nothing to tap; its + still is. */
     @Test fun aGroupWithNoAppsHasNoIconTarget() {
-        val (a, _) = launch()
+        val a = launch()
         tab(a, "Code").performClick()
         idle()
         val empty = walk(a.window.decorView).single { it.contentDescription?.startsWith("No apps on this phone in ") == true }

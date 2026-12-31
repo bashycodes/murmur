@@ -16,41 +16,36 @@ import dev.murmur.R
 import dev.murmur.data.AppStyles
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
-import dev.murmur.data.ShellPages
 import dev.murmur.data.WritingStyle
 import dev.murmur.policy.AppCategorizer.Category
 import dev.murmur.ui.AppStylesPage
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.LwDrawables
 import dev.murmur.ui.SettingsActivity
-import dev.murmur.ui.ShellTab
 import dev.murmur.ui.TypeScale
 
 /**
- * Style tab (AndroidStyle.dc.html): pill tabs per group (Personal / Work / Email / Other), the
+ * The Style page's content (AndroidStyle.dc.html): pill tabs per group (Personal / Work / Email / Other), the
  * apps on this phone whose dictation gets that group's style (overlapping icons that open Style per
  * app; a "+" chip opens its "Add app" picker, [AppStylesPage]), and one card per writing style with
  * its short rule and an example bubble. Tapping a card saves it for the group at once ([Settings.styles]).
- * Settings → Writing style opens this tab (UX A22).
  *
  * Not drawn: the artboard's English-only footer note (no such limit in the core).
  */
-internal class StyleTab(private val activity: Activity, private val ui: DevUi) : ShellTab {
+internal class StyleTab(private val activity: Activity, private val ui: DevUi) {
     private val app get() = MurmurApp.of(activity)
-    override val title = ShellPages.APP_NAME
 
     /** The selected group. */
     var category: Category = Category.PERSONAL
         private set
 
     private val apps = AppStylesPage(activity, ui) { f -> update(f) }.also { it.onLoaded = { renderApps() } }
-    private var view: View? = null
     private lateinit var tabs: List<TextView>
     private lateinit var appRow: LinearLayout
     private lateinit var caption: TextView
     private lateinit var cards: LinearLayout
 
-    override fun createView(): View = view ?: ui.scrollColumn(ui.t.bg, topDp = 8) {
+    fun build(col: LinearLayout): Unit = with(col) {
         tabs = tabBar(this)
         appRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         addView(appRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(18) })
@@ -59,11 +54,10 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
         cards = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         addView(cards, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
         render()
-    }.first.also { view = it }
+    }
 
     /** Settings may have changed elsewhere (Style per app, a backup restore): show the stored state. */
-    override fun onShow() {
-        if (view == null) createView()
+    fun refresh() {
         apps.load()
         render()
     }
@@ -146,10 +140,7 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
                 if (list.isNotEmpty()) {
                     isClickable = true
                     foreground = ui.ripple(null, 25)
-                    setOnClickListener {
-                        (activity as? dev.murmur.ui.MainActivity)?.keepBackToSettingsOnce = true
-                        SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES)
-                    }
+                    setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
                     accessibilityDelegate = object : View.AccessibilityDelegate() {
                         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                             super.onInitializeAccessibilityNodeInfo(host, info)
@@ -167,7 +158,7 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
 
     /** 50 dp circle with a 3 dp ring in the page colour (the artboard's overlap separator). */
     private fun circle(fill: Int) = FrameLayout(activity).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill); setStroke(ui.dp(3), ui.t.bg) }
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill); setStroke(ui.dp(3), ui.p.bg) }
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 

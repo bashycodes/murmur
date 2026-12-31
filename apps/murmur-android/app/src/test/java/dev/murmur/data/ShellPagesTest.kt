@@ -16,9 +16,11 @@ import java.time.ZoneOffset
 /** App shell: bottom-nav model, drawer lines (stats, engines, "N to fix", extras) and Home card lines. */
 class ShellPagesTest {
 
-    @Test fun bottomNavHasTheDesignsFourTabsInOrder() {
-        assertEquals(listOf("Home", "Dictionary", "Style", "Snippets"), Tab.entries.map { it.label })
-        assertEquals(Tab.STYLE, ShellPages.tabOf("STYLE"))
+    @Test fun bottomNavHasFourTabsInOrder() {
+        assertEquals(listOf("Home", "Dictionary", "Plugins", "Settings"), Tab.entries.map { it.label })
+        for (t in Tab.entries) assertEquals(t, ShellPages.tabOf(t.name))
+        assertEquals("Style is in Settings now", Tab.SETTINGS, ShellPages.tabOf("STYLE"))
+        assertEquals("snippets are listed on Dictionary", Tab.DICTIONARY, ShellPages.tabOf("SNIPPETS"))
         assertEquals(Tab.HOME, ShellPages.tabOf(null))
         assertEquals(Tab.HOME, ShellPages.tabOf("gone"))
     }

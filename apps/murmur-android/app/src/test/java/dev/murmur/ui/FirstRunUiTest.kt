@@ -171,14 +171,12 @@ class FirstRunUiTest {
         )
     }
 
-    @Test fun setUpLaterIsHomeAsEverWithItsNotices() {
+    @Test fun setUpLaterIsHomeAsEver() {
         val a = page().get()
         tap(a, "Set up later")
         assertTrue(a.isFinishing)
         val home = Robolectric.buildActivity(MainActivity::class.java).also { open += it }.setup().visible().get()
         assertNull("not again", shadowOf(home).nextStartedActivity)
-        shows(home, "Dictation can't start yet. Allow Microphone")
-        shows(home, MainActivity.SETUP_CLEANUP)
     }
 
     /** What 1.16.9 leaves on a phone where nobody changed anything, then this version's start. */
@@ -193,9 +191,8 @@ class FirstRunUiTest {
         app.onCreate()
         assertEquals(emptyList<Step>(), app.settings.firstRun)
         val c = Robolectric.buildActivity(MainActivity::class.java).also { open += it }.setup().visible()
-        assertEquals("What's new, as before", SettingsActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
         assertNull(shadowOf(c.get()).nextStartedActivity)
-        app.settings.whatsNewPending = false
+        assertFalse(app.settings.whatsNewPending)
         c.pause().stop().restart().start().resume()
         assertNull("nor later", shadowOf(c.get()).nextStartedActivity)
     }
@@ -362,7 +359,7 @@ class FirstRunUiTest {
 
     /** The app's own reading of D239's Automatic, with an unknown keyboard: Hebrew only while no other speech model is here. */
     @Test fun automaticIsHebrewOnlyWithoutAnotherModel() {
-        fun setting() = texts(Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx)).also { open += it }.setup().visible().get()).first { it.startsWith("Automatic") }
+        fun setting() = texts(Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(ctx, dev.murmur.data.ShellPages.Tab.SETTINGS)).also { open += it }.setup().visible().get()).first { it.startsWith("Automatic") }
         Locale.setDefault(Locale("he"))
         tap(at(Step.WELCOME, Step.MODEL).get(), "Download 104 MB"); ended()
         assertEquals(LanguageDefault.Resolved("he", LanguageDefault.Source.MODEL), app.resolveLanguage())

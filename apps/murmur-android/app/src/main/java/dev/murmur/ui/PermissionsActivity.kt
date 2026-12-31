@@ -28,7 +28,7 @@ import dev.murmur.data.ShellPages
 import dev.murmur.health.OemGuidance
 
 /**
- * Permissions (drawer → Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
+ * Permissions (Settings › Bubble › Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
  * callout, the first missing required step in its own card with a filled button, then one card
  * per step with its state badge or the action that fixes it ([SetupChecklist], onboarding order),
  * the phone-specific "Keep it running" steps, and a footer of what leaves the phone ([FunctionStatus];
@@ -182,7 +182,7 @@ class PermissionsActivity : Activity() {
 
         private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-        /** What the phone allows right now (Permissions page, drawer badge, Home notice). */
+        /** What the phone allows right now (Permissions page, Bubble page, Home notice). */
         internal fun setupState(c: Context): SetupChecklist.State {
             val app = MurmurApp.of(c)
             return SetupChecklist.State(

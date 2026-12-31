@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
  * of launchable apps with the ones dictated into recently first. Changes apply at once through
  * [update] (SettingsActivity.applyNow); storage is [Settings.appBuckets].
  *
- * The Style tab ([dev.murmur.ui.tabs.StyleTab]) uses it without [render]: [apps] / [icon] for
+ * The Style page ([dev.murmur.ui.tabs.StyleTab]) uses it without [render]: [apps] / [icon] for
  * its icon row ([onLoaded] when they arrive) and [openPicker] for its "+".
  *
  * App visibility: the manifest's `<queries>` launcher intent (not QUERY_ALL_PACKAGES), so an
@@ -60,18 +60,15 @@ internal class AppStylesPage(
 
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
-    /** [header]: the page's top bar (added first). */
-    fun render(header: (LinearLayout.() -> Unit)? = null) = with(ui) {
-        screen(header = header) {
-            note("Move an app to another style group.")
-            list = card { }
-            action("Add app") { pick() }
-        }
+    fun render(col: LinearLayout) = with(ui) {
+        col.note("Move an app to another style group.")
+        list = col.card { }
+        col.action("Add app") { pick() }
         fill()
         load()
     }
 
-    /** Called from SettingsActivity.onResume via the page's refresher: another screen may have changed the overrides. */
+    /** On every resume: another screen may have changed the overrides. */
     fun refresh() { if (::list.isInitialized) fill() }
 
     /** Loads the launchable apps and recent target apps off the main thread ([force]: again, e.g. apps were installed). */

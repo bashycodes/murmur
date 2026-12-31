@@ -37,7 +37,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 
 /**
- * Dictionary & Snippets tabs (search, rows, FAB, delete, suggestions, import / export) and the
+ * The Dictionary tab (search, rows, FAB, delete, suggestions, import / export) and the
  * add / edit page (top-bar Save / Delete, inline errors, Discard prompt).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -91,7 +91,7 @@ class DictionaryUiTest {
         assertTrue(a.frame.navView(Tab.DICTIONARY).isSelected)
         val tx = texts(a)
         assertTrue(tx.toString(), "jason →" in tx && "JSON" in tx && "Wolt" in tx)
-        assertFalse("snippets stay on their tab", "sig" in tx)
+        assertTrue("snippets come after the words", tx.indexOf("Snippets") in tx.indexOf("Wolt")..tx.indexOf("sig"))
         assertFalse("no learned marker", tx.any { "✨" in it })
         assertEquals("Search dictionary", t.search.contentDescription)
         assertEquals("Search", t.search.hint)
@@ -121,11 +121,22 @@ class DictionaryUiTest {
         assertTrue("Wolt" in texts(a))
     }
 
-    @Test fun emptyTabsShowTheirEmptyState() {
+    @Test fun emptyDictionaryShowsItsEmptyState() {
         val (a, _) = tab(Tab.DICTIONARY)
         assertTrue("No words yet" in texts(a))
-        a.frame.navView(Tab.SNIPPETS).performClick(); idle()
-        assertTrue("No snippets yet" in texts(a))
+        assertFalse("Snippets" in texts(a))
+        store.replaceAll(listOf(DictEntry("sig", "Best", true)))
+        assertFalse("a snippet alone is not empty", "No words yet" in texts(tab(Tab.DICTIONARY).first))
+    }
+
+    @Test fun learnFromMyEditsIsTheLastRow() {
+        val (a, _) = tab(Tab.DICTIONARY)
+        val was = app.settings.load().learnFromEdits
+        val row = UiTestKit.rowTitled(a, DictionaryTab.LEARN)
+        assertEquals(was, row.createAccessibilityNodeInfo().isChecked)
+        row.performClick()
+        assertEquals(!was, app.settings.load().learnFromEdits)
+        row.performClick()
     }
 
     @Test fun tapEditsAndDeleteIsATalkBackActionThatAsksFirst() {
@@ -145,19 +156,16 @@ class DictionaryUiTest {
         assertTrue("No words yet" in texts(a))
     }
 
-    @Test fun snippetsTabShowsCardsSearchAndFab() {
+    @Test fun snippetsAreCardsThatSearchFindsAndATapEdits() {
         store.replaceAll(listOf(DictEntry("my sign-off", "Thanks,\nAlex", true), DictEntry("on my way", "On my way, be there in 15 minutes.", true), DictEntry("Wolt", null, false)))
-        val (a, t) = tab(Tab.SNIPPETS)
+        val (a, t) = tab(Tab.DICTIONARY)
         val tx = texts(a)
         assertTrue(tx.toString(), "my sign-off" in tx && "Thanks, Alex" in tx && "on my way" in tx)
-        assertFalse("Wolt" in tx)
-        assertEquals("Search snippets", t.search.contentDescription)
-        assertEquals("Add a snippet", t.fab.contentDescription)
         byDescription(a, "my sign-off, inserts Thanks, Alex")
-        UiTestKit.assertTouchTargets(a, "snippets tab")
+        UiTestKit.assertTouchTargets(a, "snippets")
         t.search.setText("15 min")
-        assertTrue("on my way" in texts(a)); assertFalse("my sign-off" in texts(a))
-        t.fab.performClick()
+        assertTrue("on my way" in texts(a)); assertFalse("my sign-off" in texts(a) || "Wolt" in texts(a))
+        byDescription(a, "on my way, inserts On my way, be there in 15 minutes.").performClick()
         assertEquals(Kind.SNIPPETS.name, shadowOf(a).nextStartedActivity.getStringExtra(DictionaryActivity.EXTRA_KIND))
     }
 

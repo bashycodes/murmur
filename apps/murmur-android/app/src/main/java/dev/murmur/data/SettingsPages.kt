@@ -6,7 +6,7 @@ import dev.murmur.core.ServerModelNames
 import java.util.Locale
 
 /**
- * Main Settings is a hub with focused sub-pages (ui/SettingsActivity), like Developer settings.
+ * The Settings tab's pages (ui/settings, hosted by ui/SettingsActivity).
  *
  * Save rule: every page applies each change at once and says "Saved" (switches, choices, sliders,
  * steppers, checkboxes; no typed fields); [effects] says what a change triggers. The whole
@@ -15,19 +15,24 @@ import java.util.Locale
  */
 object SettingsPages {
     /**
-     * [APP_STYLES] = Writing style's per-app bucket list (D27), opened from the Style tab (UX A22: the hub's
-     * Writing style row opens that tab; no page of its own).
-     * [FUNCTIONS] = the functions, or one function's page (D178, D193: Speech to text, AI cleanup and
-     * Read aloud have no pages of their own any more). [VOICE] = one language's voice picker, opened
-     * from Functions › Read aloud (not a hub row).
+     * The settings pages, in the Settings tab's order. [APP_STYLES] opens from [STYLE]; [HOLD] and [APPS] from
+     * [BUBBLE]; [VOICE] = one language's voice, from Read aloud; [FUNCTIONS] = the functions, or one function's page (D178, D193).
      */
-    enum class Page { HUB, LANGUAGE, THEME, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
+    enum class Page { LANGUAGE, STYLE, APP_STYLES, BUBBLE, HOLD, APPS, PRIVACY, ADVANCED, ABOUT, VOICE, FUNCTIONS }
 
     val TITLES = mapOf(
-        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.THEME to "Theme", Page.APP_STYLES to "Style per app",
-        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble & Carousel", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
-        Page.FUNCTIONS to "Functions", Page.WHATS_NEW to WhatsNew.TITLE,
+        Page.LANGUAGE to "Language", Page.STYLE to "Style", Page.APP_STYLES to "Style per app", Page.BUBBLE to "Bubble",
+        Page.HOLD to "When you hold the bubble", Page.APPS to "Excluded apps", Page.PRIVACY to "Privacy & backup", Page.ADVANCED to "Advanced",
+        Page.ABOUT to "About Murmur", Page.VOICE to "Voice", Page.FUNCTIONS to "Functions",
     )
+
+    /** The page an intent names, with the 2.x names of pages that moved; null = the Settings tab. */
+    fun pageOf(name: String?): Page? = when (name) {
+        "TIMING" -> Page.ADVANCED
+        "HISTORY" -> Page.PRIVACY
+        "WHATS_NEW" -> Page.ABOUT
+        else -> Page.entries.firstOrNull { it.name == name }
+    }
 
     /** Whisper language codes offered in the picker, after Automatic, Keyboard language and Phone language ([languageChoices]). */
     val LANGUAGES = listOf(
@@ -67,16 +72,6 @@ object SettingsPages {
     fun keyboardChoice(keyboardLanguage: String?): String =
         "Keyboard language · now: " + (keyboardLanguage?.let(LanguageDefault::name) ?: "unknown (phone language is used)")
 
-    /**
-     * The Language page's line about Hebrew, or null when Hebrew is not the next language.
-     * [installed] = the Hebrew slot's model label (null = none).
-     */
-    fun hebrewNote(effective: String, installed: String?): String? = when {
-        !HebrewModels.isHebrew(effective) -> null
-        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Engines › This phone."
-        else -> "Hebrew uses $installed."
-    }
-
     val LEVELS = listOf(
         CleanupLevel.LIGHT to "Light", CleanupLevel.MEDIUM to "Medium", CleanupLevel.HIGH to "High",
     )
@@ -113,7 +108,7 @@ object SettingsPages {
     }
 }
 
-/** Hub row subtitles and the status card: the current value at a glance. */
+/** The settings rows' values and the warnings: the current state at a glance. */
 object SettingsSummary {
     const val WARN_MOCK = "Mock engine is on: every dictation inserts a fixed test sentence."
     const val WARN_NO_PARAKEET = "Parakeet is selected but no model folder is imported: whisper is used."
@@ -176,17 +171,6 @@ object SettingsSummary {
         return if (ms % 1000 == 0) "${ms / 1000}" else String.format(Locale.ROOT, "%.1f", v).trimEnd('0').trimEnd('.')
     }
 
-    /** Timing and limits row (AndroidSettings.dc.html): "Stops after a 2 s pause · 5 min max". */
-    fun timing(s: Settings): String =
-        (if (s.endpointSilenceMs > 0) "Stops after a ${seconds(s.endpointSilenceMs)} s pause" else "Stops when you tap") + " · ${s.capMinutes} min max"
-
-    /** Bubble & Carousel row (D168, UX A13): the Carousel's [items] shown, the bubble's size, how it shrinks ("5 items · 75% · shrinks when idle"). */
-    fun bubble(s: Settings, items: Int): String = listOfNotNull(
-        if (items == 1) "1 item" else "$items items",
-        "${bubbleSizePercent(s.bubbleScale)}%",
-        if (!s.shrinkBubble) null else if (s.shrinkToDot) "shrinks to a dot" else "shrinks when idle",
-    ).joinToString(" · ")
-
     /** Reading speed as shown: "1×", "1.25×". */
     fun speed(x: Float): String = "%.2f".format(Locale.ROOT, x).trimEnd('0').trimEnd('.') + "×"
 
@@ -206,18 +190,11 @@ object SettingsSummary {
         else -> "Banking apps and $n more"
     }
 
-    /** History's "Keep dictations" row (History page, Home). */
+    /** History's "Keep dictations" row (Privacy & backup, Home). */
     fun history(r: Retention): String = when (r) {
         Retention.KEEP -> "Keep everything"
         Retention.DAY -> "Last 24 hours"
         Retention.NEVER -> "Never saved"
-    }
-
-    /** Settings hub "Keep history" row ("1 day. Stored only on this phone."). */
-    fun keepHistory(r: Retention): String = when (r) {
-        Retention.KEEP -> "Until you delete it. Stored only on this phone."
-        Retention.DAY -> "1 day. Stored only on this phone."
-        Retention.NEVER -> "Off. Nothing is saved."
     }
 
     const val DEBUG_LOG_DESC = "Saves what you said and timings for bug reports. Never uploaded."
@@ -228,12 +205,12 @@ object SettingsSummary {
     /** That row's line: "Murmur server · chosen in Functions" ("Off" when off or none chosen). */
     fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
 
-    /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Murmur server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
+    /** Settings' "Functions" row, one [FunctionStatus.line] each: "Speech to text: Murmur server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
     fun functions(d: DevSettings, server: dev.murmur.core.ServerModelNames = dev.murmur.core.ServerModelNames()): String =
         listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d, server) }
 
     /**
-     * Settings hub "Engines" row (D235): the set-up engines' names ("Murmur server · OpenRouter"; none: "This phone").
+     * Settings' "Engines" row (D235): the set-up engines' names ("Murmur server · OpenRouter"; none: "This phone").
      * With a problem in one that a function uses, only that ("Murmur server: not reachable"; the first, in the Engines
      * page's order). [errors]: the engines whose last check failed, with its code.
      */
@@ -285,7 +262,7 @@ object SettingsSummary {
     fun modelLine(engine: AsrEngine, fileName: String, bytes: Long, modifiedMs: Long, date: (Long) -> String): String =
         listOfNotNull(modelLanguage(engine, fileName), ModelPages.size(bytes), if (modifiedMs > 0) "imported ${date(modifiedMs)}" else null).joinToString(" · ")
 
-    /** Hub status card warnings, in this order. */
+    /** The Settings tab's warnings, in this order. */
     fun warnings(s: Settings, parakeet: String?, llm: String?): List<String> = buildList {
         if (s.mockEngine) add(WARN_MOCK)
         if (s.asrEngine == AsrEngine.PARAKEET && parakeet == null) add(WARN_NO_PARAKEET)

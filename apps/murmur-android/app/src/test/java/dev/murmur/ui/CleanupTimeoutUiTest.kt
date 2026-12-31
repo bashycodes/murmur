@@ -35,8 +35,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /**
- * Functions › AI cleanup › Give up after (Windows' choices) and the one-time timeout hint by the bubble.
- * Draws both to app/build/reports/screens/cleanup-timeout/.
+ * The one-time timeout hint by the bubble, drawn to app/build/reports/screens/cleanup-timeout/ (Give up after: AdvancedUiTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
@@ -49,27 +48,6 @@ class CleanupTimeoutUiTest {
     @After fun reset() {
         app.dev.save(DevSettings.defaults())
         app.settings.save(app.settings.load().copy(llmTimeoutMs = Settings.ANDROID_LLM_TIMEOUT_MS))
-    }
-
-    @Test fun pickingATimeSavesItForEveryEngine() {
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
-        val t = texts(a)
-        assertTrue("GIVE UP AFTER" in t)
-        assertTrue(Settings.GIVE_UP_AFTER_MS.all { "${dev.murmur.data.LlmOutcome.seconds(it)} seconds" in t })
-        // The section on screen, as the owner sees it (before the pick: the radio's check animation doesn't run here).
-        val row = rowTitled(a, "8 seconds")
-        val scroll = generateSequence(row.parent as View?) { it.parent as? View }.filterIsInstance<ScrollView>().first()
-        val loc = IntArray(2).also { row.getLocationInWindow(it) }
-        scroll.scrollTo(0, (scroll.scrollY + loc[1] - a.resources.displayMetrics.heightPixels / 2).coerceAtLeast(0)); idle()
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        File(outDir, "android-give-up-after.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        rowTitled(a, "8 seconds").performClick(); idle()
-        assertEquals(8_000L, app.settings.load().llmTimeoutMs)
-        val cloud = app.dev.load().cloud
-        assertEquals(8_000L, cloud.cleanup.timeoutMs)
-        assertEquals(8_000L, cloud.customCleanup.timeoutMs)
     }
 
     @Test fun theHintIsShownOnceAcrossARestart() {

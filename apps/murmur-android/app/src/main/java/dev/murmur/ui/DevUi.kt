@@ -169,7 +169,7 @@ internal class DevUi(val activity: Activity) {
     fun currentScroll(): ScrollView? = activity.findViewById(R.id.screen_scroll)
 
     /**
-     * A scrolling column that is not attached (a shell tab's content, the drawer): 16 dp side
+     * A scrolling column that is not attached (a shell tab's content): 16 dp side
      * padding, no system-bar insets (the shell pads its own frame). [screen] is the attached kind.
      */
     fun scrollColumn(background: Int? = null, topDp: Int = 4, build: LinearLayout.() -> Unit): Pair<ScrollView, LinearLayout> {

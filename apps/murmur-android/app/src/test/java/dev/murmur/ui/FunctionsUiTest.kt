@@ -97,7 +97,8 @@ class FunctionsUiTest {
         val t = texts(cleanup)
         assertTrue(FunctionsPage.ENGINE in t)
         assertTrue("STRENGTH" in t)
-        assertFalse("Translate into" in t)
+        assertTrue("the AI that cleans up translates too", "Translate into" in t)
+        assertFalse("Reading speed" in t)
         assertFalse("not the list", FunctionsPage.INTRO in t)
         UiTestKit.assertTouchTargets(cleanup, "AI cleanup")
         assertTrue("Translate into" in texts(detail(a, Fn.TRANSLATE)))
@@ -213,7 +214,7 @@ class FunctionsUiTest {
     }
 
     @Test fun everyOldWayInLandsHere() {
-        val hub = Robolectric.buildActivity(SettingsActivity::class.java, Intent(ctx, SettingsActivity::class.java)).setup().visible().get()
+        val hub = UiTestKit.settingsTab()
         rowTitled(hub, "Functions").performClick()
         assertEquals(Page.FUNCTIONS.name, shadowOf(hub).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
         // The drawer's Speech to text and AI cleanup lines.
@@ -229,7 +230,7 @@ class FunctionsUiTest {
         draw(detail(a, Fn.CLEANUP), "settings-functions-cleanup")
         draw(detail(a, Fn.READ_ALOUD), "settings-functions-read-aloud")
         fun build(cls: Class<out Activity>, i: Intent) = Robolectric.buildActivity(cls, i).setup().visible().get()
-        draw(build(SettingsActivity::class.java, SettingsActivity.intent(ctx)), "settings-home")
+        draw(UiTestKit.settingsTab(), "settings-home")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")

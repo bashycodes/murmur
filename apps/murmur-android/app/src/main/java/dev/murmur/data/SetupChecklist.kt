@@ -3,7 +3,7 @@ package dev.murmur.data
 import dev.murmur.health.AccessibilityHealth
 
 /**
- * Permissions page (ui/PermissionsActivity; drawer → Permissions), in onboarding order:
+ * Permissions page (ui/PermissionsActivity), in onboarding order:
  * mic → overlay → accessibility (prominent disclosure, ghost check) → battery → notifications.
  * Each row shows its state ("Granted") or the action that fixes it ("Grant"); [banner] is the
  * problem line (Permissions callout, Home notice) while a step is missing.

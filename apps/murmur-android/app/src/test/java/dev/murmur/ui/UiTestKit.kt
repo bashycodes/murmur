@@ -78,6 +78,13 @@ internal object UiTestKit {
     /** A phone whose first-run setup is over (D239): Home opens nothing by itself. */
     fun pastFirstRun() { MurmurApp.of(org.robolectric.RuntimeEnvironment.getApplication()).settings.firstRun = emptyList() }
 
+    /** The shell on the Settings tab. */
+    fun settingsTab(): MainActivity {
+        pastFirstRun()
+        val i = MainActivity.intent(org.robolectric.RuntimeEnvironment.getApplication(), dev.murmur.data.ShellPages.Tab.SETTINGS)
+        return org.robolectric.Robolectric.buildActivity(MainActivity::class.java, i).setup().visible().get().also { idle() }
+    }
+
     /** A phone's status bar and buttons, which Robolectric has none of: a [DevUi.screen] gets its margins with them. */
     fun bars(a: Activity) {
         val bars = android.view.WindowInsets.Builder().setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, dp(a, 24), 0, dp(a, 48))).build()

@@ -11,7 +11,6 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
-import android.widget.SeekBar
 import dev.murmur.MurmurApp
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
@@ -33,7 +32,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
-/** UX A6/A7/A18: Timing & limits and Excluded apps save each change at once, with no Save button. */
+/** UX A6/A18: Excluded apps saves each change at once, with no Save button. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class SettingsAutoSaveUiTest {
@@ -54,50 +53,6 @@ class SettingsAutoSaveUiTest {
         assertFalse(walk(a.window.decorView).filterIsInstance<ImageButton>().any { it.contentDescription?.startsWith("Save") == true })
         assertFalse(walk(a.window.decorView).filterIsInstance<Button>().any { it.text.toString() == "Save" })
         assertFalse("Save is at the top right." in texts(a))
-    }
-
-    @Test fun timingIsASwitchASecondsSliderAndAStepper() {
-        val a = launch(Page.TIMING)
-        noSaveButton(a)
-        assertEquals("Timing & limits", a.title.toString())
-        assertTrue(walk(a.window.decorView).none { it is EditText })
-        val bar = walk(a.window.decorView).filterIsInstance<SeekBar>().single { it.contentDescription == "After" }
-        assertFalse("D104 fresh install: off, slider hidden", UiTestKit.visible(bar))
-
-        rowTitled(a, "Stop by itself after silence").performClick()
-        assertEquals(Settings.RECOMMENDED_ENDPOINT_SILENCE_MS, app.settings.load().endpointSilenceMs)
-        assertTrue(UiTestKit.visible(bar))
-        assertTrue(texts(a).toString(), "1.5 s" in texts(a))
-        assertEquals(SettingsActivity.SAVED, settledToast())
-
-        // 0.3–10 s in 0.1 s steps.
-        assertEquals(97, bar.max - bar.min)
-        shadowOf(bar).onSeekBarChangeListener.onProgressChanged(bar, bar.max, true)
-        assertEquals(10_000, app.settings.load().endpointSilenceMs)
-        assertTrue("10 s" in texts(a))
-
-        rowTitled(a, "Stop by itself after silence").performClick()
-        assertEquals("off = stop only on a tap", 0, app.settings.load().endpointSilenceMs)
-        rowTitled(a, "Stop by itself after silence").performClick()
-        assertEquals("back on at the last value", 10_000, app.settings.load().endpointSilenceMs)
-
-        walk(a.window.decorView).filterIsInstance<Button>().single { it.text.toString() == "+" }.performClick()
-        assertEquals(6, app.settings.load().capMinutes)
-        assertTrue("6 min" in texts(a))
-        walk(a.window.decorView).filterIsInstance<Button>().single { it.text.toString() == "−" }.performClick()
-        assertEquals(5, app.settings.load().capMinutes)
-    }
-
-    @Test fun aStoredSilenceOffTheSliderIsShownRoundedAndKept() {
-        app.settings.save(Settings().copy(endpointSilenceMs = 1_234, capMinutes = 20))
-        val a = launch(Page.TIMING)
-        assertTrue(texts(a).toString(), "1.2 s" in texts(a))
-        assertTrue("20 min" in texts(a))
-        assertFalse("at the top: + is off", walk(a.window.decorView).filterIsInstance<Button>().single { it.text.toString() == "+" }.isEnabled)
-        assertEquals("opening the page rewrites nothing", 1_234, app.settings.load().endpointSilenceMs)
-        app.settings.save(Settings().copy(endpointSilenceMs = 300))
-        assertTrue("the slider reaches the range's low end", "0.3 s" in texts(launch(Page.TIMING)))
-        assertEquals(300, app.settings.load().endpointSilenceMs)
     }
 
     private fun install(pkg: String, label: String) {
