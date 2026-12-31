@@ -6,8 +6,11 @@ import android.net.ConnectivityManager
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.data.HebrewModels
+import dev.murmur.data.LanguageDefault
 import dev.murmur.data.ModelFit
 import dev.murmur.data.ModelPages
+import dev.murmur.data.PhoneLanguages
+import dev.murmur.data.SettingsPages
 import dev.murmur.ui.DevUi
 import java.util.Locale
 
@@ -56,6 +59,20 @@ internal object PhoneModels {
             else -> "whisper-base-q5_1"
         }
         return list(app).firstOrNull { it.id == id }
+    }
+
+    /** The languages to offer models for: the first ones of the Language page. */
+    fun languages(app: MurmurApp): List<String> =
+        SettingsPages.languageRows(app.settings.load().language, app.keyboardLanguages(), Locale.getDefault().language).first
+            .map { it.first }.filter { it in LanguageDefault.WHISPER_LANGUAGES }
+
+    /** The question before [plan]'s model [title] takes the place of the one in use, as title and text; null = it takes none. */
+    fun replaces(app: MurmurApp, plan: Plan, title: String): Pair<String, String>? {
+        if (plan.slot != Slot.STT_WHISPER && plan.slot != Slot.STT_PARAKEET) return null
+        val old = PhoneLanguages.current(app)?.takeIf { it.file.path != plan.target.path } ?: return null
+        fun engine(s: Slot) = if (s == Slot.STT_PARAKEET) "Parakeet" else "Whisper"
+        val (new, was) = if (plan.slot == old.slot) title to old.name else engine(plan.slot) to engine(old.slot)
+        return "Replace $was?" to "$new will also replace $was for ${if (old.multilingual) "every language" else "English"}."
     }
 
     /**

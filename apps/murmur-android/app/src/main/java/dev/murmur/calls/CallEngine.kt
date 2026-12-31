@@ -9,7 +9,6 @@ import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.NativeMeeting
 import dev.murmur.core.SessionConfig
 import dev.murmur.data.EnginePlan
-import dev.murmur.data.HebrewModels
 import dev.murmur.data.ParakeetFiles
 import dev.murmur.data.Settings
 import java.io.File
@@ -25,7 +24,7 @@ import java.io.File
  * dictation ([dev.murmur.data.LanguageDefault.resolve]).
  */
 object CallEngine {
-    /** The dictation settings of a call in [language] (`he`, `en` or `auto`). */
+    /** The dictation settings of a call in [language] (a code or `auto`). */
     fun settings(app: MurmurApp, language: String): Settings =
         app.settings.load().copy(language = language, llmEnabled = false, mockEngine = false)
 
@@ -63,10 +62,9 @@ object CallEngine {
         return NativeMeeting.open(core, session(s, app.dictationDictionary(), app.resolveLanguage(s).language))
     }
 
-    /** The page's default language: Automatic when dictation's is, else Hebrew when dictation is in Hebrew, else English. */
+    /** The language of a call unless another is stored: dictation's. Automatic stays Automatic. */
     fun defaultLanguage(app: MurmurApp): String {
         val s = app.settings.load()
-        if (s.language == Settings.LANGUAGE_AUTO) return Settings.LANGUAGE_AUTO
-        return if (HebrewModels.isHebrew(app.effectiveLanguage(s))) HebrewModels.LANGUAGE else "en"
+        return if (s.language == Settings.LANGUAGE_AUTO) Settings.LANGUAGE_AUTO else app.effectiveLanguage(s)
     }
 }

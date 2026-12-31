@@ -5,7 +5,7 @@ import dev.murmur.data.SetupChecklist.Item
 /**
  * D239: the short setup a fresh install opens with (ui/FirstRunActivity). What is stored is the way
  * so far, the current step last, so the setup comes back to its step whatever ended the app.
- * Nothing stored = no setup: an update, "Set up later" or Done.
+ * Nothing stored = no setup: an update, "Later" or Done.
  */
 object FirstRun {
     /** `murmur_settings` key. Device-local ([Backup.DEVICE_LOCAL]): a restore neither brings nor ends a setup. */
@@ -25,6 +25,11 @@ object FirstRun {
         kv.getString(KEY).orEmpty().split(',').mapNotNull { n -> Step.entries.firstOrNull { it.name == n } }
 
     fun save(kv: KeyValue, way: List<Step>) = kv.edit { if (way.isEmpty()) remove(KEY) else putString(KEY, way.joinToString(",")) }
+
+    /** The way an older version stored, in today's pages: the model is on the first one, and Android asks for the last two itself. */
+    fun pages(way: List<Step>): List<Step> = way.map {
+        when (it) { Step.MODEL -> Step.WELCOME; Step.BATTERY, Step.NOTIFICATIONS -> Step.TRY; else -> it }
+    }.distinct()
 
     /** On from the current step: the next permission that is [missing], else Try it. */
     fun next(way: List<Step>, missing: Set<Item>): List<Step> {

@@ -80,7 +80,7 @@ object Functions {
         Fn.CALLS -> listOf(Engine.DEVICE)
     }
 
-    /** Why [e] can't run [f] yet (the option is disabled, with "Set up in Engines"); null = set up. */
+    /** Why [e] can't run [f] yet (its page is opened instead); null = set up. */
     fun missing(d: DevSettings, setup: Setup, f: Fn, e: Engine): String? = when (e) {
         Engine.DEVICE -> when {
             f == Fn.SPEECH && !setup.phoneSpeech -> "No speech model"
@@ -195,8 +195,30 @@ object Functions {
 
     /** Hebrew speech gets a row of its own: its place differs from Speech to text's, and it is off the phone or Hebrew is [inUse]. */
     fun hebrewShown(d: DevSettings, inUse: Boolean): Boolean {
-        val he = engine(d, Fn.HEBREW_SPEECH)
+        // Without a place of its own it goes along with Speech to text.
+        val he = engine(d, Fn.HEBREW_SPEECH) ?: return false
         return he != engine(d, Fn.SPEECH) && (he != Engine.DEVICE || inUse)
+    }
+
+    /**
+     * The jobs still on [from] after [f] moved to [to] that can follow it there: the text jobs AI cleanup leads,
+     * and Hebrew speech after Speech to text (only when it has a row of its own, [hebrewInUse]).
+     */
+    fun stillOn(d: DevSettings, setup: Setup, f: Fn, from: Engine, to: Engine, hebrewInUse: Boolean): List<Fn> {
+        val group = when (f) {
+            Fn.CLEANUP -> listOf(Fn.TRANSLATE, Fn.COMMANDS)
+            Fn.SPEECH -> listOf(Fn.HEBREW_SPEECH).filter { hebrewShown(d, hebrewInUse) }
+            else -> emptyList()
+        }
+        return if (from == Engine.OFF) emptyList() else group.filter { engine(d, it) == from && to in offered(it) && missing(d, setup, it, to) == null }
+    }
+
+    /** What a place that can't run a job yet says under its name: nothing is there, or only a model or key is missing. */
+    fun needs(d: DevSettings, setup: Setup, f: Fn, e: Engine): String? = when {
+        missing(d, setup, f, e) == null -> null
+        e == Engine.DEVICE || (e == Engine.OWN_AI && d.cloud.customCleanup.baseUrl.isNotBlank()) -> "Needs a model"
+        e == Engine.SERVER && d.serverConfigured -> "Needs a key"
+        else -> "Set up"
     }
 
     /** Read aloud's engine from the saved choices [m]: missing once others are chosen is Off (`Function::off_in`, as the page shows it); null = no choice at all. */
@@ -291,10 +313,10 @@ object Functions {
         return Change(n, s.copy(llmEnabled = phoneAiUsed(n.functions)))
     }
 
-    /** The one dialog before a pick whose [Plan.ask] is true: title, body, button. */
-    fun confirmText(pl: Plan, stt: SttSettings): Triple<String, String, String> =
+    /** The one dialog before a pick of [f] whose [Plan.ask] is true: title, body, button. */
+    fun confirmText(pl: Plan, stt: SttSettings, f: Fn = Fn.CLEANUP): Triple<String, String, String> =
         if (pl.audio) Triple(CloudText.STT_CONSENT_TITLE, CloudText.sttConsentBody(stt), CloudText.STT_CONSENT_BUTTON)
-        else CloudText.cleanupConsent()
+        else CloudText.cleanupConsent(f)
 
     private fun on(d: DevSettings, r: Route) = when (r) {
         Route.SERVER -> d.copy(allowServer = true)

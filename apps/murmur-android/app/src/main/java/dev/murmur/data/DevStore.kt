@@ -244,6 +244,13 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
     /** [DevSettings.serverConfigured], cheap: no token to open. */
     fun hasServer() = !kv.getString(HOST).isNullOrBlank()
 
+    /** The stored token when it is [host]:[port]'s and [load] hides it, another server being saved (D228); else "". */
+    fun hiddenToken(host: String, port: Int): String {
+        val stored = kv.getString(TOKEN)?.takeIf { tokenIsFor(it, host, port) } ?: return ""
+        val saved = load()
+        return if (tokenIsFor(stored, saved.host, saved.port)) "" else box.open(Addressed.sealed(stored)).orEmpty()
+    }
+
     /** D228: the stored token may go to [host]:[port] ([HostRules.sameServer]); one from before D228 may. */
     private fun tokenIsFor(stored: String, host: String, port: Int): Boolean {
         val (p, h) = (Addressed.address(stored) ?: return true).split(' ', limit = 2)

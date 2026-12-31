@@ -39,12 +39,25 @@ object EngineStatus {
         else -> "error"
     }
 
+    /** A job's page, first line: its place [e] failed its last check with [error]; null for one that doesn't show the job fails there. */
+    fun sentence(e: Functions.Engine, error: String): String? {
+        val who = e.inSentence.replaceFirstChar(Char::uppercase)
+        return when (error) {
+            Lockout.CODE -> Lockout.LEAD
+            "auth_failed" -> "$who doesn't accept the key."
+            "connect_failed", "timeout" -> if (e == Functions.Engine.OPENROUTER) "OpenRouter isn't answering." else "Can't reach ${e.inSentence}."
+            "cert_untrusted" -> "This phone doesn't trust the server's certificate."
+            "proto_mismatch" -> "The app and the server don't match: update the older one."
+            "busy" -> "$who is busy. Try again."
+            "quota_exceeded" -> "$who is out of credit."
+            // The AI server's check asks for its list of models: without one it can still do the job.
+            "provider_error", "error" -> if (e == Functions.Engine.OWN_AI) null else "$who gave an error."
+            else -> null
+        }
+    }
+
     /** This phone: ready once it has a speech model to dictate with. */
     fun phone(speechReady: Boolean): Badge = if (speechReady) Badge.READY else Badge.NOT_SET_UP
-
-    /** What TalkBack reads for a card: "OpenRouter, Error: key rejected". */
-    fun spoken(engine: String, badge: Badge, cause: String?): String =
-        "$engine, ${badge.text}" + (cause?.takeIf { badge == Badge.ERROR && it.isNotBlank() }?.let { ": $it" } ?: "")
 
     /**
      * The last Test of the own AI server and of OpenRouter, for the saved setup it ran against
@@ -52,22 +65,22 @@ object EngineStatus {
      * other settings, or new settings saved since, leaves the engine "Not tested".
      */
     class Tests {
-        private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val error: String?, val atMs: Long)
+        private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val error: String?, val atMs: Long, val credit: Double?)
         private val last = HashMap<String, Entry>()
         private val running = HashSet<String>()
 
         /**
          * [atMs]: when the check started. Kept only while [current] (the saved setup now) is still
          * [setup], and never over a result of a check that started later (D207: a slow quiet check
-         * cannot undo a newer Test). [error]: a failure's code, for [short].
+         * cannot undo a newer Test). [error]: a failure's code, for [short]. [credit]: dollars left on the key, null = no limit.
          */
         @Synchronized fun record(
             engine: String, setup: String, ok: Boolean, cause: String? = null, error: String? = null,
-            atMs: Long = System.currentTimeMillis(), current: (() -> String)? = null,
+            atMs: Long = System.currentTimeMillis(), current: (() -> String)? = null, credit: Double? = null,
         ) {
             if (current != null && current() != setup) return
             if ((last[engine]?.atMs ?: Long.MIN_VALUE) > atMs) return
-            last[engine] = Entry(setup, ok, cause, error, atMs)
+            last[engine] = Entry(setup, ok, cause, error, atMs, credit)
         }
 
         /** No result for [setup] younger than [maxAgeMs]: a quiet check would ask again. */
@@ -90,6 +103,8 @@ object EngineStatus {
 
         /** The result for [setup], null = not tested since it was saved. */
         @Synchronized fun result(engine: String, setup: String): Boolean? = last[engine]?.takeIf { it.setup == setup }?.ok
+
+        @Synchronized fun credit(engine: String, setup: String): Double? = last[engine]?.takeIf { it.setup == setup }?.credit
 
         @Synchronized fun cause(engine: String, setup: String): String? = last[engine]?.takeIf { it.setup == setup && !it.ok }?.cause
 

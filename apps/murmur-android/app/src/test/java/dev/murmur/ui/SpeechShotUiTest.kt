@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Engines › This phone (D193, formerly Settings → Speech to text): the speech model first. Draws the
+ * Models on this phone, without a model yet. Draws the
  * page to app/build/reports/screens/speech/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -22,7 +22,7 @@ class SpeechShotUiTest {
     @Test fun thePhonePageShowsItsModelAndDrawsIt() {
         val ctx = RuntimeEnvironment.getApplication()
         val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.DEVICE)).setup().visible().get()
-        assertTrue("Speech model" in texts(a))
+        assertTrue("Speech" in texts(a))
         UiTestKit.drawPage(a, "speech", "settings-speech")
     }
 }

@@ -12,7 +12,6 @@ import android.provider.OpenableColumns
 import android.widget.Button
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
-import dev.murmur.data.Functions
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.Settings
@@ -170,19 +169,18 @@ class PhoneModelsUiTest {
         }
     }
 
-    @Test fun thisPhonesPageLeadsToTheModelToBeginWith() {
-        fun phone() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Functions.Engine.DEVICE)).setup().visible().get()
-        fun opens(a: Activity): String? {
-            walk(a.window.decorView).filterIsInstance<Button>().first { it.text == "Choose a model" }.performClick()
-            return shadowOf(a).nextStartedActivity.getStringExtra(ModelImportActivity.EXTRA_KIND)
-        }
-        val a = phone()
-        shows(a, "No model yet")
-        assertEquals(ModelImportActivity.KIND_PARAKEET, opens(a))
+    /** Get a model: everything there is, what fits the person's languages first. */
+    @Test fun everyModelIsOnOnePageAndTheLanguagesInUseComeFirst() {
         app.settings.save(app.settings.load().copy(language = "he"))
-        assertEquals(ModelImportActivity.KIND_HEBREW, opens(phone()))
-        app.settings.save(app.settings.load().copy(language = "fr"))
-        assertNull(opens(phone()))
+        val a = Robolectric.buildActivity(ModelImportActivity::class.java, ModelImportActivity.getIntent(ctx)).setup().visible().get()
+        val t = texts(a)
+        val at = listOf("Zipformer Hebrew", "Parakeet TDT 0.6B", "Whisper tiny English", "AI cleanup model").map { t.indexOf(it) }
+        assertTrue("$at in $t", at.first() >= 0 && at == at.sorted())
+        assertEquals("nothing is fetched before a tap", 0, hub.asked.size)
+        UiTestKit.assertTouchTargets(a, "get a model")
+        tap(a, "Download 104 MB, Zipformer Hebrew"); ended()
+        assertNull("it replaces nothing", dialog())
+        shows(a, "In use")
     }
 
     // ---- the download ----
@@ -199,7 +197,11 @@ class PhoneModelsUiTest {
         shows(a, "In use")
         assertNull(button(a, "Use, Whisper base English"))
         // A second model, and back to the first: nothing is fetched for that.
-        tap(a, "Download 32 MB, Whisper tiny English"); ended()
+        tap(a, "Download 32 MB, Whisper tiny English")
+        assertEquals("Whisper tiny English will also replace Whisper base English for English.", shadowOf(dialog()).message.toString())
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        assertNull("no", ServerDownloads.job)
+        tap(a, "Download 32 MB, Whisper tiny English"); answer(AlertDialog.BUTTON_POSITIVE); ended()
         val fetched = hub.asked.size
         tap(a, "Use, Whisper base English"); ended()
         assertEquals(baseEn.absolutePath, app.settings.modelPath)
@@ -250,7 +252,7 @@ class PhoneModelsUiTest {
     private fun twoParakeets(): Activity {
         val a = open(Screen.PARAKEET)
         tap(a, "Download 661 MB, Parakeet TDT 0.6B"); ended()
-        tap(a, "Download 663 MB, Parakeet unified 0.6B"); ended()
+        tap(a, "Download 663 MB, Parakeet unified 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
         mobileData(app, true)
         hub.asked.clear()
         return a
@@ -271,7 +273,7 @@ class PhoneModelsUiTest {
         tap(a, "Use, Parakeet TDT 0.6B"); ended()
         assertEquals(0, hub.asked.size)
         shows(a, "The downloaded file was wrong, so it was deleted. Try again.")
-        tap(a, "Resume 652 MB, Parakeet TDT 0.6B")
+        tap(a, "Resume 652 MB, Parakeet TDT 0.6B"); answer(AlertDialog.BUTTON_POSITIVE)
         assertEquals("Download 652 MB?", shadowOf(dialog()).title.toString())
         answer(AlertDialog.BUTTON_POSITIVE); ended()
         assertEquals(listOf("encoder.int8.onnx"), hub.asked.map { it.first })
@@ -286,7 +288,10 @@ class PhoneModelsUiTest {
         // The first page is closed.
         ServerDownloads.listeners.clear()
         val b = open(Screen.PARAKEET)
-        tap(b, "Resume 7 MB, Parakeet TDT 0.6B"); answer(AlertDialog.BUTTON_POSITIVE); ended()
+        tap(b, "Resume 7 MB, Parakeet TDT 0.6B")
+        // It takes the other model's place, then the mobile data.
+        repeat(2) { answer(AlertDialog.BUTTON_POSITIVE) }
+        ended()
         assertFalse("${hub.asked}", hub.asked.any { it.first == "encoder.int8.onnx" })
         shows(b, "The downloaded file was wrong, so it was deleted. Try again.")
     }
@@ -342,6 +347,21 @@ class PhoneModelsUiTest {
         assertEquals("the download's own", BASE_EN / 2, part)
         assertEquals(2_000_004L, imported)
         assertEquals("the checked file is the last one", BASE_EN, baseEn.length())
+    }
+
+    /** Reading every model's folder twice a second would make the page stutter. */
+    @Test fun theModelListIsReadAgainOnlyWhenADownloadEnds() {
+        val go = CountDownLatch(1)
+        hub.then = { go.await(); null }
+        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.DEVICE)).setup().visible().get()
+        tap(open(Screen.WHISPER), "Download 59 MB, Whisper base English")
+        waitFor("half of it") { basePart.length() == BASE_EN / 2 }
+        File(app.engine.modelsDir(), "ggml-small-q5_1.bin").writeText("x")
+        ServerDownloads.listeners.forEach { it() }
+        val during = texts(list)
+        go.countDown(); ended()
+        assertTrue("$during", during.any { "Whisper base English" in it } && "Whisper small" !in during)
+        assertTrue("Whisper small" in texts(list) && "Whisper base English" in texts(list))
     }
 
     @Test fun aCancelAsTheLastFileCompletesLeavesAWholeModel() {

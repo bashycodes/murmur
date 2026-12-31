@@ -75,9 +75,13 @@ class FunctionStatusTest {
     @Test fun footerListsWhatLeavesThePhone() {
         assertEquals("Nothing leaves this phone", FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OFF)))
         assertEquals(
-            "Sent to the Murmur server: Speech to text\nSent to OpenRouter: AI cleanup and Commands & plugins",
+            "Speech is sent to the Murmur server.\nSent to OpenRouter: AI cleanup and Commands & plugins",
             FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
         )
+        assertEquals("Hebrew speech is sent to the Murmur server.\nSpeech is sent to OpenRouter.",
+            FunctionStatus.leaves(d(Fn.SPEECH to Engine.OPENROUTER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        assertEquals("Speech is sent to the Murmur server.", FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        assertEquals("Sent to the Murmur server: Speech to text and Read aloud", FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.READ_ALOUD to Engine.SERVER)))
         assertEquals("Sent to the AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
     }
 
@@ -97,7 +101,7 @@ class FunctionStatusTest {
     @Test fun noChoicesYetIsNeutral() {
         // Unmigrated: the router still uses the old settings, so never "Nothing leaves this phone".
         val t = FunctionStatus.leaves(d())
-        assertEquals("Choose engines in Functions to see what leaves this phone", t)
+        assertEquals("Pick where things run in Settings", t)
         assertFalse("Nothing leaves" in FunctionStatus.leaves(d(), listOf("Tasks")))
     }
 

@@ -87,7 +87,7 @@ object FunctionStatus {
 
     /**
      * Permissions' footer: what leaves the phone, one line per engine ("Sent to OpenRouter: AI cleanup
-     * and Commands & plugins") and one for [webPlugins] ("Plugins send to web addresses: Tasks").
+     * and Commands & plugins"; speech alone: "Speech is sent to the Murmur server.") and one for [webPlugins] ("Plugins send to web addresses: Tasks").
      * "Nothing leaves this phone" only when every function is chosen and runs here (or is off) and no
      * such plugin is on. With no choices yet (an unmigrated map) the router still uses the old
      * settings, so it says nothing either way. Read aloud on This phone uses the phone's text-to-speech
@@ -95,13 +95,16 @@ object FunctionStatus {
      */
     fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): String {
         val lines = listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
-            usedBy(d, e).takeIf { it.isNotEmpty() }?.let { fs ->
-                val to = e.inSentence
-                capped("Sent to $to: ", fs.map { it.title })
+            val fs = usedBy(d, e)
+            when {
+                fs.isEmpty() -> null
+                fs == listOf(Fn.HEBREW_SPEECH) -> "Hebrew speech is sent to ${e.inSentence}."
+                fs - Fn.HEBREW_SPEECH == listOf(Fn.SPEECH) -> "Speech is sent to ${e.inSentence}."
+                else -> capped("Sent to ${e.inSentence}: ", fs.map { it.title })
             }
         } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { capped("Plugins send to web addresses: ", it) })
         return when {
-            d.functions.isEmpty() -> (listOf("Choose engines in Functions to see what leaves this phone") + lines).joinToString("\n")
+            d.functions.isEmpty() -> (listOf("Pick where things run in Settings") + lines).joinToString("\n")
             lines.isEmpty() -> "Nothing leaves this phone"
             else -> lines.joinToString("\n")
         }

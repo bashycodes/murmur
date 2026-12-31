@@ -410,25 +410,25 @@ class OrgSetupUiTest {
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
         assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
-        field(c.get(), "Commit timeout base (ms)").setText("7000"); idle()
+        field(c.get(), "Time limit for the text (ms)").setText("7000"); idle()
         c.pause()
         val d = app.dev.load()
         assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
         assertEquals(listOf(address, 443, TOKEN), listOf(d.host, d.port, d.token))
         assertEquals("this page's own edit", 7_000L, d.commitTimeoutBaseMs)
-        assertEquals(address, field(c.get(), "Host or IP").text.toString())
+        assertEquals("$address:443", field(c.get(), "Address").text.toString())
     }
 
     /** Android ended that page with an unfinished edit: it comes back over the server it was typed for only. */
     @Test fun anUnfinishedEditOfTheOldServerNeverMeetsTheNewKey() {
         app.dev.save(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789"))
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
-        field(c.get(), "Port").setText("0"); idle()
+        field(c.get(), "Address").setText("192.0.2.7:0"); idle()
         val out = Bundle(); c.pause().saveInstanceState(out).stop().destroy()
         fun back() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(out).visible().get()
-        assertEquals("0", field(back(), "Port").text.toString())
+        assertEquals("192.0.2.7:0", field(back(), "Address").text.toString())
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
-        assertEquals(listOf(address, "443"), back().let { a -> listOf("Host or IP", "Port").map { field(a, it).text.toString() } })
+        assertEquals("$address:443", field(back(), "Address").text.toString())
     }
 
     /** The AI server page's test of the old address answers after the setup saved the new key. */
@@ -461,7 +461,7 @@ class OrgSetupUiTest {
     /** What the setup moved to this phone and can't run yet is said right after the settings, not only at the end. */
     @Test fun functionsWithoutTheirModelAreNamedBeforeTheDownload() {
         native.setup.put("engines", JSONObject("""{"hebrew_speech":"device","translate":"device"}"""))
-        val lacks = "Add a model in Settings › Engines › This phone for: Hebrew speech, Translate."
+        val lacks = "Add a model in Settings for: Hebrew speech, Translate."
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.MODEL, app.org.step)
@@ -718,7 +718,7 @@ class OrgSetupUiTest {
             val a = open().get()
             app.org.startOver(); type(a); connect(a)
             assertEquals(Step.DONE, app.org.step)
-            assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Speech to text." in texts(a))
+            assertTrue(texts(a).toString(), "Add a model in Settings for: Speech to text." in texts(a))
         } finally { MODEL.put("kind", "stt").put("engine", "whisper") }
     }
 
@@ -761,7 +761,7 @@ class OrgSetupUiTest {
         native.hebrew = listOf(JSONObject(HEBREW.toString()).put("engine", "whisper"))
         val a = setUpFully()
         assertEquals(Step.DONE to setOf("synthetic"), app.org.step to library.got.toSet())
-        assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Hebrew speech." in texts(a))
+        assertTrue(texts(a).toString(), "Add a model in Settings for: Hebrew speech." in texts(a))
     }
 
     @Test fun aModelThatChangedOnTheServerIsLookedUpAgain() {
@@ -975,7 +975,7 @@ class OrgSetupUiTest {
         assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) || it.startsWith("Keys are missing") })
         // Because the typed key was saved for the AI server too (D237).
         app.cloudKeys.remove(LiteLLM.ID)
-        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings › Engines: AI server key, if it needs one." in tryIt())
+        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings: AI server key, if it needs one." in tryIt())
         a.finish()
     }
 
@@ -1032,7 +1032,7 @@ class OrgSetupUiTest {
         assertEquals("https://ai.example.com/v1", c.baseUrl)
         assertFalse(c.consentOk)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
-        assertTrue("If your AI server needs a key, add it in Settings › Engines." in texts(a))
+        assertTrue("If your AI server needs a key, add it in Settings." in texts(a))
     }
 
     /** The server's admin made that key the AI server's too since: no typing again, but a key of the person's own stays. */
@@ -1114,7 +1114,7 @@ class OrgSetupUiTest {
         c.resume(); idle()
         assertTrue(OrgSetupActivity.RESET in texts(c.get()) && "Example Org" in texts(c.get()))
         assertFalse(OrgSetupActivity.TITLE in texts(c.get()))
-        assertEquals(address, field(c.get(), "Host or IP").text.toString())
+        assertEquals("$address:443", field(c.get(), "Address").text.toString())
         // Leaving the page keeps the organization's server.
         c.pause()
         assertEquals(listOf(address, TOKEN), app.dev.load().run { listOf(host, token) })

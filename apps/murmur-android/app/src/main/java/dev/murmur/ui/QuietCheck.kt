@@ -80,7 +80,7 @@ class QuietCheck(
 
     /** OpenRouter's key info for [setup], from a check started at [startedAt] (Test's too). */
     fun keyResult(setup: String, startedAt: Long, k: CloudKeyInfo) =
-        tests.record(OpenRouter.NAME, setup, k.error == null, DevText.keyInfo(k), k.error, startedAt) { probes.openRouterSetup().orEmpty() }
+        tests.record(OpenRouter.NAME, setup, k.error == null, DevText.keyInfo(k), k.error, startedAt, { probes.openRouterSetup().orEmpty() }, k.limitRemaining)
 
     private fun run(engine: String, changed: () -> Unit, check: () -> Unit) =
         launch { if (tests.quietly(engine) { changed(); check() }) changed() }
