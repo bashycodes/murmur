@@ -120,6 +120,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when you change your AI server's address from https:// to http://, the saved key is no longer sent there; the app asks for the key.
 - Windows: after you remove an AI server key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
 
+### Security
+
+- Windows, Android and murmur-server: updated networking and data libraries with known security problems, one of them a memory error in the Windows app's connection to a Murmur server.
+
 ## [2.6.3] - 2026-12-20
 
 ### Fixed

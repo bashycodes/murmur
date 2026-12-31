@@ -5401,11 +5401,11 @@ the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 
-## form_urlencoded 1.2.2 (Apache-2.0 OR MIT)
+## form_urlencoded 1.2.3 (Apache-2.0 OR MIT)
 
---- form_urlencoded 1.2.2/LICENSE-APACHE: same text as aes 0.8.4/LICENSE-APACHE ---
+--- form_urlencoded 1.2.3/LICENSE-APACHE: same text as aes 0.8.4/LICENSE-APACHE ---
 
---- form_urlencoded 1.2.2/LICENSE-MIT ---
+--- form_urlencoded 1.2.3/LICENSE-MIT ---
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -11569,11 +11569,11 @@ Ships no licence file; the standard text of MPL-2.0 is in Part 4.
 
 --- serde_derive_internals 0.29.1/LICENSE-MIT: same text as adler2 2.0.1/LICENSE-MIT ---
 
-## serde_json 1.0.154 (Apache-2.0 OR MIT)
+## serde_json 1.0.158 (Apache-2.0 OR MIT)
 
---- serde_json 1.0.154/LICENSE-APACHE: same text as anyhow 1.0.104/LICENSE-APACHE ---
+--- serde_json 1.0.158/LICENSE-APACHE: same text as anyhow 1.0.104/LICENSE-APACHE ---
 
---- serde_json 1.0.154/LICENSE-MIT: same text as adler2 2.0.1/LICENSE-MIT ---
+--- serde_json 1.0.158/LICENSE-MIT: same text as adler2 2.0.1/LICENSE-MIT ---
 
 ## serde_repr 0.1.21 (Apache-2.0 OR MIT)
 
@@ -12703,9 +12703,9 @@ SOFTWARE.
 
 --- tinyvec 1.13.3/LICENSE-ZLIB.md: same text as bytemuck 1.25.2/LICENSE-ZLIB ---
 
-## tokio 1.54.0 (MIT)
+## tokio 1.54.1 (MIT)
 
---- tokio 1.54.0/LICENSE ---
+--- tokio 1.54.1/LICENSE ---
 
 MIT License
 
@@ -12728,10 +12728,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-## tokio 1.54.1 (MIT)
-
---- tokio 1.54.1/LICENSE: same text as tokio 1.54.0/LICENSE ---
 
 ## tokio-macros 2.7.2 (MIT)
 
@@ -13025,7 +13021,7 @@ THE SOFTWARE.
 
 ## tokio-util 0.7.20 (MIT)
 
---- tokio-util 0.7.20/LICENSE: same text as tokio 1.54.0/LICENSE ---
+--- tokio-util 0.7.20/LICENSE: same text as tokio 1.54.1/LICENSE ---
 
 ## toml 0.8.23 (Apache-2.0 OR MIT)
 
@@ -13613,11 +13609,11 @@ according to those terms.
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-## url 2.5.8 (Apache-2.0 OR MIT)
+## url 2.5.9 (Apache-2.0 OR MIT)
 
---- url 2.5.8/LICENSE-APACHE: same text as aes 0.8.4/LICENSE-APACHE ---
+--- url 2.5.9/LICENSE-APACHE: same text as aes 0.8.4/LICENSE-APACHE ---
 
---- url 2.5.8/LICENSE-MIT: same text as idna 1.1.0/LICENSE-MIT ---
+--- url 2.5.9/LICENSE-MIT: same text as idna 1.1.0/LICENSE-MIT ---
 
 ## urlpattern 0.6.0 (MIT)
 
