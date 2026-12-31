@@ -1,10 +1,10 @@
-# PROJECT_CONTEXT — Murmur (local-only dictation app)
+# PROJECT_CONTEXT — Murmur (private dictation app)
 
-Decisions: `docs/DECISIONS.md` (D1-D28). Versioning + releases: `docs/versioning.md`, `CHANGELOG.md`. Core API, architecture + "Changelog for shells": `docs/core-architecture.md`. Core requests from the shells: `docs/core-change-requests.md`. Model choices: `docs/model-benchmarks.md`.
+Speech to text and AI cleanup run on the device, on the user's own `murmur-server`, or in the cloud when the user turns that on. Version: `VERSION`; what shipped: `CHANGELOG.md`; releases: `docs/versioning.md`. `main` holds everything; work happens on `feat/` branches.
 
-Branch `integration` holds everything: `core`, `core-p1`, `parakeet`, `win-p1`, `android-int`, `android-p1`, the hybrid branches, `cloud-core`, `core-endpoint`, `win-cloud`, `android-cloud`, `router-route` and `server-fixes` (review fixes), and `crates-final`, `android-final`, `win-final` (the rest of the review) are merged into it.
+Decisions: `tools/decisions.py <D number | word | path>` (log: `docs/DECISIONS.md`). Core API and architecture: `docs/core-architecture.md`. Model choices: `docs/model-benchmarks.md`. The "What works" sections are dated: a row says what was true, and tested, when it was written; the newest decision wins.
 
-**Review status:** `docs/reviews/2026-10-22-integration.md`. All P1/P2 findings are fixed on `integration` (core/router/server/client: S1-S11, S19, C3-C10, C17, C18; Windows (`win-final`): S2/S6, S4, S13, S14, S15, S17, S18, C8 hotkeys, C11-C14, P3 start-off-thread + mic error, P4 real-clipboard tests; Android (`android-final`): S1, S2, S4, S6 wording, S12, S16, S17, C1, C2, C15, C16, P3 consent banner / contentDescription placeholder / purge off Main / `jni_api.rs` exception + last error, P4 ManifestPrivacyTest; crates (`crates-final`): P3 keyless `custom` openai_compat on private hosts (both shells mirror the rule), P4 test gaps incl. build matrix `--target`). Still open, and why: **P3 budget** for unpriced custom providers and failed calls (needs a product decision: what a call costs when the provider has no price); **P3 Android TextMatching** "substring within ±500 chars" success rule (PLAUSIBLE; changing the V3 rule without device data risks duplicate inserts); **P3 Android accessibility-tree walks on Main** (up to 2 × 2 s, `MurmurAccessibilityService`; needs device timing to judge); **P5 refactors** (per-session core state, `Arc<ActiveSession>` in the router; churn only, their bugs are fixed) and the Kotlin URL parser staying a mirror of the router's (pinned by the shared `url_parse_vectors.json` fixture instead of an FFI call). Device-only confirmations: S16 background clipboard restore, S17 on-disk effect of secure_delete/VACUUM.
+**Still open from the review of 2026-10-22** (`docs/reviews/2026-10-22-integration.md`; its P1 and P2 findings are fixed): Android's insert check accepts the text anywhere in what it reads, so a failed insert of a word the field already holds counts as done (`TextMatching`); Android walks the accessibility tree on the main thread, up to 2 s per search (needs timing on a device); failed cloud speech calls don't count towards the monthly budget, not even the parts of a long recording already transcribed; the P5 refactors.
 
 ## Layout
 
@@ -21,12 +21,14 @@ crates/
   murmur-cloud/       opt-in third-party cloud STT (D18): CloudAsr/CloudBackend + 5 provider adapters over HTTPS (reqwest/rustls); linked only into cloud flavours
   murmur-server/      self-hosted server: unmodified MurmurCore per session, bearer auth, worker pool, systemd unit in dist/
   murmur-build-info/  product version + git commit baked at build time (D26; no deps)
+  murmur-tls/         which TLS servers every client trusts (D162)
+  murmur-whisper/     whisper.cpp GPU build as a plugin library, loaded at runtime
   murmur-contract-tests/  equivalence (local vs server / mock cloud), toggle matrix, build matrix, TLS, key-leak
 apps/
   murmur-windows/     Tauri 2 shell (own cargo workspace; MSVC cross-check shims in tools/check-shims)
   murmur-android/     Kotlin shell (Gradle; JNI contract JNI_CONTRACT.md, install guide INSTALL.md)
-docs/               DECISIONS, core-architecture, core-change-requests, model-benchmarks, bench/
-tools/              fetch-models.sh, build-android-parakeet.sh, check-version.sh + release.sh + versioning/ (D26), checks/, replay/
+docs/               DECISIONS, core-architecture, model-benchmarks, findings/, bench/
+tools/              decisions.py (look up a decision), fetch-models.sh, build-android-parakeet.sh, check-version.sh + release.sh + versioning/ (D26), checks/, replay/
 VERSION             the product version (single source, D26); CHANGELOG.md = release notes
 ```
 
@@ -37,7 +39,7 @@ VERSION             the product version (single source, D26); CHANGELOG.md = rel
 * Cloud STT (D18): `cargo test -p murmur-cloud -p murmur-router -p murmur-contract-tests` (mock HTTP; no keys needed). Live provider smoke: `MURMUR_CLOUD_LIVE_<OPENROUTER|ELEVENLABS|GROQ|OPENAI|DEEPGRAM|ASSEMBLYAI>_KEY=… cargo test -p murmur-cloud --test live_smoke -- --nocapture` (skips without keys; costs money).
 * Replay harness: `cargo test -p murmur-replay`, `python3 -I tools/replay/test_score.py`; real runs per `tools/replay/README.md` (models, memory rules, spend cap).
 * Versioning (D26): `tools/check-version.sh` (also run by `tools/check-build-matrix.sh` and CI); `tools/release.sh X.Y.Z` = dry run.
-* Windows shell: `cd apps/murmur-windows && cargo test` (293), plus the MSVC clippy cross-check in its README.
+* Windows shell: `cd apps/murmur-windows && cargo test`, plus the MSVC clippy cross-check in its README.
 * Android shell: `cd apps/murmur-android && ANDROID_HOME=~/Android/Sdk ./gradlew testDebugUnitTest assembleDebug` (Gradle daemon on JDK 21): one build since D123 (no product flavours); native libs `tools/build-native.sh` + `tools/check_native_so.sh <apk>`.
 
 ## What works
@@ -128,7 +130,7 @@ Live bug: hybrid on the S25+, *Keep … loaded* off, server via a VPN relay → 
 Not yet verified on the phone (INSTALL.md "Never-fail fallback (D24)").
 
 ### Opt-in cloud STT (D18; branches `cloud-core` + `win-cloud` + `android-cloud`, merged into `integration`)
-Spec `docs/cloud-stt.md` (shell API: its "Changelog for shells"). Core/router and both shells are done; no live provider has been called (no keys on this box), so DoD 2-4 (live smoke, on-device) are open.
+Spec `docs/cloud-stt.md` (shell API: its "Changelog for shells"). Core/router and both shells are done; OpenRouter has been called live since (`docs/findings/2026-10-26-ai-cleanup-benchmark.md`); the providers of this section were replaced by it (D28).
 
 | Capability | Proof (test) |
 |---|---|
@@ -196,7 +198,7 @@ Wired to the real core (from branch `win-p1`) and the hybrid router (`hybrid-win
 | Meeting order (D47, `feat/notetaker-route-order`): Windows Settings › Speech to text › Meetings, a third ranked list (this PC / your server / OpenRouter, reorder + on/off, shared widget `ui/src/lib/ranked-list.ts`); meeting jobs build their own router from it with fallback, dictation keeps its order; unedited = dictation's order (live); this PC's meeting model loads up front only when it is first; OpenRouter needs the speech consent | `dev_settings.rs` tests (`meeting_order_missing_in_the_file_is_dictations`, `meeting_order_is_its_own_list`, `meeting_cloud_needs_the_audio_consent`, `for_meetings_is_the_meeting_order_as_routes`, `a_developer_form_save_keeps_the_meeting_order`), `router_adapter.rs` (`a_meeting_follows_its_order_and_falls_back`, `meeting_order_does_not_change_dictation`, `meeting_plan_needs_a_route`), `tools/settings_mock/check_meeting_order.py` (UI). Verified on the laptop 2026-11-02, see finding `docs/findings/2026-11-02-notetaker-laptop-check.md` |
 | Notetaker meeting detection (D48, `feat/notetaker-detect`): off by default; Meetings page "When a Zoom, Webex or Jabber call starts" = Ask me (bottom-right "Record this meeting?" window, 60 s timeout = no) / Start recording automatically; a call = Zoom meeting window class or `CptHost.exe` (2 looks) or the client's active WASAPI mic session (4 looks), looks every 3 s, process list only unless a client runs; the end (4 empty looks) stops only a recording the detector started | `apps/murmur-windows/src/meetings/detect_tests.rs` replaying `tests/fixtures/meeting-detect/{signals,scenarios}.json` (19 scenarios: app open all day, mic test, mute, sharing, manual recordings untouched, ask yes/no/timeout, mode switch), `prefs.rs::meeting_detection_is_off_until_turned_on`, `tests/capabilities.rs::meeting_prompt_may_only_answer`, `check_meetings.py` (setting). Idle CPU verified on the laptop 2026-11-02 (`docs/findings/2026-11-02-notetaker-laptop-check.md`); **real Zoom call not yet** (finding `docs/findings/2026-11-02-meeting-detection-signals.md`) |
 
-Not yet run on real Windows. The manual checklist is in `apps/murmur-windows/README.md`.
+Real Windows: the end-to-end run in `docs/testing/windows-e2e.md`; the manual checklist is in `apps/murmur-windows/README.md`.
 
 ### Android shell (`apps/murmur-android`)
 Since D123 (2026-12-01) there is one Android build, the former `hybrid`; the `local` and `remote` flavours below are history. From branches `android-int` + `android-p1` + `hybrid-android` (flavours `local`/`hybrid`/`remote`; only `local` is network-free). `./gradlew testLocalDebugUnitTest testHybridDebugUnitTest testRemoteDebugUnitTest assembleDebug` is green (405 JVM tests per flavour, 12 gated skips) and the no-network gate passes for `local`: its merged manifest has no network permission, which a Gradle gate and a unit test enforce. Debug APK with all three .so (murmur_ffi, murmur_llm, libc++_shared): 14.2 MB; with murmur_ffi only: 9.3 MB (.so 3.9 MB stripped + libc++ 1.3 MB). Install guide: `apps/murmur-android/INSTALL.md`.
@@ -252,7 +254,7 @@ Samsung Galaxy S25+ (Android 16), **hybrid** debug APK; server on this box as a 
 * Server now runs **Parakeet-unified-en-0.6b int8** (D23, `config.toml` `asr_path`), rebuilt from `integration` with the greedy/retry core; the temporary `greedy.conf` systemd drop-in is removed.
 
 ### Versioning (D26, 2026-10-24; branch `feat/versioning`)
-Spec `docs/versioning.md`. Not yet tagged: the first release is `tools/release.sh 0.2.0 --apply` + push (user).
+Spec `docs/versioning.md`. Released since v0.2.0; each release is a `v*` tag.
 
 | Capability | Proof (test) |
 |---|---|
@@ -271,34 +273,12 @@ Spec `docs/versioning.md`. Not yet tagged: the first release is `tools/release.s
 |---|---|
 | No compatibility with the names before the rename is left (D102): only `murmur.v1`, `MURMUR_*` env vars, `murmur-server` paths, `show_murmur_bar_always`; no pick-up of `%APPDATA%\FlowClone` or old backups | `ws_protocol::the_server_picks_the_murmur_subprotocol`, `ws_protocol::a_client_offering_only_the_old_subprotocol_gets_none`, `entrypoint_test.sh`, `test-install.sh` |
 
-## Outstanding work — priority order
-**Next: live testing** (user action). Everything is merged into `integration` and green locally and on CI; the remaining step is one pass on real devices, in order: server on this box (`tools/server/install.sh --user`), Windows installer from the green CI run, hybrid APK on the phone, optional cloud keys. Guide: `docs/LIVE-TESTING.md` (it links the detailed checklists). Covers hybrid D17 §6.4 DoD 2-4, the cloud D18 live smoke (keys from the user) and the device-only review confirmations (S16, S17). Record results here and fix whatever the reports show. Server + phone pass done 2026-10-23 (see "Live test 2026-10-23 (phone)"); Windows and the optional cloud keys remain.
-0a. **D28 OpenRouter-only cloud (Windows done on `feat/or-windows`, unmerged).** Left: merge with `feat/or-android` into `integration`; the live smoke with a user key (spec §5.3: latency/cost/WER of the defaults, then revisit them); the README "OpenRouter" checklist on real Windows (upgrade-migration notice, Credential Manager entries, both consents, picker offline/live).
-0. **D22 streaming ASR: merged** (core, server, protocol, Windows + Android shells; server redeployed with the unified model, greedy drop-in removed). Left: a phone run with the new hybrid APK that records `segments` / `pre_asr_ms` / `client_ms` and the new `engine`/`model`/`language` fields; Windows D21 `engine`/`model`/`language` fields (Android has them). Phase 4 (a streaming engine) was built for Nemotron (D142) and removed with it (D145).
-1. **Core gaps** (the core itself is done; see What works):
-   * Shells adopt the core-p1 API per core-architecture "Changelog for shells": paste `segments` instead of acting on `press_enter`, `plain_text` in history, `empty_reason` ("no speech heard"), typed load errors (Windows can drop its `is_file()` pre-check), optional `spoken_cleanup` pref. Both shells build and pass against the merged core (Windows needed only a `..Default` and a test fix); adoption itself is not done.
-   * LLM latency on CPU: prefill-ahead is in; generation (≈ 25 tokens at 5-16 tok/s here) now dominates, so 1.5B misses the 1.5 s budget about half the time. Levers left: a LoRA on (raw → formatted) pairs for 0.5B; Parakeet (D12) as the faster English engine. Shells must ship `libmurmur_llm` next to the exe (Windows) / in jniLibs (Android: packaged, host-JVM-proven, not yet loaded on bionic).
-   * Spoken cleanup gaps: no unordered lists (c08 "eggs, milk, bread"), no comma splices / grammar (LLM only); c04-style "actually I mean" restructures keep the correction's wording. Numbered lists and email layout are done.
-   * Endpointing: core + router done (D19); murmur-ffi exports it (`murmur_poll` / `nativePoll`, with the live route); shells must call it and act on `endpoint_reached` in hands-free mode (core-architecture "Changelog for shells" 2026-10-22).
-   * Engine choice: no shell selects Parakeet yet (D4: English-only user + model present → `asr_engine:"parakeet"`).
-2. **Windows shell.** Remaining:
-   * a real-Windows build and run of the README manual checklist (needs the user's Windows box);
-   * the mouse/Caps Lock shortcuts;
-   * the P1 items (LLM cleanup + murmur_llm.dll packaging, history tab, learn-from-edits via UIA, dictionary editor) are only cross-checked for MSVC: the README checklist covers them on real Windows;
-   * learn-from-edits: UIA TextChanged events instead of 1 s polling; optional local-LLM vetting of candidates.
-3. **Android shell.** Code is done. Remaining:
-   a. JNI + arm64 packaging is done, but the .so has never been loaded on bionic. The first device run must confirm `Native engine: murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
-   b. Parakeet on Android: arm64-v8a `libmurmur_ffi.so` (jni,whisper,parakeet) + sherpa/onnxruntime prebuilts cross-built and 16 KB aligned (`tools/build-android-parakeet.sh`); packaging steps in `docs/core-architecture.md` "Android: Parakeet". Not yet in `apps/` and never loaded on a device.
-   c. **Device verification (needs the user's phone).** Full checklist: `apps/murmur-android/INSTALL.md` §"Device test checklist". In order:
-      - grant mic, overlay, a11y and notifications;
-      - mock engine: tap and hold dictation into Notes, WhatsApp, Chrome URL bar, a notification reply and a password field (must be hidden);
-      - check that the banking app is hidden;
-      - insertion fallbacks: commitText vs ACTION_SET_TEXT vs clipboard (logcat tag `MurmurA11y` prints the step trail);
-      - FGS microphone promotion on Android 14+;
-      - the 5-min cap;
-      - SAF import of `ggml-base.en-q5_1.bin` (quantised models are untested; tiny.en/base.en f16 are proven on host), then real ASR latency; no SIGILL (dotprod/fp16 build);
-      - 16 KB-page device (Android 15): installs without the compat dialog;
-      - MIC vs VOICE_RECOGNITION;
-      - P1 (done in code on `android-p1`): INSTALL.md sections AI cleanup, Robustness, Live preview, Dictionary & history — shake/snooze, minimise, watchdog/boot/unlock recovery, ghost check, battery + OEM onboarding, live partials + silence hints, LLM toggle + GGUF import, dictionary editor, history screen. Open questions only a device answers: does USER_UNLOCKED reach the manifest receiver; partial-decode CPU cost on a phone (preview default on); LLM latency/RAM with whisper + 0.5B both resident; which OEM deep links resolve.
-   d. Not done: `shrinkBubbleInSearch`, snooze-target gravity pull. Learn-from-edits is in code (`feat/android-learn-edits`), not yet tried on a phone. VAD head/tail trim now lives in the core (D16); the shell only reports silence.
-4. **P1 cross-platform:** context awareness (both shells); learn-from-edits on Android needs its device check (INSTALL.md "Dictionary & history").
+## Open work
+
+Tasks: the TickTick list "Murmur" (`docs/agents/issue-tracker.md`).
+
+Device checks with no result recorded in this repo:
+
+* Android (steps in `apps/murmur-android/INSTALL.md`): no compatibility dialog on a phone with 16 KB pages; the bubble comes back after a restart; which vendor battery screen opens; the old clipboard comes back a minute after a failed paste (S16); a correction in another app gives a dictionary suggestion.
+* Both apps: deleted History rows can't be read from the database file (S17).
+* Cloud: speed, cost and accuracy of the default speech-to-text model with a real key (`docs/proposals/openrouter-only-cloud.md` §5.3).
