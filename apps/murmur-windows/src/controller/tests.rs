@@ -3658,7 +3658,9 @@ fn quitting_keeps_no_recording_of_a_password_field() {
             *r.fake.focus.lock().unwrap() = window(2);
             *r.fake.password.lock().unwrap() = Some(false);
             if answered {
-                // The paste guard refuses it as Murmur is quit.
+                // The paste guard refuses it as Murmur is quit: the exit is in
+                // the queue before the refusal.
+                r.c.tx.send(Input::Exit).unwrap();
                 r.c.handle(done);
             } else {
                 let mut g = r.c.shared.sessions.lock().unwrap();
