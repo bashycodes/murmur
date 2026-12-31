@@ -558,6 +558,21 @@ class PluginShareTest {
 
     private fun shot(a: android.app.Activity, name: String) = UiTestKit.draw(a.window.decorView, "share", name)
 
+    /** A list taller than the screen scrolls: the title and the buttons stay on it. */
+    @Test fun aLongListKeepsTheButtonsOnTheScreen() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-xxhdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            fake.rows = all
+            val a = open(share("hi")); idle()
+            val root = a.window.decorView
+            val cancel = walk(root).first { it is Button && it.text == "Cancel" }
+            val at = IntArray(2).also(cancel::getLocationInWindow)
+            assertTrue("${at[1]} + ${cancel.height} of ${root.height}", cancel.height >= a.dp(48) && at[1] + cancel.height <= root.height)
+            assertTrue("it scrolls", walk(root).filterIsInstance<android.widget.ScrollView>().single().canScrollVertically(1))
+        } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
     @Test fun drawTheSheetStates() {
         fake.rows = all
         app.settings.acceptPluginHost("hooks.example.com")

@@ -202,4 +202,27 @@ class KitUiTest {
         with(DevUi(a)) { screen { note = note("Optional. A long explanation that wraps over several lines on a phone.") } }
         assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, note.layoutParams.width)
     }
+
+    /** WCAG contrast of two opaque colours. */
+    private fun ratio(a: Int, b: Int): Double {
+        val (dark, light) = listOf(a, b).map { android.graphics.Color.luminance(it).toDouble() }.sorted()
+        return (light + 0.05) / (dark + 0.05)
+    }
+
+    @Test fun textsAndOffSwitchesAreReadable() {
+        for (t in listOf(Tokens.LIGHT, Tokens.DARK)) {
+            fun atLeast(min: Double, what: String, fg: Int, vararg on: Int) = on.forEach { b ->
+                assertTrue("${if (t.night) "dark" else "light"} $what: ${"%.2f".format(ratio(fg, b))}", ratio(fg, b) >= min)
+            }
+            for ((what, c) in listOf("ink" to t.ink, "muted" to t.ink2, "ok" to t.ok, "danger" to t.danger, "warning" to t.badgeWarnFg)) atLeast(4.5, what, c, t.bg, t.bgSettings, t.card, t.field)
+            for ((what, c) in listOf(
+                "ok badge" to (t.badgeOkFg to t.badgeOkBg), "warning badge" to (t.badgeWarnFg to t.badgeWarnBg), "badge" to (t.badgeNeutralFg to t.badgeNeutralBg),
+                "danger badge" to (t.danger to t.dangerBg), "phone" to (t.routePhoneFg to t.routePhoneBg), "server" to (t.routeServerFg to t.routeServerBg),
+                "cloud" to (t.routeCloudFg to t.routeCloudBg), "callout" to (t.onPeach to t.peach), "button" to (t.onButton to t.button), "tab" to (t.segText to t.segBg),
+            )) atLeast(4.5, what, c.first, c.second)
+            atLeast(3.0, "off switch's thumb", t.thumbOff, t.trackOff, t.card)
+            // In the dark the thumb alone shows it: the border is fainter.
+            if (!t.night) atLeast(3.0, "off switch's border", t.trackOffBorder, t.trackOff, t.card)
+        }
+    }
 }
