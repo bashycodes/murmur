@@ -46,7 +46,7 @@ class KitUiTest {
         lateinit var toggle: DevUi.ToggleRow
         with(ui) {
             screen(t.bg) {
-                topBar("Murmur", DevUi.TopNav.MENU, onNav = {}, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_search, "Search") {}))
+                topBar("Murmur", DevUi.TopNav.BACK, onNav = {}, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_search, "Search") {}))
                 heading("Today")
                 searchField("Search") {}
                 seg = segmented(listOf("Personal", "Work", "Email", "Other"), 0) { picks += it }
@@ -79,7 +79,7 @@ class KitUiTest {
             assertTrue("${v.javaClass.simpleName} has no label", label.isNotBlank())
         }
         val a11y = UiTestKit.a11yStrings(b.a)
-        for (want in listOf("Open menu", "Search", "Add a word", "9.4K words", "6 day streak")) assertTrue(want, want in a11y)
+        for (want in listOf("Back", "Search", "Add a word", "9.4K words", "6 day streak")) assertTrue(want, want in a11y)
         val fab = walk(b.a.window.decorView).filterIsInstance<ImageButton>().single { it.contentDescription == "Add a word" }
         assertTrue(fab.minimumHeight >= (56 * b.a.resources.displayMetrics.density).toInt())
     }

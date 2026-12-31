@@ -4,7 +4,7 @@ import dev.murmur.data.DevSettings.Route
 
 /**
  * Which speech-to-text engines a dictation can use, as [CleanupEngines] is for AI cleanup: the one
- * plan the Settings hub's Speech to text row and the drawer's line are both formatted from, so
+ * plan every speech summary is formatted from, so
  * they cannot disagree, and neither calls an engine ready that has nothing to run with.
  */
 object SpeechEngines {

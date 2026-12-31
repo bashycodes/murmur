@@ -426,7 +426,7 @@ class MurmurApp : Application() {
     /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
     /**
      * D98: the Murmur server's models from [serverReport] (in memory, no network call) and
-     * the router's hello (cleanup_status); none when no server is set up or it is down. The drawer, Settings and
+     * the router's hello (cleanup_status); none when no server is set up or it is down. Settings and
      * Server & diagnostics name the same models.
      */
     fun serverModels(d: DevSettings = dev.load()): ServerModelNames {
@@ -626,7 +626,7 @@ class EngineHolder(
     /**
      * The phone can transcribe the next dictation: what [wantedSet] loads for the current language
      * is installed ([SpeechEngines.phoneReady]; a Hebrew model alone counts when the language is Hebrew).
-     * The one input every speech summary (drawer, Settings, Developer) takes for the phone.
+     * The one input every speech summary (Settings, Developer) takes for the phone.
      */
     fun phoneSpeechReady(s: Settings = app.settings.load()): Boolean =
         SpeechEngines.phoneReady(s, wantedSet(s)) { defaultModelInstalled(s) }

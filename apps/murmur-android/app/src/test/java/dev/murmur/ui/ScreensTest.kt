@@ -152,7 +152,6 @@ class ScreensTest {
 
         screen("home") { open<MainActivity>() }
         screen("home-notices") { unset(); open<MainActivity>() }
-        screen("home-drawer") { open<MainActivity>().also { a -> walk(a.window.decorView).first { it.contentDescription == "Open menu" }.performClick() } }
         for (t in Tab.entries - Tab.HOME) screen(t.name.lowercase()) { open(MainActivity.intent(ctx, t)) }
         screen("dictionary-edit") { open(DictionaryActivity.editIntent(ctx, Kind.WORDS, "Quillford")) }
         screen("dictionary-new") { open(DictionaryActivity.editIntent(ctx, Kind.WORDS, null)) }
@@ -166,7 +165,7 @@ class ScreensTest {
         screen("calls") { open<CallsActivity>() }
         screen("calls-transcript") { open(CallsActivity.detailIntent(ctx, "c1")) }
 
-        for (p in Page.entries - Page.FUNCTIONS) screen(if (p == Page.HUB) "settings" else "settings-" + wire(p)) { open(SettingsActivity.intent(ctx, p).putExtra(SettingsActivity.EXTRA_LANG, "en")) }
+        for (p in Page.entries - Page.FUNCTIONS) screen("settings-" + wire(p)) { open(SettingsActivity.intent(ctx, p).putExtra(SettingsActivity.EXTRA_LANG, "en")) }
         screen("functions") { open(SettingsActivity.intent(ctx, Page.FUNCTIONS)) }
         // Calls run on the phone only: its row on the list opens nothing.
         for (f in Fn.entries - Fn.CALLS) screen("functions-" + wire(f)) { open(FunctionsPage.intent(ctx, f)) }
@@ -181,7 +180,8 @@ class ScreensTest {
         }
         screen("users-keys") { open<UsersKeysActivity>() }
 
-        screen("plugins") { open<PluginsActivity>() }
+        // The tab's list in a window of its own, for the Quick Settings tile and automation apps.
+        screen("plugins-window") { open<PluginsActivity>() }
         screen("plugins-editor") { open(PluginEditorActivity.edit(ctx, NOTES_PLUGIN.id)) }
         screen("plugins-editor-new") { open(PluginEditorActivity.create(ctx, "webhook_ai")) }
         screen("plugins-import") {
@@ -216,7 +216,7 @@ class ScreensTest {
     private fun open(i: Intent): Activity =
         i.component!!.className.also { opened += it }.let { Robolectric.buildActivity(Class.forName(it) as Class<out Activity>, i) }.also { open += it }.setup().visible().get()
 
-    /** Pages load on threads of their own and post back: until none of those works, then to the end of the drawer's slide. Fails if they don't end. */
+    /** Pages load on threads of their own and post back: until none of those works, then to the end of what slides or fades. Fails if they don't end. */
     private fun settle() {
         val end = System.nanoTime() + 20_000_000_000
         var quiet = 0
@@ -277,7 +277,6 @@ class ScreensTest {
         FirstRunActivity.blocked = false; FirstRunActivity.away = null
         // Each save waits for the disk, seconds on a busy machine: only what the last screen changed.
         if (app.settings.firstRun.isNotEmpty()) app.settings.firstRun = emptyList()
-        if (app.settings.whatsNewPending) app.settings.whatsNewPending = false
         if (app.dev.load() != inUse) app.dev.save(inUse)
         val at = System.currentTimeMillis()
         val models = ServerModelNames(ServerModelName("qwen3-4b", "Qwen3 4B"), ServerModelName("parakeet-tdt-0.6b-v3", "Parakeet TDT 0.6B"), mapOf("he" to ServerModelName("ivrit-turbo", "Hebrew turbo")))

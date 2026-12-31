@@ -1,7 +1,6 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.core.HealthReport
@@ -48,33 +47,30 @@ class EnginesRowUiTest {
         RuntimeEnvironment.setFontScale(1f)
     }
 
-    private fun hub(): Activity = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get().also { a ->
-        // The test machine's engine notice stays out of the owner's screenshot.
-        walk(a.window.decorView).first { it is TextView && it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE }.visibility = View.GONE
-    }
+    private fun hub(): Activity = UiTestKit.settingsTab().also(UiTestKit::hideEngineNotice)
 
     private fun subtitle(a: Activity) = walk(rowTitled(a, EnginesActivity.TITLE)).filterIsInstance<TextView>()[1]
 
-    /** The hub's row reads [want], also to TalkBack, on one line at the normal font size; drawn at that and the largest. */
-    private fun check(want: String, name: String) {
+    /** The hub's row reads [want], also to TalkBack, on [lines] lines at the normal font size; drawn at that and the largest. */
+    private fun check(want: String, name: String, lines: Int = 1) {
         for ((font, scale) in listOf("normal" to 1f, "largest" to 2f)) {
             RuntimeEnvironment.setFontScale(scale)
             val a = hub()
             assertEquals(want, subtitle(a).text.toString())
             assertEquals("Engines, $want", rowTitled(a, EnginesActivity.TITLE).contentDescription)
             UiTestKit.shot(a, "engines-row", "dark-$font-$name.png")
-            if (scale == 1f) assertEquals(want, 1, subtitle(a).lineCount)
+            if (scale == 1f) assertEquals(want, lines, subtitle(a).lineCount)
         }
     }
 
     @Test fun namesTheEngines() = check("Murmur server · OpenRouter", "fine")
 
-    @Test fun allThreeEnginesStillFitOnOneLine() {
+    @Test fun allThreeEnginesTakeASecondLine() {
         val prev = LiteLLM.check
         FakeCustomAddress.install()
         try {
             app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "example-chat")))
-            check("Murmur server · AI server · OpenRouter", "three")
+            check("Murmur server · AI server · OpenRouter", "three", lines = 2)
         } finally { LiteLLM.check = prev }
     }
 

@@ -169,8 +169,9 @@ internal class DevUi(val activity: Activity) {
     fun currentScroll(): ScrollView? = activity.findViewById(R.id.screen_scroll)
 
     /**
-     * A scrolling column that is not attached (a shell tab's content, the drawer): 16 dp side
+     * A scrolling column that is not attached (a shell tab's content): 16 dp side
      * padding, no system-bar insets (the shell pads its own frame). [screen] is the attached kind.
+     * Its id lets Android bring the scroll position back after a recreation; one is attached at a time.
      */
     fun scrollColumn(background: Int? = null, topDp: Int = 4, build: LinearLayout.() -> Unit): Pair<ScrollView, LinearLayout> {
         val col = LinearLayout(ctx).apply {
@@ -179,6 +180,7 @@ internal class DevUi(val activity: Activity) {
             build()
         }
         val scroll = ScrollView(ctx).apply {
+            id = R.id.screen_scroll
             if (background != null) setBackgroundColor(background)
             isFillViewport = true
             clipToPadding = false
@@ -1052,7 +1054,7 @@ internal class DevUi(val activity: Activity) {
     // Design-system parts for the app shell and main tabs (Android*.dc.html)
     // =====================================================================================
 
-    enum class TopNav { NONE, MENU, BACK }
+    enum class TopNav { NONE, BACK }
 
     /** A top-bar action button (icon + TalkBack label). */
     class TopAction(val iconRes: Int, val description: String, val onClick: () -> Unit)
@@ -1060,13 +1062,13 @@ internal class DevUi(val activity: Activity) {
     class TopBar(val view: FrameLayout, val title: TextView, val nav: ImageButton?, val actions: List<ImageButton>)
 
     /**
-     * 64 dp top bar: menu or back button (48 dp) at the start, centred title, trailing icon
+     * 64 dp top bar: back button (48 dp) at the start, centred title, trailing icon
      * actions. [mainTab] picks the tab title style (700 22 sp, tight tracking) over the settings
      * page style (550 21 sp). Not attached; [topBar] adds one to a column.
      */
     fun buildTopBar(
         title: String, nav: TopNav = TopNav.NONE, onNav: (() -> Unit)? = null,
-        actions: List<TopAction> = emptyList(), mainTab: Boolean = nav == TopNav.MENU,
+        actions: List<TopAction> = emptyList(), mainTab: Boolean = false,
     ): TopBar {
         val titleView = tv(title, if (mainTab) TypeScale.TITLE else TypeScale.PAGE_TITLE, p.text, if (mainTab) TypeScale.W_BOLD else TypeScale.W_MEDIUM).apply {
             if (mainTab) letterSpacing = TypeScale.TITLE_TRACKING
@@ -1076,7 +1078,6 @@ internal class DevUi(val activity: Activity) {
         }
         val navBtn = when (nav) {
             TopNav.NONE -> null
-            TopNav.MENU -> iconButton(R.drawable.ic_lw_menu, "Open menu") { onNav?.invoke() }
             TopNav.BACK -> iconButton(R.drawable.ic_lw_back, "Back") { onNav?.invoke() }
         }
         val acts = actions.map { a -> iconButton(a.iconRes, a.description) { a.onClick() } }
@@ -1097,7 +1098,7 @@ internal class DevUi(val activity: Activity) {
     /** [buildTopBar], added to this column (full width: undoes the screen's 16 dp side padding). */
     fun LinearLayout.topBar(
         title: String, nav: TopNav = TopNav.NONE, onNav: (() -> Unit)? = null,
-        actions: List<TopAction> = emptyList(), mainTab: Boolean = nav == TopNav.MENU,
+        actions: List<TopAction> = emptyList(), mainTab: Boolean = false,
     ): TopBar = buildTopBar(title, nav, onNav, actions, mainTab).also {
         addView(it.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)).apply { marginStart = -dp(12); marginEnd = -dp(12) })
     }

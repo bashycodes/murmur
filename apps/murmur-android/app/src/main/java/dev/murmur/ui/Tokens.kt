@@ -17,7 +17,7 @@ internal class Tokens private constructor(
     val night: Boolean,
     /** Page background of the main tabs (`--a-bg`). */
     val bg: Int,
-    /** Page background of settings pages and the drawer (`--a-bg-settings`). */
+    /** Page background of settings pages (`--a-bg-settings`). */
     val bgSettings: Int,
     val card: Int,
     val ink: Int,

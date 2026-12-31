@@ -1,6 +1,5 @@
 package dev.murmur.data
 
-import dev.murmur.core.ServerModelNames
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -8,18 +7,18 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /**
- * The app shell (ui/MainActivity, docs/design/app-design/AndroidHome / AndroidNav / AndroidDrawer):
- * bottom-navigation model, the Home tab's card lines and the drawer's lines. Formatting only; the
+ * The app shell (ui/MainActivity, docs/design/app-design/AndroidHome / AndroidNav): bottom-navigation
+ * model, the Home tab's card lines and the Permissions lines. Formatting only; the
  * activity reads the stores and hands the values in.
  */
 object ShellPages {
-    /** Bottom navigation, in AndroidNav.dc.html order. */
-    enum class Tab(val label: String) { HOME("Home"), DICTIONARY("Dictionary"), STYLE("Style"), SNIPPETS("Snippets") }
+    /** Bottom navigation, in order. */
+    enum class Tab(val label: String) { HOME("Home"), DICTIONARY("Dictionary"), PLUGINS("Plugins"), SETTINGS("Settings") }
 
-    /** The app's name: Home top bar, drawer title. */
+    /** The app's name: Home's top bar. */
     const val APP_NAME = "Murmur"
 
-    /** The project page: Help in the drawer and Settings → About's source row open it. */
+    /** The project page: Settings → About's Help and source rows open it. */
     const val PROJECT_URL = "https://github.com/bashycodes/murmur"
 
     /**
@@ -29,10 +28,15 @@ object ShellPages {
     const val SOURCE_TITLE = "Source on GitHub"
     const val SOURCE_DESCRIPTION = "$SOURCE_TITLE, opens in your browser"
 
-    /** Home shows this many recent dictations; History (drawer) has them all. */
+    /** Home shows this many recent dictations; History has them all. */
     const val HOME_LIMIT = 100
 
-    fun tabOf(name: String?): Tab = Tab.entries.firstOrNull { it.name == name } ?: Tab.HOME
+    /** The tab an intent names; Style is a page of Settings now, and the snippets are on Dictionary. */
+    fun tabOf(name: String?): Tab = when (name) {
+        "STYLE" -> Tab.SETTINGS
+        "SNIPPETS" -> Tab.DICTIONARY
+        else -> Tab.entries.firstOrNull { it.name == name } ?: Tab.HOME
+    }
 
     /** The router's sentences (Windows shows them too) and this app's before its Functions and Engines pages went: old text to new. */
     private val OLD_PATHS = listOf(
@@ -47,7 +51,7 @@ object ShellPages {
 
     // ---- numbers ----
 
-    /** Drawer stat numbers: 950, 1K, 9.4K, 12K, 1.3M (one decimal below 10, none above). */
+    /** Insights' numbers: 950, 1K, 9.4K, 12K, 1.3M (one decimal below 10, none above). */
     fun compact(n: Long): String {
         if (n < 1_000) return n.coerceAtLeast(0).toString()
         val units = listOf(1_000L to "K", 1_000_000L to "M", 1_000_000_000L to "B")
@@ -65,20 +69,14 @@ object ShellPages {
         return n.toString()
     }
 
-    /** The drawer's three stats (words / wpm / day streak), as the design's stat card shows them. */
+    /** Insights' three stats (words / wpm / day streak), as the design's stat card shows them. */
     fun stats(s: Insights.Summary): List<Pair<String, String>> = listOf(
         compact(s.totalWords) to "words",
         (s.avgWpm?.roundToLong() ?: 0L).toString() to "wpm",
         s.currentStreak.toString() to "day streak",
     )
 
-    // ---- drawer ----
-
-    /** Permissions row badge: "2 to fix" (missing steps that have an action), null when all is done. */
-    fun toFix(rows: List<SetupChecklist.Row>): String? {
-        val n = fixable(rows).size
-        return if (n == 0) null else "$n to fix"
-    }
+    // ---- Permissions ----
 
     /** Permissions row subtitle: which steps are missing ("Microphone"; "Microphone, Accessibility service"), "" when none. */
     fun missing(rows: List<SetupChecklist.Row>): String = fixable(rows).joinToString(", ") { it.title }
@@ -91,58 +89,6 @@ object ShellPages {
     /** The step the Permissions page puts first, in its own card with a filled button: the first missing required one. */
     fun featured(rows: List<SetupChecklist.Row>): SetupChecklist.Row? =
         rows.firstOrNull { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
-
-    fun versionLine(version: String) = "$APP_NAME $version"
-
-    /** Status dot of an engine line: green = on the phone / the Murmur server, glow = cloud, grey = off, red = disabled or not set up. */
-    enum class Dot { OK, CLOUD, OFF, BAD }
-
-    /** A drawer engine line; tapping it opens Settings at [page], on function [fn]'s page when set (D193). */
-    data class EngineLine(val label: String, val text: String, val dot: Dot, val page: SettingsPages.Page, val fn: Functions.Fn? = null) {
-        /** One TalkBack phrase. */
-        val description: String get() = "$label: $text"
-    }
-
-    /**
-     * The drawer's Speech to text line: Functions' engine and model ([FunctionStatus.text]). Red when
-     * it can't run (Off, no phone model, server not set up); glow on OpenRouter. Opens Functions › Speech to text (D178, D193).
-     */
-    fun speechLine(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
-        val dot = when (Functions.engine(d, Functions.Fn.SPEECH) ?: Functions.Engine.OFF) {
-            Functions.Engine.OFF, Functions.Engine.OWN_AI -> Dot.BAD
-            Functions.Engine.DEVICE -> if (phoneReady) Dot.OK else Dot.BAD
-            Functions.Engine.SERVER -> if (d.serverConfigured) Dot.OK else Dot.BAD
-            Functions.Engine.OPENROUTER -> Dot.CLOUD
-        }
-        return EngineLine("Speech to text", FunctionStatus.text(Functions.Fn.SPEECH, d, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.SPEECH)
-    }
-
-    /**
-     * The drawer's AI cleanup line ([FunctionStatus.text]): grey when Off, glow on a cloud engine,
-     * red on a server not set up or this phone without an AI model ([phoneAi]). Opens Functions › AI cleanup (D193).
-     */
-    fun cleanupLine(d: DevSettings, server: ServerModelNames = ServerModelNames(), phoneAi: Boolean = true): EngineLine {
-        val dot = when (Functions.engine(d, Functions.Fn.CLEANUP) ?: Functions.Engine.OFF) {
-            Functions.Engine.OFF -> Dot.OFF
-            Functions.Engine.OWN_AI, Functions.Engine.OPENROUTER -> Dot.CLOUD
-            Functions.Engine.SERVER -> if (d.serverConfigured) Dot.OK else Dot.BAD
-            Functions.Engine.DEVICE -> if (phoneAi) Dot.OK else Dot.BAD
-        }
-        return EngineLine("AI cleanup", FunctionStatus.text(Functions.Fn.CLEANUP, d, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.CLEANUP)
-    }
-
-    /**
-     * Drawer features the design has no slot for, in the second card (UX A14: Speech model and Server &
-     * diagnostics live in Settings only; the quick note is pinned on top of Notes). [BUBBLE] is a switch.
-     */
-    enum class Extra(val title: String, val subtitle: String) {
-        NOTES("Notes", "Saved notes"),
-        INSIGHTS("Insights", "Words, speed, streaks and top apps"),
-        HISTORY("History", "Every saved dictation"),
-        CALLS("Calls", "Transcribe a call recording"),
-        PLUGINS("Plugins", ""),
-        BUBBLE("Bubble", "Shown over other apps"),
-    }
 
     // ---- Home ----
 

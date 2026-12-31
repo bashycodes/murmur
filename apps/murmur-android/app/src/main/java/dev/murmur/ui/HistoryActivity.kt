@@ -129,7 +129,7 @@ class HistoryActivity : Activity() {
             sectionLabel("STATUS")
             card {
                 navRow(R.drawable.ic_set_history, "Keep dictations", SettingsSummary.history(retention)) {
-                    SettingsActivity.open(this@HistoryActivity, SettingsPages.Page.HISTORY)
+                    SettingsActivity.open(this@HistoryActivity, SettingsPages.Page.PRIVACY)
                 }
                 infoRow("Saved", HistoryPages.summary(rows.size, FunctionStatus.recordingsKept(app.settings.load(), app.debugAudioKept())))
             }
@@ -399,7 +399,7 @@ class HistoryActivity : Activity() {
             else -> CORRECT_SAVED to false
         }
         const val CORRECT_NOT_LEARNED = "Correction saved. Words not learned: engine not loaded."
-        const val REINSERT_NEEDS_SERVICE = "Turn on the bubble first (menu → Start / show bubble), then try again"
+        const val REINSERT_NEEDS_SERVICE = "Turn on the bubble first (Settings › Bubble), then try again"
         const val LIST_TITLE = "History"
         const val DETAIL_TITLE = "Dictation"
         /** D180: the detail page's section for what a plugin run did. */

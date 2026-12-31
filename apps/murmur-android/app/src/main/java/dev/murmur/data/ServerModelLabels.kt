@@ -7,7 +7,7 @@ import dev.murmur.core.cut
 
 /*
  * D98: how the models a server names read: on its engine rows (Speech to text, AI cleanup, the
- * Settings hub and the drawer's Engines card), which keep their plain label when an older server
+ * Settings tab), which keep their plain label when an older server
  * names none, and on Engines' Murmur server page, which then shows its `asr_model`.
  */
 

@@ -228,10 +228,4 @@ class HebrewRoutingTest {
         assertEquals("auto", LanguageDefault.effective(Settings.LANGUAGE_UNSET, "iw", null))
         assertEquals("en", LanguageDefault.effective("en", "iw", null, setOf("he")))
     }
-
-    @Test fun languagePageNote() {
-        assertNull(SettingsPages.hebrewNote("en", HebrewModels.Kind.ZIPFORMER.label))
-        assertTrue(SettingsPages.hebrewNote("he", null)!!.contains("Import a Hebrew model"))
-        assertTrue(SettingsPages.hebrewNote("he", HebrewModels.Kind.ZIPFORMER.label)!!.contains(HebrewModels.Kind.ZIPFORMER.label))
-    }
 }

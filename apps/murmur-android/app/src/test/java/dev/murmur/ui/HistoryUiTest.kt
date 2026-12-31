@@ -56,7 +56,7 @@ class HistoryUiTest {
         for (want in listOf("STATUS", "Keep dictations", "Keep everything", "No dictations saved. Murmur keeps the newest 20 recordings on this phone.", "Show the raw transcript", "No dictations yet")) assertTrue(want, want in t)
         rowTitled(a, "Keep dictations").performClick()
         val i: Intent = shadowOf(a).nextStartedActivity
-        assertEquals(SettingsPages.Page.HISTORY.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+        assertEquals(SettingsPages.Page.PRIVACY.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
     @Test fun rowsAreGroupedByDayWithBadgeAndOpenTheirDetail() {

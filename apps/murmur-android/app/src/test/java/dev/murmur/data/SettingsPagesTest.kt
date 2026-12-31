@@ -20,9 +20,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The main Settings hub + sub-pages: form drafts / save gating, immediate effects, row subtitles. */
+/** The settings pages: old page names, what a change triggers, the rows' values. */
 class SettingsPagesTest {
     private val s = Settings()
+
+    /** An intent from before the four tabs (a shortcut, another app version's link) still lands. */
+    @Test fun oldPageNamesOpenThePageThatHasTheirSettings() {
+        val old = mapOf("HUB" to null, "THEME" to null, "TIMING" to Page.ADVANCED, "HISTORY" to Page.PRIVACY, "WHATS_NEW" to Page.ABOUT, "gone" to null, null to null)
+        for ((name, page) in old) assertEquals("$name", page, SettingsPages.pageOf(name))
+        for (p in Page.entries) assertEquals(p, SettingsPages.pageOf(p.name))
+        assertEquals("every page has a title", Page.entries.toSet(), SettingsPages.TITLES.keys)
+    }
 
     // ---- Excluded apps ----
 
@@ -137,22 +145,10 @@ class SettingsPagesTest {
         assertEquals(CleanupLevel.MEDIUM, fresh.copy(llmEnabled = true).toSessionConfig(emptyList()).cleanupLevel)
     }
 
-    @Test fun timingBubbleAppsHistorySubtitles() {
-        // AndroidSettings.dc.html: "Stops after a 2 s pause · 5 min max", "Banking apps and 2 more", "1 day. Stored only on this phone."
-        assertEquals("D104 default", "Stops when you tap · 5 min max", SettingsSummary.timing(s))
-        assertEquals("Stops after a 1.5 s pause · 5 min max", SettingsSummary.timing(s.copy(endpointSilenceMs = 1500)))
-        assertEquals("Stops when you tap · 20 min max", SettingsSummary.timing(s.copy(endpointSilenceMs = 0, capMinutes = 20)))
-        assertEquals("Stops after a 2 s pause · 1 min max", SettingsSummary.timing(s.copy(endpointSilenceMs = 2000, capMinutes = 1)))
-        // UX A13: the Carousel's items first, then the bubble.
-        assertEquals("5 items · 100% · shrinks to a dot", SettingsSummary.bubble(s, 5))
-        assertEquals("1 item · 100%", SettingsSummary.bubble(s.copy(shrinkBubble = false), 1))
-        assertEquals("5 items · 75% · shrinks when idle", SettingsSummary.bubble(s.copy(shrinkToDot = false, bubbleScale = 0.75f), 5))
+    @Test fun appsAndHistoryValues() {
         assertEquals("Banking apps", SettingsSummary.apps(s))
         assertEquals("Banking apps and 1 more", SettingsSummary.apps(s.copy(userDenylist = setOf("a.b"))))
         assertEquals("Banking apps and 2 more", SettingsSummary.apps(s.copy(userDenylist = setOf("a.b", "c.d"))))
-        assertEquals("Until you delete it. Stored only on this phone.", SettingsSummary.keepHistory(Retention.KEEP))
-        assertEquals("1 day. Stored only on this phone.", SettingsSummary.keepHistory(Retention.DAY))
-        assertEquals("Off. Nothing is saved.", SettingsSummary.keepHistory(Retention.NEVER))
         assertEquals("Keep everything", SettingsSummary.history(Retention.KEEP))
     }
 
@@ -260,9 +256,6 @@ class SettingsPagesTest {
         assertNull(older.serverModelNames().cleanupLabel())
         assertNull(newer.copy(ok = false).serverModelNames().cleanupLabel())
         assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", FunctionStatus.text(Functions.Fn.CLEANUP, onServer, models))
-        // The drawer's Engines card shows the same text.
-        assertEquals("Murmur server · $speech", ShellPages.speechLine(onServer, true, models).text)
-        assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", ShellPages.cleanupLine(onServer, models).text)
     }
 
     @Test fun openRouterLineSaysTheKeyAndThisMonthsCost() {

@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.content.ClipboardManager
 import android.view.View
 import dev.murmur.MurmurApp
+import dev.murmur.admin.OrgNative
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.ui.UiTestKit.idle
@@ -50,7 +51,7 @@ class MainUiTest {
         val t = texts(a)
         assertTrue(t.toString(), "Murmur" in t)
         assertTrue("No dictations yet" in t)
-        for (want in listOf("Home", "Dictionary", "Style", "Snippets")) assertTrue(want, want in t)
+        for (want in listOf("Home", "Dictionary", "Plugins", "Settings")) assertTrue(want, want in t)
         // The old main screen's sections are gone (Permissions has its own page now).
         assertFalse("SETUP" in t)
         assertFalse("Microphone" in t)
@@ -222,10 +223,36 @@ class MainUiTest {
         assertEquals(PermissionsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
     }
 
+    /** A phone where setup was put off: both notices, and the first names what is missing. */
+    @Test fun aPhoneThatWasNeverSetUpSaysSo() {
+        app.dev.setupCleanupDismissed = false
+        val t = texts(launch())
+        assertTrue(t.toString(), t.any { it.startsWith("Dictation can't start yet. Allow Microphone") })
+        assertTrue(t.toString(), t.any { it.startsWith(HomeNotices.SETUP_CLEANUP) })
+    }
+
+    /** The organization's setup stopped before its speech model was here: Home leads back to it. */
+    @Test fun aMissingOrganizationModelIsACard() {
+        val (linked, call) = OrgNative.linked to OrgNative.call
+        OrgNative.linked = { true }
+        OrgNative.call = { """{"ok":true,"value":{"address":"murmur.example.com:443","applied":true,"name":"Example Org","model_pending":true}}""" }
+        try {
+            val a = launch()
+            walk(a.window.decorView).first { it.isClickable && (it as? android.widget.TextView)?.text?.startsWith(MainActivity.FINISH_ORG) == true }.performClick()
+            assertEquals(OrgSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        } finally { OrgNative.linked = linked; OrgNative.call = call }
+    }
+
+    @Test fun theTopBarOpensTheNotes() {
+        val a = launch()
+        walk(a.window.decorView).single { it.contentDescription == "Notes" }.performClick()
+        assertEquals(NotesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+    }
+
     @Test fun setupCleanupCardOpensTheOwnServerSetupAndCanBeDismissed() {
         app.dev.setupCleanupDismissed = false
         val a = launch()
-        fun card() = walk(a.window.decorView).firstOrNull { it.isClickable && (it as? android.widget.TextView)?.text?.startsWith(MainActivity.SETUP_CLEANUP) == true }
+        fun card() = walk(a.window.decorView).firstOrNull { it.isClickable && (it as? android.widget.TextView)?.text?.startsWith(HomeNotices.SETUP_CLEANUP) == true }
         card()!!.performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(EnginesActivity::class.java.name, next.component?.className)

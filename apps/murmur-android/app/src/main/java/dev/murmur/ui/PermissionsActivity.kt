@@ -20,7 +20,7 @@ import dev.murmur.data.ShellPages
 import dev.murmur.health.OemGuidance
 
 /**
- * Permissions (drawer → Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
+ * Permissions (Settings › Bubble › Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
  * callout, the first missing required step in its own card with a filled button, then one card
  * per step with its state badge or the action that fixes it ([SetupChecklist], onboarding order),
  * the phone-specific "Keep it running" steps, and a footer of what leaves the phone ([FunctionStatus];
@@ -133,7 +133,5 @@ class PermissionsActivity : Activity() {
 
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
-
-        internal fun setupState(c: Context): SetupChecklist.State = SetupEntry.state(c)
     }
 }

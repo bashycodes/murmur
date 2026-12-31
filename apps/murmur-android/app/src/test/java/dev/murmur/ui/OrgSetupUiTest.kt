@@ -928,12 +928,10 @@ class OrgSetupUiTest {
         }
     }
 
-    /** Setup stopped before its model was here: Home and the page go on there. */
+    /** Setup stopped before its model was here: the page goes on there (Home's card: MainUiTest). */
     @Test fun aMissingModelIsFinishedLater() {
         setUpServerOnly()
         native.applied = HERE; native.pending = true
-        val home = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
-        waitFor("the card") { texts(home).any { it.startsWith(MainActivity.FINISH_ORG) } }
         val a = open().get()
         assertEquals(Step.MODEL, app.org.step)
         tap(a, "Continue"); rested(); tap(a, "Download"); rested()
