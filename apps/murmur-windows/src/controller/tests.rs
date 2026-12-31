@@ -14,6 +14,8 @@ struct Fake {
     fail_capture: bool,
     /// `paste` blocks until this receives (tests of late cancels).
     paste_gate: Mutex<Option<mpsc::Receiver<()>>>,
+    /// Until it sends, prefs.json is being saved.
+    save_gate: Mutex<Option<mpsc::Receiver<()>>>,
     /// `snapshot_context` blocks until this receives (a slow UIA).
     snapshot_gate: Mutex<Option<mpsc::Receiver<()>>>,
     /// Foreground window (`focus_target`) and password-field answer.
@@ -50,6 +52,14 @@ impl Fake {
     }
     fn log(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
+    }
+    /// What is done on another thread.
+    fn wait_for(&self, line: &str) {
+        let t0 = std::time::Instant::now();
+        while !self.log().iter().any(|l| l == line) {
+            assert!(t0.elapsed() < Duration::from_secs(5), "no {line}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     fn feed_audio(&self, pcm: &[i16]) {
         if let Some(s) = self.sink.lock().unwrap().as_mut() {
@@ -114,6 +124,9 @@ impl Platform for Fake {
         self.push(format!("overlay {st:?}"));
     }
     fn save_prefs(&self) {
+        if let Some(gate) = self.save_gate.lock().unwrap().as_ref() {
+            let _ = gate.recv_timeout(Duration::from_secs(5));
+        }
         self.push("save_prefs");
     }
     fn level(&self, l: f32) {
@@ -2646,7 +2659,17 @@ fn dictating_records_the_target_exe_in_recent_apps() {
     let store = Arc::new(Mutex::new(RecentAppStore::in_memory()));
     let mut r = rig(Fake::default(), Prefs::default());
     r.c = r.c.with_recent_apps(store.clone());
+    // Its file is slow: the dictation still gets its context.
+    let saving = store.lock().unwrap();
     r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+    for _ in 0..200 {
+        if r.core.last_context().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(r.core.last_context().is_some());
+    drop(saving);
     for _ in 0..200 {
         if !store.lock().unwrap().data.apps.is_empty() {
             break;
@@ -3748,6 +3771,34 @@ fn the_wait_of_an_exit_is_bounded() {
     assert!(t.elapsed() < EXIT_PASTE_WAIT, "waited again");
 }
 
+/// Quit right after a dictation, while the disk still works on its counts.
+#[test]
+fn an_exit_waits_for_the_counts_of_the_last_dictation() {
+    let mut prefs = Prefs::default();
+    prefs.dictionary.push(crate::core_api::DictEntry {
+        word: "words".into(),
+        replacement: None,
+        is_snippet: false,
+        uses: 0,
+    });
+    let words = CommitResult::text(CommitStatus::RawTranscript, "late words", false);
+    let mut r = scripted(words, prefs);
+    let (disk, gate) = mpsc::channel();
+    *r.fake.save_gate.lock().unwrap() = Some(gate);
+    dictate_then(&mut r, |_| {});
+    let fake = r.fake.clone();
+    let running = r.c.spawn(r.rx).unwrap();
+    running.stop();
+    std::thread::scope(|s| {
+        let exit = s.spawn(|| running.finish_saves());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!exit.is_finished(), "it waits");
+        disk.send(()).unwrap();
+        exit.join().unwrap();
+    });
+    assert!(fake.log().contains(&"save_prefs".to_string()));
+}
+
 /// D246: "Paste last" gives the last words, not a failure's nothing.
 #[test]
 fn paste_last_skips_a_failed_dictation() {
@@ -4264,7 +4315,12 @@ fn insights_count_route_and_fixes() {
     });
     let store = Arc::new(Mutex::new(InsightsStore::in_memory()));
     r.c = r.c.with_insights(store.clone());
+    // The disk is slow: the next hotkey doesn't wait for it.
+    let (disk, gate) = std::sync::mpsc::channel();
+    *r.fake.save_gate.lock().unwrap() = Some(gate);
     dictate_then(&mut r, |_| {});
+    assert!(!r.fake.log().contains(&"save_prefs".to_string()));
+    disk.send(()).unwrap();
     let today = crate::insights::local_date(history::now_ms());
     let v = store.lock().unwrap().view(today, None);
     assert_eq!(v.routes_7d.cloud, 1);
@@ -4272,7 +4328,7 @@ fn insights_count_route_and_fixes() {
     assert_eq!((v.fixes.ai, v.fixes.dictionary), (1, 1));
     // D213: the entry's term is in the text: one use, saved.
     assert_eq!(r.c.prefs.read().unwrap().dictionary[0].uses, 1);
-    assert!(r.fake.log().contains(&"save_prefs".to_string()));
+    r.fake.wait_for("save_prefs");
 }
 
 #[test]
@@ -4941,7 +4997,7 @@ fn a_cleanup_timeout_shows_its_hint_once_after_the_paste() {
         .position(|l| l.contains("Notice") && l.contains(CLEANUP_TIMED_OUT_HINT))
         .unwrap_or_else(|| panic!("{log:?}"));
     assert!(paste < hint, "{log:?}");
-    assert!(log.contains(&"save_prefs".to_string()));
+    r.fake.wait_for("save_prefs");
     assert!(r.c.prefs.read().unwrap().cleanup_timeout_hinted);
     // Once only.
     r.fake.log.lock().unwrap().clear();

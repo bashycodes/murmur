@@ -210,9 +210,7 @@ pub(super) fn plugins_import(
 ) -> Result<Prefs, String> {
     let incoming = read_plugins_file(&path)?;
     let state = app.state::<AppState>();
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.import_plugins(&incoming, &choices)?;
-    save_prefs(&app, &state, prefs)?;
+    save_prefs(&app, &state, |p| p.import_plugins(&incoming, &choices))?;
     let saved = state.prefs.read().unwrap().clone();
     Ok(saved)
 }
@@ -245,9 +243,7 @@ pub(super) fn server_plugin_add(
     choice: murmur_core::plugins_file::Choice,
 ) -> Result<Prefs, String> {
     let state = app.state::<AppState>();
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.add_from_server(plugin, choice)?;
-    save_prefs(&app, &state, prefs)?;
+    save_prefs(&app, &state, |p| p.add_from_server(plugin, choice))?;
     let saved = state.prefs.read().unwrap().clone();
     Ok(saved)
 }

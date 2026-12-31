@@ -6,10 +6,12 @@ use crate::core_api::{CleanupLevel, SessionConfig, StyleBucket, Styles};
 use crate::dictation::Policy;
 use crate::hotkeys::{Bindings, Chord, Key};
 use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
+use murmur_core::files::{write_atomic, write_unsynced};
 use murmur_core::plugins_file::{from_server, Choice, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, RwLock};
 
 pub const APP_DIR: &str = "Murmur";
 pub const FILE_NAME: &str = "prefs.json";
@@ -443,16 +445,18 @@ impl Prefs {
 
     pub fn load(path: &Path) -> (Prefs, LoadOutcome) {
         // Taken for empty while another program holds it, it would be saved over.
-        let text = match crate::backup::patiently(|| std::fs::read_to_string(path)) {
-            Ok(t) => t,
+        let read = match crate::backup::patiently(|| std::fs::read_to_string(path)) {
+            Ok(t) => serde_json::from_str::<Prefs>(&t).ok(),
+            // Not UTF-8: damaged, not missing.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
             Err(_) => return (Prefs::default(), LoadOutcome::Missing),
         };
-        match serde_json::from_str::<Prefs>(&text) {
-            Ok(mut p) => {
+        match read {
+            Some(mut p) => {
                 p.migrate();
                 (p, LoadOutcome::Loaded)
             }
-            Err(_) => {
+            None => {
                 let bak = path.with_extension("json.corrupt");
                 let _ = std::fs::rename(path, &bak);
                 // The app was set up before; don't replay first-run setup.
@@ -656,6 +660,60 @@ impl Prefs {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         write_json(path, self)
+    }
+
+    /// Save the settings `in_use` with `edit` and use them; the settings
+    /// before and after. `edit` gets what the last save left, so no save
+    /// undoes another. It must not wait for a thread that saves settings.
+    pub fn change(
+        in_use: &RwLock<Self>,
+        path: &Path,
+        edit: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(Self, Self), String> {
+        let _one = saving();
+        let old = in_use.read().unwrap().clone();
+        let mut new = old.clone();
+        edit(&mut new)?;
+        new.save(path).map_err(|e| e.to_string())?;
+        let mut now = in_use.write().unwrap();
+        // Set without a save, maybe while the disk worked: the server's list,
+        // and what a dictation counts and shows.
+        new.team_dictionary = std::mem::take(&mut now.team_dictionary);
+        crate::dictionary::keep_uses(&mut new.dictionary, &now.dictionary);
+        new.cleanup_timeout_hinted |= now.cleanup_timeout_hinted;
+        *now = new.clone();
+        Ok((old, new))
+    }
+
+    /// Save the settings `in_use`.
+    pub fn save_shared(in_use: &RwLock<Self>, path: &Path) -> std::io::Result<()> {
+        let _one = saving();
+        let now = in_use.read().unwrap().clone();
+        now.save(path)
+    }
+
+    /// Wait for a save under way.
+    pub fn finish_save() {
+        drop(saving());
+    }
+
+    /// Change the settings `in_use` alone, after a save that failed.
+    pub fn change_unsaved(in_use: &RwLock<Self>, edit: impl FnOnce(&mut Self)) {
+        let _one = saving();
+        edit(&mut in_use.write().unwrap());
+    }
+
+    /// Lay `fields` over these settings: a page sends only what it changed.
+    pub fn set_fields(
+        &mut self,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(), String> {
+        let mut all = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
+        all.as_object_mut()
+            .ok_or("settings are not an object")?
+            .extend(fields);
+        *self = serde_json::from_value(all).map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// The prompt the next summary runs on (D216): the user's own, else
@@ -1177,21 +1235,23 @@ impl Prefs {
     }
 }
 
-/// Pretty JSON to `path`, atomically (tmp + rename) so a crash never leaves
-/// half a file. Creates the folder. Each write has its own tmp file, so
-/// concurrent writes of one file never share (and tear) one.
+/// Held from reading the settings in use until their save is done and used:
+/// a save in between would write older ones back.
+fn saving() -> MutexGuard<'static, ()> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    SAVING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Pretty JSON to `path` with [`write_atomic`].
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
-    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    let json = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    write_atomic(path, &json)
+}
+
+/// Pretty JSON to `path` with [`write_unsynced`]: counters and caches only.
+pub fn write_json_unsynced<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?;
+    write_unsynced(path, &json)
 }
 
 #[cfg(test)]
@@ -1526,7 +1586,8 @@ mod tests {
         let (q, o) = Prefs::load(&path);
         assert_eq!(o, LoadOutcome::Loaded);
         assert_eq!(q, p);
-        assert!(!path.with_extension("json.tmp").exists());
+        let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(files, 1, "no tmp file");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1657,6 +1718,76 @@ mod tests {
         assert!(e.contains("too long"), "{e}");
     }
 
+    /// A model import and a change on a Settings page, at once; a dictation
+    /// ends and the server's list comes while the disk works.
+    #[test]
+    fn overlapping_saves_keep_each_others_changes() {
+        let path = tmpdir("overlap").join(FILE_NAME);
+        let mut start = Prefs::default();
+        start.dictionary = crate::dictionary::normalize(vec![DictEntry {
+            word: "Tauri".into(),
+            replacement: None,
+            is_snippet: false,
+            uses: 1,
+        }]);
+        let team = start.dictionary.clone();
+        let in_use = RwLock::new(start);
+        std::thread::scope(|s| {
+            let mut page = None;
+            Prefs::change(&in_use, &path, |p| {
+                p.model_path = Some("imported.bin".into());
+                page = Some(s.spawn(|| {
+                    Prefs::change(&in_use, &path, |p| {
+                        let sent = serde_json::json!({"enable_sounds": false});
+                        p.set_fields(sent.as_object().unwrap().clone())
+                    })
+                    .unwrap()
+                }));
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                assert!(!page.as_ref().unwrap().is_finished(), "it waits");
+                let mut now = in_use.write().unwrap();
+                now.dictionary[0].uses = 2;
+                now.cleanup_timeout_hinted = true;
+                now.team_dictionary = team.clone();
+                Ok(())
+            })
+            .unwrap();
+            let (old, new) = page.unwrap().join().unwrap();
+            assert_eq!((old.enable_sounds, new.enable_sounds), (true, false));
+        });
+        let now = in_use.into_inner().unwrap();
+        assert_eq!(now.model_path.as_deref(), Some("imported.bin"));
+        assert!(!now.enable_sounds);
+        assert_eq!(now.dictionary[0].uses, 2);
+        assert!(now.cleanup_timeout_hinted);
+        assert_eq!(now.team_dictionary, team);
+        let mut saved = Prefs::load(&path).0;
+        saved.team_dictionary = team;
+        assert_eq!(saved, now);
+    }
+
+    /// An edit that is refused, or a save that fails, changes nothing.
+    #[test]
+    fn a_change_that_fails_is_not_used() {
+        let dir = tmpdir("change-fails");
+        std::fs::create_dir_all(&dir).unwrap();
+        let in_use = RwLock::new(Prefs::default());
+        let edit = |p: &mut Prefs| {
+            p.enable_sounds = false;
+            Ok(())
+        };
+        // A folder is in the file's place.
+        assert!(Prefs::change(&in_use, &dir, edit).is_err());
+        let path = dir.join(FILE_NAME);
+        let refused = |p: &mut Prefs| edit(p).and(Err("no".to_string()));
+        assert_eq!(
+            Prefs::change(&in_use, &path, refused).unwrap_err(),
+            "no".to_string()
+        );
+        assert!(!path.exists());
+        assert_eq!(in_use.into_inner().unwrap(), Prefs::default());
+    }
+
     /// D216: the default sent back (unedited, or by Reset) or a blank field is
     /// saved as "not edited", and a save of other settings keeps what is there.
     #[test]
@@ -1665,11 +1796,9 @@ mod tests {
         // A page's save: its JSON, through the code `set_prefs` runs, to disk.
         let save = |changed: serde_json::Value| {
             let (current, _) = Prefs::load(&path);
-            let mut page = serde_json::to_value(&current).unwrap();
-            for (k, v) in changed.as_object().unwrap() {
-                page[k] = v.clone();
-            }
-            let sent: Prefs = serde_json::from_value(page).unwrap();
+            let mut sent = current.clone();
+            sent.set_fields(changed.as_object().unwrap().clone())
+                .unwrap();
             sent.into_saved(&current).unwrap().save(&path).unwrap();
             let (saved, _) = Prefs::load(&path);
             saved.summary_prompt
@@ -1732,21 +1861,24 @@ mod tests {
         let d = tmpdir("corrupt");
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join(FILE_NAME);
-        std::fs::write(&path, "{not json").unwrap();
-        let (p, o) = Prefs::load(&path);
-        assert_eq!(
-            p,
-            Prefs {
-                onboarded: true,
-                ..Prefs::default()
+        // Not JSON, and not UTF-8.
+        for bytes in [&b"{not json"[..], b"{\"language\": \"\xff\"}"] {
+            std::fs::write(&path, bytes).unwrap();
+            let (p, o) = Prefs::load(&path);
+            assert_eq!(
+                p,
+                Prefs {
+                    onboarded: true,
+                    ..Prefs::default()
+                }
+            );
+            match o {
+                LoadOutcome::Corrupt(bak) => {
+                    assert_eq!(std::fs::read(&bak).unwrap(), bytes);
+                    assert!(!path.exists());
+                }
+                other => panic!("{other:?}"),
             }
-        );
-        match o {
-            LoadOutcome::Corrupt(bak) => {
-                assert_eq!(std::fs::read_to_string(&bak).unwrap(), "{not json");
-                assert!(!path.exists());
-            }
-            other => panic!("{other:?}"),
         }
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -2948,7 +3080,7 @@ mod tests {
         assert!(q.validate().is_err(), "shortcuts must differ");
     }
 
-    /// D191: what a page saves (`set_prefs` takes these prefs as sent) keeps
+    /// D191: what a page saves (`set_prefs` takes these fields as sent) keeps
     /// a valid plugin icon and reads one that can't be an id as none, by
     /// murmur_core's one rule, so no other device's editor is blocked by it.
     #[test]

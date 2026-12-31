@@ -76,6 +76,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when "Set up with my organization" can't save a key or a setting, your old server, Murmur key and AI server key stay as they were, or setup says so. Before, it said that connecting failed but had already replaced the Murmur key.
 - Windows: when an AI server key typed in Settings › Engines can't be saved, the key you had stays, or the page says so. Before, the new key could stay stored though the page showed an error.
 - Windows: when removing the AI server key, or saving an AI server in setup's AI cleanup step, fails, the key, address and model you had stay, or the page says so. Before, the key could be gone, or the new one stored, though the page showed an error.
+- Windows: each save of your settings, dictionary, plugins, notes, Insights and meetings now waits until it is on the disk, so a power cut right after it doesn't leave an empty file.
+- Windows: a settings file that isn't readable text is kept as `prefs.json.corrupt` before Murmur starts with fresh settings. Before, it was overwritten.
+- Windows: a change in Settings and a model import that finish at the same moment are both kept. Before, one could undo the other.
+- Windows: quitting, updating or restoring right after a dictation keeps its Insights and dictionary counts. An update also keeps what was just typed in a note.
+- Windows: changing another setting no longer clears a chosen microphone that isn't plugged in, and quick changes in a row are all kept.
 - Windows: a dictation that fails after you spoke is now in History as "Not transcribed" with the reason, and you can retry it while its recording is kept. Before, it was lost.
 - Windows: quitting Murmur, updating it or shutting down Windows in the middle of a dictation keeps that dictation in History. If you had finished speaking, you can retry it while its recording is kept. Before, it was lost.
 - Windows: a dictation that runs out of time when its words are already there, such as in a slow translation, is now kept in History as "Not pasted".

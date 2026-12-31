@@ -1250,14 +1250,34 @@ fn a_question_without_an_answer_says_why_and_keeps_nothing() {
 
     // Answered, but the disk refuses: the answer is not lost.
     *llm.answer.lock().unwrap() = "Omer does.".into();
-    let tmp = r.dir.join(format!("{id}.json.tmp"));
-    std::fs::create_dir(&tmp).unwrap();
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut o = std::fs::File::options();
+        // Others may read it (FILE_SHARE_READ), not replace it.
+        o.read(true).share_mode(1);
+        o.open(r.dir.join(format!("{id}.json"))).unwrap()
+    };
+    #[cfg(unix)]
+    let held = {
+        use std::os::unix::fs::PermissionsExt;
+        // Nothing is forbidden to root.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let to = |m| std::fs::set_permissions(&r.dir, PermissionsExt::from_mode(m)).unwrap();
+        to(0o500);
+        to
+    };
     let why = r.m.ask(&id, "Who?").unwrap_err();
     assert!(
         why.starts_with("Not saved") && why.ends_with("Omer does."),
         "{why}"
     );
-    std::fs::remove_dir(&tmp).unwrap();
+    #[cfg(windows)]
+    drop(held);
+    #[cfg(unix)]
+    held(0o700);
     assert!(r.m.ask(&id, "Who?").unwrap().is_some());
 }
 

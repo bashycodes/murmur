@@ -15,6 +15,7 @@ pub mod dictionary;
 pub mod endpoint;
 mod engine;
 pub mod engines;
+pub mod files;
 pub mod hallucination;
 pub mod insights;
 pub mod learn;

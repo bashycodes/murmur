@@ -393,14 +393,23 @@ pub(super) async fn model_folder_import(
     let src = picked_path(&path)?;
     let state = app.state::<AppState>();
     let cancel = state.downloads.begin(FOLDER_JOB_ID)?;
-    let appdata = state.appdata.clone();
-    let dir = core_adapter::models_dir(appdata.as_deref());
+    let dir = core_adapter::models_dir(state.appdata.as_deref());
     let job = {
-        let (app, dir) = (app.clone(), dir.clone());
+        let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            crate::model_import::import_folder(&src, &dir, pick, &cancel, &mut |p| {
-                let _ = app.emit_to(SETTINGS, "model:download", p);
-            })
+            let mut done =
+                crate::model_import::import_folder(&src, &dir, pick, &cancel, &mut |p| {
+                    let _ = app.emit_to(SETTINGS, "model:download", p);
+                })?;
+            let mut saved = Ok(());
+            if done.any() {
+                let state = app.state::<AppState>();
+                saved = save_prefs(&app, &state, |p| {
+                    done.apply(p, &dir, state.appdata.as_deref());
+                    Ok(())
+                });
+            }
+            Ok((done, saved))
         })
     };
     let r = job.await;
@@ -409,13 +418,7 @@ pub(super) async fn model_folder_import(
         Err(e) => (State::Error, Some(e.to_string()), None),
         Ok(Err(crate::model_download::Stop::Cancelled)) => (State::Cancelled, None, None),
         Ok(Err(crate::model_download::Stop::Failed(e))) => (State::Error, Some(e), None),
-        Ok(Ok(mut done)) => {
-            let mut saved = Ok(());
-            if done.any() {
-                let mut prefs = state.prefs.read().unwrap().clone();
-                done.apply(&mut prefs, &dir, appdata.as_deref());
-                saved = save_prefs(&app, &state, prefs);
-            }
+        Ok(Ok((done, saved))) => {
             let errors = done.errors();
             match saved {
                 Err(e) => (
@@ -500,9 +503,11 @@ where
         let last = match r {
             Ok(path) => {
                 let st = app.state::<AppState>();
-                let mut prefs = st.prefs.read().unwrap().clone();
-                apply(&mut prefs, &path, &dir);
-                match save_prefs(&app, &st, prefs) {
+                let saved = save_prefs(&app, &st, |p| {
+                    apply(p, &path, &dir);
+                    Ok(())
+                });
+                match saved {
                     Ok(()) => end(State::Done, None, Some(path.display().to_string())),
                     Err(e) => end(
                         State::Error,
@@ -549,7 +554,10 @@ pub(super) fn model_delete(
     let dir = core_adapter::models_dir(ad);
     let mut prefs = state.prefs.read().unwrap().clone();
     if entry.forget_in(&mut prefs, &dir, ad) {
-        save_prefs(&app, &state, prefs)?;
+        save_prefs(&app, &state, |p| {
+            entry.forget_in(p, &dir, ad);
+            Ok(())
+        })?;
     }
     entry.delete(&dir)
 }

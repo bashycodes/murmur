@@ -244,7 +244,7 @@ fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<String, ApiError> {
         .and_then(|h| h.strip_prefix("Bearer "))
         .map(str::trim)
         .unwrap_or("");
-    let id = (!key.is_empty())
+    let (id, save) = (!key.is_empty())
         .then(|| {
             ctx.shared
                 .keys
@@ -260,6 +260,10 @@ fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<String, ApiError> {
                 "Missing or wrong key: make one in Murmur › Settings › Apps",
             )
         })?;
+    if save {
+        let keys = ctx.shared.keys.clone();
+        tokio::task::spawn_blocking(move || KeyStore::save_used(&keys));
+    }
     let mut rate = ctx.rate.lock().unwrap();
     let now = Instant::now();
     let slot = rate.entry(id.clone()).or_insert((now, 0));

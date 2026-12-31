@@ -14,24 +14,21 @@ pub(super) use murmur_core::clock::now_unix_ms;
 pub(super) fn save_cloud(
     app: &AppHandle,
     state: &AppState,
-    dev: DevSettings,
+    edit: impl FnOnce(&mut Prefs) -> Result<(), String>,
 ) -> Result<(), String> {
     let caps = BuildCaps::current();
-    let mut prefs = state.prefs.read().unwrap().clone();
-    let was = (
-        prefs.developer.cloud_effective(caps),
-        prefs.developer.cleanup_effective(caps),
-    );
-    prefs.developer = dev;
-    if let Some(r) = state.router.get() {
-        r.apply(&prefs.developer)?;
-    }
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    let now = (
-        prefs.developer.cloud_effective(caps),
-        prefs.developer.cleanup_effective(caps),
-    );
-    put_prefs(state, prefs);
+    let (old, new) = change_prefs(state, |p| {
+        edit(p)?;
+        match state.router.get() {
+            Some(r) => r.apply(&p.developer),
+            None => Ok(()),
+        }
+    })?;
+    let uses = |p: &Prefs| {
+        let dev = &p.developer;
+        (dev.cloud_effective(caps), dev.cleanup_effective(caps))
+    };
+    let (was, now) = (uses(&old), uses(&new));
     if (now.0 && !was.0) || (now.1 && !was.1) {
         refresh_catalog_in_background(app, false);
     }
@@ -43,9 +40,7 @@ pub(super) fn edit_cloud(
     state: &AppState,
     f: impl FnOnce(&mut DevSettings) -> Result<(), String>,
 ) -> Result<crate::openrouter::OrView, String> {
-    let mut dev = state.prefs.read().unwrap().developer.clone();
-    f(&mut dev)?;
-    save_cloud(app, state, dev)?;
+    save_cloud(app, state, |p| f(&mut p.developer))?;
     Ok(or_view(state))
 }
 
@@ -557,9 +552,9 @@ pub(super) fn dev_cloud_clear_key(state: tauri::State<'_, AppState>) -> Result<K
 pub(super) struct Running<'a> {
     pub(super) app: &'a AppHandle,
     pub(super) state: &'a AppState,
-    /// How the page saves: `save_functions` all of `Prefs`, `save_cloud` only
-    /// their developer section.
-    pub(super) save: fn(&AppHandle, &AppState, Prefs) -> Result<(), String>,
+    /// How the page saves: `save_functions`, or `save_cloud` for an edit of
+    /// only the developer section.
+    pub(super) save: fn(&AppHandle, &AppState, Edit<'_>) -> Result<(), String>,
 }
 
 impl<'a> Running<'a> {
@@ -568,7 +563,12 @@ impl<'a> Running<'a> {
         Self {
             app,
             state,
-            save: |app, state, p| save_cloud(app, state, p.developer),
+            save: |app, state, edit| {
+                save_cloud(app, state, |p| {
+                    edit(p);
+                    Ok(())
+                })
+            },
         }
     }
 }
@@ -578,14 +578,14 @@ impl crate::undo::App for Running<'_> {
         self.state.prefs.read().unwrap().clone()
     }
 
-    fn save(&self, prefs: Prefs) -> Result<(), String> {
-        (self.save)(self.app, self.state, prefs)?;
+    fn save(&self, edit: Edit<'_>) -> Result<(), String> {
+        (self.save)(self.app, self.state, edit)?;
         refresh_debug_secrets(self.state, &self.prefs().developer);
         Ok(())
     }
 
     fn use_unsaved(&self, dev: &DevSettings) {
-        self.state.prefs.write().unwrap().developer = dev.clone();
+        Prefs::change_unsaved(&self.state.prefs, |p| p.developer = dev.clone());
         if let Some(r) = self.state.router.get() {
             let _ = r.apply(dev); // the save's error is the one to show
         }
@@ -703,23 +703,39 @@ pub(super) fn dev_cloud_usage(state: tauri::State<'_, AppState>) -> crate::cloud
 }
 
 #[tauri::command]
-pub(super) fn dev_cloud_reset_usage(state: tauri::State<'_, AppState>) -> crate::cloud::UsageView {
-    if let Some(r) = state.router.get() {
-        r.router().reset_cloud_usage();
-        persist_usage(&state, r);
-    }
-    dev_cloud_usage(state)
+pub(super) async fn dev_cloud_reset_usage(
+    app: AppHandle,
+) -> Result<crate::cloud::UsageView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        if let Some(r) = state.router.get() {
+            r.router().reset_cloud_usage();
+            persist_usage(&state, r);
+        }
+        Ok(or_view(&state).usage)
+    })
+    .await
 }
 
-pub(super) fn persist_usage(state: &AppState, r: &RouterAdapter) {
-    if !r.cloud_capabilities().cloud {
-        return;
+static USAGE: crate::cloud::UsageSaver = crate::cloud::UsageSaver::new();
+
+/// [`persist_usage`] off this thread: a dictation's text waits for it.
+pub(super) fn persist_usage_soon(app: &AppHandle, r: &Arc<RouterAdapter>) {
+    if r.cloud_capabilities().cloud && USAGE.ask() {
+        let (app, r) = (app.clone(), r.clone());
+        std::thread::spawn(move || write_usage(&app.state::<AppState>(), &r));
     }
-    // Dictation and meeting chunks save concurrently: one at a time, so an
-    // older snapshot never lands after a newer one.
-    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = crate::cloud::save_usage(&state.usage_path, &r.cloud_usage()) {
+}
+
+/// Waits for the disk.
+pub(super) fn persist_usage(state: &AppState, r: &RouterAdapter) {
+    if r.cloud_capabilities().cloud {
+        write_usage(state, r);
+    }
+}
+
+fn write_usage(state: &AppState, r: &RouterAdapter) {
+    if let Err(e) = USAGE.save(&state.usage_path, || r.cloud_usage()) {
         eprintln!("[cloud] could not save usage: {e}");
         debug_log::event("cloud", &format!("could not save usage: {e}"));
     }

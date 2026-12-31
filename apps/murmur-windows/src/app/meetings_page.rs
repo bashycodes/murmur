@@ -321,33 +321,36 @@ pub(super) struct MeetingPage {
 
 /// W25: the title typed on the meeting's page ("" = the default again).
 #[tauri::command]
-pub(super) fn meeting_rename(
+pub(super) async fn meeting_rename(
     state: tauri::State<'_, AppState>,
     id: String,
     title: String,
 ) -> Result<(), String> {
-    meetings_of(&state)?.rename(&id, &title)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.rename(&id, &title)).await
 }
 
 /// D226: the name typed on speaker `voice`'s label ("" = its number again).
 #[tauri::command]
-pub(super) fn meeting_name_speaker(
+pub(super) async fn meeting_name_speaker(
     state: tauri::State<'_, AppState>,
     id: String,
     voice: u8,
     name: String,
 ) -> Result<(), String> {
-    meetings_of(&state)?.name_speaker(&id, voice, &name)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.name_speaker(&id, voice, &name)).await
 }
 
 /// D221: the text of the meeting's Context box ("" = none).
 #[tauri::command]
-pub(super) fn meeting_set_context(
+pub(super) async fn meeting_set_context(
     state: tauri::State<'_, AppState>,
     id: String,
     context: String,
 ) -> Result<(), String> {
-    meetings_of(&state)?.set_context(&id, &context)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.set_context(&id, &context)).await
 }
 
 /// The transcript as "[m:ss] Me: …" lines, on the clipboard.
@@ -357,26 +360,32 @@ pub(super) fn meeting_copy(state: tauri::State<'_, AppState>, id: String) -> Res
 }
 
 #[tauri::command]
-pub(super) fn meeting_delete(
+pub(super) async fn meeting_delete(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<bool, String> {
-    meetings_of(&state)?.delete(&id)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.delete(&id)).await
 }
 
 #[tauri::command]
-pub(super) fn meeting_retry(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    meetings_of(&state)?.retry(&id)
+pub(super) async fn meeting_retry(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.retry(&id)).await
 }
 
 /// D215: transcribe the meeting again in `language` (`auto`, `mixed`, a code).
 #[tauri::command]
-pub(super) fn meeting_set_language(
+pub(super) async fn meeting_set_language(
     state: tauri::State<'_, AppState>,
     id: String,
     language: String,
 ) -> Result<(), String> {
-    meetings_of(&state)?.set_language(&id, &language)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.set_language(&id, &language)).await
 }
 
 /// D216: what the "Summary prompt" setting starts from and Reset brings back.
@@ -408,19 +417,21 @@ pub(super) fn meeting_ask_cancel(state: tauri::State<'_, AppState>) -> Result<()
 
 /// D229: delete the question answered at `at_ms`.
 #[tauri::command]
-pub(super) fn meeting_question_delete(
+pub(super) async fn meeting_question_delete(
     state: tauri::State<'_, AppState>,
     id: String,
     at_ms: u64,
 ) -> Result<(), String> {
-    meetings_of(&state)?.delete_question(&id, at_ms)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.delete_question(&id, at_ms)).await
 }
 
 /// D53 Regenerate: make the meeting's summary again.
 #[tauri::command]
-pub(super) fn meeting_summarise(
+pub(super) async fn meeting_summarise(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<(), String> {
-    meetings_of(&state)?.summarise(&id)
+    let m = meetings_of(&state)?.clone();
+    blocking(move || m.summarise(&id)).await
 }
