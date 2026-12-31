@@ -221,7 +221,7 @@ class OrgSetupActivity : Activity() {
         for (n in org.notes) todo.note(n)
     }
 
-    /** The same consent dialog as a pick on Functions. */
+    /** The same consent dialog as a pick on the job's own page. */
     private fun allow(f: Functions.Fn) {
         val (title, body, button) = Functions.confirmText(Functions.openRouterPlan(f), app.dev.load().cloud.stt, f)
         ui.confirm(title, body, button, onYes = { org.allow(f) })

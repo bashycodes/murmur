@@ -89,7 +89,7 @@ object PreviewContent {
     const val TRANSLATED_ON_DEVICE = "Translated on this phone: lower quality"
     /** Shown once, to someone who dictates but never held the bubble. */
     const val HOLD_FOR_MORE = "Hold for more. Tap to dictate."
-    /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill says the same. */
+    /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill names its own page. */
     const val CLEANUP_TIMED_OUT = "AI cleanup timed out, rules used. To wait longer: Advanced › Give up on AI cleanup after"
 
     /** D167: "AI cleanup: the Murmur server failed — rules only" ([engine] = the core's `fallback_engine`); Windows' pill says the same. */
