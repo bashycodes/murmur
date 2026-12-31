@@ -113,7 +113,7 @@ class AutomationReceiverTest {
     }
 
     @Test fun theSettingsCardIsOffByDefaultAndShowsTheKeyAndTaskerBlockWhenOn() {
-        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        val a = Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(ctx, PluginsActivity.AUTOMATION_PAGE)).setup().get()
         assertTrue(PluginsActivity.AUTOMATION in texts(a))
         assertFalse("off: no key", "Automation key" in texts(a))
         draw(a, "01-automation-off")

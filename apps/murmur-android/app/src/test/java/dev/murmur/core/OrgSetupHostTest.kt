@@ -96,7 +96,7 @@ class OrgSetupHostTest {
         tap("Download")
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.DONE, app.org.step)
-        assertEquals(!forAi, "If your AI server needs a key, add it in Settings › Engines." in texts(a))
+        assertEquals(!forAi, "If your AI server needs a key, add it in Settings." in texts(a))
         assertTrue("${texts(a)}", texts(a).none { it.startsWith("AI server test failed") })
         assertEquals(3_000_000L, File(app.settings.modelPath!!).length())
         assertEquals("Synthetic Hebrew", app.engine.hebrewModel()?.second?.label)

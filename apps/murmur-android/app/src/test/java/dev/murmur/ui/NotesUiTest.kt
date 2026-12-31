@@ -88,6 +88,20 @@ class NotesUiTest {
         assertEquals(NoteEditorActivity.ACTION_NEW_NOTE, i.action)
     }
 
+    @Test fun searchComesWithTheEighthNoteAndHeadingsWithAPin() {
+        repeat(7) { app.documents.save("n-$it", "Errand $it") }
+        fun page() = launch().await("Errand 0")
+        fun search(a: NotesActivity) = UiTestKit.visible(walk(a.window.decorView).filterIsInstance<EditText>().single())
+        val a = page()
+        assertFalse(search(a))
+        assertFalse(texts(a).toString(), NotesActivity.RECENT in texts(a) || NotesActivity.PINNED in texts(a))
+        app.documents.save("n-7", "Errand 7")
+        app.documents.setPinned("n-7", true)
+        val b = page()
+        assertTrue(search(b))
+        assertEquals("the heading alone says it", listOf(NotesActivity.PINNED, NotesActivity.RECENT), texts(b).filter { it == NotesActivity.PINNED || it == NotesActivity.RECENT })
+    }
+
     @Test fun searchFiltersByContent() {
         seed()
         val a = launch().await("Groceries")

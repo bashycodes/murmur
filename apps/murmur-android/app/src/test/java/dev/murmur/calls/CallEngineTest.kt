@@ -80,5 +80,6 @@ class CallEngineTest {
         assertEquals("auto", of(Settings.LANGUAGE_AUTO))
         assertEquals("he", of("he"))
         assertEquals("en", of("en"))
+        assertEquals("fr", of("fr"))
     }
 }

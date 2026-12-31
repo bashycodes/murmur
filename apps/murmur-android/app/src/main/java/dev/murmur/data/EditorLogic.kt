@@ -4,12 +4,6 @@ import dev.murmur.core.CommitStatus
 
 /** History screen presentation: search, raw vs formatted text, status labels. */
 object HistoryView {
-    fun filter(rows: List<HistoryRow>, query: String): List<HistoryRow> {
-        val q = query.trim()
-        if (q.isEmpty()) return rows
-        return rows.filter { matches(it, q) }
-    }
-
     /** [q] is in a text of [r]: as heard, as saved, or as translated. */
     fun matches(r: HistoryRow, q: String) = r.finalText.contains(q, true) || r.asrText.contains(q, true) || r.transformed?.contains(q, true) == true
 
@@ -30,7 +24,4 @@ object HistoryView {
         CommitStatus.EMPTY -> "No speech"
         CommitStatus.ERROR, null -> "Error"
     }
-
-    /** True when the raw ASR text differs from what was inserted (worth a "show raw" toggle). */
-    fun hasRawVariant(r: HistoryRow) = r.asrText.isNotEmpty() && r.asrText != r.finalText
 }

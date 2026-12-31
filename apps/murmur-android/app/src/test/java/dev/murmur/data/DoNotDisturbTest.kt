@@ -112,6 +112,7 @@ class DoNotDisturbTest {
 
     @Test fun theEditorShowsTheTemplateWithItsTaskAndUseWhen() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, DoNotDisturb.TEMPLATE)).setup().get()
+        UiTestKit.rowTitled(a, "More").performClick()
         val t = texts(a)
         assertTrue("Do not disturb" in t)
         assertTrue(t.any { "Wait: Minutes %minutes" in it && "Action: dev.murmur.action.DND" in it })

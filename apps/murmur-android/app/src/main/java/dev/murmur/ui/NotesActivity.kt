@@ -12,13 +12,14 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.data.HistoryPages
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.Note
 import dev.murmur.notes.NotesView
 import java.util.Date
 
 /**
- * Notes (main screen → *Notes*): the design's top bar with back, search, then every saved note
+ * Notes (main screen → *Notes*): the design's top bar with back, search once there are many, then every saved note
  * as a card (AndroidHome.dc.html's card look; the desktop Scratchpad's title + preview + when),
  * pinned first then most recently changed. The *New note* FAB (`.a-fab`), search by content, and
  * per note (the ⋮ button, long-press, or TalkBack actions) Pin / Unpin, Share and Delete (asks
@@ -34,6 +35,7 @@ class NotesActivity : Activity() {
     private lateinit var ui: DevUi
     private var notes: List<Note> = emptyList()
     private var query = ""
+    private var search: View? = null
     private var listBox: LinearLayout? = null
     private var built = false
 
@@ -68,7 +70,7 @@ class NotesActivity : Activity() {
         built = true
         fabPage(R.drawable.ic_lw_plus, NEW_NOTE, { startActivity(NoteEditorActivity.newNote(this@NotesActivity)) }, t.bg) {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
-            searchField("Search notes", query) { q -> query = q; fill() }
+            search = searchField("Search notes", query) { q -> query = q; fill() }
             listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
         }
         fill()
@@ -77,6 +79,7 @@ class NotesActivity : Activity() {
     private fun fill(): Unit = with(ui) {
         val box = listBox ?: return@with
         box.removeAllViews()
+        search?.visibility = if (notes.size >= HistoryPages.SEARCH_FROM || query.isNotEmpty()) View.VISIBLE else View.GONE
         val shown = NotesView.filter(notes, query)
         if (shown.isEmpty()) {
             box.card {
@@ -88,14 +91,13 @@ class NotesActivity : Activity() {
         val (pinned, rest) = shown.partition { it.pinned }
         for ((label, group) in listOf(PINNED to pinned, RECENT to rest)) {
             if (group.isEmpty()) continue
-            box.heading(label)
+            if (pinned.isNotEmpty()) box.heading(label)
             for (n in group) box.addView(noteCard(n))
         }
     }
 
     /**
-     * One note: its title (first line), the start of the rest, when it was last changed with a
-     * Pinned badge, and ⋮ (Pin / Share / Delete). The card body opens the editor and is one
+     * One note: its title (first line), the start of the rest, when it was last changed, and ⋮ (Pin / Share / Delete). The card body opens the editor and is one
      * TalkBack stop with those as custom actions.
      */
     private fun noteCard(n: Note): View = with(ui) {
@@ -111,13 +113,9 @@ class NotesActivity : Activity() {
             if (preview.isNotEmpty()) addView(tv(preview, TypeScale.SUB, p.muted).apply {
                 maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
             })
-            addView(LinearLayout(this@NotesActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(tv(whenText, TypeScale.META, p.muted))
-                if (n.pinned) addView(badge("Pinned"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+            addView(tv(whenText, TypeScale.META, p.muted).apply { setPadding(0, dp(8), 0, 0) })
             for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            contentDescription = listOf(title, preview, whenText, if (n.pinned) "Pinned" else "").filter { it.isNotEmpty() }.joinToString(", ")
+            contentDescription = listOf(title, preview, whenText).filter { it.isNotEmpty() }.joinToString(", ")
         }
         val row = LinearLayout(this@NotesActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

@@ -19,7 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** D241: Home, History and the detail page say that a dictation failed and why. */
+/** D241: Home and the detail page say that a dictation failed and why. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,28 +48,24 @@ class FailedRowUiTest {
     }
 
     private fun home() = settle(Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()) { (it.tab(dev.murmur.data.ShellPages.Tab.HOME) as HomeTab).loaded }
-    private fun list() = settle(Robolectric.buildActivity(HistoryActivity::class.java).setup().visible().get()) { "Water the plants tonight." in texts(it) }
     private fun detail() = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, failed)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) }
 
-    @Test fun homeAndTheListSayWhyAndOnlyTheEmptyRowSaysNoSpeech() {
-        for (a in listOf(home(), list())) {
-            val t = texts(a)
-            assertEquals("$t", 1, t.count { it == "Not transcribed. $why" })
-            assertEquals("$t", 1, t.count { it == "Not transcribed" })
-            assertEquals("$t", 1, t.count { it == "(no speech)" })
-        }
+    @Test fun homeSaysWhyAndOnlyTheEmptyRowSaysNoSpeech() {
+        val t = texts(home())
+        assertEquals("$t", 1, t.count { it == "Not transcribed. $why" })
+        assertEquals("$t", 1, t.count { it == "Not transcribed" })
+        assertEquals("$t", 1, t.count { it == "(no speech)" })
     }
 
     @Test fun theDetailPageSaysWhyAndOffersNoTextToCorrect() {
         val t = texts(detail().also { UiTestKit.rowTitled(it, HistoryActivity.TECHNICAL).performClick(); idle() })
         assertTrue("$t", "Not transcribed. $why" in t)
-        assertFalse("$t", "(no speech)" in t || HistoryActivity.CORRECT in t)
+        assertFalse("$t", "(no speech)" in t || "Copy" in t)
         assertFalse("no AI cleanup note: $t", t.any { "AI result" in it })
     }
 
     private fun draw(theme: String) {
         UiTestKit.shot(home(), "failed-row-reason", "home-$theme.png")
-        UiTestKit.shot(list(), "failed-row-reason", "history-$theme.png")
         UiTestKit.shot(detail(), "failed-row-reason", "detail-$theme.png")
     }
 
