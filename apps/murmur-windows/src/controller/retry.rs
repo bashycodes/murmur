@@ -93,16 +93,16 @@ impl Controller {
                 shared.retrying.store(false, Ordering::SeqCst);
                 match &r {
                     Ok(change) => {
-                        if let Some(s) = &insights {
-                            let mut s = s.lock().unwrap();
+                        if let Some(store) = &insights {
+                            let mut s = store.lock().unwrap();
                             let c = change;
                             let routes = (c.routes.0.as_deref(), c.routes.1.as_deref());
                             s.retried(c.day, c.old, c.new, c.ms, &c.app, routes);
-                            if let Err(e) = s.save() {
-                                eprintln!("[insights] {e}");
-                            }
                             drop(s);
                             platform.insights_changed();
+                            if let Err(e) = InsightsStore::save_shared(store) {
+                                eprintln!("[insights] {e}");
+                            }
                         }
                         platform.history_changed();
                     }
