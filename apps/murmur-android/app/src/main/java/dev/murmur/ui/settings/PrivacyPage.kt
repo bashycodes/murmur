@@ -55,7 +55,7 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
     private fun update() = with(ui) {
         val s = app.settings.load()
         val web = FunctionStatus.webPlugins(runCatching { Plugins.rows(app.settings.voiceActions).getOrNull() }.getOrNull().orEmpty())
-        val lines = FunctionStatus.leaves(app.dev.load(), web) + FunctionStatus.Leaves(FunctionStatus.recordingsKept(s, app.debugAudioKept()))
+        val lines = FunctionStatus.leaves(app.dev.load(), web)
         if (lines != said) {
             said = lines
             leaves.removeAllViews()
@@ -115,7 +115,7 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
             val new = if (app.dev.debugLog || app.dev.keepDebugAudio) "" else ", and new ones are not saved"
             when {
                 !SettingsPages.deletesHistory(old, r) -> save()
-                r == Retention.NEVER -> ui.confirm("Delete all dictations?", "Every dictation and its recording is deleted now$new.${debugStays()}", "Delete", onYes = save)
+                r == Retention.NEVER -> ui.confirm("Delete all dictations?", "Every dictation and its recording is deleted now$new. $OTHERS_STAY${debugStays()}", "Delete", onYes = save)
                 else -> ui.confirm("Delete older dictations?", "Dictations older than 24 hours are deleted now, with their recordings.${debugStays()}", "Delete", onYes = save)
             }
         }
@@ -133,7 +133,7 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
         }
     }
 
-    private fun deleteAll() = ui.confirm("Delete all dictations?", "Every saved dictation and its recording is deleted from this phone.${debugStays()}", "Delete all", onYes = {
+    private fun deleteAll() = ui.confirm("Delete all dictations?", "Every saved dictation and its recording is deleted from this phone. $OTHERS_STAY${debugStays()}", "Delete all", onYes = {
         thread(name = "history-clear") {
             app.history.clear()
             host.runOnUiThread { ui.announce("All dictations deleted"); measure() }
@@ -178,6 +178,7 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
         const val BACK_UP = "Back up"
         const val RESTORE = "Restore"
         const val DELETE_ALL = "Delete all dictations"
+        private const val OTHERS_STAY = "Notes and call transcripts stay."
         private val RETENTIONS = listOf(
             DevUi.Choice(Retention.KEEP, "Everything"), DevUi.Choice(Retention.DAY, "24 hours"), DevUi.Choice(Retention.NEVER, "Nothing"),
         )

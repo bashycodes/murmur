@@ -227,15 +227,16 @@ running server picks changes up without a restart.
 
 ```sh
 sudo murmur-server keys add phone            # prints the secret once (stdout)
-sudo murmur-server keys add laptop --admin   # admin keys can manage keys from the Windows app
+sudo murmur-server keys add laptop --admin   # admin keys can manage keys from the apps
 sudo murmur-server keys list                 # name, id, admin, created, last used, last connected, client, dictations, audio minutes, downloads
 sudo murmur-server keys revoke phone         # by name or id
 sudo murmur-server keys revoke owner --force # --force: even the last admin key
 sudo murmur-server keys import keys.csv      # keys people already have, see below
 ```
 
-With an admin key saved in the Windows app, Settings → **Users & keys** does
-the same from the app (D39): the key list with usage, **Create key** (the
+With an admin key saved in an app, **Users & keys** on its Murmur server page
+(Windows: Settings → Engines → Murmur server → **Manage keys**) does the same
+from the app (D39): the key list with usage, **Create key** (the
 secret is shown once, in a copy box) and **Revoke**. The server refuses to
 revoke its last admin key (the app and the CLI both; only `--force` on the
 CLI overrides), so you cannot lock yourself out from the app.
@@ -482,29 +483,25 @@ limit who reaches the port, publish it on one address
 (`-p 192.168.1.20:7313:7313`, Compose `MURMUR_PUBLISH_ADDR`) or add rules to
 the `DOCKER-USER` iptables chain.
 
-## 7. App settings (Developer page, same keys on Windows and Android)
+## 7. App settings (the Murmur server's page, same keys on Windows and Android)
 
 | App setting (`RouterConfig`, hybrid-architecture §5) | Value |
 |---|---|
-| Allow server (`allow_server`) | on |
-| Prefer / order | "Server first" to use the server whenever it is up, with the local model as fallback (`allow_client` on) |
-| Server host (`server.host`) | VPN: `100.x.y.z` (or its VPN DNS name). LAN: the LAN IP. Host only, without port or scheme |
-| Port (`server.port`) | `7313` (or your `--port`) |
+| Which jobs run there | Windows: Settings → Functions. Android: the job's page, e.g. Settings → Speech to text |
+| Server host (`server.host`) | VPN: `100.x.y.z` (or its VPN DNS name). LAN: the LAN IP. No scheme |
+| Port (`server.port`) | `7313` (or your `--port`). On Android part of the address: `100.x.y.z:7400` |
 | Use TLS (`server.tls`) | off on a VPN and plain LAN. On when `[tls]` is configured. Never forced: plain `ws://` works to any address (D111) |
 | Certificate pin (`server.tls_pin_sha256`) | the `sha256sum` above (TLS only) |
 | Murmur key (`server.token`) | a key's secret (`keys add`), or the token file's content for the `owner` key |
-| Timeouts | defaults (connect 800 ms, commit base 3000 ms) |
+| Timeouts | defaults (connect 2500 ms) |
 
-Then press **Test connection**. It should show `OK · … · parakeet`. Hints for
-the common errors:
+Then press **Test connection** (Windows) or **Connect** (Android). Hints for the
+common errors:
 
 * `auth_failed`: wrong or revoked key.
 * `connect_failed`: the server isn't running, the VPN is down, or the bind
   address is wrong.
 * `proto_mismatch`: update the app or the server.
-
-**Test session** runs one second of silence through the full route and
-expects EMPTY `no_speech`.
 
 Windows stores the Murmur key encrypted with DPAPI, and Android stores it with
 Keystore. Neither puts it in exported settings.
@@ -526,7 +523,7 @@ Keystore. Neither puts it in exported settings.
 
 Off by default. When a dictation that went through the server comes out
 wrong, the server can keep what it received so the session can be replayed
-on the PC (murmur-cli), like the Android app's "Keep last dictation audio".
+on the PC (murmur-cli), like the Android app's "Debug audio".
 
 ```toml
 [debug]
@@ -590,8 +587,8 @@ same port and TLS as dictation, to any valid key.
   does `murmur-server library list`.
 * Changes are picked up without a restart: the server rescans every
   `rescan_s` seconds (default 60; one `stat` per file, and every
-  `model.toml` is read again, so a tag edit shows on the next scan; tap
-  *From your server* again on Android, or Refresh on Windows' *Models on
+  `model.toml` is read again, so a tag edit shows on the next scan; open
+  *Get a model* again on Android, or Refresh on Windows' *Models on
   your server*, to see it). A file is hashed
   (SHA-256) only when it is new or its size or mtime changed; the hashes are
   cached in `<state dir>/library-hashes.json`. A model shows up once all its
@@ -680,7 +677,7 @@ The wire format (`GET /v1/models`, downloads with `Range`) is in
 ### What the apps do with it (D41)
 
 With this server set, the Windows app downloads models from the library
-by default (setup's model steps and Settings → Speech to text → Advanced →
+by default (setup's model steps and Settings → Functions → Speech to text → Advanced →
 Download from: **Murmur server**, D79): it then never contacts Hugging Face,
 even for a model the library lacks (that one shows *Not on your server*;
 pick Hugging Face there to get it from the internet). Built-in models
@@ -694,5 +691,5 @@ is refused); other folders are trusted by the hash the server lists. `kind`
 Speaker labels are the `nemotron-3-diarization-q8_0` copy only. Any other
 `vad` and other engines are listed with the reason and can't be chosen.
 Interrupted downloads resume. The Android app does the same from
-each model screen (*From your server*); with a server set it never contacts
+*Get a model*; with a server set it never contacts
 Hugging Face.

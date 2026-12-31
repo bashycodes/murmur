@@ -193,8 +193,6 @@ internal class AutomationPage(private val activity: Activity, private val ui: De
                         })
                     },
                 )
-            }
-            item {
                 // A16: the intent text only on request; the copy holds all of it.
                 val details = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; visibility = View.GONE

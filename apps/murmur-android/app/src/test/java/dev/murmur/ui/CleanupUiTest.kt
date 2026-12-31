@@ -59,8 +59,8 @@ class CleanupUiTest {
         val a = launch()
         val seen = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
         for (gone in listOf("STRENGTH", "Model")) assertFalse(gone, gone in seen)
-        for (want in listOf("Translate into", "Translate", "Commands & plugins")) assertTrue(want, want in seen)
-        rowTitled(a, "Translate").performClick()
+        for (want in listOf("Translate into", "Translate runs on", "Commands & plugins")) assertTrue(want, want in seen)
+        rowTitled(a, "Translate runs on").performClick()
         assertEquals(dev.murmur.data.Functions.Fn.TRANSLATE, FunctionsPage.fnOf(org.robolectric.Shadows.shadowOf(a).nextStartedActivity))
     }
 

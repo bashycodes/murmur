@@ -97,7 +97,7 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
         }
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(14), dp(16), dp(14))
+            setPadding(dp(20), dp(14), dp(20), dp(14))
             minimumHeight = dp(72)
             background = ripple(null)
             isClickable = true; isFocusable = true

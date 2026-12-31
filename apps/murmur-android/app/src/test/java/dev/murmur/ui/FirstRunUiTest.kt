@@ -253,13 +253,13 @@ class FirstRunUiTest {
     @Test fun theBatteryIsAskedOnlyWhenAndroidLimitsIt() {
         shadowOf(ctx).checkActivities(true)
         val a = at(Step.WELCOME, Step.TRY).get()
-        tap(a, "Done")
+        tap(a, "Later")
         assertTrue(a.isFinishing)
         assertNull(shadowOf(a).nextStartedActivity)
         shadowOf(ctx).checkActivities(false)
         grant(Item.BATTERY)
         val b = at(Step.WELCOME, Step.TRY).get()
-        tap(b, "Done")
+        tap(b, "Later")
         assertNull(shadowOf(b).nextStartedActivity)
     }
 
@@ -327,7 +327,7 @@ class FirstRunUiTest {
         val a = at(Step.WELCOME, Step.TRY).get()
         UiTestKit.rowTitled(a, "Other models").performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
-        assertTrue(walk(d.window!!.decorView).any { it is TextView && it.text.toString() == "Recommended · English · fastest · 661 MB" })
+        assertTrue(walk(d.window!!.decorView).any { it is TextView && it.text.toString() == "Recommended · English · fast and accurate · 661 MB" })
         d.dismiss()
         pick(a, "Whisper base English"); ended()
         assertEquals("ggml-base.en-q5_1.bin", File(app.settings.modelPath!!).name)
@@ -514,8 +514,8 @@ class FirstRunUiTest {
         }
         grant(Item.MIC); aSecond()
         shows(a, "Dictation isn't ready.")
-        assertEquals("what is missing is the main button, Done is not", listOf("Finish setup"), mainButtons(a))
-        assertNotNull(button(a, "Done"))
+        assertEquals("what is missing is the main button, Later is not", listOf("Finish setup"), mainButtons(a))
+        assertNotNull(button(a, "Later")); assertNull(button(a, "Done"))
         tap(a, "Finish setup")
         assertEquals("the first one missing", "Show the bubble over other apps", heading(a).text)
         grant(Item.OVERLAY, Item.ACCESSIBILITY); aSecond()

@@ -5,8 +5,8 @@ import android.content.SharedPreferences
 import dev.murmur.MurmurApp
 
 /**
- * Reads every user-data store into a [Backup.Data] and writes one back (Settings → Back up &
- * restore). Stores (all app-private):
+ * Reads every user-data store into a [Backup.Data] and writes one back (Settings → Privacy &
+ * backup). Stores (all app-private):
  *  - `murmur_settings` prefs ([SettingsStore]) minus [Backup.DEVICE_LOCAL]
  *  - `dev` prefs ([DevStore]) minus every secret ([Backup.isSecret]: server token, cloud keys)
  *  - `files/dictionary.json` ([DictionaryStore]: words and snippets)

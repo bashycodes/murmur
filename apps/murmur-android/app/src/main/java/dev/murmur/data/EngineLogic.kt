@@ -20,7 +20,7 @@ object ModelFiles {
 
     /** Qwen2.5-Instruct Q4_K_M: the pair murmur-core's llm_e2e measures (docs/core-architecture.md). */
     val LLM_RECOMMENDATIONS = listOf(
-        Recommendation("qwen2.5-0.5b-instruct-q4_k_m.gguf", "Fastest; misses some corrections", ModelFit.Model.QWEN05),
+        Recommendation("qwen2.5-0.5b-instruct-q4_k_m.gguf", "Faster; misses some corrections", ModelFit.Model.QWEN05),
         Recommendation("qwen2.5-1.5b-instruct-q4_k_m.gguf", "Best quality; about 3× slower", ModelFit.Model.QWEN15),
     )
 

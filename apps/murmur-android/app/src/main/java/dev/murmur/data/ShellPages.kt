@@ -18,7 +18,7 @@ object ShellPages {
     /** The app's name: Home's top bar. */
     const val APP_NAME = "Murmur"
 
-    /** The project page: Settings → About's Help and source rows open it. */
+    /** The project page: About Murmur's Help row opens it. */
     const val PROJECT_URL = "https://github.com/bashycodes/murmur"
 
     /** The tab an intent names; Style is a page of Settings now, and the snippets are on Dictionary. */
@@ -66,9 +66,9 @@ object ShellPages {
         s.currentStreak.toString() to "day streak",
     )
 
-    /** The first missing required step, which "Dictation isn't ready" on Home follows; one that is still connecting has nothing to tap. */
-    fun featured(rows: List<SetupChecklist.Row>): SetupChecklist.Row? =
-        rows.firstOrNull { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
+    /** The missing required steps, which "Dictation isn't ready" on Home follows; one that is still connecting has nothing to tap. */
+    fun missing(rows: List<SetupChecklist.Row>): List<SetupChecklist.Row> =
+        rows.filter { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
 
     // ---- Home ----
 
@@ -89,7 +89,7 @@ object ShellPages {
     private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
     private val MONTH_DAY_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
-    /** Card time: "9:37am" today, "Oct 28, 6:55pm" before; [time] is the clock time as the phone formats it. */
+    /** The time of a dictation's version: "9:37am" today, "Oct 28, 6:55pm" before; [time] is the clock time as the phone formats it. */
     fun cardTime(createdAt: Long, now: Long, time: String, zone: ZoneId = ZoneId.systemDefault()): String {
         val day = Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()

@@ -327,11 +327,11 @@ class EnginesActivity : Activity() {
         }
         card {
             item {
-                address = fieldRow("Address", ServerAddress.show(ServerAddress.Parts(s.host, s.port.toString())),
+                address = fieldRow("Server address", ServerAddress.show(ServerAddress.Parts(s.host, s.port.toString())),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, hint = "https://murmur.example", onEdit = edit)
                 plaintext = tv(DevSettingsForm.PLAINTEXT, TypeScale.META, p.danger).apply { setPadding(dp(20), 0, dp(20), dp(12)) }.also(::addView)
             }
-            item { token = secretRow("Key", s.token, TOKEN_HELP, "key", onEdit = edit) }
+            token = secretRow("Murmur key", s.token, TOKEN_HELP, "key", onEdit = edit)
             if (s.tlsPinSha256.isNotEmpty()) pinRow()
         }
         connectButton("the Murmur server", ::connect)
@@ -562,7 +562,7 @@ class EnginesActivity : Activity() {
                 }
                 http = tv(CloudText.HTTP_WARNING, TypeScale.META, p.danger).apply { setPadding(dp(20), 0, dp(20), dp(12)); visibility = View.GONE }.also(::addView)
             }
-            item { customKeyField = secretRow("Key", "", OWN_KEY_HELP, "server key", onEdit = ::settleOwn, onClear = { confirmClearCustomKey() }) }
+            customKeyField = secretRow("Key", "", OWN_KEY_HELP, "server key", onEdit = ::settleOwn, onClear = { confirmClearCustomKey() })
             imeChain(customUrlField, customKeyField)
         }
         connectButton("the AI server", ::testCustom)
@@ -588,8 +588,12 @@ class EnginesActivity : Activity() {
         settled(ownConnected != null && CloudInput.baseUrl(customUrlField.text).value == ownConnected && customKeyField.text.isBlank())
     }
 
-    /** The line under a key field: the saved key, masked, else [help]. */
-    private fun savedKey(f: DevUi.FieldRow, id: String, help: String) { f.help.text = if (app.cloudKeys.has(id)) "Saved: ${app.cloudKeys.masked(id)}" else help }
+    /** A key field and the line under it: the saved key, masked, else [help]. */
+    private fun savedKey(f: DevUi.FieldRow, id: String, help: String) {
+        val saved = app.cloudKeys.has(id)
+        f.help.text = if (saved) "Saved: ${app.cloudKeys.masked(id)}" else help
+        ui.savedHint(f, saved)
+    }
 
     /** The address field from the saved or recommended address ([CloudPage.ownAddressValue]); a non-blocking status read. */
     private fun prefill(saved: String) {
@@ -715,7 +719,7 @@ class EnginesActivity : Activity() {
 
     private fun LinearLayout.openRouterCard() = with(ui) {
         statusLine()
-        card { item { keyField = secretRow("API key", "", OPENROUTER_KEY_HELP, "API key", onEdit = ::settleKey, onClear = { confirmClearKey() }) } }
+        card { keyField = secretRow("API key", "", OPENROUTER_KEY_HELP, "API key", onEdit = ::settleKey, onClear = { confirmClearKey() }) }
         connectButton("OpenRouter", ::connectOpenRouter)
         refreshers += {
             savedKey(keyField, OpenRouter.ID, OPENROUTER_KEY_HELP)

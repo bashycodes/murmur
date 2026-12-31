@@ -27,8 +27,8 @@ import dev.murmur.data.DictionaryPages
 import kotlin.concurrent.thread
 
 /**
- * Settings → Murmur server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
- * Server page's Users & keys row, which only appears when this app's saved token is an admin key.
+ * Users & keys, on the Murmur server's page (D39; Windows: pages/settings/keys.ts). Reached from the
+ * Murmur server page's Users & keys row, which only appears when this app's saved token is an admin key.
  *   KEYS     every key with its usage (client, days last used and connected, dictations, audio, model downloads);
  *            tap / "Revoke" → confirm (warns when it is this app's own key). The last admin key
  *            can't be revoked.
@@ -149,16 +149,12 @@ class UsersKeysActivity : Activity() {
             val revoke = if (can) rowChip("Revoke") { confirmRevoke(k) }.apply { contentDescription = "Revoke ${k.name}" } else null
             listCard.listRow(
                 title = k.name, meta = UsersKeys.meta(k), badge = UsersKeys.badge(k),
-                flag = when {
-                    !k.active -> "Revoked"
-                    k.admin && !can -> "Last admin key: create another admin key to revoke it"
-                    else -> null
-                },
-                flagTone = if (k.active) Tone.WARN else Tone.BAD,
+                flag = if (k.active && k.admin && !can) "Last admin key: create another admin key to revoke it" else null,
                 trailing = revoke,
                 actions = if (can) listOf("Revoke ${k.name}" to { confirmRevoke(k) }) else emptyList(),
             ) { if (can) confirmRevoke(k) }.run {
-                // The row shows two lines; TalkBack reads them all.
+                // The row shows the first two; TalkBack reads them all. At a large font each takes more than one line.
+                meta.maxLines = Int.MAX_VALUE
                 if (k.active) meta.text = UsersKeys.meta(k).lines().take(2).joinToString("\n")
             }
         }
@@ -305,7 +301,7 @@ class UsersKeysActivity : Activity() {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, UsersKeysActivity::class.java))
 
         /**
-         * The Server page's Users & keys row: hidden until `whoami` says the saved key is an
+         * The Murmur server page's Users & keys row: hidden until `whoami` says the saved key is an
          * admin key (403, 401, offline, an old server, the local flavour: stays hidden). Call
          * [Entry.check] again after a save; it asks only when the saved server changed.
          */

@@ -107,7 +107,7 @@ internal class FunctionsPage(
             val choices = r.opts + listOfNotNull((Engine.OFF to null).takeIf { f == Fn.CLEANUP || e == Engine.OFF })
             val gears = places(d)
             choiceRows(choices.map { (o, needs) -> DevUi.Choice(o, o.label, needs.orEmpty()) }, e, trailing = { o ->
-                if (o in gears) iconButton(R.drawable.ic_lw_settings, "${o.label} settings") { EnginesActivity.open(activity, o) } else null
+                if (o in gears) iconButton(R.drawable.ic_pi_settings, "${o.label} settings") { EnginesActivity.open(activity, o) } else null
             }) { }
             // The radio stays where the job is until it has moved.
             choices.forEachIndexed { i, (o, _) -> getChildAt(i).setOnClickListener { tap(f, o, d, setup) } }

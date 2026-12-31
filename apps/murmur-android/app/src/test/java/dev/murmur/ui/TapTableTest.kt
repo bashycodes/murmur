@@ -171,8 +171,8 @@ class TapTableTest {
 
     @Test fun theServersAddressChanged() {
         serverUnreachable()
-        home(); tap(HomeNotices.NO_SERVER); type("Address", "murmur.example.org")
-        assertEquals("murmur.example.org", ServerAddress.parse(field("Address").text.toString(), ServerAddress.Parts("", "")).host)
+        home(); tap(HomeNotices.NO_SERVER); type("Server address", "murmur.example.org")
+        assertEquals("murmur.example.org", ServerAddress.parse(field("Server address").text.toString(), ServerAddress.Parts("", "")).host)
         assertEquals(2, taps)
     }
 

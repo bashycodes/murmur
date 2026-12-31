@@ -23,8 +23,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * English 1 spike: the probe screen (Developer settings → DIAGNOSTICS → English speech probe,
- * hybrid debug builds only). Compares ML Kit GenAI speech (Gemini Nano, advanced / basic) with
+ * English 1 spike: the probe screen (debug builds only; no screen opens it now). Compares ML Kit GenAI speech (Gemini Nano, advanced / basic) with
  * the platform on-device recognizer, from the mic or a synthetic TTS / picked WAV clip, and opens
  * the overlay test. Every run appends one JSON line to files/probe-english.jsonl and logcat
  * (tag EnglishProbe). It never changes how normal dictation is routed.

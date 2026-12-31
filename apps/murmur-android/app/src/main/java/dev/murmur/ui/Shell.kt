@@ -139,7 +139,7 @@ internal class ShellFrame(private val activity: Activity, private val ui: DevUi,
     companion object {
         val NAV_ICONS = mapOf(
             Tab.HOME to R.drawable.ic_lw_nav_home, Tab.DICTIONARY to R.drawable.ic_lw_nav_dictionary,
-            Tab.PLUGINS to R.drawable.ic_lw_plugin_auto, Tab.SETTINGS to R.drawable.ic_lw_settings,
+            Tab.PLUGINS to R.drawable.ic_lw_plugin_auto, Tab.SETTINGS to R.drawable.ic_pi_settings,
         )
     }
 }

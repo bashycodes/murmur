@@ -108,13 +108,16 @@ object CloudCatalog {
     /** The badge of a model whose providers keep no copy of what they get. */
     const val KEEPS_NOTHING = "Keeps nothing"
 
+    /** The badges that warn. */
+    val WARNINGS = listOf("may paraphrase", "blocked by account")
+
     /** Short badges on the row's chip ("Keeps nothing · fast · may paraphrase"). */
     fun badgeLine(r: Row): String = r.badges.joinToString(" · ") {
         when (it) {
             "ZDR" -> KEEPS_NOTHING
-            "chat model, may paraphrase" -> "may paraphrase"
+            "chat model, may paraphrase" -> WARNINGS[0]
             "free (20/min, may log)" -> "free, may log"
-            "not allowed by your OpenRouter privacy settings" -> "blocked by account"
+            "not allowed by your OpenRouter privacy settings" -> WARNINGS[1]
             else -> it
         }
     }

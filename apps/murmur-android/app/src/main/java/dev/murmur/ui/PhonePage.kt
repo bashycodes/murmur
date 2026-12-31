@@ -7,6 +7,7 @@ import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.AsrEngine
+import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HebrewModels
@@ -54,14 +55,15 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     fun refresh() {
         drawnFor = ServerDownloads.job
         val models = models(app)
+        val notes = app.dev.load().let { d -> listOf(false, true).map { notUsed(d, ai = it) } }
         val used = PhoneLanguages.current(app)?.file
         val hebrew = app.settings.hebrewModelPath
         val llm = app.settings.llmModelPath?.let(::File)
-        val key = models.joinToString("|") { "${it.file.path} ${it.bytes}" } + hebrew
+        val key = models.joinToString("|") { "${it.file.path} ${it.bytes}" } + hebrew + notes
         if (key != shown) {
             shown = key
             box.removeAllViews()
-            box.build(models, used, hebrew, llm)
+            box.build(models, used, hebrew, llm, notes)
         }
         speech?.select(used)
         ai?.select(llm)
@@ -79,7 +81,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     /** Why the last download ended, when no page of its own is open to say it. */
     private val failed get() = ServerDownloads.last?.takeIf { it.tone == Tone.BAD }?.text
 
-    private fun LinearLayout.build(models: List<PhoneModel>, used: File?, hebrew: String?, llm: File?) = with(ui) {
+    private fun LinearLayout.build(models: List<PhoneModel>, used: File?, hebrew: String?, llm: File?, notes: List<String?>) = with(ui) {
         fun bin(m: PhoneModel) = iconButton(R.drawable.ic_lw_delete, "Delete ${m.name}") { deleteModel(m) { refresh() } }
         fun LinearLayout.radios(list: List<PhoneModel>, selected: File?) = choiceRows(
             list.map { DevUi.Choice(it.file, it.name, it.line) }, selected, trailing = { f -> bin(list.first { it.file == f }) },
@@ -92,6 +94,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
 
         val (own, spoken) = models.filter { it.slot != Slot.LLM }.partition { it.hebrew }
         sectionLabel("Speech")
+        notes[0]?.let { note(it) }
         card {
             if (spoken.isEmpty() && own.isEmpty()) empty { ModelImportActivity.getIntent(activity) }
             speech = if (spoken.isEmpty()) null else radios(spoken, used)
@@ -103,12 +106,20 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
             }
         }
         sectionLabel("AI cleanup")
+        notes[1]?.let { note(it) }
         card {
             val list = models.filter { it.slot == Slot.LLM }
             if (list.isEmpty()) empty { ModelImportActivity.getIntent(activity, ai = true) }
             ai = if (list.isEmpty()) null else radios(list, llm)
         }
     }
+}
+
+/** Under the speech or [ai] models while their job doesn't run on this phone: a model moves no job (D178). Null = it does. */
+internal fun notUsed(d: DevSettings, ai: Boolean): String? = when {
+    ai -> "For cleanup, pick This phone on AI cleanup.".takeUnless { Functions.phoneAiUsed(d.functions) }
+    listOf(Fn.SPEECH, Fn.HEBREW_SPEECH).any { Functions.engine(d, it) == Functions.Engine.DEVICE } -> null
+    else -> "For dictation, pick This phone on Speech to text."
 }
 
 /** A model's file or folder on this phone, and the [slot] it is used in. */

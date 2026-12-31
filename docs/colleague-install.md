@@ -2,8 +2,9 @@
 
 Murmur is a dictation app: you press a shortcut, speak, and the text
 is typed into whatever app you are in. Speech is turned into text on your
-own PC or phone, or on a small server you run yourself. Nothing goes to
-the internet unless you turn on the optional cloud settings.
+own PC or phone, or on a small server you run yourself. What you say goes
+to the internet only if you connect an online service and choose it for a job,
+or add a plugin that sends to a web address.
 
 This bundle: version {{VERSION}}, build `{{COMMIT}}`, variant `{{VARIANT}}`.
 
@@ -53,11 +54,11 @@ the apps.
    isn't in the folder can be downloaded there or skipped. Models are
    recognised by their files, so renamed folders, or all the files in one
    folder, work too; files the app doesn't know are listed, not ignored.
-   After setup the same checklist is in Settings → Speech to text →
-   Advanced → **Import from folder…**, and **Import from file…** next to
-   a model imports just that one.
+   After setup the same checklist is in Settings → Functions →
+   Speech to text → Advanced → **Import from folder…**, and **Import from
+   file…** next to a model imports just that one.
 4. Hold **Right Alt** (the default push-to-talk key; change it in
-   Settings → General → Shortcuts), speak, let go.
+   Settings → Shortcuts), speak, let go.
 
 Windows 10 PCs without WebView2 download it during install; Windows 11
 always has it.
@@ -72,8 +73,8 @@ models). Left unticked, everything stays for the next install.
 This build records and transcribes meetings in any call app (it records
 your microphone and what the PC plays): Meetings page → *Start meeting
 recording*. To tell the other people on a call apart (*Speaker 1*,
-*Speaker 2*, …), import the speaker model: Settings → Speech to text →
-Advanced → *Speaker labels* → **Import from file…** → the
+*Speaker 2*, …), import the speaker model: Settings → Functions →
+Speech to text → Advanced → *Speaker labels* → **Import from file…** → the
 `nemotron-3-diarization-q8_0` folder in `library/`. It runs on this PC after
 the call; up to 8 voices. Without it, and in meetings transcribed before
 you got it, the transcript only says "Me" and "Others". Recording a call may
@@ -86,22 +87,21 @@ need the other participants' consent where you are; ask them.
 2. Open Murmur. **Were you given a server address?** On the first page of
    the setup, tap **Set up with my organization**, type the address and the
    Murmur key you were given, and press **Connect**, then **Download** for
-   the speech model. Step 4 is not needed. Later it is under Settings →
-   Engines → Murmur server → *Organization*. No address? **Use this phone
-   only** downloads a model; to import one of the files below instead, tap
-   *Skip* there.
+   the speech model. Step 4 is not needed. Later it is on the Murmur
+   server's page (Settings → Speech to text → Murmur server). No address?
+   **Use this phone** downloads a model; to import one of the files below
+   instead, tap *Later* there.
 3. The setup then asks for one permission at a time: microphone, display
-   over other apps (the bubble), accessibility service, battery
-   optimisation, notifications. If a switch is greyed out ("restricted
+   over other apps (the bubble), accessibility service. Android itself asks
+   about notifications and battery; say *Allow* to both. If a switch is greyed out ("restricted
    setting"): tap it once, go back to Murmur, tap **Open App info**, then
    ⋮ → *Allow restricted settings*, and turn it on. What you skipped is
-   under menu ☰ → **Permissions**.
-4. Import a speech model: Murmur → **Speech model** → *Import
-   model folder…* (Parakeet) or *Import model file…* (whisper),
-   and pick the files from the unzipped models. For Hebrew: Settings →
-   Speech to text → **Hebrew model** → *Import model folder…*. With a
-   server set (below) you can instead tap *From your server* on those
-   pages and download from it.
+   behind **Finish setup** on Home.
+4. Import a speech model: Settings → **Speech to text**, the gear beside
+   *This phone*, **Get a model**, and at the end of the list
+   **Import a file**: *A folder* (Parakeet, Hebrew) or *A file* (whisper),
+   from the unzipped models. With a server set (below) that list has the
+   server's models instead: tap *Get*.
 
 Updates: every Murmur APK is signed with the same key, so a newer APK
 installs over this one and keeps your settings, dictionary and models.
@@ -179,12 +179,12 @@ The server uses the bundle's `library/` folder as it is: it picks
 Parakeet, Hebrew, language detection and (with the cleanup zip) AI cleanup
 from it, and offers every model in it to the apps. The last command shows
 the admin key (treat it like a password); about a minute later
-`docker logs murmur-server` says `ready`. In each app, Settings → Your
-server: this machine's address (`hostname -I` shows it), port 7313, the
+`docker logs murmur-server` says `ready`. On the Murmur server's page of
+each app (below): this machine's address (`hostname -I` shows it), port 7313, the
 key. Keys, one per person or device (shown once):
 
 ```sh
-docker exec murmur-server murmur-server keys add alice-laptop --admin   # admin keys can manage keys from the Windows app
+docker exec murmur-server murmur-server keys add alice-laptop --admin   # admin keys can manage keys from the apps
 docker exec murmur-server murmur-server keys add alice-phone
 docker exec murmur-server murmur-server keys list
 docker exec murmur-server murmur-server keys revoke alice-phone
@@ -381,15 +381,15 @@ Allow TCP port 7313 from your LAN/VPN in the server's firewall.
 
 ## Connect the apps to the server
 
-In each app: Settings → **Engines** → *Murmur server*. Enter the server's address
-(`hostname -I` on the server shows it; no `http://`, no port) in
-**Address** (Windows) or **Host or IP** (Android), port `7313`, and the
-key in **Murmur key**. Press **Test
-connection**: Windows says `Connected.` Dictation then runs on the server, and falls back to
-the device's own model when the server is unreachable (if one is
-imported). The server's library is in Settings → Murmur server → *Models on
-your server* (Windows) and under *From your server* on the model pages
-(Android).
+Windows: Settings → **Engines** → *Murmur server*. Android: Settings →
+**Speech to text** → *Murmur server*. Enter the server's address (`hostname -I`
+on the server shows it; no `http://`), port `7313` (Android uses it by itself)
+and the key. Press **Test connection** (Windows) or **Connect** (Android).
+Where each job runs is chosen under Settings → Functions (Windows) or on the
+job's page (Android). When the server can't be reached, the app says so and
+keeps the recording; nothing else takes over by itself. The server's library
+is in *Models on your server* on the same page (Windows) or in *Get a
+model* (Android: the gear beside *This phone*).
 
 * `auth_failed`: wrong or revoked key.
 * `connect_failed`: server not running, wrong address, or the firewall.
@@ -401,8 +401,8 @@ your server* (Windows) and under *From your server* on the model pages
 * The apps never download models from the internet by themselves, only when
   you press Download (Windows: in Settings; Android: while no server is
   set); import them or use the server.
-* The server has no web page; manage it with the commands above or from
-  the Windows app (Settings → Users & keys, admin keys only).
+* The server has no web page; manage it with the commands above or, with an
+  admin key, from either app: *Users & keys* on the Murmur server's page.
 * Plain `ws://` is unencrypted: use it on a VPN or a trusted LAN only.
   For a shared LAN, see the TLS section of the project's server docs.
 * Speech models are English, Hebrew and whisper's languages; accuracy

@@ -39,7 +39,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * D39 Users & keys on Android: the Server page shows the entry only for an admin key; the page
+ * D39 Users & keys on Android: the Murmur server's page shows the entry only for an admin key; the page
  * lists keys with usage incl. downloads, creates (secret once, sensitive Copy, gone on Done),
  * revokes after a confirm, and closes on 403.
  */
@@ -166,7 +166,8 @@ class UsersKeysUiTest {
         assertTrue(f.revoked.isEmpty())
         button(a, "Revoke").performClick(); idle()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        waitFor("revoked") { "Revoked" in texts(a) }
+        waitFor("revoked") { texts(a).count { it.startsWith("Revoked ") } == 2 }
+        assertFalse("said once on a row", "Revoked" in texts(a))
         assertEquals(listOf("k-2"), f.revoked.toList())
     }
 

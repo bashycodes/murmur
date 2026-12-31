@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The "Run plugin" Quick Settings tile (slice 6): its look for no / an off / a deleted / the chosen
- * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Settings › Plugins.
+ * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Plugins.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")

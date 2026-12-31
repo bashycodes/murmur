@@ -40,8 +40,7 @@ import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 
 /**
- * Settings → Engines (D193): a list of the four engines with their status, each opening its page
- * with its badge: the server form, the own AI server and
+ * The places' pages (D193, D260), each with its status: the server form, the own AI server and
  * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -66,7 +65,7 @@ class EnginesUiTest {
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
             Engine.DEVICE to listOf("Speech", "AI cleanup", "Get a model"),
-            Engine.SERVER to listOf("Address", "Key", "Connect", "More"),
+            Engine.SERVER to listOf("Server address", "Murmur key", "Connect", "More"),
             Engine.OWN_AI to listOf("Address", "Key", "Connect", "Model"),
             Engine.OPENROUTER to listOf("API key", "Connect", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More"),
         )
@@ -104,10 +103,10 @@ class EnginesUiTest {
         assertEquals("Can't reach the Murmur server.", status(c.get()))
         known(HealthReport(ok = false, error = "auth_failed"))
         assertEquals("said under the key", null, status(c.get()))
-        assertEquals("This server asks for a key.", error(c.get(), "Key"))
+        assertEquals("This server asks for a key.", error(c.get(), "Murmur key"))
         known(HealthReport(ok = true))
         assertEquals("Connected", status(c.get()))
-        assertEquals(null, error(c.get(), "Key"))
+        assertEquals(null, error(c.get(), "Murmur key"))
         // Another server's test says nothing about this one.
         known(HealthReport(ok = false, error = "connect_failed"), e.copy(host = "192.0.2.11"))
         assertEquals(null, status(c.get()))
@@ -135,17 +134,17 @@ class EnginesUiTest {
         assertEquals("Parakeet 0.6B (English) · Hebrew: Zipformer Hebrew", info(a, model))
         assertEquals("it runs no AI", null, info(a, "AI model in use"))
         // Another address typed: not that server's model; typed back, it is again.
-        field(a, "Address").setText("100.64.0.11")
+        field(a, "Server address").setText("100.64.0.11")
         assertEquals(null, info(a, model))
-        field(a, "Address").setText("100.64.0.10")
+        field(a, "Server address").setText("100.64.0.10")
         assertEquals("Parakeet 0.6B (English) · Hebrew: Zipformer Hebrew", info(a, model))
         // A Test of the typed address names that one's.
-        field(a, "Address").setText("100.64.0.11")
+        field(a, "Server address").setText("100.64.0.11")
         app.serverHealth.record(e.copy(host = "100.64.0.11"), HealthReport(ok = true, asrModel = "whisper-small"), System.currentTimeMillis())
-        field(a, "Address").setText(field(a, "Address").text)
+        field(a, "Server address").setText(field(a, "Server address").text)
         assertEquals("whisper-small", info(a, model))
         // Unreachable now.
-        field(a, "Address").setText("100.64.0.10")
+        field(a, "Server address").setText("100.64.0.10")
         app.serverHealth.record(e, HealthReport(ok = false, error = "connect_failed"), System.currentTimeMillis())
         c.pause().resume()
         assertEquals(null, info(a, model))
@@ -162,7 +161,7 @@ class EnginesUiTest {
             val c = controller()
             val shown = {
                 c.pause().resume()
-                Triple(status(c.get()) ?: error(c.get(), "Key"), info(c.get(), "Speech model in use"), app.serverModels().speech?.name)
+                Triple(status(c.get()) ?: error(c.get(), "Murmur key"), info(c.get(), "Speech model in use"), app.serverModels().speech?.name)
             }
             val name = "Parakeet 0.6B (English)"
             assertEquals(Triple("Connected", "$name · Hebrew: Zipformer Hebrew", name), shown())
@@ -181,7 +180,7 @@ class EnginesUiTest {
 
     /** The form as Connect would test it. */
     private fun typed(address: String, a: android.app.Activity = launch()): Pair<EnginesActivity, dev.murmur.data.DevSettings> {
-        field(a, "Address").setText(address)
+        field(a, "Server address").setText(address)
         val stored = app.dev.load()
         val parts = dev.murmur.data.ServerAddress.parse(address, dev.murmur.data.ServerAddress.Parts(stored.host, stored.port.toString()))
         return a as EnginesActivity to stored.copy(host = parts.host, port = parts.port.toInt())
@@ -196,9 +195,9 @@ class EnginesUiTest {
         while (status(a) == "Connecting…" && System.currentTimeMillis() < until) { Thread.sleep(10); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         assertFalse(status(a) == "Connecting…")
         assertEquals("", app.dev.load().host)
-        field(a, "Address").setText("")
+        field(a, "Server address").setText("")
         press(a, "Connect")
-        assertEquals("Type the server's address.", error(a, "Address"))
+        assertEquals("Type the server's address.", error(a, "Server address"))
     }
 
     @Test fun aServerThatAnswersIsSaved() {
@@ -227,7 +226,7 @@ class EnginesUiTest {
         assertEquals("murmur.example", app.dev.load().host)
         assertFalse("it didn't connect: nothing to pick", a.isFinishing)
         // An answer for what was typed before counts for nothing.
-        field(a, "Address").setText("other.example")
+        field(a, "Server address").setText("other.example")
         a.connected(s, HealthReport(ok = true))
         assertEquals("murmur.example", app.dev.load().host)
     }
@@ -245,7 +244,7 @@ class EnginesUiTest {
         assertEquals("another app", "old.example", app.dev.load().host)
         c.recreate()
         val a = c.get()
-        assertEquals("a rotation", "old.example" to "murmur.example", app.dev.load().host to field(a, "Address").text.toString())
+        assertEquals("a rotation", "old.example" to "murmur.example", app.dev.load().host to field(a, "Server address").text.toString())
         fun back() { buttons(a).first { it.contentDescription == "Back" }.performClick(); idle() }
         back()
         assertEquals("Not connected. Save anyway?", shadowOf(dialog()).title.toString())
@@ -268,7 +267,7 @@ class EnginesUiTest {
         val (_, u) = typed("murmur2.example", d.get())
         d.get().connected(u, HealthReport(ok = false, error = "timeout"))
         dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
-        field(d.get(), "Address").setText("third.example")
+        field(d.get(), "Server address").setText("third.example")
         d.pause()
         assertEquals("third.example", app.dev.load().host)
     }
@@ -277,16 +276,16 @@ class EnginesUiTest {
     @Test fun aRotationKeepsATypedKeyAndARestartNeverSwapsItForTheSavedOne() = withKeys {
         app.dev.save(app.dev.load().copy(host = "old.example", token = "mk-OLD-LEAKCHECK"))
         val c = controller()
-        field(c.get(), "Key").setText("mk-NEW-LEAKCHECK")
+        field(c.get(), "Murmur key").setText("mk-NEW-LEAKCHECK")
         val (_, s) = typed("murmur.example", c.get())
         c.get().connected(s.copy(token = "mk-NEW-LEAKCHECK"), HealthReport(ok = false, error = "auth_failed"))
         c.recreate()
-        assertEquals("mk-NEW-LEAKCHECK", field(c.get(), "Key").text.toString())
+        assertEquals("mk-NEW-LEAKCHECK", field(c.get(), "Murmur key").text.toString())
         val state = android.os.Bundle()
         c.pause().stop().saveInstanceState(state)
         assertFalse(state.toString(), "LEAKCHECK" in state.toString())
         val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(state).get()
-        assertEquals("murmur.example" to "", field(a, "Address").text.toString() to field(a, "Key").text.toString())
+        assertEquals("murmur.example" to "", field(a, "Server address").text.toString() to field(a, "Murmur key").text.toString())
         assertEquals("old.example" to "mk-OLD-LEAKCHECK", app.dev.load().run { host to token })
     }
 
@@ -299,15 +298,15 @@ class EnginesUiTest {
         val (_, s) = typed("murmur.example.com:8765", c.get())
         c.get().connected(s, HealthReport(ok = false, error = "auth_failed"))
         c.recreate()
-        assertEquals("mk-KEPT-LEAKCHECK", field(c.get(), "Key").text.toString())
-        field(c.get(), "Address").setText("other.example.com")
+        assertEquals("mk-KEPT-LEAKCHECK", field(c.get(), "Murmur key").text.toString())
+        field(c.get(), "Server address").setText("other.example.com")
         c.pause()
         assertEquals("other.example.com" to "", app.dev.load().run { host to token })
         assertEquals("kept for its own", "mk-KEPT-LEAKCHECK", app.dev.hiddenToken("murmur.example.com", 8765))
         // A key the person typed stays when the address is corrected.
         val d = controller()
-        field(d.get(), "Key").setText("mk-TYPED-LEAKCHECK"); field(d.get(), "Address").setText("third.example.com")
-        assertEquals("mk-TYPED-LEAKCHECK", field(d.get(), "Key").text.toString())
+        field(d.get(), "Murmur key").setText("mk-TYPED-LEAKCHECK"); field(d.get(), "Server address").setText("third.example.com")
+        assertEquals("mk-TYPED-LEAKCHECK", field(d.get(), "Murmur key").text.toString())
     }
 
     /** Once saved anyway, the address is a saved one: a later edit saves on leaving like any other. */
@@ -316,7 +315,7 @@ class EnginesUiTest {
         val (a, s) = typed("murmur.example", c.get())
         a.connected(s, HealthReport(ok = false, error = "timeout"))
         (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle()
-        field(a, "Key").setText("mk-TYPED-LEAKCHECK")
+        field(a, "Murmur key").setText("mk-TYPED-LEAKCHECK")
         c.pause()
         assertEquals("murmur.example" to "mk-TYPED-LEAKCHECK", app.dev.load().run { host to token })
     }
@@ -337,13 +336,13 @@ class EnginesUiTest {
         assertEquals("another server's is never handed out", "", app.dev.hiddenToken("other.example.com", 8765))
         val (a, s) = typed("murmur.example.com:8765")
         a.connected(s, HealthReport(ok = false, error = "auth_failed"))
-        assertEquals("mk-KEPT-LEAKCHECK", field(a, "Key").text.toString())
+        assertEquals("mk-KEPT-LEAKCHECK", field(a, "Murmur key").text.toString())
         assertEquals("old.example.com" to "", app.dev.load().run { host to token })
         // Refused too, and another address typed: that key is not for it, there or on leaving.
         a.connected(s.copy(token = "mk-KEPT-LEAKCHECK"), HealthReport(ok = false, error = "auth_failed"))
-        field(a, "Address").setText("other.example.com")
-        assertEquals("", field(a, "Key").text.toString())
-        field(a, "Address").setText("murmur.example.com:8765")
+        field(a, "Server address").setText("other.example.com")
+        assertEquals("", field(a, "Murmur key").text.toString())
+        field(a, "Server address").setText("murmur.example.com:8765")
         a.connected(s, HealthReport(ok = false, error = "auth_failed"))
         a.connected(s.copy(token = "mk-KEPT-LEAKCHECK"), HealthReport(ok = true))
         assertEquals("murmur.example.com" to "mk-KEPT-LEAKCHECK", app.dev.load().run { host to token })
@@ -352,11 +351,11 @@ class EnginesUiTest {
     @Test fun aRefusedKeySaysSoUnderTheKeyAndIsNotSaved() {
         val (a, s) = typed("murmur.example")
         val key = "k".repeat(dev.murmur.data.DevSettings.MIN_TOKEN_LEN)
-        field(a, "Key").setText(key)
+        field(a, "Murmur key").setText(key)
         val h = HealthReport(ok = false, error = "auth_failed")
         app.serverHealth.record(s.copy(token = key).effective(), h, System.currentTimeMillis())
         a.connected(s.copy(token = key), h)
-        assertEquals("This key isn't accepted.", error(a, "Key"))
+        assertEquals("This key isn't accepted.", error(a, "Murmur key"))
         assertEquals("", app.dev.load().host)
     }
 
@@ -364,7 +363,7 @@ class EnginesUiTest {
         val a = launch()
         fun shown() = walk(a.window.decorView).first { (it as? TextView)?.text?.toString() == dev.murmur.data.DevSettingsForm.PLAINTEXT }.visibility == View.VISIBLE
         for ((text, want) in listOf("" to false, "murmur.example" to true, "http://murmur.example" to true, "https://murmur.example" to false)) {
-            field(a, "Address").setText(text)
+            field(a, "Server address").setText(text)
             assertEquals(text, want, shown())
         }
     }
@@ -377,7 +376,7 @@ class EnginesUiTest {
             app.dev.save(app.dev.load().copy(host = host, port = port))
             val before = ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).all.toMap()
             val c = controller()
-            assertEquals(shown, field(c.get(), "Address").text.toString())
+            assertEquals(shown, field(c.get(), "Server address").text.toString())
             c.pause().resume()
             buttons(c.get()).first { it.contentDescription == "Back" }.performClick()
             assertTrue(c.get().isFinishing)
@@ -442,14 +441,14 @@ class EnginesUiTest {
     @Test fun theOldMurmurAddressTypedBackKeepsItsKey() {
         dev.murmur.data.FakeAndroidKeystore.install()
         try {
-            for (leave in leaves { field(it, "Address").setText("murmur.example.com:8765") }) {
+            for (leave in leaves { field(it, "Server address").setText("murmur.example.com:8765") }) {
                 app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
                 // What a restore does: the address only.
                 ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit().putString("server.host", "old.example.com").commit()
-                assertEquals("", field(launch(), "Key").text.toString())
+                assertEquals("", field(launch(), "Murmur key").text.toString())
                 val a = leave()
                 assertEquals("mk-LEAKCHECK", app.dev.load().token)
-                assertEquals("the form shows it", "mk-LEAKCHECK", field(a, "Key").text.toString())
+                assertEquals("the form shows it", "mk-LEAKCHECK", field(a, "Murmur key").text.toString())
             }
         } finally { dev.murmur.data.FakeAndroidKeystore.remove() }
     }
@@ -457,7 +456,7 @@ class EnginesUiTest {
     @Test fun anEmptiedTokenFieldRemovesTheKey() {
         dev.murmur.data.FakeAndroidKeystore.install()
         try {
-            for (leave in leaves { field(it, "Key").setText("") }) {
+            for (leave in leaves { field(it, "Murmur key").setText("") }) {
                 app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-LEAKCHECK"))
                 leave()
                 assertFalse(ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).contains("server.token_sealed"))
@@ -466,7 +465,7 @@ class EnginesUiTest {
     }
 
     @Test fun typedKeysNeverReachTheA11yTree() {
-        assertFalse("The key not in saved state", field(launch(), "Key").isSaveEnabled)
+        assertFalse("The key not in saved state", field(launch(), "Murmur key").isSaveEnabled)
         val own = launch(Engine.OWN_AI)
         assertFalse(field(own, "Key").isSaveEnabled)
         field(own, "Key").setText("sk-SUPERSECRET-own")
@@ -517,6 +516,10 @@ class EnginesUiTest {
         app.cloudKeys.set(OpenRouter.ID, "sk-or-old-1111")
         val a = launch(Engine.OPENROUTER)
         assertTrue("Saved: ••••1111" in texts(a))
+        field(a, "API key").let { f ->
+            assertEquals("dots, not the key", SecretField.SAVED to "", f.hint.toString() to f.text.toString())
+            assertEquals("set (hidden)", f.createAccessibilityNodeInfo().text.toString())
+        }
         fun typed(k: String, error: String?) { field(a, "API key").setText(k); a.openRouterAnswered(k, CloudKeyInfo(error = error)); idle() }
         typed("sk-or-bad-2222", "auth_failed")
         assertEquals("This key isn't accepted.", error(a, "API key"))
@@ -560,7 +563,7 @@ class EnginesUiTest {
         a.connected(s, HealthReport(ok = true)); idle()
         assertFalse(a.isFinishing)
         assertEquals("murmur.example", app.dev.load().host)
-        assertEquals("Read aloud needs a key on the Murmur server.", error(a, "Key"))
+        assertEquals("Read aloud needs a key on the Murmur server.", error(a, "Murmur key"))
         UiTestKit.shot(a, "engines-review", "needs-key.png")
     }
 
@@ -737,14 +740,14 @@ class EnginesUiTest {
 
     @Test fun backgroundingKeepsValidEdits() {
         val c = controller()
-        field(c.get(), "Address").setText("murmur.example:7402")
+        field(c.get(), "Server address").setText("murmur.example:7402")
         c.pause()
         assertEquals("typed but not confirmed with Save, still kept", 7402, app.dev.load().port)
     }
 
     @Test fun backWithValidEditsSavesAndCloses() {
         val a = launch()
-        field(a, "Address").setText("murmur.example:7403")
+        field(a, "Server address").setText("murmur.example:7403")
         buttons(a).first { it.contentDescription == "Back" }.performClick()
         assertEquals(7403, app.dev.load().port)
         assertTrue(a.isFinishing)
@@ -754,7 +757,7 @@ class EnginesUiTest {
         val before = app.dev.load().port
         val c = controller()
         val a = c.get()
-        field(a, "Address").setText("murmur.example:0")
+        field(a, "Server address").setText("murmur.example:0")
         buttons(a).first { it.contentDescription == "Back" }.performClick()
         val d = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
         assertTrue(d.isShowing)
@@ -765,7 +768,7 @@ class EnginesUiTest {
 
     @Test fun keyboardNextGoesFromAddressToKeyThenDone() {
         val a = launch()
-        val address = field(a, "Address"); val key = field(a, "Key")
+        val address = field(a, "Server address"); val key = field(a, "Murmur key")
         assertEquals(EditorInfo.IME_ACTION_NEXT, address.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertEquals(EditorInfo.IME_ACTION_DONE, key.imeOptions and EditorInfo.IME_MASK_ACTION)
         address.requestFocus()
@@ -783,7 +786,7 @@ class EnginesUiTest {
         app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
         val a = launch()
         val line = walk(a.window.decorView).first { (it as? TextView)?.text?.toString() == "Connected" }
-        field(a, "Address").setText("192.0.2.1")
+        field(a, "Server address").setText("192.0.2.1")
         assertEquals(View.INVISIBLE, line.visibility)
     }
 
@@ -837,11 +840,11 @@ class EnginesUiTest {
         app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
         c.pause().resume()
         assertEquals("Check connection", main(c.get()))
-        field(c.get(), "Address").setText("192.0.2.11")
+        field(c.get(), "Server address").setText("192.0.2.11")
         assertEquals("Connect", main(c.get()))
-        field(c.get(), "Address").setText("192.0.2.10")
+        field(c.get(), "Server address").setText("192.0.2.10")
         assertEquals("Check connection", main(c.get()))
-        field(c.get(), "Key").setText("a-new-key-0123456789")
+        field(c.get(), "Murmur key").setText("a-new-key-0123456789")
         assertEquals("Connect", main(c.get()))
 
         val own = launch(Engine.OWN_AI) as EnginesActivity
@@ -901,7 +904,7 @@ class EnginesUiTest {
     @Suppress("DEPRECATION")
     @Test fun systemBackAsksBeforeTypedTextIsLost() {
         val a = launch()
-        field(a, "Address").setText("murmur.example:99999")
+        field(a, "Server address").setText("murmur.example:99999")
         a.onBackPressed(); idle()
         assertFalse(a.isFinishing)
         assertTrue(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing)

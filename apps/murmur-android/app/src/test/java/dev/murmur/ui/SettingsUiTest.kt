@@ -190,7 +190,7 @@ class SettingsUiTest {
 
     @Test fun aboutHoldsTheVersionTheStatusAndTheRest() {
         val a = launch(Page.ABOUT)
-        UiTestKit.assertShows(a, "Murmur ${AppVersion.current.version}", "Speech to text", "AI cleanup", "Bubble", "Copy report", "Insights", "Help", "Debug log", "Reset places and keys")
+        UiTestKit.assertShows(a, "Murmur ${AppVersion.current.version}", "Speech to text", "AI cleanup", "Bubble", "Copy report", "Insights", "Help", "Debug log", "Reset servers and keys")
         for (gone in listOf("Server & diagnostics", "Source on GitHub", "Test session", "Reset circuit")) assertFalse(gone, gone in texts(a))
         rowTitled(a, "Murmur ${AppVersion.current.version}").performClick()
         val clip = a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!

@@ -163,6 +163,7 @@ class ScreensTest {
         screen("snippets-edit") { open(DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "my address")) }
 
         screen("history-details") { open(HistoryActivity.detailIntent(ctx, app.history.recent().first().id)) }
+        screen("history-not-typed") { open(HistoryActivity.detailIntent(ctx, app.history.recent().first { !it.inserted }.id)) }
         screen("insights") { open<InsightsActivity>() }
         screen("notes") { open<NotesActivity>() }
         screen("notes-editor") { open(Intent(ctx, NoteEditorActivity::class.java).putExtra(NoteEditorActivity.EXTRA_DOC, "n2")) }
@@ -292,7 +293,7 @@ class ScreensTest {
         )
     }
 
-    /** Each function's engine, as the Functions page chooses it. */
+    /** Each function's engine, as its page chooses it. */
     private fun choose() {
         phone()
         var st = app.settings.load()

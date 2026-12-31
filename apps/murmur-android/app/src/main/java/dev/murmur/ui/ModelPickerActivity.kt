@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -119,9 +121,11 @@ class ModelPickerActivity : Activity() {
             for (r in rows.take(MAX_ROWS)) {
                 val title = r.name + if (r.recommended) "  ★" else ""
                 val row = listBox.listRow(
-                    title, CloudCatalog.meta(r, use), badge = if (r.id == inUse) "In use" else "",
-                    flag = CloudCatalog.badgeLine(r).ifEmpty { null }, flagTone = if (r.chatAudio || r.allowedByAccount == false) Tone.WARN else Tone.OK,
+                    title, CloudCatalog.meta(r, use), flag = CloudCatalog.badgeLine(r).ifEmpty { null }, flagTone = Tone.OK,
                 ) { pick(r) }
+                row.flag.text = SpannableString(row.flag.text).apply {
+                    for (w in CloudCatalog.WARNINGS) indexOf(w).let { if (it >= 0) setSpan(ForegroundColorSpan(t.badgeWarnFg), it, it + w.length, 0) }
+                }
                 row.view.contentDescription = listOfNotNull(
                     r.name, if (r.recommended) "recommended" else null, r.id, r.priceLabel.ifEmpty { null },
                     CloudCatalog.badgeLine(r).ifEmpty { null }, if (r.id == inUse) "in use" else null,

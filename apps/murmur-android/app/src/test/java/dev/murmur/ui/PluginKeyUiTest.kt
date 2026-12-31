@@ -74,7 +74,7 @@ class PluginKeyUiTest {
         assertEquals("saved", app.settings.voiceActions)
         assertEquals(key to hook.url, app.cloudKeys.saved(id)!!.let { it.key to it.address })
         assertEquals("", a.key!!.text)
-        assertEquals(PluginEditorActivity.KEY_SAVED, a.key!!.edit.hint.toString())
+        assertEquals(SecretField.SAVED, a.key!!.edit.hint.toString())
         assertFalse("not even its end", "9876" in (texts(a) + UiTestKit.a11yStrings(a)).toString() + a.key!!.edit.hint)
         assertFalse("its fields are open", PluginEditorActivity.ADD_KEY in texts(a))
         UiTestKit.shot(a, "webhook-key", "editor-key-saved.png")

@@ -79,7 +79,7 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
     /** The first of Home's problems, the ones that stop every dictation before the others. [back]: [undo]; [off]: the bubble is. */
     private fun problem(back: (() -> Unit)?, off: Boolean): HomeTab.Notice? {
         val d = app.dev.load()
-        return damaged() ?: notReady() ?: noModel(d) ?: speechFailed(d) ?: notLoaded(d) ?: noLanguage() ?: cleanupFailed(d) ?: moved(back) ?: cloud() ?: hidden()
+        return damaged() ?: notReady(d) ?: noModel(d) ?: speechFailed(d) ?: notLoaded(d) ?: noLanguage() ?: cleanupFailed(d) ?: moved(back) ?: cloud() ?: hidden()
             ?: if (off) HomeTab.Notice(BUBBLE_OFF, button = "Turn on", onButton = { bubble(MurmurService.ACTION_SHOW) }) { SettingsActivity.open(activity, Page.BUBBLE) } else null
     }
 
@@ -89,16 +89,16 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
         return if (whole) null else HomeTab.Notice(DAMAGED)
     }
 
-    private fun notReady(): HomeTab.Notice? {
-        val go = when {
-            ShellPages.featured(SetupChecklist.rows(SetupEntry.state(activity))) != null -> SetupEntry.finishIntent(activity)
-            // D225: the organization setup still misses its speech model.
-            !app.engine.phoneSpeechReady() && app.org.view()?.modelPending == true -> OrgSetupActivity.intent(activity)
-            else -> return null
-        }
+    private fun notReady(d: DevSettings): HomeTab.Notice? {
+        val missing = ShellPages.missing(SetupChecklist.rows(SetupEntry.state(activity))).map { it.item }
+        // D225: the organization setup still misses its speech model.
+        val org = !app.engine.phoneSpeechReady() && app.org.view()?.modelPending == true
+        val go = if (missing.isNotEmpty()) SetupEntry.finishIntent(activity) else if (org) OrgSetupActivity.intent(activity) else return null
+        val model = org || onPhone(d) && !app.engine.phoneSpeechReady()
+        val text = (missing.map(CANT::getValue) + listOfNotNull(NO_MODEL.takeIf { model })).singleOrNull() ?: NOT_READY
         // Someone who has dictated had finished the setup once.
         val button = if (app.insights.load().days.isEmpty()) "Finish setup" else "Fix"
-        return HomeTab.Notice(NOT_READY, button = button, onButton = { open(go) }) { open(go) }
+        return HomeTab.Notice(text, button = button, onButton = { open(go) }) { open(go) }
     }
 
     /** The place of the speech in the language that was chosen. */
@@ -188,6 +188,12 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
     companion object {
         const val DAMAGED = "Murmur is damaged. Install it again."
         const val NOT_READY = "Dictation isn't ready."
+        /** What a missing permission stops. */
+        val CANT = mapOf(
+            SetupChecklist.Item.MIC to "Murmur can't use the microphone.",
+            SetupChecklist.Item.OVERLAY to "Murmur can't show its bubble.",
+            SetupChecklist.Item.ACCESSIBILITY to "Murmur can't type into other apps.",
+        )
         const val NO_MODEL = "Dictation needs a speech model."
         const val NO_SERVER = "Can't reach the Murmur server."
         const val NOT_LOADED = "The speech model on this phone didn't load."

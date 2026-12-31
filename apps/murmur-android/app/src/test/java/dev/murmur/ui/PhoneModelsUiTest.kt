@@ -132,14 +132,15 @@ class PhoneModelsUiTest {
         val t = texts(a)
         assertEquals("Get a model", a.title.toString())
         for ((title, says) in listOf(
-            "Parakeet TDT 0.6B" to "Recommended · English · fastest · 661 MB",
+            "Parakeet TDT 0.6B" to "Recommended · English · fast and accurate · 661 MB",
             "Whisper small" to "Many languages · more accurate, slower · 190 MB",
-            // With the language-detection file that comes along.
-            "Zipformer Hebrew" to "Hebrew · small and fast · 104 MB",
+            "Whisper tiny English" to "English only · fastest, basic quality · 32 MB",
             "Qwen2.5 1.5B Instruct" to "Recommended · Best quality; about 3× slower · 1.1 GB",
-            "Qwen2.5 0.5B Instruct" to "Fastest; misses some corrections · 491 MB",
+            "Qwen2.5 0.5B Instruct" to "Faster; misses some corrections · 491 MB",
         )) assertEquals(title, says, line(a, title))
-        assertEquals("ten speech models and two for AI cleanup", 12, t.count { it == "Get" })
+        assertEquals("eight speech models and two for AI cleanup", 10, t.count { it == "Get" })
+        assertEquals("one is the fastest", 1, t.count { "fastest" in it })
+        assertFalse("nobody here speaks Hebrew", t.any { "Hebrew" in it })
         assertEquals("one of each kind", 2, t.count { it.startsWith("Recommended") })
         assertTrue(t.toString(), t.indexOf("Speech") < t.indexOf("Parakeet TDT 0.6B") && t.indexOf("AI cleanup") < t.indexOf("Qwen2.5 1.5B Instruct"))
         assertEquals("Import a file", t.last { it.isNotEmpty() })
@@ -172,7 +173,8 @@ class PhoneModelsUiTest {
         assertNull("from the app's own list", server)
         assertEquals("qwen2.5-0.5b-instruct-q4_k_m.gguf", File(app.settings.llmModelPath!!).name)
         // D178: a model moves no job.
-        assertEquals("Pick This phone on AI cleanup to use it.", line(a, "Qwen2.5 0.5B Instruct"))
+        shows(a, "For cleanup, pick This phone on AI cleanup.")
+        assertEquals("On this phone", texts(a).let { it[it.indexOf("Qwen2.5 0.5B Instruct") + 2] })
         app.dev.save(app.dev.load().copy(functions = mapOf(Fn.CLEANUP to Engine.DEVICE)))
         assertEquals("In use", texts(open()).let { it[it.indexOf("Qwen2.5 0.5B Instruct") + 2] })
     }
@@ -195,6 +197,8 @@ class PhoneModelsUiTest {
     @Test fun theLanguagesInUseComeFirst() {
         app.settings.save(app.settings.load().copy(language = "he"))
         val a = open()
+        // With the language-detection file that comes along.
+        assertEquals("Recommended · Hebrew · small and fast · 104 MB", line(a, "Zipformer Hebrew"))
         fun order(t: List<String>, vararg titles: String) = titles.map { t.indexOf(it) }.let { at -> assertTrue("$at in $t", at.first() >= 0 && at == at.sorted()) }
         order(texts(a), "Zipformer Hebrew", "Parakeet TDT 0.6B", "Whisper tiny English", "Import a file")
         // A page asked for French has that first.
@@ -219,7 +223,7 @@ class PhoneModelsUiTest {
         go.countDown(); listed(a)
         val here = texts(a)
         assertTrue("the server was asked: $server", "murmur.example.com" in server!!)
-        assertEquals("Recommended · English · fastest · 661 MB", line(a, "Parakeet TDT 0.6B"))
+        assertEquals("Recommended · English · fast and accurate · 661 MB", line(a, "Parakeet TDT 0.6B"))
         app.dev.save(app.dev.load().copy(host = ""))
         assertEquals("the same page without one", texts(open()), here)
     }
@@ -262,8 +266,9 @@ class PhoneModelsUiTest {
         )
         hub.library = { ListResult.Ok(listOf(custom("in-house", "In-house speech", "whisper", "fr"), custom("odd", "Odd model", "nemo_speech", null))) }
         setServer()
-        val a = open(); listed(a)
-        assertEquals("French · 5 MB", line(a, "In-house speech"))
+        open().let { listed(it); assertFalse("only for who speaks French", "In-house speech" in texts(it)) }
+        val a = open(ModelImportActivity.getIntent(ctx, "fr")); listed(a)
+        assertEquals("Recommended · French · 5 MB", line(a, "In-house speech"))
         assertFalse("Odd model" in texts(a))
         tap(a, "Get 5 MB, In-house speech"); ended()
         assertEquals("in-house-model.bin", File(app.settings.modelPath!!).name)
@@ -505,7 +510,7 @@ class PhoneModelsUiTest {
         val m = PhoneModels.recommended(app, "he")!!
         val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
         hub.done = { if (plan.installed) cancel() }
-        val a = open()
+        val a = open(ModelImportActivity.getIntent(ctx, "he"))
         tap(a, "Get 104 MB, Zipformer Hebrew"); ended()
         assertTrue(plan.installed)
         assertEquals(plan.target.absolutePath, app.settings.hebrewModelPath)

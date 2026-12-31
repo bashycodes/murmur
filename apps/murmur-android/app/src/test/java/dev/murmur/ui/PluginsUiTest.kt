@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Settings › Plugins: rows like the PC's, switches, empty state, the editor's read-only state and the privacy sheet. */
+/** Plugins: rows like the PC's, switches, empty state, the editor's read-only state and the privacy sheet. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = TestMurmurApp::class)
 class PluginsUiTest {

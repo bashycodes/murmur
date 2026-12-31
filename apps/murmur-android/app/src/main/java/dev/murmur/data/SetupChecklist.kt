@@ -28,7 +28,7 @@ object SetupChecklist {
 
     const val A11Y_USE =
         "Reads the text around the cursor and types your words there. Never password or banking fields; " +
-            "what it reads goes only to the engines you choose."
+            "what it reads goes only to the servers and plugins you choose."
 
     /** An app installed from a file: Android blocks Accessibility for it, and from 15 on Display over other apps too. */
     const val RESTRICTED = "Greyed out? App info › ⋮ › Allow restricted settings."

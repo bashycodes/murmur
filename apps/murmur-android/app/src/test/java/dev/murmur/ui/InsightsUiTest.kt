@@ -73,7 +73,7 @@ class InsightsUiTest {
         assertEquals("60 words/min", value(a, "Average speed"))
         assertEquals("1 day", value(a, "Current streak"))
         assertTrue(texts(a).toString(), "com.example.chat" in texts(a))
-        // The stat row (serif numbers, one TalkBack stop each) and how it compares with typing.
+        // The stat row (one TalkBack stop each) and how it compares with typing.
         val cds = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }
         assertTrue(cds.toString(), "6 words" in cds && "60 wpm" in cds && "1 day streak" in cds)
         assertTrue(texts(a).toString(), "About 1.5× your typing speed" in texts(a))

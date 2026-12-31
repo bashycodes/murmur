@@ -48,7 +48,7 @@ class FunctionStatusTest {
             else "Murmur keeps the newest 20 recordings${if (debug) " and debug audio" else ""} on this phone."
             assertEquals(where, FunctionStatus.speechGoes(m))
             assertEquals(kept, FunctionStatus.recordingsKept(s, debug))
-            assertEquals(FunctionStatus.speechGoes(m) + " " + FunctionStatus.recordingsKept(s, debug), FunctionStatus.mic(m, s, debug))
+            assertEquals("the setup says nothing of a job that is off", if (e == null || e == Engine.OFF) kept else "$where $kept", FunctionStatus.mic(m, s, debug))
         }
     }
 

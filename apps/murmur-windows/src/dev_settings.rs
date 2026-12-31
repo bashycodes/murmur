@@ -1,4 +1,4 @@
-//! Developer settings: which engines a dictation may use (this PC, your
+//! Engine settings: which engines a dictation may use (this PC, your
 //! server, OpenRouter), where the server is, and how patient to be with it.
 //!
 //! * [`DevSettings`] is what `prefs.json` stores under `"developer"`: the

@@ -1,7 +1,7 @@
 {
   "models": [
     {
-      "about": "English · fastest",
+      "about": "English · fast and accurate",
       "catalogue_id": "parakeet-tdt-0.6b-v2-int8",
       "engine": "parakeet",
       "files": [
@@ -67,7 +67,7 @@
       "title": "Whisper small"
     },
     {
-      "about": "English · as accurate as TDT, keeps long dictations whole",
+      "about": "English · accurate, best for long dictations",
       "catalogue_id": "parakeet-unified-en-0.6b-int8",
       "engine": "parakeet",
       "files": [

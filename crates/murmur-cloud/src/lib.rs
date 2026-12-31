@@ -80,7 +80,7 @@ pub const ADAPTERS: [&str; 1] = ["openrouter"];
 /// The provider id of the one OpenRouter entry.
 pub const PROVIDER_ID: &str = "openrouter";
 
-/// The Developer page's "Test provider" clip: the first 3 s of the
+/// The "Test provider" clip: the first 3 s of the
 /// public-domain JFK inaugural address sample ("And so, my fellow
 /// Americans"), 16 kHz mono s16le.
 pub const TEST_CLIP: &[u8] = include_bytes!("../assets/test_clip_3s.s16le");
@@ -145,7 +145,7 @@ pub fn attach_with(
         .with_cloud_adapters(ADAPTERS.iter().map(|s| s.to_string()).collect())
 }
 
-/// What the last provider call did (Developer page; no secrets, no text).
+/// What the last provider call did (for diagnostics; no secrets, no text).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CallInfo {
     pub provider_id: String,

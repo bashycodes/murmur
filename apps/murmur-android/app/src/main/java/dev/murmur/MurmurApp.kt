@@ -117,7 +117,7 @@ open class MurmurApp : Application() {
     lateinit var dev: DevStore; private set
     /** D28: the OpenRouter API key (Keystore-sealed, id [OpenRouter.ID]). */
     lateinit var cloudKeys: CloudKeyStore; private set
-    /** D21: opt-in device-local debug log (Developer settings; default off). */
+    /** D21: opt-in device-local debug log (About Murmur; default off). */
     lateinit var debugFile: DebugLogFile; private set
     lateinit var debugLog: DebugLogger; private set
     /** Developer "Keep last dictation audio (debug)" (default off): WAVs in files/debug/audio/. */
@@ -143,7 +143,7 @@ open class MurmurApp : Application() {
     /** Top edge of the shown keyboard in screen px (null = none): the bubble lifts above it. */
     val keyboardTop = MutableStateFlow<Int?>(null)
 
-    /** Last dictation's result + route (Developer page, engine badge). In-memory only (§5). */
+    /** Last dictation's result + route (About Murmur's report). In-memory only (§5). */
     val lastRoute = MutableStateFlow<LastDictation?>(null)
 
     /** Last server health probe (Test connection, Settings pages); in-memory only. */
@@ -915,7 +915,7 @@ class EngineHolder(
     fun router(): NativeMurmurCore? = ((_state.value as? State.Ready)?.core as? NativeMurmurCore)?.takeIf { it.isRouter }
 
     /**
-     * Developer settings were saved (§5 "Settings → router"): `update_config` in place, applied
+     * [DevSettings] were saved (§5 "Settings → router"): `update_config` in place, applied
      * from the next session, unless the local engine must now be loaded or dropped (reopen).
      */
     @Synchronized
