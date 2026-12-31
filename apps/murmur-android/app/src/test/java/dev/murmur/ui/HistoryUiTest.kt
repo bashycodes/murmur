@@ -68,7 +68,7 @@ class HistoryUiTest {
     @Test fun detailShowsTextTimingsAndDeletes() {
         val id = add("Full text\nsecond line", inserted = false, asr = "full text second line")!!
         val a = page(id)
-        assertEquals(listOf("Copy"), buttons(a))
+        assertEquals(listOf("Copy", "Edit"), buttons(a))
         assertFalse("folded", "full text second line" in texts(a))
         rowTitled(a, HistoryActivity.HEARD).performClick(); idle()
         icon(a, "Copy what was heard").performClick()
@@ -226,7 +226,9 @@ class HistoryUiTest {
         assertFalse(walk(a.window.decorView).first { (it as? android.widget.TextView)?.text?.toString() == "À bientôt." }.hasOnClickListeners())
         tap(a, "Copy")
         assertEquals("À bientôt.", clip())
-        tapText(a, "See you soon.")
+        rowTitled(a, HistoryActivity.SAID).performClick(); idle()
+        tap(a, "Edit")
+        assertTrue("its section is open again", UiTestKit.visible(field(a)!!))
         field(a)!!.setText("See you very soon.")
         tap(a, "Save")
         settle(a) { field(it) == null && HistoryActivity.VERSIONS in texts(it) }

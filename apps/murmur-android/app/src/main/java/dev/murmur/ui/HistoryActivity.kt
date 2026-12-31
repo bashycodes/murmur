@@ -40,7 +40,7 @@ import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * One saved dictation, by its row id ([detailIntent]): the text (a tap edits it, D68), Copy and Retry (D35), the
+ * One saved dictation, by its row id ([detailIntent]): the text (a tap or Edit changes it, D68), Copy and Retry (D35), the
  * app's writing style, then what was heard, the earlier versions, what a plugin run did (D180) and how it was made
  * (D131; the device latency checklist in INSTALL.md reads the timings). A translated row (D90) shows the
  * translation; what was said is below it, and only that can be corrected. Without an id it opens Home, which lists them.
@@ -123,19 +123,20 @@ class HistoryActivity : Activity() {
         return listOfNotNull("${HistoryPages.dayLabel(day, LocalDate.now())} ${time(r.createdAt)}", appName).joinToString(", ")
     }
 
+    private fun editable(r: HistoryRow) = !r.isCommand && HistoryPages.hasText(r)
+
     private fun render(r: HistoryRow): Unit = with(ui) {
         val to = scrollTo ?: currentScroll()?.scrollY ?: 0
         scrollTo = null
         open = openNow(); sections.clear()
         val appName = r.appId?.ifBlank { null }?.let { InstalledApps(this@HistoryActivity).label(it) }
         val translated = r.transformed != null
-        val editable = !r.isCommand && HistoryPages.hasText(r)
         val said = HistoryView.text(r, raw = false).trim()
         val col = screen(header = {
             topBar(titleOf(r, appName), DevUi.TopNav.BACK, { leave() }, listOf(DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { delete(r) }))
         }) {
             card {
-                if (!editable || translated) selectableText(HistoryPages.shown(r))
+                if (!editable(r) || translated) selectableText(HistoryPages.shown(r))
                 else if (draft != null) editor()
                 else editableText(said)
             }
@@ -211,6 +212,7 @@ class HistoryActivity : Activity() {
         val retry = { RetryUi.start(this@HistoryActivity, r.id) }
         val all = listOfNotNull(
             if (text.isBlank()) null else filledButton("Copy") { copy(text) },
+            if (!editable(r)) null else quieter(EDIT) { edit(r) },
             if (!canRetry || retrying) null else if (text.isBlank()) filledButton(RetryLogic.RETRY_LABEL, retry) else quieter(RetryLogic.RETRY_LABEL, retry),
         )
         if (all.isNotEmpty()) buttons(*all.toTypedArray())
@@ -249,16 +251,23 @@ class HistoryActivity : Activity() {
 
     // ---- correcting the text (D68) ----
 
+    private fun edit(r: HistoryRow) {
+        draft = HistoryView.text(r, raw = false).trim()
+        // A translation's field is in this section.
+        sections[SAID]?.expanded = true
+        render(r)
+    }
+
     private fun LinearLayout.editableText(text: String) = with(ui) {
         addView(tv(text, TypeScale.ROW, p.text).apply {
             setPadding(dp(20), dp(14), dp(20), dp(16))
             minHeight = dp(48)
             background = ripple(null, 24)
-            setOnClickListener { draft = text; row?.let(::render) }
+            setOnClickListener { row?.let(::edit) }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Edit"))
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, EDIT))
                 }
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -379,6 +388,7 @@ class HistoryActivity : Activity() {
         const val PLUGIN_RUN = "Plugin run"
         const val TECHNICAL = "Details"
 
+        const val EDIT = "Edit"
         const val USE_THIS = "Use this"
         /** The text field's name for TalkBack. */
         const val EDITOR = "Dictation text"
