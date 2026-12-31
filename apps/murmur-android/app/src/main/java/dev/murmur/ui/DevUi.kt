@@ -963,7 +963,7 @@ internal class DevUi(val activity: Activity) {
             textSize = TypeScale.ROW; setTextColor(p.text); sans()
             background = outlined(p.surface, 10)
             // runCatching: JVM unit tests run without packaged resources.
-            val glass = runCatching { ctx.getDrawable(R.drawable.ic_lw_search)?.mutate()?.apply { setTint(t.outline) } }.getOrNull()
+            val glass = runCatching { ctx.getDrawable(R.drawable.ic_lw_search)?.mutate()?.apply { setTint(p.muted) } }.getOrNull()
             setCompoundDrawablesRelativeWithIntrinsicBounds(glass, null, null, null)
             compoundDrawablePadding = dp(14)
             setPadding(dp(16), dp(12), dp(16), dp(12))
