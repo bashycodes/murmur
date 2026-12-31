@@ -44,7 +44,7 @@ class PluginsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        list.fill()
+        list.load()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

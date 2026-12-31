@@ -31,5 +31,5 @@ internal class PluginsTab(private val activity: Activity, private val ui: DevUi)
         }
     }.also { view = it }
 
-    override fun onShow() = list.fill()
+    override fun onShow() = list.load()
 }

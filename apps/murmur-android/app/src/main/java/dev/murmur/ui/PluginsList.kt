@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * Every plugin as a row like the PC's (an icon from what it does on a colour from its id, the name, what it
  * does or why it can't run here, and its switch), the server's plugins, the tile picker and the automation
  * block: the content of the Plugins tab and of [PluginsActivity]. A row opens [PluginEditorActivity]. The
- * store is the PC's `voice_actions` block, read and changed only through [Plugins]; the host calls [fill]
+ * store is the PC's `voice_actions` block, read and changed only through [Plugins]; the host calls [load]
  * whenever it shows, so an edit is there when you come back.
  */
 internal class PluginsList(private val activity: Activity, private val ui: DevUi) {
@@ -30,17 +30,32 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
     /** The server's plugins file (D224); "" = none. */
     private var serverFile = ""
 
-    init {
-        // The kept copy at once, then the server's.
+    /** A read of the server's plugins runs; [again]: the page was shown meanwhile, and the server may be another one now. */
+    private var loading = false
+    private var again = false
+
+    /** For the host, whenever it shows: the plugins as stored now, then the server's (the kept copy at once, then its own). */
+    fun load() {
+        fill()
+        loadServer()
+    }
+
+    private fun loadServer() {
+        again = loading
+        if (loading) return
+        loading = true
         thread(name = "server-plugins") {
             for (fetch in listOf(false, true)) {
                 val file = runCatching { ServerPlugins.load(activity, fetch) }.getOrDefault("")
-                activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed && file != serverFile) { serverFile = file; fill() } }
+                activity.runOnUiThread { if (alive() && file != serverFile) { serverFile = file; fill() } }
             }
+            activity.runOnUiThread { loading = false; if (again && alive()) loadServer() }
         }
     }
 
-    fun fill(): Unit = with(ui) {
+    private fun alive() = !activity.isFinishing && !activity.isDestroyed
+
+    private fun fill(): Unit = with(ui) {
         val box = view
         box.removeAllViews()
         val rows = Plugins.rows(app.settings.voiceActions).getOrElse { e ->
