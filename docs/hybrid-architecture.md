@@ -432,6 +432,9 @@ Fixtures: `crates/murmur-contract-tests/fixtures/sessions/*.json`:
 
 ## 5. Developer settings (both apps, same keys)
 
+The keys are still in use; the page is history. Windows has them under Settings › Engines and
+Functions, Android on the pages of the jobs and of the Murmur server (D194, D260).
+
 Settings serialise to `RouterConfig` JSON (§1.2) — the fixtures are the spec. UI-only keys
 are marked (ui).
 

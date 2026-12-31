@@ -27,8 +27,8 @@ import dev.murmur.data.DictionaryPages
 import kotlin.concurrent.thread
 
 /**
- * Settings → Murmur server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
- * Server page's Users & keys row, which only appears when this app's saved token is an admin key.
+ * Users & keys, on the Murmur server's page (D39; Windows: pages/settings/keys.ts). Reached from the
+ * Murmur server page's Users & keys row, which only appears when this app's saved token is an admin key.
  *   KEYS     every key with its usage (client, days last used and connected, dictations, audio, model downloads);
  *            tap / "Revoke" → confirm (warns when it is this app's own key). The last admin key
  *            can't be revoked.
@@ -305,7 +305,7 @@ class UsersKeysActivity : Activity() {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, UsersKeysActivity::class.java))
 
         /**
-         * The Server page's Users & keys row: hidden until `whoami` says the saved key is an
+         * The Murmur server page's Users & keys row: hidden until `whoami` says the saved key is an
          * admin key (403, 401, offline, an old server, the local flavour: stays hidden). Call
          * [Entry.check] again after a save; it asks only when the saved server changed.
          */

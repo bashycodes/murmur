@@ -19,7 +19,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * D178 Settings → Functions: the migration (golden, from synthetic real-shaped `dev` prefs, odd
+ * D178 one place per job: the migration (golden, from synthetic real-shaped `dev` prefs, odd
  * cases included), the page's write keeping the old lists in step, each function on its own cloud engine (D200), and
  * what reaches the router.
  */
@@ -253,7 +253,7 @@ class FunctionsTest {
         assertEquals(fns, store.load().functions)
         store.saveCloud(cloud = store.load().cloud.copy(cleanupProvider = CleanupProvider.CUSTOM), allowCloudCleanup = false, cleanupOrder = listOf(CleanupRoute.SERVER))
         assertEquals(fns, store.load().functions)
-        // The Developer page's Save passes them through.
+        // The Murmur server page's Save passes them through.
         store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(store.load())).settings!!)
         assertEquals(fns, store.load().functions)
         // AI cleanup's pick keeps the old lists in step, but never moves Translate or Commands.

@@ -70,6 +70,8 @@ jobs:
         run: cargo test --locked -p murmur-asr-sherpa --lib
       - name: Decision ids unique
         run: tools/checks/decision-ids.sh
+      - name: Decision lookup
+        run: python3 -I tools/decisions.py --self-check
       # D198: one name per concept; retired UI names stay out of both apps.
       - name: UI names
         run: tools/checks/ui-names_test.sh && tools/checks/ui-names.sh

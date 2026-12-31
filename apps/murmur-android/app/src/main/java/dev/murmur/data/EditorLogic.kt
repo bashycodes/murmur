@@ -2,7 +2,7 @@ package dev.murmur.data
 
 import dev.murmur.core.CommitStatus
 
-/** History screen presentation: search, raw vs formatted text, status labels. */
+/** Presentation of dictations (Home and their page): search, raw vs formatted text, status labels. */
 object HistoryView {
     /** [q] is in a text of [r]: as heard, as saved, or as translated. */
     fun matches(r: HistoryRow, q: String) = r.finalText.contains(q, true) || r.asrText.contains(q, true) || r.transformed?.contains(q, true) == true

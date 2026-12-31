@@ -73,10 +73,11 @@ like `192.168.1.20`, a VPN one like `100.x.y.z`).
   `ws://`, no port), and `7313` in the port box next to it. **Murmur
   key**: the key. **Save**, then **Test connection**: it says
   `Connected.`
-* **Android:** Settings → Engines → Murmur server. **Host or IP**: `192.168.1.20`;
-  **Port**: `7313`; **Murmur key**: the key. Press **Test connection**.
+* **Android:** Settings → Speech to text → Murmur server. **Address**:
+  `192.168.1.20` (port 7313 is used unless you type another, as in
+  `192.168.1.20:7400`); **Key**: the key. Press **Connect**.
 
-A wrong key fails with `auth_failed`; a wrong address, a stopped server or
+A wrong key is refused (Windows says `auth_failed`); a wrong address, a stopped server or
 a firewall fails to connect.
 
 ## Everyday commands
@@ -100,7 +101,7 @@ the same `docker run` with the new version. With Compose:
 
 If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
 example), the server can name it to the apps: Windows' setup and Settings →
-Engines then fill its address into "AI server" for you. Only
+Engines, and the AI server's page on Android, then fill in its address for you. Only
 the address travels; each user still types their own key in the app, and
 the app calls the AI server directly, never through murmur-server (D121).
 One key can do for both: import your AI server's keys with `--ai`
@@ -243,8 +244,9 @@ setup), the server's address and their Murmur key, *Connect*. That is a key you
 made, or one they already have and you imported. Imported with `--ai`, it sets up
 your AI server too, and the app says so when that one doesn't take it. Otherwise
 the app never sends it there, and says when a function needs that server's own
-key. Someone who is already set up finds the same under Settings →
-Engines → Murmur server → *Organization*.
+key. Someone who is already set up finds the same on the
+Murmur server's page (Windows: Settings → Engines; Android: Settings → Speech to
+text).
 
 * Give out the address with `https://` (a plain name or IP means an
   unencrypted connection: on a LAN or VPN the app only notes it, at a public
@@ -281,8 +283,8 @@ Engines → Murmur server → *Organization*.
   * There is one language setting: several `languages` are Automatic.
   * A lower `keep_recordings` deletes the recordings over that number, as in
     Settings; the dictations' text stays.
-  * `cleanup_level = "none"` turns AI cleanup off, and `timeout_ms` is its
-    *Give up after*.
+  * `cleanup_level = "none"` turns AI cleanup off, and `timeout_ms` is
+    *Give up on AI cleanup after*, under Advanced.
   * A `folder` is on a PC, so a phone without a speech model takes one of
     this server's library that it can run, and a Hebrew one as above; without
     one the page says so.

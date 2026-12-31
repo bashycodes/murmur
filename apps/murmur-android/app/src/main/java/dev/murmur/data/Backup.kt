@@ -10,7 +10,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * "Back up & restore" (Settings): every piece of user data in one versioned JSON file, so an
+ * "Back up" and "Restore" (Settings → Privacy & backup): every piece of user data in one versioned JSON file, so an
  * install that wipes app data (uninstall, a signing-key change) can get it back. The file format
  * is `docs/backup-format.md` (the Windows app is meant to reuse it). Pure: the Android side that
  * reads and writes the stores is [BackupIo].

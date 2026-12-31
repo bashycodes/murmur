@@ -34,7 +34,7 @@ class ReadAloudVoicePickerTest {
         val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(app, dev.murmur.data.Functions.Fn.READ_ALOUD)).setup().get()
         val t = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
         UiTestKit.draw(a.window.decorView, ".", "read-aloud")
-        // D178: the engine and its voice moved to Settings → Functions; the phone's voices per language stay.
+        // No section per engine (D178): Runs on picks one; the phone's voices per language stay.
         for (gone in listOf("MURMUR SERVER'S VOICE", "YOUR OWN AI SERVER", "AI server's speech model")) assertFalse(gone, gone in t)
         assertTrue(FunctionsPage.RUNS_ON in t)
         assertTrue("English voice" in t)

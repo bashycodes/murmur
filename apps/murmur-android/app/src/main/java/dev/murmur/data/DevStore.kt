@@ -202,7 +202,7 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
 }
 
 /**
- * Developer settings at rest: SharedPreferences file `dev` (backup is disabled app-wide).
+ * [DevSettings] at rest: SharedPreferences file `dev` (backup is disabled app-wide).
  * Keys mirror `RouterConfig` minus the token, which is stored sealed by [SecretBox].
  * A value that is missing (fresh install) falls back to [DevSettings.defaults].
  */

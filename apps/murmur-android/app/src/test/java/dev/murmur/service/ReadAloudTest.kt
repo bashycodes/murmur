@@ -20,7 +20,7 @@ class ReadAloudTest {
     private var keyLoads = 0
     private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
-    /** Read aloud's engine on Settings → Functions (null = none yet). */
+    /** Where Read aloud runs (null = none yet). */
     private var engine: dev.murmur.data.Functions.Engine? = null
 
     private val system = object : ReadAloud.Voice {

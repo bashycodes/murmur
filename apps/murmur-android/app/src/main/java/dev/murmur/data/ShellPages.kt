@@ -18,7 +18,7 @@ object ShellPages {
     /** The app's name: Home's top bar. */
     const val APP_NAME = "Murmur"
 
-    /** The project page: Settings → About's Help and source rows open it. */
+    /** The project page: About Murmur's Help row opens it. */
     const val PROJECT_URL = "https://github.com/bashycodes/murmur"
 
     /** The tab an intent names; Style is a page of Settings now, and the snippets are on Dictionary. */

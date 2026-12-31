@@ -38,7 +38,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * D39 Users & keys on Android: the Server page shows the entry only for an admin key; the page
+ * D39 Users & keys on Android: the Murmur server's page shows the entry only for an admin key; the page
  * lists keys with usage incl. downloads, creates (secret once, sensitive Copy, gone on Done),
  * revokes after a confirm, and closes on 403.
  */

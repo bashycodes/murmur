@@ -7,7 +7,7 @@ import dev.murmur.core.Styles
 import dev.murmur.policy.AppCategorizer.Category
 
 /**
- * Settings → Writing style (D27 layer 1, docs/findings/2026-10-24-formatting-gap.md §7): one style
+ * Settings → Style (D27 layer 1, docs/findings/2026-10-24-formatting-gap.md §7): one style
  * per bucket, picked by the app the dictation goes into ([dev.murmur.policy.AppCategorizer],
  * plus the user's per-app [Settings.appBuckets]).
  *

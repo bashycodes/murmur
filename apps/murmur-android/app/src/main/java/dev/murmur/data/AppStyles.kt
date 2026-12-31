@@ -19,7 +19,7 @@ object AppStyles {
         val installed: Boolean get() = label != null
     }
 
-    /** The group choices, in page order (same titles as the Writing style sections, short form). */
+    /** The group choices, in page order (same titles as the Style page's groups, short form). */
     val GROUPS: List<Pair<Category, String>> = listOf(
         Category.PERSONAL to "Personal", Category.WORK to "Work", Category.EMAIL to "Email", Category.CODE to "Code", Category.OTHER to "Other",
     )

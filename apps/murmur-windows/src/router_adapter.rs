@@ -10,7 +10,7 @@
 //! * [`RouterAdapter`] maps shell types onto murmur-core's (the same mapping
 //!   as the local path, so a remote session sees the identical
 //!   `SessionConfig`/`FieldContext`, I2), turns router errors into pill
-//!   text, and remembers the last dictation's route for the Developer page
+//!   text, and remembers the last dictation's route for the pages
 //!   and the optional S/L badge.
 //! * Cloud STT (D18, feature `cloud`): `murmur_cloud::attach_with` adds the
 //!   opt-in third-party route; it shares the local LLM cleaner (rebuilt via
@@ -329,7 +329,7 @@ pub struct RouteView {
     pub cloud_circuit: Option<murmur_router::CircuitStatus>,
 }
 
-/// Result of the Developer page's "Test session" (1 s of silence).
+/// Result of "Test session" (1 s of silence).
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionTest {
     pub status: CommitStatus,
@@ -356,7 +356,7 @@ pub enum Readiness {
 
 // ------------------------------------------------------------------ config
 
-/// Developer settings → `RouterConfig` (via the §1.2 JSON, which the
+/// [`DevSettings`] → `RouterConfig` (via the §1.2 JSON, which the
 /// router fixtures pin), validated by the router itself.
 pub fn router_config(dev: &DevSettings, caps: BuildCaps) -> Result<RouterConfig, String> {
     let json = dev.router_config_json(caps, &dev.token());
