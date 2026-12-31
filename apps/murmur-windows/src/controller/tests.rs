@@ -3771,6 +3771,34 @@ fn the_wait_of_an_exit_is_bounded() {
     assert!(t.elapsed() < EXIT_PASTE_WAIT, "waited again");
 }
 
+/// Quit right after a dictation, while the disk still works on its counts.
+#[test]
+fn an_exit_waits_for_the_counts_of_the_last_dictation() {
+    let mut prefs = Prefs::default();
+    prefs.dictionary.push(crate::core_api::DictEntry {
+        word: "words".into(),
+        replacement: None,
+        is_snippet: false,
+        uses: 0,
+    });
+    let words = CommitResult::text(CommitStatus::RawTranscript, "late words", false);
+    let mut r = scripted(words, prefs);
+    let (disk, gate) = mpsc::channel();
+    *r.fake.save_gate.lock().unwrap() = Some(gate);
+    dictate_then(&mut r, |_| {});
+    let fake = r.fake.clone();
+    let running = r.c.spawn(r.rx).unwrap();
+    running.stop();
+    std::thread::scope(|s| {
+        let exit = s.spawn(|| running.finish_saves());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!exit.is_finished(), "it waits");
+        disk.send(()).unwrap();
+        exit.join().unwrap();
+    });
+    assert!(fake.log().contains(&"save_prefs".to_string()));
+}
+
 /// D246: "Paste last" gives the last words, not a failure's nothing.
 #[test]
 fn paste_last_skips_a_failed_dictation() {

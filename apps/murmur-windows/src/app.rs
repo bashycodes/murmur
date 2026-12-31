@@ -200,6 +200,23 @@ impl AppState {
             c.stop();
         }
     }
+
+    /// Before the process ends: wait for the saves under way on other threads.
+    /// Only those: the settings or counts of a file that couldn't be read at
+    /// the start would replace it.
+    fn finish_saves(&self) {
+        if let Some(c) = self.controller.get() {
+            c.finish_saves();
+        }
+        Prefs::finish_save();
+        crate::local_api::KeyStore::finish_save();
+        if let Some(m) = self.meetings.get() {
+            m.finish_save();
+        }
+        if let Some(r) = self.router.get() {
+            persist_usage(self, r);
+        }
+    }
 }
 
 fn hwnd_of(w: &WebviewWindow) -> Option<HWND> {
@@ -1040,9 +1057,6 @@ pub fn run() {
                 // Beside the rest: Windows shutting down leaves seconds.
                 std::thread::scope(|s| {
                     s.spawn(|| st.keep_dictation());
-                    if let Some(r) = st.router.get() {
-                        persist_usage(&st, r);
-                    }
                     // Quit with the Scratchpad open: its last edits.
                     log_note_writes(st.notes.flush_all());
                     // Nothing listens once the app is gone (D201).
@@ -1054,6 +1068,7 @@ pub fn run() {
                         m.shutdown();
                     }
                 });
+                st.finish_saves();
             }
             _ => {}
         });

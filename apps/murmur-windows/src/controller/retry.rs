@@ -100,9 +100,7 @@ impl Controller {
                             s.retried(c.day, c.old, c.new, c.ms, &c.app, routes);
                             drop(s);
                             platform.insights_changed();
-                            if let Err(e) = InsightsStore::save_shared(store) {
-                                eprintln!("[insights] {e}");
-                            }
+                            shared.save_insights(store);
                         }
                         platform.history_changed();
                     }

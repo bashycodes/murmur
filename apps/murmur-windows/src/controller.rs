@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 mod command;
@@ -383,6 +384,26 @@ struct Shared {
     testing: AtomicBool,
     /// Esc during an editor Test run: its runner's cancel flag.
     test_cancel: Arc<AtomicBool>,
+    /// Saves under way.
+    saves: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Shared {
+    /// `f` waits for the disk, so on a thread of its own.
+    fn save(&self, f: impl FnOnce() + Send + 'static) {
+        let mut saves = self.saves.lock().unwrap_or_else(|e| e.into_inner());
+        saves.retain(|s| !s.is_finished());
+        saves.push(std::thread::spawn(f));
+    }
+
+    fn save_insights(&self, store: &Arc<Mutex<InsightsStore>>) {
+        let store = store.clone();
+        self.save(move || {
+            if let Err(e) = InsightsStore::save_shared(&store) {
+                eprintln!("[insights] {e}");
+            }
+        });
+    }
 }
 
 pub struct Controller {
@@ -435,6 +456,7 @@ pub struct ControllerHandle {
     tx: Sender<Input>,
     /// Disconnected once the thread is gone.
     gone: Mutex<Option<Receiver<()>>>,
+    shared: Arc<Shared>,
 }
 
 impl ControllerHandle {
@@ -446,6 +468,15 @@ impl ControllerHandle {
         if let Some(gone) = gone.take() {
             let _ = self.tx.send(Input::Exit);
             let _ = gone.recv_timeout(EXIT_WAIT);
+        }
+    }
+
+    /// Wait until the counts of the dictations so far are saved.
+    pub fn finish_saves(&self) {
+        let saves =
+            std::mem::take(&mut *self.shared.saves.lock().unwrap_or_else(|e| e.into_inner()));
+        for s in saves {
+            let _ = s.join();
         }
     }
 }
@@ -1171,19 +1202,11 @@ impl Controller {
         !hits.is_empty()
     }
 
-    /// `f` waits for the disk, so not on this thread: the next hotkey does not
-    /// wait. At an exit nothing comes next, and the process ends.
-    fn save(&self, f: impl FnOnce() + Send + 'static) {
-        if self.exiting {
-            f();
-        } else {
-            std::thread::spawn(f);
-        }
-    }
-
+    /// Not on this thread: the next hotkey does not wait. An exit does
+    /// ([`ControllerHandle::finish_saves`]).
     fn save_prefs(&self) {
         let platform = self.platform.clone();
-        self.save(move || platform.save_prefs());
+        self.shared.save(move || platform.save_prefs());
     }
 
     /// History row (and insights, learn-from-edits) of a dictation.
@@ -1279,12 +1302,7 @@ impl Controller {
             s.record_extras(day, result_route(&r).as_deref(), fixes);
             drop(s);
             self.platform.insights_changed();
-            let store = store.clone();
-            self.save(move || {
-                if let Err(e) = InsightsStore::save_shared(&store) {
-                    eprintln!("[insights] {e}");
-                }
-            });
+            self.shared.save_insights(store);
         }
         if words > 0 && self.count_dictionary_uses(&plain) {
             self.save_prefs();
@@ -1500,6 +1518,7 @@ impl Controller {
     /// [`Controller::run`] on its own thread.
     pub fn spawn(self, rx: Receiver<Input>) -> std::io::Result<ControllerHandle> {
         let tx = self.tx.clone();
+        let shared = self.shared.clone();
         let (alive, gone) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("murmur-controller".into())
@@ -1510,6 +1529,7 @@ impl Controller {
         Ok(ControllerHandle {
             tx,
             gone: Mutex::new(Some(gone)),
+            shared,
         })
     }
 

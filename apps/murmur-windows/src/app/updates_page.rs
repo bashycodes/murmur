@@ -28,8 +28,11 @@ impl Host for Running {
     }
 
     fn run(&self, installer: &std::path::Path) -> Result<(), String> {
+        let st = self.0.state::<AppState>();
+        // The installer may end this process before it exits.
+        st.finish_saves();
         crate::updates::start_installer(installer)?;
-        self.0.state::<AppState>().keep_dictation();
+        st.keep_dictation();
         self.0.exit(0);
         Ok(())
     }

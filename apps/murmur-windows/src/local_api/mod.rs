@@ -181,6 +181,11 @@ impl KeyStore {
         Ok(done)
     }
 
+    /// Wait for a save under way.
+    pub fn finish_save() {
+        drop(SAVING.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
     /// Save the times [`Self::verify`] set. A failed write refuses no key.
     pub fn save_used(keys: &Mutex<Self>) {
         let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());

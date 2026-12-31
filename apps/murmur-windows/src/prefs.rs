@@ -692,6 +692,11 @@ impl Prefs {
         now.save(path)
     }
 
+    /// Wait for a save under way.
+    pub fn finish_save() {
+        drop(saving());
+    }
+
     /// Change the settings `in_use` alone, after a save that failed.
     pub fn change_unsaved(in_use: &RwLock<Self>, edit: impl FnOnce(&mut Self)) {
         let _one = saving();
