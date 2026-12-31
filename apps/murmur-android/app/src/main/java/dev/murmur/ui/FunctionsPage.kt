@@ -301,8 +301,7 @@ internal class FunctionsPage(
     }
 }
 
-/** A row with its value at the end, or under the title where a large font leaves no room beside it. */
-internal fun DevUi.namedValue(col: LinearLayout, title: String, value: String, onClick: () -> Unit) {
-    if (activity.resources.configuration.fontScale > 1.3f) col.navRow(null, title, value, onClick = onClick)
-    else col.valueRow(null, title, value, onClick = onClick)
-}
+/** A row with its value at the end, or under the title where a large font leaves no room beside it; returns what changes the value. */
+internal fun DevUi.namedValue(col: LinearLayout, title: String, value: String, onClick: () -> Unit): (String) -> Unit =
+    if (activity.resources.configuration.fontScale > 1.3f) col.navRow(null, title, value, onClick = onClick)::setSubtitle
+    else col.valueRow(null, title, value, onClick = onClick)::set

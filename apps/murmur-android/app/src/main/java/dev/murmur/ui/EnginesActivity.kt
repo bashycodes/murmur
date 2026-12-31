@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -36,13 +35,8 @@ import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.ServerAddress
 import dev.murmur.data.ServerHealth
-import dev.murmur.data.SettingsPages
-import dev.murmur.data.SettingsSummary
 import dev.murmur.data.cleanupInUse
 import dev.murmur.data.speechInUse
-import java.io.File
-import java.text.DateFormat
-import java.util.Date
 import kotlin.concurrent.thread
 
 /**
@@ -53,11 +47,8 @@ import kotlin.concurrent.thread
  *   This phone          the speech and AI models on it ([PhonePage])
  *   Murmur server         address (its scheme sets TLS, with the port), key (secret), Connect; with an
  *                       admin key (D39) USERS & KEYS; pin, models in use and time limits under More
- *   AI server  D52/D121 address, optional key, Test connection (saves both and picks the
- *                       model), model. Formerly on the separate cloud page
- *   OpenRouter          the key (Save, Test), the consents given, this month's cost, and a row to its
- *                       sub-page Models & limits ([EXTRA_CLOUD]: [CloudSection], privacy, speech-to-text,
- *                       cleanup, usage; formerly the separate cloud page)
+ *   AI server           address, key, Connect (saves both and picks the model), model (D52, D121)
+ *   OpenRouter          key, Connect, then its models, budget and privacy ([CloudSection])
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form auto-saves like every settings page: valid edits when leaving or backgrounding ([DevDraft]).
@@ -70,16 +61,13 @@ class EnginesActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     /** null: the list; else this engine's page. */
     private var engine: Engine? = null
-    /** OpenRouter's Models & limits sub-page. */
-    private var cloudPage = false
     private var phone: PhonePage? = null
     private val forPlace get() = intent.getBooleanExtra(EXTRA_FOR_PLACE, false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         engine = engineOf(intent)
-        cloudPage = engine == Engine.OPENROUTER && intent.getBooleanExtra(EXTRA_CLOUD, false)
-        title = if (cloudPage) MODELS_AND_LIMITS else if (engine == Engine.DEVICE) MODELS else engine?.let(::nameOf) ?: TITLE
+        title = if (engine == Engine.DEVICE) MODELS else engine?.let(::nameOf) ?: TITLE
         ui = DevUi(this)
         app.migrateCloud()
         draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
@@ -139,10 +127,7 @@ class EnginesActivity : Activity() {
                 Engine.DEVICE -> PhonePage(this@EnginesActivity, ui).also { p -> p.render(this); refreshers += p::refresh; phone = p }
                 Engine.SERVER -> serverCard()
                 Engine.OWN_AI -> ownAiCard()
-                Engine.OPENROUTER -> if (cloudPage) {
-                    val col = this
-                    CloudSection(this@EnginesActivity, ui).also { c -> c.render(col); refreshers += c::refresh }
-                } else openRouterCard()
+                Engine.OPENROUTER -> openRouterCard()
                 Engine.OFF -> Unit
             }
         }
@@ -215,30 +200,47 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // Card headers: the engine's name, its badge, and its setup or the cause of an error
+    // A place's first line: what its last test said
     // =====================================================================================
 
-    /** A card's first row; one TalkBack stop that announces a new status (a live region once first filled). */
-    private fun LinearLayout.header(name: String, icon: Int): DevUi.StateRow = with(ui) {
-        stateRow(icon, name, "", Badge.NOT_SET_UP.text, Tone.OK).also { it.view.isAccessibilityHeading = true }
+    private lateinit var status: TextView
+    /** Connect is asking the place. */
+    private var connecting = false
+
+    private fun LinearLayout.statusLine() = with(ui) {
+        status = note("").apply { visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     }
 
-    private fun DevUi.StateRow.show(name: String, b: Badge, line: String, cause: String? = null) {
-        val sub = if (b == Badge.ERROR && !cause.isNullOrBlank()) cause else line
-        val spoken = EngineStatus.spoken(name, b, cause) + if (sub.isNotEmpty() && sub != cause) ". $sub" else ""
-        if (view.contentDescription == spoken) return
-        state.text = b.text
-        ui.styleBadge(state, when (b) {
-            Badge.CONNECTED, Badge.READY -> DevUi.BadgeTone.SUCCESS
-            Badge.ERROR -> DevUi.BadgeTone.DANGER
-            Badge.NOT_SET_UP, Badge.NOT_TESTED, Badge.CHECKING -> DevUi.BadgeTone.NEUTRAL
-        })
-        subtitle.text = sub
-        subtitle.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
-        view.contentDescription = spoken
-        // Live only after the first fill, so opening the page doesn't announce all four cards.
-        if (view.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_NONE) view.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    private fun say(text: String, tone: Tone) {
+        val said = if (connecting) CONNECTING else text
+        // Its height stays while you type, so the fields below don't move.
+        if (said.isEmpty()) { if (status.visibility == View.VISIBLE) status.visibility = View.INVISIBLE; return }
+        if (status.text.toString() != said) status.text = said
+        status.setTextColor(if (connecting || tone == Tone.NEUTRAL) ui.p.muted else if (tone == Tone.OK) ui.p.ok else ui.p.danger)
+        status.visibility = View.VISIBLE
     }
+
+    /** The last test of [e]'s saved [setup], under [name] in the tests; a refused key says so under [key]. */
+    private fun sayTested(e: Engine, name: String, setup: String, key: DevUi.FieldRow) {
+        val ok = tests.result(name, setup)
+        val error = tests.error(name, setup, System.currentTimeMillis())
+        // What is typed there has its own answer.
+        if (key.text.isEmpty()) key.setError(if (error == KEY_REFUSED && !connecting) KEY_NOT_ACCEPTED else null)
+        when {
+            ok == true -> say(CONNECTED, Tone.OK)
+            ok == null || error == KEY_REFUSED -> say("", Tone.NEUTRAL)
+            // The cause names what a short sentence can't (a certificate, no credits).
+            else -> say(if (error != null && EngineStatus.short(error) != "error") EngineStatus.sentence(e, error) else tests.cause(name, setup).orEmpty(), Tone.BAD)
+        }
+    }
+
+    private fun askSaveAnyway(save: () -> Unit) {
+        AlertDialog.Builder(this).setTitle("No answer. Save anyway?")
+            .setNegativeButton("Keep editing", null).setPositiveButton("Save") { _, _ -> save() }.show()
+    }
+
+    /** Opened from a job's "Runs on": it moves there now. */
+    private fun placed() { if (forPlace) { setResult(RESULT_OK); finish() } }
 
     // =====================================================================================
     // Murmur server (murmur-server): the form formerly on Server & diagnostics → Server
@@ -252,9 +254,6 @@ class EnginesActivity : Activity() {
     private lateinit var connectTimeout: DevUi.FieldRow
     private lateinit var commitTimeout: DevUi.FieldRow
     private lateinit var more: DevUi.Expander
-    private lateinit var status: TextView
-    /** Connect is asking the server. */
-    private var connecting = false
     private var usersKeys: UsersKeysActivity.Entry? = null
     private lateinit var speechInUse: TextView
     private lateinit var cleanupInUse: TextView
@@ -263,7 +262,7 @@ class EnginesActivity : Activity() {
     private fun LinearLayout.serverCard() = with(ui) {
         val s = app.dev.load()
         val edit = { if (fieldRows.isNotEmpty()) validate(); Unit }
-        status = note("").apply { visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        statusLine()
         fun LinearLayout.pinRow() {
             pin = fieldRow("Certificate pin", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT, help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
         }
@@ -345,15 +344,8 @@ class EnginesActivity : Activity() {
     private fun showServer(typed: DevSettings?) {
         // The page's own copy: loading the stored key again for each letter typed is slow.
         val h = typed?.takeIf { it.serverConfigured }?.let { app.serverReport(it, DevSettingsForm.validate(draft.saved).settings) }
-        val said = if (connecting) CONNECTING else h?.let(::words).orEmpty()
-        // Its height stays while you type, so the fields below don't move.
-        if (said.isEmpty()) { if (status.visibility == View.VISIBLE) status.visibility = View.INVISIBLE }
-        else {
-            if (status.text.toString() != said) status.text = said
-            status.setTextColor(if (connecting) ui.p.muted else if (h?.ok == true) ui.p.ok else ui.p.danger)
-            status.visibility = View.VISIBLE
-        }
-        if (typed != null) token.setError(if (connecting || h?.error != KEY_REFUSED) null else if (typed.token.isEmpty()) "This server asks for a key." else "This key isn't accepted.")
+        say(h?.let(::words).orEmpty(), if (h?.ok == true) Tone.OK else Tone.BAD)
+        if (typed != null) token.setError(if (connecting || h?.error != KEY_REFUSED) null else if (typed.token.isEmpty()) "This server asks for a key." else KEY_NOT_ACCEPTED)
         for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
             row.text = text.orEmpty()
             (row.parent as View).visibility = if (text == null) View.GONE else View.VISIBLE
@@ -424,18 +416,14 @@ class EnginesActivity : Activity() {
         when {
             h.ok -> {
                 if (draft.dirty) onSave(null)
-                if (forPlace) { setResult(RESULT_OK); finish() }
+                placed()
             }
             // The saved key may be this server's (D228): only a save brings it back.
             h.error == KEY_REFUSED && s.token.isEmpty() && draft.saved.token.isEmpty() && draft.dirty -> {
                 onSave(null)
                 if (draft.saved.token.isNotEmpty()) connect()
             }
-            h.error in NO_ANSWER && draft.dirty -> AlertDialog.Builder(this)
-                .setTitle("No answer. Save anyway?")
-                .setNegativeButton("Keep editing", null)
-                .setPositiveButton("Save") { _, _ -> if (draft.dirty) onSave(null) }
-                .show()
+            h.error in NO_ANSWER && draft.dirty -> askSaveAnyway { if (draft.dirty) onSave(null) }
         }
     }
 
@@ -462,8 +450,9 @@ class EnginesActivity : Activity() {
     // =====================================================================================
 
     private lateinit var customUrlField: DevUi.FieldRow
-    private lateinit var customKeyField: EditText
-    private lateinit var customResult: DevUi.Result
+    private lateinit var customKeyField: DevUi.FieldRow
+    /** What Connect said that isn't the saved server's state (a key for another address); until the next try. */
+    private var customSaid: Pair<String, Tone>? = null
     /** D121: the user typed in the address field on this page: nothing refills it. */
     private var addressEdited = false
     private var quiet = false
@@ -482,44 +471,39 @@ class EnginesActivity : Activity() {
     private fun openRouterSetup() = app.cloudKeys.masked(OpenRouter.ID)
 
     private fun LinearLayout.ownAiCard() = with(ui) {
-        sectionLabel("AI SERVER")
+        statusLine()
         card {
-            val head = header(OWN_AI, R.drawable.ic_set_sparkle)
             var http: TextView? = null
-            customUrlField = fieldRow(
-                "Address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                "OpenAI-compatible, e.g. LiteLLM", hint = URL_EXAMPLE,
-            ) {
-                if (!quiet) addressEdited = true
-                http?.visibility = if (customUrlField.text.trim().startsWith("http://", ignoreCase = true)) View.VISIBLE else View.GONE
+            item {
+                customUrlField = fieldRow(
+                    "Address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                    "OpenAI-compatible, e.g. LiteLLM", hint = URL_EXAMPLE,
+                ) {
+                    if (!quiet) addressEdited = true
+                    http?.visibility = if (customUrlField.text.trim().startsWith("http://", ignoreCase = true)) View.VISIBLE else View.GONE
+                }
+                http = tv(CloudText.HTTP_WARNING, TypeScale.META, p.danger).apply { setPadding(dp(20), 0, dp(20), dp(12)); visibility = View.GONE }.also(::addView)
             }
-            http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
-            val keyLine = infoRow("Stored key")
-            val key = secretRow(
-                "API key (optional)", "", "Only if the AI server asks for one.",
-                "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
-            )
-            customKeyField = key.edit
-            imeChain(customUrlField, key)
-            chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to the AI server and save it" })
-            val model = navRow(R.drawable.ic_set_sparkle, "Model") { pickCustomModel() }
+            item { customKeyField = secretRow("Key", "", OWN_KEY_HELP, "server key", onEdit = {}, onClear = { confirmClearCustomKey() }) }
+            imeChain(customUrlField, customKeyField)
+        }
+        action(CONNECT, DevUi.Style.PRIMARY) { testCustom() }.contentDescription = "Connect to the AI server"
+        card {
+            val model = namedValue(this, "Model", "") { pickCustomModel() }
             refreshers += {
                 val d = app.dev.load()
                 val c = d.cloud.customCleanup
                 prefill(c.baseUrl)
-                keyLine.text = app.cloudKeys.masked(LiteLLM.ID)
-                model.setSubtitle(c.model.ifEmpty { if (proxyModels.isEmpty()) "Not set: Test connection loads the list" else "Not set: pick one of ${proxyModels.size}" })
-                val setup = ownSetup(d)
-                val setUp = LiteLLM.normalizeBaseUrl(c.baseUrl) != null
-                head.show(
-                    OWN_AI, badge(Engine.OWN_AI),
-                    if (setUp) c.host + (if (c.model.isNotEmpty()) " · ${c.model}" else "") else "Add its address, then Test connection",
-                    app.engineTests.cause(OWN_AI, setup),
-                )
+                model(c.model.ifEmpty { "Not set" })
+                savedKey(customKeyField, LiteLLM.ID, OWN_KEY_HELP)
+                sayTested(Engine.OWN_AI, OWN_AI, ownSetup(d), customKeyField)
+                customSaid?.let { (text, tone) -> say(text, tone) }
             }
         }
-        customResult = result()
     }
+
+    /** The line under a key field: the saved key, masked, else [help]. */
+    private fun savedKey(f: DevUi.FieldRow, id: String, help: String) { f.help.text = if (app.cloudKeys.has(id)) "Saved: ${app.cloudKeys.masked(id)}" else help }
 
     /** The address field from the saved or recommended address ([CloudPage.ownAddressValue]); a non-blocking status read. */
     private fun prefill(saved: String) {
@@ -540,12 +524,18 @@ class EnginesActivity : Activity() {
         refresh()
     }
 
-    private fun editCustomModel() = textDialog(
+    private fun editCustomModel() = ui.textDialog(
         "Model", app.dev.load().cloud.customCleanup.model, "gpt-4o-mini", InputType.TYPE_CLASS_TEXT,
-        "As the AI server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
-    ) { raw -> val v = CloudInput.customModel(raw).value!!; change { CloudPage.withCustom(it) { copy(model = v) } } }
+        "As the AI server names it.", { CloudInput.customModel(it).error },
+    ) { raw -> setCustomModel(CloudInput.customModel(raw).value!!) }
 
-    /** The Model row: the list from the last Test connection (and typing one), else typing. */
+    private fun setCustomModel(id: String) {
+        change { CloudPage.withCustom(it) { copy(model = id) } }
+        // Connect worked but had no model to pick.
+        if (tests.result(OWN_AI, ownSetup()) == true) placed()
+    }
+
+    /** The Model row: the list from the last Connect (and typing one), else typing. */
     private fun pickCustomModel() {
         val models = proxyModels
         if (models.isEmpty()) { editCustomModel(); return }
@@ -556,26 +546,25 @@ class EnginesActivity : Activity() {
                 d.dismiss()
                 if (i == models.size) { editCustomModel(); return@setSingleChoiceItems }
                 val v = models[i]
-                if (LiteLLM.validModelId(v)) change { CloudPage.withCustom(it) { copy(model = v) } }
-                else customResult.show("That id has spaces or is too long: type it with $TYPE_MODEL instead.", Tone.BAD)
+                if (LiteLLM.validModelId(v)) setCustomModel(v)
+                else Toast.makeText(this, "That id has spaces or is too long.", Toast.LENGTH_LONG).show()
             }
             .setNegativeButton("Cancel", null).show()
     }
 
     private fun confirmClearCustomKey() {
-        if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
+        if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.text = ""; return }
         ui.confirm("Delete the server key?", "Requests then go without a key.", "Delete", onYes = {
             app.cloudKeys.remove(LiteLLM.ID)
             app.engine.keyChanged(LiteLLM.ID)
-            customKeyField.setText("")
-            customResult.show("Key deleted from this phone.")
+            customKeyField.text = ""
             // Without that key the address is the consent again (D121).
             change { CloudPage.implyOwnServerConsent(it, keySaved = false, System.currentTimeMillis()) }
         })
     }
 
     /**
-     * D121 Test connection: `GET {base}/models` off the main thread with the typed key, else the
+     * D121 Connect: `GET {base}/models` off the main thread with the typed key, else the
      * stored one only for its own host (the router lends it; another host gets
      * [CloudPage.KEY_FOR_ANOTHER_ADDRESS] and no request). When it answers, the address and a typed
      * key are saved and the model picked from its list ([CloudPage.ownServerTested]).
@@ -584,18 +573,19 @@ class EnginesActivity : Activity() {
         val parsed = CloudInput.baseUrl(customUrlField.text)
         val url = parsed.value ?: run { customUrlField.setError(parsed.error); return }
         customUrlField.setError(null)
-        val typed = dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text.toString())
-        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) {
-            customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
-        }
-        customResult.show("Connecting to the AI server…")
+        val typed = dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text)
+        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) return sayCustom(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.BAD)
+        connecting = true
+        sayCustom("", Tone.NEUTRAL)
         thread(name = "custom-models") {
             val m = ownModels(url, typed)
-            runOnUiThread { if (alive()) ownServerTested(url, typed, m) }
+            runOnUiThread { if (alive()) { connecting = false; ownServerTested(url, typed, m) } }
         }
     }
 
-    /** `GET {url}/models` (blocking), for Test connection and the quiet check (D207). */
+    private fun sayCustom(text: String, tone: Tone) { customSaid = text to tone; say(text, tone) }
+
+    /** `GET {url}/models` (blocking), for Connect and the quiet check (D207). */
     internal fun ownModels(url: String, typed: String?): dev.murmur.core.CustomModels {
         // A keyless call would only get a 401 that hides why.
         if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) return dev.murmur.core.CustomModels(error = CloudPage.KEY_FOR_ANOTHER_ADDRESS)
@@ -606,157 +596,132 @@ class EnginesActivity : Activity() {
     }
 
     /**
-     * A test answered. On success, and only while the field still holds the tested address, the
-     * address and model are saved, after a typed key: when the phone can't store that one, the old
-     * address and its key stay as they were. The badge counts a result only for the saved address:
-     * a failed test of a new one leaves it as it was.
+     * The server at [url] answered with [m]. Only while the field still holds that address, the address and model
+     * are saved, after a typed key: when the phone can't store that one, the old address and its key stay as they
+     * were. Without an answer it asks first. The saved address's own state is counted only for itself.
      */
     internal fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
-        val line = CloudText.customModelsLine(m)
-        customResult.show(line, if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
+        customSaid = null
+        customKeyField.setError(null)
+        val changed = CloudInput.baseUrl(customUrlField.text).value != url
         if (m.error != null) {
-            val saved = app.dev.load().cloud.customCleanup
-            if (typed == null && LiteLLM.normalizeBaseUrl(saved.baseUrl) == url) app.engineTests.record(OWN_AI, ownSetup(), false, line, m.error)
-            refresh(); return
+            val saved = typed == null && LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl) == url
+            if (saved) tests.record(OWN_AI, ownSetup(), false, CloudText.customModelsLine(m), m.error)
+            refresh()
+            when {
+                saved || changed -> Unit
+                m.error == KEY_REFUSED -> customKeyField.setError(if (typed == null) "This server asks for a key." else KEY_NOT_ACCEPTED)
+                else -> {
+                    sayCustom(if (EngineStatus.short(m.error) == "error") CloudText.customModelsLine(m) else EngineStatus.sentence(Engine.OWN_AI, m.error), Tone.BAD)
+                    if (m.error in NO_ANSWER) askSaveAnyway { saveCustom(url, typed, emptyList()) }
+                }
+            }
+            return
         }
-        if (CloudInput.baseUrl(customUrlField.text).value != url) {
-            customResult.show("$line. The address changed: test again.", Tone.WARN); return
-        }
-        // The organization's setup may have saved its AI server and key while the test ran.
-        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) {
-            customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
-        }
+        // The address was typed on: this answer is about another one.
+        if (changed) return refresh()
+        if (!saveCustom(url, typed, m.models)) return
         proxyModels = m.models
-        addressEdited = false
+        tests.record(OWN_AI, ownSetup(), true)
+        refresh()
+        if (CloudPage.customMissing(app.dev.load().cloud.customCleanup) != null) pickCustomModel() else placed()
+    }
+
+    /** False: nothing was saved. */
+    private fun saveCustom(url: String, typed: String?, models: List<String>): Boolean {
+        // The organization's setup may have saved its AI server and key while the test ran.
+        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) { sayCustom(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.BAD); return false }
         try {
             if (typed != null) { app.cloudKeys.set(LiteLLM.ID, typed, url); app.engine.keyChanged(LiteLLM.ID) }
-            change { CloudPage.ownServerTested(it, url, m.models, System.currentTimeMillis()) }
         } catch (e: Exception) {
-            customResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
+            sayCustom("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return false
         }
-        if (typed != null) customKeyField.setText("")
-        app.engineTests.record(OWN_AI, ownSetup(), true)
-        val now = app.dev.load()
-        refresh()
-        when {
-            CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
-            forPlace -> { setResult(RESULT_OK); finish() }
-            Engine.OWN_AI !in now.functions.values -> customResult.show("$line. Saved.", Tone.OK)
-        }
+        addressEdited = false
+        customSaid = null
+        if (typed != null) customKeyField.text = ""
+        change { CloudPage.ownServerTested(it, url, models, System.currentTimeMillis()) }
+        return true
     }
 
     // =====================================================================================
-    // OpenRouter: the key and the consents (formerly the cloud page's API KEY card)
+    // OpenRouter: the key; its models, budget and privacy are [CloudSection]'s
     // =====================================================================================
 
-    private lateinit var keyField: EditText
-    private lateinit var keyResult: DevUi.Result
+    private lateinit var keyField: DevUi.FieldRow
 
     private fun LinearLayout.openRouterCard() = with(ui) {
-        sectionLabel("OPENROUTER")
-        card {
-            val head = header(OpenRouter.NAME, R.drawable.ic_dev_cloud)
-            val keyLine = infoRow("Stored key")
-            keyField = secretRow(
-                "OpenRouter API key", "", "From openrouter.ai/keys.",
-                "API key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearKey() },
-            ).edit
-            chipRow(
-                chip("Save key") { saveKey() }.apply { contentDescription = "Save the API key" },
-                chip("Test") { checkKey() }.apply { contentDescription = "Test the stored API key with OpenRouter" },
-            )
-            val consent = infoRow("Consent")
-            refreshers += {
-                val d = app.dev.load()
-                keyLine.text = app.cloudKeys.masked(OpenRouter.ID)
-                consent.text = CloudPage.consentLine(d.cloud.stt.consentAtMs, d.cloud.stt.consentOk, "speech-to-text", ::date) + "\n" +
-                    CloudPage.consentLine(d.cloud.cleanup.consentAtMs, d.cloud.cleanup.consentOk, "cleanup", ::date)
-                val setup = openRouterSetup()
-                head.show(
-                    OpenRouter.NAME, badge(Engine.OPENROUTER),
-                    if (app.cloudKeys.has(OpenRouter.ID)) "Key saved" else "Paste a key, then Save key",
-                    app.engineTests.cause(OpenRouter.NAME, setup),
-                )
-            }
+        statusLine()
+        card { keyField = secretRow("API key", "", OPENROUTER_KEY_HELP, "API key", onEdit = {}, onClear = { confirmClearKey() }) }
+        action(CONNECT, DevUi.Style.PRIMARY) { connectOpenRouter() }.contentDescription = "Connect to OpenRouter"
+        refreshers += {
+            savedKey(keyField, OpenRouter.ID, OPENROUTER_KEY_HELP)
+            sayTested(Engine.OPENROUTER, OpenRouter.NAME, openRouterSetup(), keyField)
         }
-        keyResult = result()
-        card {
-            val more = navRow(R.drawable.ic_dev_route, MODELS_AND_LIMITS) { startActivity(modelsAndLimits(this@EnginesActivity)) }
-            refreshers += {
-                val u = dev.murmur.data.CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
-                more.setSubtitle(SettingsSummary.openRouter(app.cloudKeys.has(OpenRouter.ID), u))
-            }
+        CloudSection(this@EnginesActivity, ui).also { c -> c.render(this@openRouterCard); refreshers += c::refresh }
+    }
+
+    /** Asks OpenRouter about the typed key, else the saved one; a typed key is saved only by what it says ([openRouterAnswered]). */
+    private fun connectOpenRouter() {
+        val typed = keyField.text.trim().ifEmpty { null }
+        if (typed == null && !app.cloudKeys.has(OpenRouter.ID)) return keyField.setError("Paste the key first.")
+        val r = app.engine.router() ?: return openRouterAnswered(typed, dev.murmur.core.CloudKeyInfo(error = "timeout"))
+        keyField.setError(null)
+        connecting = true
+        say("", Tone.NEUTRAL)
+        thread(name = "or-key-info") {
+            if (typed != null) r.setCloudKey(OpenRouter.ID, typed)
+            val k = try { keyCheck(r) } finally { if (typed != null) app.engine.keyChanged(OpenRouter.ID) }
+            runOnUiThread { if (alive()) { connecting = false; openRouterAnswered(typed, k) } }
         }
     }
 
-    private fun saveKey() {
-        val k = keyField.text.toString().trim()
-        if (k.isEmpty()) { keyResult.show("Paste the key first.", Tone.BAD); return }
+    /** [k]: what OpenRouter said of the key [typed] (null: the saved one). */
+    internal fun openRouterAnswered(typed: String?, k: dev.murmur.core.CloudKeyInfo) {
+        fun record() = tests.record(OpenRouter.NAME, openRouterSetup(), k.error == null, DevText.keyInfo(k), k.error)
+        val answered = k.error == null || k.error == "quota_exceeded" || k.error == "busy"
+        when {
+            typed == null -> record()
+            // Typed on meanwhile: this answer is about another key.
+            keyField.text.trim() != typed -> Unit
+            answered -> { if (!saveKey(typed)) return; record() }
+            k.error == KEY_REFUSED -> { refresh(); return keyField.setError(KEY_NOT_ACCEPTED) }
+            else -> askSaveAnyway { saveKey(typed) }
+        }
+        refresh()
+        if (k.error == null && keyField.text.isEmpty()) placed()
+    }
+
+    /** False: the phone could not store it (never the key in the message). */
+    private fun saveKey(k: String): Boolean {
         try {
             app.cloudKeys.set(OpenRouter.ID, k)
         } catch (e: Exception) {
-            // Keystore unavailable (never the key in the message).
-            keyResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
+            keyField.setError("Could not store the key on this phone (${e.javaClass.simpleName})."); return false
         }
         app.engine.keyChanged(OpenRouter.ID)
-        app.engineTests.forget(OpenRouter.NAME)
-        keyField.setText("")
-        keyResult.show("Key saved on this phone.", Tone.OK)
+        tests.forget(OpenRouter.NAME)
+        keyField.text = ""
         refresh()
-        if (forPlace) { setResult(RESULT_OK); finish() }
+        return true
     }
 
     private fun confirmClearKey() {
-        if (!app.cloudKeys.has(OpenRouter.ID)) { keyField.setText(""); return }
+        if (!app.cloudKeys.has(OpenRouter.ID)) { keyField.text = ""; return }
         ui.confirm("Delete the API key?", "OpenRouter stops until you add a key.", "Delete", onYes = {
             app.cloudKeys.remove(OpenRouter.ID)
             app.engine.keyChanged(OpenRouter.ID)
-            app.engineTests.forget(OpenRouter.NAME)
-            keyField.setText("")
-            keyResult.show("Key deleted from this phone.")
+            tests.forget(OpenRouter.NAME)
+            keyField.text = ""
             refresh()
         })
     }
 
-    private fun checkKey() {
-        val r = app.engine.router() ?: run { keyResult.show("The speech engine is not loaded yet; try again in a moment.", Tone.BAD); return }
-        if (!app.cloudKeys.has(OpenRouter.ID)) { keyResult.show("No key stored: paste one and tap Save key.", Tone.BAD); return }
-        keyResult.show("Checking the key with OpenRouter…")
-        val setup = openRouterSetup()
-        val started = System.currentTimeMillis()
-        thread(name = "or-key-info") {
-            val k = keyCheck(r)
-            checks.keyResult(setup, started, k)
-            runOnUiThread {
-                if (alive()) { keyResult.show(DevText.keyInfo(k), if (k.error == null) (if (k.warnNoLimit) Tone.WARN else Tone.OK) else Tone.BAD); refresh() }
-            }
-        }
-    }
-
-    /** OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking; Test and the quiet check (D207) share it. */
+    /** OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking; Connect and the quiet check (D207) share it. */
     private fun keyCheck(r: NativeMurmurCore): dev.murmur.core.CloudKeyInfo {
         val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
         k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
         return k
     }
-
-    // ---- small dialogs ----
-
-    private fun textDialog(title: String, value: String, hint: String, type: Int, help: String, parse: (String) -> String?, onOk: (String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0) }
-        val edit = EditText(this).apply { setText(value); this.hint = hint; inputType = type; isSingleLine = true; minHeight = ui.dp(48) }
-        val err = TextView(this).apply { textSize = 13f; setTextColor(ui.p.danger); text = help }
-        box.addView(edit); box.addView(err)
-        val d = AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show()
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val e = parse(edit.text.toString())
-            if (e != null) { err.text = e; return@setOnClickListener }
-            onOk(edit.text.toString()); d.dismiss()
-        }
-    }
-
-    private fun date(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
     companion object {
         const val TITLE = "Engines"
@@ -773,6 +738,9 @@ class EnginesActivity : Activity() {
         const val CONNECTED = "Connected"
         private const val CONNECTING = "Connecting…"
         private const val KEY_REFUSED = "auth_failed"
+        private const val KEY_NOT_ACCEPTED = "This key isn't accepted."
+        private const val OPENROUTER_KEY_HELP = "From openrouter.ai/keys."
+        private const val OWN_KEY_HELP = "Only if the AI server asks for one."
         private val NO_ANSWER = setOf("connect_failed", "timeout")
         private const val OTHER_SERVER = "Not saved: another server was set up meanwhile."
         private const val STATE_DRAFT = "server_draft"
@@ -782,10 +750,7 @@ class EnginesActivity : Activity() {
 
         /** The engine ([Engine.wire]) a page opens on; none = the list. */
         const val EXTRA_ENGINE = "engine"
-        /** With [Engine.OPENROUTER]: its Models & limits sub-page (the cloud settings). */
-        const val EXTRA_CLOUD = "cloud"
         private const val EXTRA_FOR_PLACE = "for_place"
-        const val MODELS_AND_LIMITS = "Models & limits"
         private val ICONS = listOf(
             Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
             Engine.OWN_AI to R.drawable.ic_set_sparkle, Engine.OPENROUTER to R.drawable.ic_dev_cloud,
@@ -808,7 +773,7 @@ class EnginesActivity : Activity() {
 
         fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
 
-        /** OpenRouter › Models & limits: the cloud settings. */
-        fun modelsAndLimits(ctx: Context): Intent = intent(ctx, Engine.OPENROUTER).putExtra(EXTRA_CLOUD, true)
+        /** OpenRouter's models, budget and privacy: on its one page. */
+        fun modelsAndLimits(ctx: Context): Intent = intent(ctx, Engine.OPENROUTER)
     }
 }

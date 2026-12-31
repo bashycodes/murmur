@@ -100,10 +100,6 @@ class CloudSettingsTest {
         assertEquals(0.0234, u.openRouterCostFor(CloudUsage.PURPOSE_STT), 1e-9)
         assertEquals(0.014, u.openRouterCostFor(CloudUsage.PURPOSE_CLEANUP), 1e-9)
         assertTrue(u.openRouterEstimated(CloudUsage.PURPOSE_CLEANUP)); assertFalse(u.openRouterEstimated(CloudUsage.PURPOSE_STT))
-        val lines = CloudText.usageLines(u, CloudSettings(monthlyBudgetUsd = 5.0))
-        assertEquals("Speech \$0.02 · Cleanup ≈ \$0.01 · this month (2026-10)", lines[0])
-        assertEquals("42 speech requests (5.2 min) · 20 cleanup requests", lines[1])
-        assertEquals("Budget \$5.00/month: \$0.04 used", lines[2])
         // A pre-D28 entry has no purpose: speech.
         assertEquals(CloudUsage.PURPOSE_STT, CloudUsage.decode("""{"month":"m","providers":[{"provider_id":"x","cost_usd":1}]}""").providers.single().purpose)
         assertEquals(u, CloudUsage.decode(u.toJson().toString()))
@@ -115,11 +111,6 @@ class CloudSettingsTest {
             CloudUsage.ProviderUsage(LiteLLM.ID, requests = 9, costUsd = 4.0, purpose = CloudUsage.PURPOSE_CLEANUP),
         ))
         assertEquals(0.5, u.budgetCostUsd, 1e-9); assertEquals(4.0, u.customCostUsd, 1e-9)
-        val lines = CloudText.usageLines(u, CloudSettings(monthlyBudgetUsd = 1.0))
-        assertEquals("Speech \$0.50 · Cleanup \$0 · this month (2026-11)", lines[0])
-        assertEquals("3 speech requests (0.0 min) · 0 cleanup requests", lines[1])
-        assertEquals("Budget \$1.00/month: \$0.50 used", lines[2])
-        assertEquals("AI server: 9 cleanup requests · reported \$4.00 (not in the budget)", lines[3])
         // The page header: OpenRouter only, against the budget.
         assertEquals(listOf("\$0.50" to "this month of \$1.00", "\$0.50" to "speech", "\$0" to "cleanup"),
             CloudText.usageStats(u, CloudSettings(monthlyBudgetUsd = 1.0)))
@@ -141,12 +132,7 @@ class CloudSettingsTest {
             CloudUsage.ProviderUsage(OpenRouter.ID, requests = 2, costUsd = 0.25, costEstimated = true, purpose = CloudUsage.PURPOSE_CLEANUP),
             CloudUsage.ProviderUsage(LiteLLM.ID, requests = 1, purpose = CloudUsage.PURPOSE_CLEANUP),
         ))
-        val lines = CloudText.usageLines(u, CloudSettings())
-        assertEquals("Speech \$0 · Cleanup ≈ \$0.25 · this month (2026-11)", lines[0])
-        assertEquals("0 speech requests (0.0 min) · 2 cleanup requests", lines[1])
-        assertEquals("AI server: 1 cleanup request · no cost reported (not in the budget)", lines.last())
         assertEquals(listOf("\$0.25" to "this month", "\$0" to "speech", "≈\$0.25" to "cleanup"), CloudText.usageStats(u, CloudSettings()))
-        assertTrue("no custom line without custom usage", CloudText.usageLines(CloudUsage(), CloudSettings()).none { it.startsWith(LiteLLM.USAGE_LABEL) })
     }
 
     @Test fun routeWording() {

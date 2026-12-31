@@ -4,6 +4,10 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.View
+import org.junit.Assert.assertNull
+import android.content.DialogInterface
+import dev.murmur.core.CustomModels
+import dev.murmur.core.CloudKeyInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -57,15 +61,11 @@ class EnginesUiTest {
 
     private fun buttons(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<ImageButton>()
 
-    /** A card's header row: its one TalkBack stop ("Murmur server, Not set up. …"). */
-    private fun header(a: android.app.Activity, engine: String): View =
-        walk(a.window.decorView).first { it.isAccessibilityHeading && it.contentDescription?.startsWith("$engine, ") == true }
-
     @Test fun aCompactListOfFourEnginesEachWithAStatus() {
         val a = launch(null)
         assertEquals(EnginesActivity.TITLE, a.title.toString())
         val t = texts(a)
-        for (gone in listOf("Address", "OpenRouter API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
+        for (gone in listOf("Address", "API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
         // Nothing saved yet: every connection engine says so.
         for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$engine, Not set up", rowTitled(a, engine).contentDescription)
         assertFalse("no cloud provider switch (D200)", "CLOUD PROVIDER" in t)
@@ -79,8 +79,8 @@ class EnginesUiTest {
         val wants = mapOf(
             Engine.DEVICE to listOf("Speech", "AI cleanup", "Get another model", "Import a file"),
             Engine.SERVER to listOf("Address", "Key", "Connect", "More"),
-            Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
-            Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
+            Engine.OWN_AI to listOf("Address", "Key", "Connect", "Model"),
+            Engine.OPENROUTER to listOf("API key", "Connect", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More"),
         )
         for ((e, want) in wants) {
             val a = launch(e)
@@ -88,13 +88,10 @@ class EnginesUiTest {
             assertEquals(if (e == Engine.DEVICE) EnginesActivity.MODELS else name, a.title.toString())
             val t = texts(a)
             for (w in want) assertTrue("$name: $w in $t", w in t)
-            if (e == Engine.OWN_AI || e == Engine.OPENROUTER) assertEquals("$name announces its status", View.ACCESSIBILITY_LIVE_REGION_POLITE, header(a, name).accessibilityLiveRegion)
+            for (gone in listOf("Test speech-to-text", "Reset counters", "Consent", "Time limit", "Test connection", "Save key")) assertFalse("$name: $gone", gone in t)
             UiTestKit.assertTouchTargets(a, name)
         }
-        for (e in listOf(Engine.OWN_AI, Engine.OPENROUTER)) {
-            val name = EnginesActivity.nameOf(e)
-            assertTrue(header(launch(e), name).contentDescription.startsWith("$name, Not set up"))
-        }
+        for (e in listOf(Engine.OWN_AI, Engine.OPENROUTER)) assertNull("nothing before the first Connect", status(launch(e)))
     }
 
     /** The Murmur server page's first line: what its last test said; null = none. */
@@ -304,14 +301,19 @@ class EnginesUiTest {
     private fun ownServerBadges() {
         app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m")))
         val c = controller(Engine.OWN_AI)
-        val d0 = header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString()
-        assertTrue(d0, d0.startsWith("${EnginesActivity.OWN_AI}, Not tested"))
+        assertNull("not tested", status(c.get()))
         app.engineTests.record(EnginesActivity.OWN_AI, "http://other:4000|no key", true)
         c.pause().resume()
-        assertTrue("a test of other settings", header(c.get(), EnginesActivity.OWN_AI).contentDescription.startsWith("${EnginesActivity.OWN_AI}, Not tested"))
-        app.engineTests.record(EnginesActivity.OWN_AI, "http://10.0.0.5:4000|" + app.cloudKeys.masked(LiteLLM.ID), false, "Failed: server not reachable")
-        c.pause().resume()
-        assertEquals("${EnginesActivity.OWN_AI}, Error: Failed: server not reachable", header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString())
+        assertNull("a test of other settings", status(c.get()))
+        fun said(error: String): String? {
+            app.engineTests.record(EnginesActivity.OWN_AI, "http://10.0.0.5:4000|" + app.cloudKeys.masked(LiteLLM.ID), false, "Failed: $error", error)
+            c.pause().resume()
+            return status(c.get())
+        }
+        assertEquals("Can't reach the AI server.", said("connect_failed"))
+        assertEquals("Failed: cert_untrusted", said("cert_untrusted"))
+        assertNull("said under the key", said("auth_failed"))
+        assertEquals("This key isn't accepted.", error(c.get(), "Key"))
     }
 
     /** D228: after a restore the saved key is another server's: the check says so and asks that server nothing. */
@@ -391,10 +393,10 @@ class EnginesUiTest {
     @Test fun typedKeysNeverReachTheA11yTree() {
         assertFalse("The key not in saved state", field(launch(), "Key").isSaveEnabled)
         val own = launch(Engine.OWN_AI)
-        assertFalse(field(own, "API key (optional)").isSaveEnabled)
-        field(own, "API key (optional)").setText("sk-SUPERSECRET-own")
+        assertFalse(field(own, "Key").isSaveEnabled)
+        field(own, "Key").setText("sk-SUPERSECRET-own")
         val a = launch(Engine.OPENROUTER)
-        val key = field(a, "OpenRouter API key")
+        val key = field(a, "API key")
         key.setText("sk-or-SUPERSECRET-0123")
         assertFalse("OpenRouter key not in saved state", key.isSaveEnabled)
         for (page in listOf(own, a)) for (b in walk(page.window.decorView).filter { it is Button && it.text == "Show" }) b.performClick()
@@ -406,10 +408,10 @@ class EnginesUiTest {
             v.onInitializeAccessibilityEvent(ev); v.dispatchPopulateAccessibilityEvent(ev)
             assertFalse(ev.text.any { it?.contains("SUPERSECRET") == true })
         }
-        // Save: Robolectric has no AndroidKeyStore, so the page reports it (never with the key) instead of crashing.
-        walk(a.window.decorView).first { it is Button && it.text == "Save key" }.performClick(); idle()
+        // Robolectric has no AndroidKeyStore, so the page reports it (never with the key) instead of crashing.
+        a.openRouterAnswered("sk-or-SUPERSECRET-0123", CloudKeyInfo()); idle()
         assertFalse(UiTestKit.a11yStrings(a).any { it.contains("SUPERSECRET") })
-        assertTrue(texts(a).any { it.startsWith("Could not store the key") || it == "Key saved on this phone." })
+        assertTrue(error(a, "API key"), error(a, "API key")!!.startsWith("Could not store the key"))
     }
 
     @Test fun everyOldWayInLandsHere() {
@@ -421,16 +423,89 @@ class EnginesUiTest {
         val c = launch(null)
         rowTitled(c, EnginesActivity.OWN_AI).performClick()
         assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(c).nextStartedActivity))
-        // OpenRouter's page → Models & limits.
-        val o = launch(Engine.OPENROUTER)
-        rowTitled(o, EnginesActivity.MODELS_AND_LIMITS).performClick()
-        assertEquals(EnginesActivity.MODELS_AND_LIMITS, Robolectric.buildActivity(EnginesActivity::class.java, shadowOf(o).nextStartedActivity).setup().get().title.toString())
+        // The cloud settings are on OpenRouter's one page.
+        val o = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().get()
+        assertEquals(OpenRouter.NAME, o.title.toString())
         // A job's page with a place that isn't set up.
         val f = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
         rowTitled(f, EnginesActivity.SERVER).performClick(); opens(f)
         // Server & diagnostics → Server (an old link).
         DeveloperActivity.open(s, DevPages.Page.SERVER)
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(s).nextStartedActivity))
+    }
+
+    private fun withKeys(test: () -> Unit) {
+        val prev = LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install(); dev.murmur.data.FakeAndroidKeystore.install()
+        try { test() } finally {
+            LiteLLM.check = prev; dev.murmur.data.FakeAndroidKeystore.remove()
+            app.engineTests.forget(OpenRouter.NAME); app.engineTests.forget(EnginesActivity.OWN_AI)
+        }
+    }
+
+    private fun dialog() = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.takeIf { it.isShowing }
+    private fun answer(which: Int) { dialog()!!.getButton(which).performClick(); idle() }
+
+    /** The saved key stays until OpenRouter took the new one, or the person said so. */
+    @Test fun anOpenRouterKeyIsSavedOnlyByConnect() = withKeys {
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-old-1111")
+        val a = launch(Engine.OPENROUTER)
+        assertTrue("Saved: ••••1111" in texts(a))
+        fun typed(k: String, error: String?) { field(a, "API key").setText(k); a.openRouterAnswered(k, CloudKeyInfo(error = error)); idle() }
+        typed("sk-or-bad-2222", "auth_failed")
+        assertEquals("This key isn't accepted.", error(a, "API key"))
+        assertEquals("sk-or-old-1111", app.cloudKeys.get(OpenRouter.ID))
+        typed("sk-or-new-3333", "timeout")
+        assertEquals("No answer. Save anyway?", shadowOf(dialog()).title.toString())
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        assertEquals("sk-or-old-1111", app.cloudKeys.get(OpenRouter.ID))
+        typed("sk-or-new-3333", "timeout"); answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals("sk-or-new-3333", app.cloudKeys.get(OpenRouter.ID))
+        typed("sk-or-new-4444", null)
+        assertEquals("sk-or-new-4444" to "", app.cloudKeys.get(OpenRouter.ID) to field(a, "API key").text.toString())
+        assertEquals("Connected", status(a))
+        assertFalse(a.isFinishing)
+    }
+
+    @Test fun connectClosesAPageOpenedForAJob() = withKeys {
+        fun page(e: Engine) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, e)).setup().visible().get()
+        val a = page(Engine.OPENROUTER)
+        field(a, "API key").setText("sk-or-new-1111")
+        a.openRouterAnswered("sk-or-new-1111", CloudKeyInfo()); idle()
+        assertTrue(a.isFinishing)
+        assertEquals(android.app.Activity.RESULT_OK, shadowOf(a).resultCode)
+        val b = page(Engine.OWN_AI)
+        field(b, "Address").setText("http://10.0.0.5:4000")
+        b.ownServerTested("http://10.0.0.5:4000/v1", null, CustomModels(models = listOf("example-chat"))); idle()
+        assertTrue(b.isFinishing)
+        assertEquals("example-chat", app.dev.load().cloud.customCleanup.model)
+    }
+
+    @Test fun theAiServerPageKeepsWhatWorked() = withKeys {
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-1111", "http://10.0.0.5:4000")
+        app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m").withConsent(1)))
+        val a = launch(Engine.OWN_AI)
+        assertTrue(dev.murmur.data.CloudText.HTTP_WARNING in texts(a).toString())
+        assertEquals("http://10.0.0.5:4000", field(a, "Address").text.toString())
+        // Another address without an answer: asked, and only then saved, with the key typed for it.
+        field(a, "Address").setText("https://ai.example.com/v1"); field(a, "Key").setText("sk-own-2222")
+        fun saved() = app.dev.load().cloud.customCleanup.baseUrl to app.cloudKeys.get(LiteLLM.ID)
+        a.ownServerTested("https://ai.example.com/v1", "sk-own-2222", CustomModels(error = "connect_failed")); idle()
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        assertEquals("http://10.0.0.5:4000" to "sk-own-1111", saved())
+        assertEquals("Can't reach the AI server.", status(a))
+        a.ownServerTested("https://ai.example.com/v1", "sk-own-2222", CustomModels(error = "connect_failed")); idle()
+        answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals("https://ai.example.com/v1" to "sk-own-2222", saved())
+        assertEquals("the model stays", "m", app.dev.load().cloud.customCleanup.model)
+        a.ownServerTested("https://ai.example.com/v1", "sk-own-3333", CustomModels(error = "auth_failed")); idle()
+        assertEquals("This key isn't accepted.", error(a, "Key"))
+        assertEquals("sk-own-2222", saved().second)
+    }
+
+    @Test fun thePlacesFitTheLargestFont() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp"); RuntimeEnvironment.setFontScale(2f)
+        try { for (e in Engine.entries - Engine.OFF) UiTestKit.assertTouchTargets(launch(e), "${e.name}, largest font") } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     /** UX A6: no Save button; the page saves on leaving like every settings page. */

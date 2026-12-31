@@ -183,8 +183,6 @@ object LiteLLM {
     const val ID = "custom"
     /** D96/D198: its name on Engines, Functions and in summaries (as on Windows). */
     const val NAME = "AI server"
-    /** D78: its line in the usage card. */
-    const val USAGE_LABEL = "AI server"
     const val TIMEOUT_MIN = 800L
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
@@ -426,9 +424,6 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
 
 /** Cloud wording for the cloud settings (Engines), the Developer hub and the bubble; pure for the JVM tests. */
 object CloudText {
-    /** Models & limits' Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
-    fun giveUpAfterLine(ms: Long) = "${LlmOutcome.seconds(ms)} s, set in AI cleanup › Give up after"
-
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."
     const val COLLECTION_OFF_TITLE = "Allow providers that collect data?"
@@ -541,7 +536,7 @@ object CloudText {
 
     /**
      * USAGE card header: OpenRouter this month (what the budget counts), its speech and cleanup
-     * parts. D52: the custom server's usage is never in these; [usageLines] gives it its own line.
+     * parts. D52: the custom server's usage is never in these.
      */
     fun usageStats(u: CloudUsage, s: CloudSettings): List<Pair<String, String>> = listOf(
         usd(u.budgetCostUsd) to "this month" + (s.monthlyBudgetUsd?.let { " of ${usd(it)}" } ?: ""),
@@ -550,31 +545,8 @@ object CloudText {
     )
 
     /** "≈$0.25": one use's OpenRouter cost, marked when estimated. */
-    private fun openRouterCost(u: CloudUsage, purpose: String, approx: String = "≈") =
-        (if (u.openRouterEstimated(purpose)) approx else "") + usd(u.openRouterCostFor(purpose))
-
-    /** "1 cleanup request" / "2 cleanup requests". */
-    private fun count(n: Long, what: String) = "$n $what" + if (n == 1L) "" else "s"
-
-    /** USAGE card: OpenRouter's "Speech $x · Cleanup $y", its requests, the budget line, then the custom server's line. */
-    fun usageLines(u: CloudUsage, s: CloudSettings): List<String> {
-        fun part(purpose: String) = openRouterCost(u, purpose, approx = "≈ ")
-        val lines = mutableListOf(
-            "Speech ${part(CloudUsage.PURPOSE_STT)} · Cleanup ${part(CloudUsage.PURPOSE_CLEANUP)} · this month (${u.month.ifEmpty { "-" }})",
-            count(u.openRouterRequests(CloudUsage.PURPOSE_STT), "speech request") + " (" +
-                String.format(java.util.Locale.US, "%.1f min", u.billedAudioMs() / 60_000.0) + ") · " +
-                count(u.openRouterRequests(CloudUsage.PURPOSE_CLEANUP), "cleanup request"),
-        )
-        s.monthlyBudgetUsd?.let {
-            lines += "Budget ${usd(it)}/month: ${usd(u.budgetCostUsd)} used" + if (u.budgetCostUsd >= it) " — reached, OpenRouter paused until next month" else ""
-        }
-        // D52: the owner's own server is never in the OpenRouter budget; its requests count even without a cost.
-        if (u.customRequests > 0 || u.customCostUsd > 0) {
-            val cost = u.customCostUsd.takeIf { it > 0 }?.let { "reported ${usd(it)}" } ?: "no cost reported"
-            lines += "${LiteLLM.USAGE_LABEL}: ${count(u.customRequests, "cleanup request")} · $cost (not in the budget)"
-        }
-        return lines
-    }
+    private fun openRouterCost(u: CloudUsage, purpose: String) =
+        (if (u.openRouterEstimated(purpose)) "≈" else "") + usd(u.openRouterCostFor(purpose))
 
     /** §3.1 warnings for the route order. */
     fun orderWarning(order: List<DevSettings.Route>): String? {
