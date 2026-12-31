@@ -206,11 +206,11 @@ and their source is at crates.io]. No GPL, LGPL or AGPL crate is linked.
 
 --- BEGIN GENERATED: Rust crates (tools/notice/crate-licences.py) ---
 
-352 crates from crates.io (https://crates.io/crates/<name>; their licence
+351 crates from crates.io (https://crates.io/crates/<name>; their licence
 texts are in THIRD-PARTY-LICENSES, Part 1), grouped by licence:
 
-Apache-2.0 OR MIT (208):
-  aes, ahash, anyhow, atomic-waker, base64, bit-set, bit-vec, bitflags,
+Apache-2.0 OR MIT (207):
+  aes, anyhow, atomic-waker, base64, bit-set, bit-vec, bitflags,
   block-buffer, bs58, bumpalo, bzip2, bzip2-sys, camino, cargo-platform,
   cesu8, cfg-if, chacha20, chrono, cipher, const-oid, cookie, cpufeatures,
   crc, crc-catalog, crc32fast, crossbeam-channel, crossbeam-utils,
