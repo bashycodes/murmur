@@ -15,6 +15,9 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.InputMethodInfo
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
@@ -64,7 +67,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowInputMethodManager
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowToast
 import java.io.File
@@ -281,6 +287,32 @@ class FirstRunUiTest {
         }
     }
 
+    /** The keyboard app's languages; Robolectric's own manager knows only the one in use. */
+    @Implements(InputMethodManager::class)
+    class Keyboards : ShadowInputMethodManager() {
+        @Implementation fun getEnabledInputMethodSubtypeList(info: InputMethodInfo?, implicit: Boolean) = on.map(::subtype)
+        companion object {
+            var on = emptyList<String>()
+            fun subtype(tag: String): InputMethodSubtype = InputMethodSubtype.InputMethodSubtypeBuilder().setLanguageTag(tag).build()
+        }
+    }
+
+    /** The one model for every language is a poor one for each: the phone's language decides, as without a known keyboard. */
+    @Config(shadows = [Keyboards::class]) @Test fun severalKeyboardLanguagesLeaveItToThePhone() {
+        val info = InputMethodInfo("com.example.keyboard", "com.example.keyboard.Service", "Keyboard", null)
+        shadowOf(ctx.getSystemService(InputMethodManager::class.java)).setEnabledInputMethodInfoList(listOf(info))
+        Settings.Secure.putString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD, info.id)
+        for ((languages, phone, says) in listOf(
+            Triple(listOf("en-US", "he"), "en", "Downloads 661 MB"), Triple(listOf("en-US", "fr"), "en", "Downloads 661 MB"),
+            Triple(listOf("en-US", "he"), "he", "Downloads 104 MB"), Triple(listOf("he"), "en", "Downloads 104 MB"),
+        )) {
+            Keyboards.on = languages
+            Locale.setDefault(Locale(phone))
+            assertEquals(languages.map { it.take(2) }.toSet(), app.keyboardLanguages().toSet())
+            shows(at(Step.WELCOME).get(), says)
+        }
+    }
+
     /** A model's name on page 5's list. */
     private fun pick(a: Activity, name: String) {
         UiTestKit.rowTitled(a, "Other models").performClick(); idle()
@@ -384,6 +416,9 @@ class FirstRunUiTest {
         assertEquals(Step.MIC, step)
         app.settings.firstRun = listOf(Step.WELCOME, Step.TRY); aSecond()
         shows(a, "Not enough free space: needs 1152921504.6 GB")
+        // Back, and an organization's server after all: nothing is missing here.
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", token = "a-token-0123456789")); aSecond()
+        showsNot(a, "Not enough free space")
     }
 
     /** The app's own reading of D239's Automatic, with an unknown keyboard: Hebrew only while no other speech model is here. */
@@ -434,7 +469,9 @@ class FirstRunUiTest {
         showsNot(b, "Downloads")
         tap(b, "Use this phone")
         assertEquals("no model for this phone", Step.MIC, step)
-        assertTrue(texts(at(Step.WELCOME, Step.TRY).get()).none { it.startsWith("Get ") || it == "Other models" })
+        val c = at(Step.WELCOME, Step.TRY).get()
+        assertTrue(texts(c).none { it.startsWith("Get ") || it == "Other models" })
+        shows(c, "No model for this phone.")
         assertEquals(0, hub.asked.size)
     }
 

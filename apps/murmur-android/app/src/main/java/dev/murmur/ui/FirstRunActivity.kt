@@ -275,10 +275,10 @@ class FirstRunActivity : Activity(), DictationScreen {
     // ---- the speech model ----
 
     private val models by lazy { PhoneModels.list(this) }
-    /** For the language the keyboard writes; with several, the model that writes them all. */
+    /** For the one language the keyboard writes. With several the phone's: the model for every language is a poor one for each. */
     private val best by lazy {
-        val languages = app.keyboardLanguages()
-        (if (languages.isEmpty()) PhoneModels.recommended(app) else PhoneModels.recommended(app, languages.singleOrNull())) ?: models.firstOrNull()
+        val only = app.keyboardLanguages().singleOrNull()
+        (if (only == null) PhoneModels.recommended(app) else PhoneModels.recommended(app, only)) ?: models.firstOrNull()
     }
     private fun plan(m: LibraryModel) = ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow()
 
@@ -298,22 +298,6 @@ class FirstRunActivity : Activity(), DictationScreen {
 
     private fun download(m: LibraryModel) { problem = PhoneModels.download(ui, m); refresh() }
 
-    /** How far a download is, or why there is none; the returned function shows it for a model. */
-    private fun LinearLayout.downloadState(): (LibraryModel?) -> Unit = with(ui) {
-        val bar = progress(0f)
-        val cancel = action("Cancel") { ServerDownloads.job?.cancel?.set(true) }
-        val line = result();
-        { m ->
-            val job = ServerDownloads.job
-            cancel.visibility = if (job != null) View.VISIBLE else View.GONE
-            cancel.contentDescription = job?.let { "Cancel downloading ${it.title}" }
-            bar.view.visibility = if (job != null) View.VISIBLE else View.GONE
-            job?.let { bar.set(if (it.total > 0) it.done.toFloat() / it.total else 0f, ServerModelPages.progress(it.title, it.done, it.total)) }
-            val last = ServerDownloads.last?.takeIf { it.modelId == m?.id && it.tone != Tone.OK }
-            if (job != null) line.show("") else problem?.let { line.show(it, Tone.BAD) } ?: line.show(last?.text.orEmpty(), last?.tone ?: Tone.NEUTRAL)
-        }
-    }
-
     private fun others() {
         fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about, ServerModelPages.mb(plan(m).bytes)).joinToString(" · ")
         ui.choose("Speech model", models.sortedBy { it != best }.map { DevUi.Choice(it, it.title, about(it)) }, selected = null) { m -> picked = m.id; download(m) }
@@ -326,7 +310,9 @@ class FirstRunActivity : Activity(), DictationScreen {
         note("Tap the bubble and speak", sizeSp = TypeScale.ROW)
         addView(field(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
         val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
-        val state = downloadState()
+        val bar = progress(0f)
+        val cancel = action("Cancel") { ServerDownloads.job?.cancel?.set(true) }
+        val line = result()
         val get = action("") { current()?.let(::download) }
         val more = card { navRow(null, "Other models") { others() } }
         space()
@@ -352,7 +338,17 @@ class FirstRunActivity : Activity(), DictationScreen {
                 if (plugins.isNotEmpty()) left.opens("Add the key for ${Prose.list(plugins)}.", "Plugins need a key.") { startActivity(Intent(context, PluginsActivity::class.java)) }
                 if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG) { startActivity(OrgSetupActivity.intent(context)) }
             }
-            state(m)
+            cancel.visibility = if (job != null) View.VISIBLE else View.GONE
+            cancel.contentDescription = job?.let { "Cancel downloading ${it.title}" }
+            bar.view.visibility = cancel.visibility
+            job?.let { bar.set(if (it.total > 0) it.done.toFloat() / it.total else 0f, ServerModelPages.progress(it.title, it.done, it.total)) }
+            // Why there is no model, while this phone still needs one.
+            val last = ServerDownloads.last?.takeIf { it.modelId == m?.id && it.tone != Tone.OK }
+            when {
+                job != null || ready || app.dev.hasServer() -> line.show("")
+                m == null -> line.show("No model for this phone.")
+                else -> problem?.let { line.show(it, Tone.BAD) } ?: line.show(last?.text.orEmpty(), last?.tone ?: Tone.NEUTRAL)
+            }
             get.visibility = if (own && job == null) View.VISIBLE else View.GONE
             more.visibility = get.visibility
             if (own) ServerModelPages.ownAction(plan(m!!), false)?.replace("Download ", "Get ")?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
