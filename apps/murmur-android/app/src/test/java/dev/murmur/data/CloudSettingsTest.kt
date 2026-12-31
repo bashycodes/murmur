@@ -108,7 +108,9 @@ class CloudSettingsTest {
         val u = CloudUsage("2026-11", listOf(
             CloudUsage.ProviderUsage(OpenRouter.ID, costUsd = 1.0), CloudUsage.ProviderUsage(LiteLLM.ID, costUsd = 9.0)))
         fun reached(budget: Double?, month: String = "2026-11") = CloudText.budgetReached(u, CloudSettings(monthlyBudgetUsd = budget), month)
-        assertTrue(reached(1.0)); assertFalse("the AI server's cost isn't in it", reached(1.01)); assertFalse(reached(null)); assertFalse(reached(1.0, "2026-12"))
+        assertEquals("Budget reached. OpenRouter is paused until next month.", reached(0.99))
+        assertEquals("a free call still fits", "Budget reached. Until next month only free AI models run.", reached(1.0))
+        assertNull("the AI server's cost isn't in it", reached(1.01)); assertNull(reached(null)); assertNull(reached(1.0, "2026-12"))
     }
 
     @Test fun usageIsSplitByPurpose() {

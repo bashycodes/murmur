@@ -485,11 +485,21 @@ object CloudText {
         }
     }.distinct())
 
-    const val BUDGET_REACHED = "Budget reached. OpenRouter is paused until next month."
-
-    /** The router's own check before each call (`CloudUsage::budget_cost`): counters of another [month] are over. */
-    fun budgetReached(u: CloudUsage, s: CloudSettings, month: String = java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString()): Boolean =
-        s.monthlyBudgetUsd?.let { (if (u.month == month) u.budgetCostUsd else 0.0) >= it } == true
+    /**
+     * What a used-up budget stops, null while some is left; counters of another [month] are over. The router stops
+     * speech at the budget and AI once the next call could pass it (`Gate::admit`: its estimated cost, or a price
+     * nobody knows). So AI can stop a little earlier than this says: only the router can tell, at that call.
+     */
+    fun budgetReached(u: CloudUsage, s: CloudSettings, month: String = java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString()): String? {
+        val spent = if (u.month == month) u.budgetCostUsd else 0.0
+        val budget = s.monthlyBudgetUsd ?: return null
+        return when {
+            spent > budget -> "Budget reached. OpenRouter is paused until next month."
+            // A budget of 0, mostly: a call that costs nothing doesn't pass it.
+            spent == budget -> "Budget reached. Until next month only free AI models run."
+            else -> null
+        }
+    }
 
     /** A working key with [left] dollars; null while there is enough. */
     fun credit(left: Double): String? = when {

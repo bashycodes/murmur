@@ -303,6 +303,37 @@ class EnginesUiTest {
         assertEquals("old.example" to "mk-OLD-LEAKCHECK", app.dev.load().run { host to token })
     }
 
+    /** After a rotation too, and what leaving saves is the address alone. */
+    @Test fun aKeyFilledInForOneAddressIsNeverSavedForAnother() = withKeys {
+        val prefs = ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE)
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-KEPT-LEAKCHECK"))
+        prefs.edit().putString("server.host", "old.example.com").commit()
+        val c = controller()
+        val (_, s) = typed("murmur.example.com:8765", c.get())
+        c.get().connected(s, HealthReport(ok = false, error = "auth_failed"))
+        c.recreate()
+        assertEquals("mk-KEPT-LEAKCHECK", field(c.get(), "Key").text.toString())
+        field(c.get(), "Address").setText("other.example.com")
+        c.pause()
+        assertEquals("other.example.com" to "", app.dev.load().run { host to token })
+        assertEquals("kept for its own", "mk-KEPT-LEAKCHECK", app.dev.hiddenToken("murmur.example.com", 8765))
+        // A key the person typed stays when the address is corrected.
+        val d = controller()
+        field(d.get(), "Key").setText("mk-TYPED-LEAKCHECK"); field(d.get(), "Address").setText("third.example.com")
+        assertEquals("mk-TYPED-LEAKCHECK", field(d.get(), "Key").text.toString())
+    }
+
+    /** Once saved anyway, the address is a saved one: a later edit saves on leaving like any other. */
+    @Test fun aKeyTypedAfterSaveAnywayIsSavedOnLeaving() = withKeys {
+        val c = controller()
+        val (a, s) = typed("murmur.example", c.get())
+        a.connected(s, HealthReport(ok = false, error = "timeout"))
+        (ShadowAlertDialog.getLatestAlertDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle()
+        field(a, "Key").setText("mk-TYPED-LEAKCHECK")
+        c.pause()
+        assertEquals("murmur.example" to "mk-TYPED-LEAKCHECK", app.dev.load().run { host to token })
+    }
+
     @Test fun aRefusalNeverReplacesTheSavedServer() {
         app.dev.save(app.dev.load().copy(host = "old.example"))
         val (a, s) = typed("murmur.example")
@@ -321,6 +352,12 @@ class EnginesUiTest {
         a.connected(s, HealthReport(ok = false, error = "auth_failed"))
         assertEquals("mk-KEPT-LEAKCHECK", field(a, "Key").text.toString())
         assertEquals("old.example.com" to "", app.dev.load().run { host to token })
+        // Refused too, and another address typed: that key is not for it, there or on leaving.
+        a.connected(s.copy(token = "mk-KEPT-LEAKCHECK"), HealthReport(ok = false, error = "auth_failed"))
+        field(a, "Address").setText("other.example.com")
+        assertEquals("", field(a, "Key").text.toString())
+        field(a, "Address").setText("murmur.example.com:8765")
+        a.connected(s, HealthReport(ok = false, error = "auth_failed"))
         a.connected(s.copy(token = "mk-KEPT-LEAKCHECK"), HealthReport(ok = true))
         assertEquals("murmur.example.com" to "mk-KEPT-LEAKCHECK", app.dev.load().run { host to token })
     }
@@ -614,12 +651,97 @@ class EnginesUiTest {
         try {
             app.dev.cloudUsageJson = dev.murmur.data.CloudUsage(java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString(),
                 listOf(dev.murmur.data.CloudUsage.ProviderUsage(OpenRouter.ID, costUsd = 5.0))).toJson().toString()
-            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(monthlyBudgetUsd = 5.0))
+            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(monthlyBudgetUsd = 4.99))
             assertEquals("Budget reached. OpenRouter is paused until next month.", left(20.0))
             UiTestKit.shot(a, "engines-review", "budget-reached.png")
             app.dev.saveCloud(cloud = app.dev.load().cloud.copy(monthlyBudgetUsd = 6.0))
             assertEquals("Connected", left(20.0))
         } finally { app.dev.cloudUsageJson = usage }
+    }
+
+    /** The answer to Connect belongs to the page before the rotation: the new page asks again. */
+    @Test fun aRotationDuringConnectAsksAgain() = withKeys {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val go = java.util.concurrent.CountDownLatch(1)
+        fun answered(a: android.app.Activity) {
+            val until = System.currentTimeMillis() + 10_000
+            while (status(a) == "Connecting…" && System.currentTimeMillis() < until) { Thread.sleep(10); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            assertEquals("Connected", status(a))
+        }
+        val ask = EnginesActivity.askOpenRouter
+        EnginesActivity.askOpenRouter = { asked += it; go.await(); CloudKeyInfo() }
+        try {
+            val c = controller(Engine.OPENROUTER)
+            field(c.get(), "API key").setText("sk-or-new-1111")
+            press(c.get(), "Connect")
+            c.recreate()
+            assertEquals("Connecting…", status(c.get()))
+            go.countDown()
+            answered(c.get())
+            assertEquals(listOf("sk-or-new-1111", "sk-or-new-1111"), asked.toList())
+            assertEquals("sk-or-new-1111", app.cloudKeys.get(OpenRouter.ID))
+        } finally { go.countDown(); EnginesActivity.askOpenRouter = ask }
+        // The Murmur server's page too: what it answers is saved, and Back has nothing to ask.
+        val goOn = java.util.concurrent.CountDownLatch(1)
+        val probe = EnginesActivity.askServer
+        EnginesActivity.askServer = { _, _ -> goOn.await(); HealthReport(ok = true) }
+        try {
+            val d = controller()
+            typed("murmur.example", d.get())
+            press(d.get(), "Connect")
+            d.recreate()
+            goOn.countDown()
+            answered(d.get())
+            assertEquals("murmur.example", app.dev.load().host)
+            buttons(d.get()).first { it.contentDescription == "Back" }.performClick(); idle()
+            assertTrue(d.get().isFinishing && dialog() == null)
+        } finally { goOn.countDown(); EnginesActivity.askServer = probe }
+    }
+
+    /** What was typed for the AI server or OpenRouter is saved by Connect only, so leaving asks and a rotation keeps it. */
+    @Test fun leavingTheAiServerOrOpenRouterNeverDropsWhatWasTyped() = withKeys {
+        fun back(a: android.app.Activity) { buttons(a).first { it.contentDescription == "Back" }.performClick(); idle() }
+        fun asked() = dialog()?.let { shadowOf(it).title.toString() }
+        app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m").withConsent(1)))
+        launch(Engine.OWN_AI).let { back(it); assertTrue("nothing typed", it.isFinishing) }
+        val c = controller(Engine.OWN_AI)
+        field(c.get(), "Address").setText("https://ai.example.com/v1"); field(c.get(), "Key").setText("sk-own-LEAKCHECK")
+        c.get().ownServerTested("https://ai.example.com/v1", "sk-own-LEAKCHECK", CustomModels(error = "connect_failed")); idle()
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        c.recreate()
+        val a = c.get()
+        assertEquals("https://ai.example.com/v1" to "sk-own-LEAKCHECK", field(a, "Address").text.toString() to field(a, "Key").text.toString())
+        val state = android.os.Bundle()
+        c.saveInstanceState(state)
+        assertFalse(state.toString(), "LEAKCHECK" in state.toString())
+        val dead = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OWN_AI)).setup(state).get()
+        assertEquals("https://ai.example.com/v1" to "", field(dead, "Address").text.toString() to field(dead, "Key").text.toString())
+        back(a)
+        assertEquals("Not connected. Save anyway?", asked())
+        dialog()!!.cancel(); idle()
+        assertFalse(a.isFinishing)
+        back(a); answer(DialogInterface.BUTTON_POSITIVE)
+        assertTrue(a.isFinishing)
+        assertEquals("https://ai.example.com/v1" to "sk-own-LEAKCHECK", app.dev.load().cloud.customCleanup.baseUrl to app.cloudKeys.get(LiteLLM.ID))
+        val b = launch(Engine.OWN_AI)
+        field(b, "Address").setText("not an address")
+        back(b)
+        assertEquals("Discard changes?", asked())
+        answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals(true to "https://ai.example.com/v1", b.isFinishing to app.dev.load().cloud.customCleanup.baseUrl)
+
+        val o = controller(Engine.OPENROUTER)
+        field(o.get(), "API key").setText("sk-or-LEAKCHECK")
+        o.recreate()
+        assertEquals("sk-or-LEAKCHECK", field(o.get(), "API key").text.toString())
+        back(o.get())
+        assertEquals("Not connected. Save anyway?", asked())
+        answer(DialogInterface.BUTTON_NEGATIVE)
+        assertEquals(true to false, o.get().isFinishing to app.cloudKeys.has(OpenRouter.ID))
+        val p = launch(Engine.OPENROUTER)
+        field(p, "API key").setText("sk-or-LEAKCHECK")
+        back(p); answer(DialogInterface.BUTTON_POSITIVE)
+        assertEquals(true to "sk-or-LEAKCHECK", p.isFinishing to app.cloudKeys.get(OpenRouter.ID))
     }
 
     @Test fun aKeyCorrectedDuringTheCheckIsNotReplacedByTheEarlierOne() = withKeys {

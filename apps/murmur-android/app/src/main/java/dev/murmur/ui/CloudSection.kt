@@ -140,7 +140,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi, priv
 
     private fun editBudget() = ui.textDialog(
         "Monthly budget (USD)", CloudInput.budgetText(app.dev.load().cloud.monthlyBudgetUsd), "5",
-        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "OpenRouter pauses at it. Empty = none.",
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Speech pauses at it, AI just before, or if its price is unknown. Empty = none.",
         { CloudInput.budget(it).error },
     ) { raw -> val v = CloudInput.budget(raw).value; change { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = v)) } }
 
