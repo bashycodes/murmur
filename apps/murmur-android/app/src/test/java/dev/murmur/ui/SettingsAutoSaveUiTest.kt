@@ -81,7 +81,7 @@ class SettingsAutoSaveUiTest {
         val a = launch(Page.APPS)
         settle { "Notes" in texts(a) }
         noSaveButton(a)
-        assertTrue("built-in list shown read-only", "Banking and payment apps" in texts(a))
+        assertTrue("the built-in list is named", dev.murmur.ui.settings.HiddenAppsPage.INTRO in texts(a))
         assertTrue(walk(a.window.decorView).none { it is EditText && it.contentDescription != "Search apps" })
 
         val gone = rowTitled(a, "com.example.gone")

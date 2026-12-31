@@ -26,10 +26,10 @@ class SettingsPagesTest {
 
     /** An intent from before the four tabs (a shortcut, another app version's link) still lands. */
     @Test fun oldPageNamesOpenThePageThatHasTheirSettings() {
-        val old = mapOf("HUB" to null, "THEME" to null, "TIMING" to Page.ADVANCED, "HISTORY" to Page.PRIVACY, "WHATS_NEW" to Page.ABOUT, "gone" to null, null to null)
+        val old = mapOf("HUB" to null, "THEME" to null, "TIMING" to Page.ADVANCED, "HISTORY" to Page.PRIVACY, "WHATS_NEW" to Page.ABOUT, "APP_STYLES" to Page.STYLE, "gone" to null, null to null)
         for ((name, page) in old) assertEquals("$name", page, SettingsPages.pageOf(name))
         for (p in Page.entries) assertEquals(p, SettingsPages.pageOf(p.name))
-        assertEquals("every page has a title", Page.entries.toSet(), SettingsPages.TITLES.keys)
+        assertEquals("every page has a title, a job's page its job's", Page.entries.toSet() - Page.FUNCTIONS, SettingsPages.TITLES.keys)
     }
 
     // ---- Excluded apps ----
@@ -68,30 +68,6 @@ class SettingsPagesTest {
         assertFalse(SettingsPages.deletesHistory(Retention.DAY, Retention.DAY))
     }
 
-    @Test fun languageChoicesKeepAnUnlistedStoredCode() {
-        val base = SettingsPages.languageChoices("en", "English")
-        assertEquals(Settings.LANGUAGE_AUTO to "Automatic", base[0])
-        assertEquals(Settings.LANGUAGE_KEYBOARD, base[1].first)
-        assertEquals(Settings.LANGUAGE_UNSET, base[2].first)
-        assertTrue("English" in base[2].second)
-        assertEquals("Automatic is listed once", 1, base.count { it.first == Settings.LANGUAGE_AUTO })
-        assertEquals(base.size, SettingsPages.languageChoices("fr", "English").size)
-        val extra = SettingsPages.languageChoices("sw", "English")
-        assertEquals(base.size + 1, extra.size)
-        assertEquals("sw" to "Swahili", extra.last())
-    }
-
-    @Test fun keyboardChoiceSaysWhatTheKeyboardIsNow() {
-        assertEquals("Keyboard language · now: Hebrew", SettingsPages.languageChoices("en", "English", "he")[1].second)
-        assertEquals("Keyboard language · now: unknown (phone language is used)", SettingsPages.keyboardChoice(null))
-        assertEquals("the stored choice is listed once", SettingsPages.languageChoices("en", "English").size, SettingsPages.languageChoices(Settings.LANGUAGE_KEYBOARD, "English").size)
-    }
-
-    @Test fun hebrewModelRowSubtitle() {
-        assertEquals("None yet · Hebrew uses whisper", SettingsSummary.hebrewModel(null))
-        assertEquals("Zipformer · used when the language is Hebrew", SettingsSummary.hebrewModel("Zipformer"))
-    }
-
     // ---- hub subtitles ----
 
     @Test fun shortModelNames() {
@@ -100,34 +76,6 @@ class SettingsPagesTest {
         assertEquals("base.en", SettingsSummary.shortModel("ggml-base.en.bin"))
         assertEquals("small", SettingsSummary.shortModel("ggml-small-q5_1.bin"))
         assertNull(SettingsSummary.shortModel(null))
-    }
-
-    @Test fun languageSubtitle() {
-        val phone = s.copy(language = Settings.LANGUAGE_UNSET)
-        assertEquals("Phone language (English)", SettingsSummary.language(phone, "en"))
-        assertEquals("Phone language (auto-detect)", SettingsSummary.language(phone, "auto"))
-        val kb = s.copy(language = Settings.LANGUAGE_KEYBOARD)
-        assertEquals("Keyboard language (Hebrew)", SettingsSummary.language(kb, "he"))
-        assertEquals("Keyboard language (auto-detect)", SettingsSummary.language(kb, "auto"))
-        assertEquals("the default", "Automatic", SettingsSummary.language(s, "auto"))
-        assertEquals("Automatic (Hebrew)", SettingsSummary.language(s, "he"))
-        assertEquals("German", SettingsSummary.language(s.copy(language = "de"), "de"))
-        assertEquals("Automatic", SettingsSummary.language(s.copy(language = "auto"), "auto"))
-    }
-
-    @Test fun engineSubtitle() {
-        val pk = s.copy(asrEngine = AsrEngine.PARAKEET)
-        assertEquals("Parakeet · unified-en-0.6b", SettingsSummary.engine(pk, whisper = "ggml-base.en.bin", parakeet = "parakeet-unified-en-0.6b-int8"))
-        assertEquals("Parakeet · no model folder (whisper is used)", SettingsSummary.engine(pk, whisper = "ggml-base.en.bin", parakeet = null))
-        assertEquals("Whisper · base.en", SettingsSummary.engine(s, whisper = "ggml-base.en.bin", parakeet = "x"))
-        assertEquals("Whisper · no model imported", SettingsSummary.engine(s, whisper = null, parakeet = null))
-    }
-
-    @Test fun cleanupSubtitle() {
-        assertEquals("Off · formatting rules still run", SettingsSummary.cleanup(s, "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
-        // Stored NONE with the switch on runs MEDIUM (Settings.effectiveCleanup): show what runs.
-        assertEquals("On · qwen2.5-1.5b · Medium", SettingsSummary.cleanup(s.copy(llmEnabled = true), "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
-        assertEquals("On · no model imported · High", SettingsSummary.cleanup(s.copy(llmEnabled = true, cleanup = CleanupLevel.HIGH), null))
     }
 
     @Test fun strengthPickerShowsMediumForAStoredNone() {
@@ -143,13 +91,6 @@ class SettingsPagesTest {
         assertEquals(CleanupLevel.NONE, fresh.toSessionConfig(emptyList()).cleanupLevel)
         assertEquals(CleanupLevel.MEDIUM, SettingsPages.shownStrength(fresh.cleanup))
         assertEquals(CleanupLevel.MEDIUM, fresh.copy(llmEnabled = true).toSessionConfig(emptyList()).cleanupLevel)
-    }
-
-    @Test fun appsAndHistoryValues() {
-        assertEquals("Banking apps", SettingsSummary.apps(s))
-        assertEquals("Banking apps and 1 more", SettingsSummary.apps(s.copy(userDenylist = setOf("a.b"))))
-        assertEquals("Banking apps and 2 more", SettingsSummary.apps(s.copy(userDenylist = setOf("a.b", "c.d"))))
-        assertEquals("Keep everything", SettingsSummary.history(Retention.KEEP))
     }
 
     // ---- Models / Connections rows ----
@@ -169,62 +110,6 @@ class SettingsPagesTest {
         // The same model with English: the default model is what loads, and there is none.
         assertEquals(false, SpeechEngines.phoneReady(Settings(), LoadSet.of("en", hebrewInstalled = true, keepBoth = false, defaultInstalled = none), none))
         assertEquals(true, SpeechEngines.phoneReady(Settings(), LoadSet.Both, none))
-    }
-
-    private fun on(vararg m: Pair<Functions.Fn, Functions.Engine>) = dev.copy(functions = m.toMap())
-
-    /** [d] with an AI server set up, its address the consent (D121). */
-    private fun withAi(d: DevSettings) = CloudPage.withCustom(d) { CustomCleanupSettings("http://10.0.0.5:4000/v1", "example-chat").withConsent(1) }
-
-    @Test fun enginesRowNamesTheSetUpEngines() {
-        FakeCustomAddress.install()
-        val key = Functions.Setup(openRouterKey = true)
-        assertEquals("This phone", SettingsSummary.engines(DevSettings.defaults(), Functions.Setup()))
-        assertEquals("OpenRouter", SettingsSummary.engines(DevSettings.defaults(), key))
-        assertEquals("Murmur server", SettingsSummary.engines(dev, Functions.Setup()))
-        // Not checked, used or not: only the names.
-        assertEquals("Murmur server · OpenRouter", SettingsSummary.engines(dev, key))
-        assertEquals("Murmur server · OpenRouter", SettingsSummary.engines(on(READ_ALOUD to SERVER, CLEANUP to OPENROUTER), key))
-        assertEquals("Murmur server · AI server · OpenRouter", SettingsSummary.engines(withAi(dev), key))
-    }
-
-    @Test fun enginesRowSaysOnlyWhatIsWrongWithAnEngineInUse() {
-        FakeCustomAddress.install()
-        val key = Functions.Setup(openRouterKey = true)
-        val used = on(READ_ALOUD to SERVER, CLEANUP to OPENROUTER)
-        fun row(d: DevSettings, setup: Functions.Setup, vararg errors: Pair<Functions.Engine, String>) = SettingsSummary.engines(d, setup, errors.toMap())
-
-        // The Murmur server.
-        assertEquals("Murmur server: not reachable", row(used, key, SERVER to "connect_failed"))
-        assertEquals("Murmur server: not reachable", row(used, key, SERVER to "timeout"))
-        assertEquals("Murmur server: locked out", row(used, key, SERVER to Lockout.CODE))
-        assertEquals("Murmur server: key rejected", row(used, key, SERVER to "auth_failed"))
-        assertEquals("Murmur server: error", row(used, key, SERVER to "cert_untrusted"))
-        assertEquals("Read aloud needs a key", "Murmur server: no key", row(used.copy(token = ""), key))
-        val speech = on(SPEECH to SERVER).copy(token = "")
-        assertEquals("speech needs one only if the server says so", "Murmur server · OpenRouter", row(speech, key))
-        assertEquals("Murmur server: no key", row(speech, key, SERVER to "auth_failed"))
-        assertEquals("Murmur server: not set up", row(used.copy(host = "", token = ""), key))
-
-        // OpenRouter.
-        assertEquals("OpenRouter: no key", row(used, Functions.Setup()))
-        assertEquals("OpenRouter: key rejected", row(used, key, OPENROUTER to "auth_failed"))
-        assertEquals("OpenRouter: not reachable", row(used, key, OPENROUTER to "connect_failed"))
-
-        // The AI server: its key is optional, and only for its own address (D228).
-        val ai = withAi(on(CLEANUP to OWN_AI))
-        assertEquals("Murmur server · AI server", row(ai, Functions.Setup()))
-        assertEquals("AI server: not reachable", row(ai, Functions.Setup(), OWN_AI to "connect_failed"))
-        assertEquals("AI server: no key", row(ai, Functions.Setup(), OWN_AI to "auth_failed"))
-        assertEquals("AI server: no key", row(CloudPage.withCustom(ai) { copy(consentAtMs = 0) }, Functions.Setup(ownAiKey = true)))
-        assertEquals("AI server: key rejected", row(ai, Functions.Setup(ownAiKey = true), OWN_AI to "auth_failed"))
-        assertEquals("AI server: not set up", row(CloudPage.withCustom(ai) { copy(model = "") }, Functions.Setup()))
-        assertEquals("AI server: error", row(ai, Functions.Setup(), OWN_AI to ""))
-
-        // Two problems: the first, in the Engines page's order.
-        assertEquals("Murmur server: not reachable", row(used, Functions.Setup(), SERVER to "connect_failed"))
-        // No function uses it: its problem isn't one.
-        assertEquals("Murmur server · OpenRouter", row(on(SPEECH to DEVICE), key, SERVER to "connect_failed", OPENROUTER to "auth_failed"))
     }
 
     /**
@@ -258,41 +143,6 @@ class SettingsPagesTest {
         assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", FunctionStatus.text(Functions.Fn.CLEANUP, onServer, models))
     }
 
-    @Test fun openRouterLineSaysTheKeyAndThisMonthsCost() {
-        val u = CloudUsage("2026-10", listOf(CloudUsage.ProviderUsage("openrouter", costUsd = 0.30), CloudUsage.ProviderUsage("openrouter", costUsd = 0.12, purpose = CloudUsage.PURPOSE_CLEANUP)))
-        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.openRouter(true, u))
-        assertEquals("OpenRouter · no key · \$0 this month", SettingsSummary.openRouter(false, CloudUsage()))
-        // D52: the AI server's spend is not OpenRouter's.
-        val custom = u.copy(providers = u.providers + CloudUsage.ProviderUsage(LiteLLM.ID, requests = 4, costUsd = 3.0, purpose = CloudUsage.PURPOSE_CLEANUP))
-        assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.openRouter(true, custom))
-    }
-
-    @Test fun cloudSpeechRowStaysWithTheAiServerForCleanup() {
-        val d = DevSettings.defaults()
-        assertEquals("Sends audio · asks first", SettingsSummary.cloudEngine(d, hasKey = true))
-        val on = CloudPage.enableStt(d, 1)
-        val ll = on.copy(cloud = on.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM))
-        assertEquals(SettingsSummary.cloudEngine(on, hasKey = true), SettingsSummary.cloudEngine(ll, hasKey = true))
-    }
-
-    @Test fun engineLines() {
-        assertEquals("Parakeet · works offline", SettingsSummary.phoneEngine(s.copy(asrEngine = AsrEngine.PARAKEET), "w.bin", "pk"))
-        assertEquals("Whisper · works offline", SettingsSummary.phoneEngine(s.copy(asrEngine = AsrEngine.PARAKEET), "w.bin", null))
-        assertEquals("No model yet", SettingsSummary.phoneEngine(s, null, null))
-        assertEquals("Sends audio · asks first", SettingsSummary.cloudEngine(dev, hasKey = false))
-        val on = CloudPage.enableStt(dev, 1)
-        assertEquals("Sends audio · " + OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), SettingsSummary.cloudEngine(on, hasKey = true))
-        assertEquals("Sends audio · " + OpenRouter.DEFAULT_STT_MODEL.substringAfter('/') + " · no key", SettingsSummary.cloudEngine(on, hasKey = false))
-    }
-
-    @Test fun phoneModelCardLine() {
-        val oct20 = java.time.LocalDate.of(2026, 10, 20).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-        val date = { ms: Long -> java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US).withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(ms)) }
-        assertEquals("English · 640 MB · imported Oct 20", SettingsSummary.modelLine(AsrEngine.PARAKEET, "parakeet-tdt-0.6b-v2-int8", 640_000_000, oct20, date))
-        assertEquals("English · 60 MB · imported Oct 20", SettingsSummary.modelLine(AsrEngine.WHISPER, "ggml-base.en-q5_1.bin", 60_000_000, oct20, date))
-        assertEquals("Many languages · 60 MB", SettingsSummary.modelLine(AsrEngine.WHISPER, "ggml-base-q5_1.bin", 60_000_000, 0, date))
-    }
-
     @Test fun bubbleSizeDefaultsTo100PercentAndStaysOnTheSliderGrid() {
         assertEquals(1f, Settings().bubbleScale)
         assertEquals(100, SettingsSummary.bubbleSizePercent(Settings().bubbleScale))
@@ -304,33 +154,6 @@ class SettingsPagesTest {
         assertEquals(150, SettingsSummary.bubbleSizePercent(1.5f))
         assertEquals(75, SettingsSummary.bubbleSizePercent(0.75f))
         assertEquals(85, SettingsSummary.bubbleSizePercent(0.85f))
-    }
-
-    @Test fun hubWarnings() {
-        assertTrue(SettingsSummary.warnings(s, parakeet = null, llm = null).isEmpty())
-        assertEquals(
-            listOf(SettingsSummary.WARN_MOCK, SettingsSummary.WARN_NO_PARAKEET, SettingsSummary.WARN_NO_LLM),
-            SettingsSummary.warnings(s.copy(mockEngine = true, llmEnabled = true, asrEngine = AsrEngine.PARAKEET), parakeet = null, llm = null),
-        )
-    }
-
-    @Test fun readAloudLanguagesAreEnglishHebrewTheChosenTheKeyboardsAndTheSavedOnes() {
-        assertEquals(listOf("en", "he"), SettingsPages.readAloudLanguages(Settings(), emptyList()))
-        assertEquals("Automatic / Keyboard add no row", listOf("en", "he"),
-            SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_KEYBOARD), emptyList()))
-        assertEquals("Phone language = the device's", listOf("en", "he", "it"),
-            SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_UNSET), emptyList(), phone = "it"))
-        assertEquals(
-            listOf("en", "he", "fr", "de", "es"),
-            SettingsPages.readAloudLanguages(Settings(language = "fr", readAloudVoices = mapOf("es" to "es-es-x-local")), listOf("iw", "de", "fr")),
-        )
-    }
-
-    @Test fun readAloudRowSaysTheSpeedAndWhoseVoiceReads() {
-        assertEquals("1× · automatic voices", SettingsSummary.readAloud(Settings(), 1f))
-        assertEquals("1.25× · voice set for English and Hebrew",
-            SettingsSummary.readAloud(Settings(readAloudVoices = mapOf("he" to "h", "en" to "e")), 1.25f))
-        assertEquals("0.5× · the Murmur server's voice first", SettingsSummary.readAloud(Settings(readAloudServerModel = "tts-1"), 0.5f))
     }
 
     @Test fun readAloudVoicesStoreAndTheOldOneVoiceMigrates() {

@@ -3,7 +3,7 @@ package dev.murmur.data
 import dev.murmur.data.DevSettings.CleanupRoute
 
 /**
- * AI cleanup's engine as the summaries show it. D178: the engine chosen on Settings → Functions;
+ * AI cleanup's engine as the summaries show it. D178: the engine chosen on its own page;
  * without a choice, the D36 order (D167: the first switched-on engine that is set up: phone model
  * loaded; server set up and not known to lack an AI model; the cloud allowed and set up). Either
  * way no other engine is tried: when it fails, the formatting rules alone.

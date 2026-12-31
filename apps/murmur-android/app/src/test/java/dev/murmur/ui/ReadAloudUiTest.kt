@@ -108,4 +108,16 @@ class ReadAloudUiTest {
         assertEquals("only this language's voice changes", mapOf("en" to "en-us-x-iol-local"), app.settings.load().readAloudVoices)
         app.settings.save(app.settings.load().copy(readAloudVoices = emptyMap()))
     }
+
+    @Test fun aLanguageWithoutAVoiceOnlySaysSo() {
+        app.settings.save(app.settings.load().copy(readAloudVoices = emptyMap()))
+        val a = Robolectric.buildActivity(
+            SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.VOICE).putExtra(SettingsActivity.EXTRA_LANG, "en"),
+        ).setup().visible().get()
+        fun shown() = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().filter(UiTestKit::visible).map { it.text.toString() }
+        org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance().let { shadowOf(it).onInitListener.onInit(android.speech.tts.TextToSpeech.SUCCESS) }
+        idle()
+        assertTrue(shown().toString(), shown().any { it.startsWith("No English voice.") } && "Automatic" !in shown())
+        for ((name, want) in mapOf("English" to "An", "Italian" to "An", "Urdu" to "An", "Ukrainian" to "A", "Hebrew" to "A")) assertEquals("$want $name voice", dev.murmur.ui.settings.VoicePage.aVoice(name))
+    }
 }

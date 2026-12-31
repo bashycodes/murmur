@@ -316,6 +316,7 @@ class UseBubbleTest : LiveBubble() {
         assertEquals(listOf(LoadSet.Language("he") to listOf("he")), built.mapNotNull { (set, core) -> core.lastConfig?.let { set to it.languages } })
         until("the next one's model") { holds(LoadSet.Default) }
         record(s)
+        until("the start, on its own thread") { built.last().second.lastConfig != null }
         assertEquals(listOf("en"), built.last().second.lastConfig?.languages)
         assertTrue(holds(LoadSet.Default))
     }
@@ -485,18 +486,6 @@ class UseBubbleTest : LiveBubble() {
     @Test fun aTickBeforeHistoryHasTheTextMarksItToo() = withField { s ->
         notTyped(s, "Oat milk", wait = false); tap(s, BubbleButton.PASTE)
         until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
-    }
-
-    /** History › "Insert with the bubble" for an older one. */
-    @Test fun aLaterInsertFromHistoryMarksItsOwnRow() = withField { s ->
-        notTyped(s, "Oat milk"); s.state(DictationState.Ready)
-        notTyped(s, "Rye bread"); s.state(DictationState.Ready)
-        val id = app.history.recent().single { it.finalText == "Oat milk" }.id
-        s.onStartCommand(android.content.Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_OFFER_INSERT).putExtra(MurmurService.EXTRA_HISTORY_ID, id), 0, 3)
-        until("offered") { s.now is DictationState.Error }
-        tap(s, BubbleButton.PASTE)
-        until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
-        assertEquals(InsertOutcome.PASTE_FAILED, outcomes()["Rye bread"])
     }
 
     @Test fun theTextOfARetryIsMarkedToo() = withField { s ->

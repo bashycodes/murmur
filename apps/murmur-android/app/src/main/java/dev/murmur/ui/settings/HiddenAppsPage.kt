@@ -20,7 +20,7 @@ import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.TypeScale
 
 /**
- * The apps the bubble stays away from: the built-in banking list (read-only), then the launcher apps with a
+ * The apps the bubble stays away from: a line about the built-in banking list, then the launcher apps with a
  * checkbox each, the saved ones first ([SettingsPages.excludedRows]); a saved package not on this phone is a row too.
  */
 internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
@@ -40,10 +40,7 @@ internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(
             for (a in rows) list.addView(excludedRow(a, apps.icon(a.pkg)))
         }
         apps.onLoaded = { fill() }
-        col.note("No bubble and no dictation in these apps.")
-        col.sectionLabel("ALWAYS HIDDEN")
-        col.card { navRow(null, "Banking and payment apps", "Built in", chevron = false) {}.view.apply { isClickable = false; isFocusable = false; background = null } }
-        col.sectionLabel("YOUR APPS")
+        col.note(INTRO)
         col.searchField("Search apps") { q -> query = q; fill() }
         list = col.card { }
         fill()
@@ -85,5 +82,8 @@ internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(
         }
     }
 
-    internal companion object { const val TITLE = "Hidden in apps" }
+    internal companion object {
+        const val TITLE = "Hidden in apps"
+        const val INTRO = "No bubble and no dictation in banking and payment apps, and in the apps you tick."
+    }
 }

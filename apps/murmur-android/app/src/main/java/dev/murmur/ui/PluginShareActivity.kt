@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -24,8 +25,8 @@ import dev.murmur.data.PluginTrace
 import dev.murmur.data.Plugins
 import dev.murmur.debug.InsertOutcome
 import dev.murmur.service.MurmurService
+import dev.murmur.session.DictationController
 import kotlin.concurrent.thread
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -76,7 +77,9 @@ class PluginShareActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply { setColor(ui.t.bgSettings); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
             setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16))
             setOnApplyWindowInsetsListener { v, i ->
-                v.setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16) + i.getInsets(WindowInsets.Type.systemBars()).bottom); i
+                val bars = i.getInsets(WindowInsets.Type.systemBars())
+                (v.layoutParams as FrameLayout.LayoutParams).topMargin = bars.top
+                v.setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16) + bars.bottom); i
             }
         }
         setContentView(FrameLayout(this).apply {
@@ -99,10 +102,16 @@ class PluginShareActivity : Activity() {
                     title(s.picked?.name ?: if (selection) SELECTION else SHARED)
                     preview(s.text)
                     val list = s.picked?.let { listOf(it) } ?: s.plugins
-                    card {
-                        if (s.picked == null) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
-                        for (r in list) row(r) { pick(s.text, r) }
-                    }
+                    // The list scrolls when it is taller than the screen; the buttons under it stay.
+                    addView(ScrollView(context).apply {
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            card {
+                                if (s.picked == null) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
+                                for (r in list) row(r) { pick(s.text, r) }
+                            }
+                        })
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     if (s.picked != null) buttons("Other plugin" to { show(s.copy(picked = null)) }, "Send to ${s.picked.name}" to { pick(s.text, s.picked) })
                     else buttons("Cancel" to { finish() })
                 }
@@ -112,7 +121,7 @@ class PluginShareActivity : Activity() {
                     note("This text has ${"%,d".format(s.chars)} characters. Nothing was sent.")
                     buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
                 }
-                is Sheet.Running -> { title(s.name); note(s.note) }
+                is Sheet.Running -> { title(s.name); note(s.note); if (s.waits) buttons("Cancel" to { finish() }) }
                 is Sheet.ByVoice -> { title(s.name); note(BY_VOICE); buttons("Close" to { finish() }) }
                 is Sheet.Sent -> {
                     title("✓ ${s.message}")
@@ -162,7 +171,7 @@ class PluginShareActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 addView(tv(name, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                addView(tv(does, TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+                addView(tv(does, TypeScale.SUB, p.muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
     }
@@ -202,12 +211,22 @@ class PluginShareActivity : Activity() {
         } else go(send, id = r.id, output = Plugins.does(r))
     }
 
+    /** D265: with the bubble turned off, only a send needs the engine: the last one lets go of it. On the main thread, as [go]. */
+    private fun ended() { if (sends.decrementAndGet() == 0) app.engine.letGo() }
+
     /** Runs [send] off the main thread; the first run counts as a use and goes into History, Send again marks it sent. */
     private fun go(send: PluginSend, id: String = "", again: Boolean = false, output: String? = null) {
         show(Sheet.Running(send.name, if (send.ai.isNotEmpty() && send.fields == null) "Reading fields…" else "Sending…"))
+        sends.incrementAndGet()
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
-            if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
+            if (send.ai.isNotEmpty() && send.fields == null) {
+                var waited = false
+                awaitEngine(app) { waited = true; runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…", waits = true)) } }
+                // Closed while it waited: cancelled. Once it is being sent, closing changes nothing.
+                if (isFinishing) return@io runOnUiThread(::ended)
+                if (waited) runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Reading fields…")) }
+            }
             val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), ask = false, run = Plugins::run) }
                 .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
             // D187: only an answer to the whole selection replaces it, never one to its first 10,000 characters.
@@ -222,6 +241,7 @@ class PluginShareActivity : Activity() {
             val trace = PluginTrace(send.name, engine = if (send.ai.isNotEmpty()) PluginTrace.engineName(app.dev.load()) else null, steps = steps)
             runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
             runOnUiThread {
+                ended()
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (replaces) {
                     val selected = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) }.getOrNull()?.toString().orEmpty()
@@ -255,7 +275,8 @@ class PluginShareActivity : Activity() {
         data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?) : Sheet
         data object Empty : Sheet
         data class TooLong(val text: String, val chars: Int) : Sheet
-        data class Running(val name: String, val note: String) : Sheet
+        /** [waits]: for the engine; nothing is sent yet, so it can be cancelled. */
+        data class Running(val name: String, val note: String, val waits: Boolean = false) : Sheet
         data class Sent(val message: String) : Sheet
         data class Shown(val name: String, val text: String) : Sheet
         data class Failed(val send: PluginSend, val message: String) : Sheet
@@ -277,15 +298,17 @@ class PluginShareActivity : Activity() {
         const val CATEGORY = "dev.murmur.category.PLUGIN_SHARE"
         private const val SCRIM = 0x99000000.toInt()
 
-        const val ENGINE_WAIT_MS = 5_000L
+        /** The sends that run now, also those whose sheet is closed. */
+        private val sends = java.util.concurrent.atomic.AtomicInteger()
 
-        /** Blocks (≤ [ENGINE_WAIT_MS]) until the engine is loaded or failed; [onWait] when it must wait. Tests swap it. */
+        /** Blocks, as long as a dictation would, until the engine is loaded or failed; [onWait] when it must wait. Tests swap it. */
         internal var awaitEngine: (MurmurApp, onWait: () -> Unit) -> Unit = { a, onWait ->
             val e = a.engine
             if (e.state.value !is EngineHolder.State.Ready) {
                 onWait()
                 e.ensureLoaded()
-                runBlocking { withTimeoutOrNull(ENGINE_WAIT_MS) { e.state.first { it is EngineHolder.State.Ready || it is EngineHolder.State.Failed } } }
+                // Why it failed is said by [EngineHolder.current], which the send asks next.
+                runCatching { runBlocking { withTimeoutOrNull(DictationController.LOAD_WAIT_MS) { e.loadWait()?.await?.invoke() } } }
             }
         }
 

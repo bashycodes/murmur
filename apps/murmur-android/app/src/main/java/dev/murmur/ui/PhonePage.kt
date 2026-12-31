@@ -35,6 +35,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     private var speech: DevUi.ChoiceGroup<File>? = null
     private var ai: DevUi.ChoiceGroup<File>? = null
     private lateinit var progress: TextView
+    private lateinit var another: View
     /** The download the list was drawn beside: until it ends only its progress changes, and reading every model's folder is slow. */
     private var drawnFor: ServerDownloads.Job? = null
     private val listener: () -> Unit = { ServerDownloads.job.let { if (it == null || it !== drawnFor) refresh() else showProgress() } }
@@ -42,12 +43,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
     fun render(col: LinearLayout) = with(ui) {
         box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }.also(col::addView)
         progress = col.note("")
-        col.action("Get another model") { activity.startActivity(ModelImportActivity.getIntent(activity)) }
-        col.action("Import a file") {
-            choose("Import a file", listOf(DevUi.Choice(false, "A file", ".bin, .gguf or .zip"), DevUi.Choice(true, "A folder", "Parakeet or Hebrew")), null) {
-                activity.startActivity(ModelImportActivity.importIntent(activity, folder = it))
-            }
-        }
+        another = col.action("Get another model") { activity.startActivity(ModelImportActivity.getIntent(activity)) }
         refresh()
     }
 
@@ -69,6 +65,8 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
         }
         speech?.select(used)
         ai?.select(llm)
+        // Each empty kind has its own "Get a model".
+        another.visibility = if (models.isEmpty()) View.GONE else View.VISIBLE
         showProgress()
     }
 
@@ -107,7 +105,7 @@ internal class PhonePage(private val activity: Activity, private val ui: DevUi) 
         sectionLabel("AI cleanup")
         card {
             val list = models.filter { it.slot == Slot.LLM }
-            if (list.isEmpty()) empty { ModelImportActivity.llmIntent(activity) }
+            if (list.isEmpty()) empty { ModelImportActivity.getIntent(activity, ai = true) }
             ai = if (list.isEmpty()) null else radios(list, llm)
         }
     }

@@ -1,5 +1,6 @@
 package dev.murmur.core
 
+import dev.murmur.data.FailReason
 import dev.murmur.data.ShellPages
 
 /**
@@ -226,7 +227,8 @@ object RouterErrors {
         SERVER_NOT_CONFIGURED -> "No server configured — set it up in Settings"
         LOCAL_NOT_READY -> "On-device speech model is not ready"
         "model_not_found" -> "Speech model file is missing (${message.substringAfter(':').trim()}). Re-import it."
-        else -> message
+        // The core's own words for a panic name a place in the code.
+        else -> if ("internal error" in message) FailReason.OTHER else message
     })
 }
 

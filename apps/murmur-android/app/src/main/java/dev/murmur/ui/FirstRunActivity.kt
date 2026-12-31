@@ -313,30 +313,39 @@ class FirstRunActivity : Activity(), DictationScreen {
         val bar = progress(0f)
         val cancel = action("Cancel") { ServerDownloads.job?.cancel?.set(true) }
         val line = result()
-        val get = action("") { current()?.let(::download) }
-        val more = card { navRow(null, "Other models") { others() } }
         space()
-        action("Done", DevUi.Style.PRIMARY) { SetupEntry.askBattery(this@FirstRunActivity); end() }
+        val buttons = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
         var drawn: Any? = null;
         {
             val job = ServerDownloads.job
             val ready = SpeechEngines.planned(app.dev.load(), app.engine.phoneSpeechReady()).isNotEmpty()
             val m = current()
             val own = !ready && !app.dev.hasServer() && m != null
-            // What still keeps a dictation from working, each with the page that fixes it.
+            // What still keeps a dictation from working: its button is the main one, and Done is not.
             val org = !ready && !own && app.org.view()?.modelPending == true
             val permission = firstMissing()
             // A backup brings none.
-            val keys = BackupIo(app).missingKeys()
-            val plugins = dev.murmur.data.Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions)
-            val now = listOf(permission != null, keys, plugins, org)
+            val keys = BackupIo(app).placesWithoutKey()
+            val get = if (own && job == null) ServerModelPages.ownAction(plan(m!!), false) else null
+            val now = listOf(permission != null, keys, org, get, m?.id)
             if (drawn != now) {
                 drawn = now
                 left.removeAllViews()
-                if (permission != null) left.opens("Finish setup", "Dictation isn't ready.") { firstMissing()?.let { to -> go(way.takeWhile { it < to } + to) } }
-                if (keys.isNotEmpty()) left.opens("Enter in Settings: ${Prose.list(keys)}.", "Keys are missing.") { startActivity(EnginesActivity.intent(context)) }
-                if (plugins.isNotEmpty()) left.opens("Add the key for ${Prose.list(plugins)}.", "Plugins need a key.") { startActivity(Intent(context, PluginsActivity::class.java)) }
-                if (org) left.opens(MainActivity.FINISH_ORG_TEXT, MainActivity.FINISH_ORG) { startActivity(OrgSetupActivity.intent(context)) }
+                if (permission != null) left.callout("Dictation isn't ready.") else if (org) left.callout(MainActivity.FINISH_ORG)
+                if (keys.isNotEmpty()) left.callout("Enter in Settings: ${Prose.list(keys.map { it.second })}.", "Keys are missing.").apply {
+                    isFocusable = true; minHeight = dp(48)
+                    setOnClickListener { startActivity(EnginesActivity.intent(context, keys.first().first)) }
+                }
+                buttons.removeAllViews()
+                val finish = permission != null || org
+                if (finish) buttons.action("Finish setup", DevUi.Style.PRIMARY) {
+                    firstMissing()?.let { to -> go(way.takeWhile { it < to } + to) } ?: startActivity(OrgSetupActivity.intent(context))
+                }
+                if (get != null) {
+                    buttons.action(get, if (finish) DevUi.Style.TONAL else DevUi.Style.PRIMARY) { current()?.let(::download) }.contentDescription = "$get, ${m!!.title}"
+                    buttons.card { navRow(null, "Other models") { others() } }
+                }
+                buttons.action("Done", if (finish || get != null) DevUi.Style.QUIET else DevUi.Style.PRIMARY) { SetupEntry.askBattery(this@FirstRunActivity); end() }
             }
             cancel.visibility = if (job != null) View.VISIBLE else View.GONE
             cancel.contentDescription = job?.let { "Cancel downloading ${it.title}" }
@@ -349,14 +358,7 @@ class FirstRunActivity : Activity(), DictationScreen {
                 m == null -> line.show("No model for this phone.")
                 else -> problem?.let { line.show(it, Tone.BAD) } ?: line.show(last?.text.orEmpty(), last?.tone ?: Tone.NEUTRAL)
             }
-            get.visibility = if (own && job == null) View.VISIBLE else View.GONE
-            more.visibility = get.visibility
-            if (own) ServerModelPages.ownAction(plan(m!!), false)?.replace("Download ", "Get ")?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
         }
-    }
-
-    private fun LinearLayout.opens(text: String, lead: String, open: () -> Unit) = with(ui) {
-        callout(text, lead).apply { isFocusable = true; minHeight = dp(48); setOnClickListener { open() } }
     }
 
     /** A field like any app's; its text and caret are kept by its id. */

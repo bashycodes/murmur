@@ -131,10 +131,10 @@ class RetryStoreTest {
         val s = HistoryStore(ctx)
         val why = "Speech to text is set to the Murmur server, which can't be reached."
         val id = s.add(row(1).copy(status = "ERROR", asrText = "", finalText = "", fallbackReason = why), Retention.KEEP)!!
-        assertEquals("Not transcribed. $why", ShellPages.cardText(s.row(id)!!))
+        assertEquals("Not transcribed. $why", HistoryPages.shown(s.row(id)!!))
         s.applyRetry(id, CommitResult(CommitStatus.FORMATTED, asrText = "hello", finalText = "Hello."))
         assertNull(s.row(id)!!.fallbackReason)
-        assertEquals("Hello.", ShellPages.cardText(s.row(id)!!))
+        assertEquals("Hello.", HistoryPages.shown(s.row(id)!!))
         s.close()
     }
 

@@ -152,6 +152,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: tapping a Whisper model while Parakeet was in use now switches to it, and the Do not disturb plugin can be saved.
 - Android: Back on the page of a server or OpenRouter asks before typed text is lost, and turning the phone keeps it.
 - Android: "Can't reach" is said only when nothing answered. A bad certificate, an old version, a busy server or no credit has its own words.
+- Android: changing a setting while a speech model loads no longer keeps the old settings in use or holds a second copy of the model in memory, and turning the bubble off frees the model's memory.
+- Android: changing a setting while you dictate no longer breaks that dictation; the next one uses it.
+- Android: with the bubble turned off, your AI server's saved key is checked as with it on, and text shared to a plugin with AI fields waits for the engine instead of failing. Cancel, or closing the sheet, while it waits sends nothing.
+- Android: the share sheet stays as it is when dark mode, the text size or the language changes, so it can't offer a share again that is being sent.
+- Android: a plugin's Test run with the bubble turned off turns it on. Before, the bubble showed but Murmur took it for off.
 
 ### Security
 

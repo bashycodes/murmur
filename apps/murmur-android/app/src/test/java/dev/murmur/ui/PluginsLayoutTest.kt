@@ -117,6 +117,8 @@ class PluginsLayoutTest {
         val save = walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         assertFalse("Save sits outside the scrolling form", walk(scroll).contains(save))
+        val back = walk(a.window.decorView).first { it.contentDescription == "Back" }
+        assertEquals("in the title bar", back.parent, save.parent)
         assertTrue("Test run stays in the form", walk(scroll).any { it is android.widget.Button && it.text == "Test run" })
         assertFalse("Delete" in texts(a) || PluginEditorActivity.ADD_TO_HOME in texts(a))
         draw(a.window.decorView, "plugin-editor")

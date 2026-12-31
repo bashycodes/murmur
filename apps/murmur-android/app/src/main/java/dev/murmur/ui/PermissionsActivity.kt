@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 
-/** Passes on to "Finish setup" ([SetupEntry.finishIntent]): notifications of an older version still open this page. */
+/** Passes on to the steps setup still misses ([SetupEntry.finishIntent]): plugin shortcuts and an older version's notifications open it. */
 class PermissionsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

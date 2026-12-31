@@ -15,23 +15,13 @@ import dev.murmur.core.ParakeetDecoding
 object ModelFiles {
     enum class Kind { ASR_GGML, LLM_GGUF, UNKNOWN }
 
-    /** [model]: its row in the machine-class table (D117). */
-    data class Recommendation(val file: String, val sizeMb: Int, val note: String, val url: String, val model: ModelFit.Model)
+    /** [file]: its name in [dev.murmur.server.ServerCatalog], which has its size and fingerprint. [model]: its row in the machine-class table (D117). */
+    data class Recommendation(val file: String, val note: String, val model: ModelFit.Model)
 
     /** Qwen2.5-Instruct Q4_K_M: the pair murmur-core's llm_e2e measures (docs/core-architecture.md). */
     val LLM_RECOMMENDATIONS = listOf(
-        Recommendation(
-            "qwen2.5-0.5b-instruct-q4_k_m.gguf", 490,
-            "Fastest; misses some corrections",
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            ModelFit.Model.QWEN05,
-        ),
-        Recommendation(
-            "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1120,
-            "Best quality; about 3× slower",
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            ModelFit.Model.QWEN15,
-        ),
+        Recommendation("qwen2.5-0.5b-instruct-q4_k_m.gguf", "Fastest; misses some corrections", ModelFit.Model.QWEN05),
+        Recommendation("qwen2.5-1.5b-instruct-q4_k_m.gguf", "Best quality; about 3× slower", ModelFit.Model.QWEN15),
     )
 
     /** whisper.cpp files start with the ggml magic 0x67676d6c (little-endian "lmgg"); llama.cpp's with "GGUF". */
@@ -45,23 +35,18 @@ object ModelFiles {
         }
     }
 
-    /** Null when [actual] is what the screen wants, else a message for the user. */
-    fun mismatch(expected: Kind, actual: Kind): String? = when {
-        expected == actual -> null
-        actual == Kind.LLM_GGUF -> "This is a GGUF language model. Import it under AI cleanup, not as the speech model."
-        actual == Kind.ASR_GGML -> "This is a whisper.cpp speech model (ggml-*.bin). Import it as the speech model."
-        expected == Kind.LLM_GGUF -> "Not a GGUF file. AI cleanup needs a llama.cpp .gguf model."
-        else -> "Not a whisper.cpp ggml model. Speech models are ggml-*.bin files."
-    }
-
     const val UNREADABLE = "Could not read the file."
+    const val NO_MODEL = "This file is not a model."
 
     /**
-     * The import screen's accept/reject decision: null = import it, else the message to show.
+     * The import's accept/reject decision: null = import it, else the message to show.
      * [header] null = the file could not be opened or read at all.
      */
-    fun rejection(expected: Kind, header: ByteArray?): String? =
-        if (header == null) UNREADABLE else mismatch(expected, kindOf(header))
+    fun rejection(header: ByteArray?): String? = when {
+        header == null -> UNREADABLE
+        kindOf(header) == Kind.UNKNOWN -> NO_MODEL
+        else -> null
+    }
 
     /** Up to [n] leading bytes; loops because one `read()` may return fewer bytes than asked. */
     fun readHeader(input: java.io.InputStream, n: Int = 4): ByteArray {

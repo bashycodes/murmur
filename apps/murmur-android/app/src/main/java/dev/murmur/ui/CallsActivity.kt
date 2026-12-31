@@ -370,7 +370,7 @@ class CallsActivity : Activity() {
 
     private fun renderDetail(t: CallTranscript): Unit = with(ui) {
         rebuild {
-            topBar(DETAIL_TITLE, DevUi.TopNav.BACK, { finish() })
+            topBar(DETAIL_TITLE, DevUi.TopNav.BACK, { finish() }, listOf(DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { delete(t) }))
             if (recordingLost) banner().show(lost(), Tone.BAD)
             card {
                 infoRow("Recorded", DateFormat.getLongDateFormat(this@CallsActivity).format(Date(t.recordedAt)) + ", " +
@@ -386,7 +386,6 @@ class CallsActivity : Activity() {
                 sendButton = action(if (busy) SENDING else SEND) { askSend(t) }.apply { isEnabled = !busy }
             }
             sendResult?.let { (text, tone) -> banner().show(text, tone) }
-            action(DELETE, DevUi.Style.DANGER) { delete(t) }
         }
     }
 
@@ -461,7 +460,6 @@ class CallsActivity : Activity() {
         const val CHOOSE = "Choose a recording"
         const val CANCEL = "Cancel"
         const val COPY = "Copy"
-        const val DELETE = "Delete"
         const val SEND = "Send to Samsung"
         const val SENDING = "Sending to Samsung…"
         const val NOT_FOUND = "No matching phone call recording found"

@@ -87,7 +87,7 @@ class InsightsActivity : Activity() {
                 for (a in s.topApps) appRow(InsightsPage.appName(a.app, ::label), a.words, InsightsPage.share(a.words, most))
             }
             note(
-                "Counted on this phone only." + (s.since?.let { " Since $it." } ?: ""),
+                "Counted on this phone only." + (s.since?.let { " Since ${InsightsPage.date(it)}." } ?: ""),
             )
         }
     }
@@ -139,27 +139,34 @@ internal class InsightsChartView(context: Context, private val p: DevPalette, pr
     private val density = resources.displayMetrics.density
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.accent }
     private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.divider }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = p.muted; textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics); textAlign = Paint.Align.CENTER
+    internal val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = p.muted; textAlign = Paint.Align.CENTER
     }
     private val rect = RectF()
+    private val pad = 16 * density
+    private val slot get() = (width - 2 * pad) / days.size.coerceAtLeast(1)
 
     init {
         contentDescription = InsightsPage.chartDescription(days)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
+    /** The labels grow with the font until the widest one fills its day, but are never smaller than at the normal font. */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val asked = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics)
+        text.textSize = asked
+        val widest = (labels + days.map { InsightsPage.number(it.words) }).maxOfOrNull(text::measureText) ?: return
+        text.textSize = minOf(asked, maxOf(12 * density, asked * (slot - 4 * density) / widest))
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (days.isEmpty()) return
-        val pad = 16 * density
-        val w = width - 2 * pad
         val labelH = text.textSize * 1.6f
         val valueH = text.textSize * 1.6f
         val top = pad + valueH
         val bottom = height - pad - labelH
         val max = (days.maxOf { it.words }).coerceAtLeast(1)
-        val slot = w / days.size
         val bw = slot * 0.5f
         for ((i, d) in days.withIndex()) {
             val cx = pad + slot * i + slot / 2

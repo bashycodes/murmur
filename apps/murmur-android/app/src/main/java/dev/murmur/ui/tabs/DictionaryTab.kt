@@ -161,7 +161,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
         })
         if (pending.isEmpty()) return false
         addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL // both texts on one line
             sectionLabel(SUGGESTED).layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             if (pending.size > 1) addView(chip("Dismiss all") { dismissAll(pending.map { it.word }) }.apply { background = ripple(null, 24); setPadding(dp(8), 0, dp(4), 0) })
         })
@@ -175,7 +175,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
             minimumHeight = dp(DevUi.ROW_MIN_DP)
             setPadding(dp(20), dp(4), dp(8), dp(4))
             addView(tv(s.word).apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(iconButton(R.drawable.ic_lw_check, "Add ${s.word}") { done(SuggestionDialog.add(app, s.word, false)) })
+            addView(iconButton(R.drawable.ic_lw_check, "Add ${s.word}") { done(SuggestionDialog.add(app, s.word)) })
             addView(iconButton(R.drawable.ic_lw_close, "Dismiss ${s.word}") { done(SuggestionDialog.dismiss(app, s.word)) })
         })
     }

@@ -29,7 +29,7 @@ object Backup {
 
     /** Shown under the Settings rows and in the restore dialog. */
     const val SECRETS_NOTE =
-        "Keys and models aren't included."
+        "Keys, models, recordings and call transcripts aren't included."
 
     /** Said after a restore; [missing] = [BackupIo.allMissingKeys]. */
     fun restored(missing: List<String>) = if (missing.isEmpty()) "Restored." else "Restored. Enter again: ${Prose.list(missing)}."

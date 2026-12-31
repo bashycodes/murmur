@@ -410,7 +410,7 @@ class OrgSetupUiTest {
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
         assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
-        field(c.get(), "Time limit for the text (ms)").setText("7000"); idle()
+        field(c.get(), "Time limit for the text (seconds)").setText("7"); idle()
         c.pause()
         val d = app.dev.load()
         assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
@@ -996,9 +996,13 @@ class OrgSetupUiTest {
         firstRun { p -> type(p); tap(p, "Connect"); rested(); tap(p, "Skip") }
         app.dev.save(app.dev.load().run { copy(functions = functions + (Fn.SPEECH to Engine.DEVICE)) })
         app.settings.firstRun = listOf(FirstRun.Step.WELCOME, FirstRun.Step.TRY)
+        shadowOf(ctx).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        android.provider.Settings.Secure.putString(ctx.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            "${ctx.packageName}/${dev.murmur.service.MurmurAccessibilityService::class.java.name}")
         val a = Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get()
-        val line = walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith(MainActivity.FINISH_ORG) }
-        line.performClick()
+        assertTrue(texts(a).toString(), MainActivity.FINISH_ORG in texts(a))
+        tap(a, "Finish setup")
         assertEquals(OrgSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
     }
 

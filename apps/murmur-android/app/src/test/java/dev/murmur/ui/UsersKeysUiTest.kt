@@ -116,7 +116,9 @@ class UsersKeysUiTest {
         waitFor("keys") { "laptop" in texts(a) }
         val t = texts(a)
         assertTrue(t.toString(), "owner" in t && "admin · this app" in t)
-        assertTrue(t.toString(), t.any { it.contains("12 dictations") && it.contains("3 downloads (4.2 MB)") })
+        assertTrue("the date is not cut", t.any { it.lines().last().startsWith("Last used ") })
+        val said = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }.toList()
+        assertTrue(said.toString(), said.any { it.contains("12 dictations") && it.contains("3 downloads (4.2 MB)") })
         assertTrue(t.toString(), t.any { it.startsWith("Last admin key") })
         // Only the laptop can be revoked (the owner is the last admin key).
         assertEquals(1, walk(a.window.decorView).filterIsInstance<Button>().count { it.text.toString() == "Revoke" && UiTestKit.visible(it) })
@@ -172,17 +174,19 @@ class UsersKeysUiTest {
         waitFor("team") { "Quillon" in texts(a) }
         assertTrue("TEAM DICTIONARY" in texts(a).map { it.uppercase() })
         val fields = walk(a.window.decorView).filterIsInstance<android.widget.EditText>()
-        // Name, then the team word and its replacement.
-        fields[1].setText("brixwell"); fields[2].setText("Brixwell")
+        // Name, then the team's text and what is said for it, as in the personal dictionary.
+        for (want in listOf("Word or text", "When I say (optional)")) assertTrue(want, want in texts(a))
+        fields[1].setText("Brixwell"); fields[2].setText("brix well")
         button(a, "Add to team dictionary").performClick()
-        waitFor("added") { "Added brixwell" in texts(a) }
-        assertTrue(texts(a).toString(), "Replaced with Brixwell" in texts(a))
-        assertEquals(listOf(DictEntry("Quillon"), DictEntry("brixwell", "Brixwell")), MurmurApp.of(ctx).team.entries)
+        waitFor("added") { "Added brix well" in texts(a) }
+        assertTrue(texts(a).toString(), "becomes Brixwell" in texts(a))
+        assertEquals(listOf(DictEntry("Quillon"), DictEntry("brix well", "Brixwell")), MurmurApp.of(ctx).team.entries)
         assertEquals("", fields[1].text.toString())
+        assertTrue("by word: ${texts(a)}", texts(a).run { indexOf("brix well") < indexOf("Quillon") })
         walk(a.window.decorView).filterIsInstance<Button>().first { it.contentDescription == "Remove Quillon" }.performClick(); idle()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         waitFor("removed") { "Removed Quillon" in texts(a) }
-        assertEquals(listOf(DictEntry("brixwell", "Brixwell")), team.entries)
+        assertEquals(listOf(DictEntry("brix well", "Brixwell")), team.entries)
         UiTestKit.assertTouchTargets(a, "users-keys team")
     }
 

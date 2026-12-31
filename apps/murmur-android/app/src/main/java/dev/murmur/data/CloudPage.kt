@@ -11,14 +11,6 @@ import dev.murmur.data.DevSettings.Route
  * engines; [CloudSettings.cleanupProvider] is AI cleanup's cloud engine only.
  */
 object CloudPage {
-    /** Speech-to-text needs the consent dialog first. */
-    fun sttNeedsConsent(s: DevSettings) = !s.cloud.stt.consentOk
-    /**
-     * Only OpenRouter asks before text is sent. D121: the user's own server asks nothing (its
-     * address is the consent, recorded by [implyOwnServerConsent] / [ownServerTested]) unless
-     * [keyElsewhere].
-     */
-    fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.customProvider && !s.cloud.cleanup.consentOk
 
     /**
      * D121: the own server has no consent for its address while a key is saved: the key is bound
@@ -27,16 +19,6 @@ object CloudPage {
      */
     fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? =
         KEY_FOR_ANOTHER_ADDRESS.takeIf { keySaved && s.cloud.customCleanup.run { host.isNotEmpty() && !consentOk } }
-
-    /** STT on (after its consent): the cloud goes first in the route order (§3.1 step 4). */
-    fun enableStt(s: DevSettings, nowMs: Long): DevSettings = s.copy(
-        allowCloud = true,
-        routeOrder = if (Route.CLOUD in s.routeOrder) s.routeOrder else DevSettings.withCloudFirst(s.routeOrder),
-        cloud = if (s.cloud.stt.consentOk) s.cloud else s.cloud.copy(stt = s.cloud.stt.withConsent(nowMs)),
-    )
-
-    /** STT off: the route stays in the stored order (hidden while off), the consent is kept. */
-    fun disableStt(s: DevSettings) = s.copy(allowCloud = false)
 
     fun withCustom(s: DevSettings, f: CustomCleanupSettings.() -> CustomCleanupSettings) =
         s.copy(cloud = s.cloud.copy(customCleanup = s.cloud.customCleanup.f()))
@@ -48,7 +30,7 @@ object CloudPage {
         else -> null
     }
 
-    /** AI cleanup › Give up after: both cloud providers' own limits follow it, each within its range (as on Windows). */
+    /** Advanced › Give up on AI cleanup after: both cloud providers' own limits follow it, each within its range (as on Windows). */
     fun withCleanupTimeouts(s: DevSettings, ms: Long) = s.copy(
         cloud = s.cloud.copy(
             cleanup = s.cloud.cleanup.copy(timeoutMs = ms.coerceIn(OpenRouter.CLEANUP_TIMEOUT_MIN, OpenRouter.CLEANUP_TIMEOUT_MAX)),
@@ -57,7 +39,7 @@ object CloudPage {
     )
 
     /**
-     * The one-time move to Give up after as the only limit: with cloud cleanup on, the stored
+     * The one-time move to Give up on AI cleanup after as the only limit: with cloud cleanup on, the stored
      * [giveUpMs] rises to the first choice that keeps the cloud's own limit, so it never waits less.
      */
     fun giveUpAfterFrom(giveUpMs: Long, s: DevSettings): Long {
@@ -65,8 +47,6 @@ object CloudPage {
         val keep = Settings.GIVE_UP_AFTER_MS.firstOrNull { it >= s.cloud.cleanupTimeoutMs } ?: Settings.GIVE_UP_AFTER_MS.last()
         return maxOf(giveUpMs, keep)
     }
-
-    fun disableCleanup(s: DevSettings) = s.copy(allowCloudCleanup = false)
 
     // ---- D121: the user's own AI server, set up with an address, a key and Test connection ----
 
@@ -95,14 +75,6 @@ object CloudPage {
         return if (!used || keySaved || c.consentOk || c.host.isEmpty()) s else withCustom(s) { withConsent(nowMs) }
     }
 
-    /**
-     * D121 Home card "Set up AI cleanup": shown until it is dismissed or some
-     * cleanup engine works: the cloud with its consent, the server's AI, or the phone's.
-     */
-    fun showSetupCleanupCard(dismissed: Boolean, s: DevSettings, serverAi: Boolean, phoneAi: Boolean): Boolean =
-        !dismissed && !serverAi && !phoneAi &&
-            !(s.cloudCleanupRouted && s.cloud.cleanupConsentOk && !s.cloud.customNotSetUp)
-
     /** Ids that are not chat models: speech, embeddings, images, moderation (Windows' own-ai-server.ts). */
     private val NOT_CHAT = Regex("embed|whisper|transcri|tts|speech|audio|rerank|moderation|dall-?e|image|vision-only", RegexOption.IGNORE_CASE)
 
@@ -112,24 +84,17 @@ object CloudPage {
         else ids.firstOrNull { !NOT_CHAT.containsMatchIn(it) } ?: ids.firstOrNull().orEmpty()
 
     /**
-     * D178: Settings → Engines' Test connection of the own AI server only tests and saves its setup:
+     * D178: the AI server's page only tests and saves its setup:
      * the address [url] (normalised; the caller has checked [CloudKeyStore.aiKeyElsewhere]), the model preselected
-     * from [ids], and its consent (D121: the typed address is it; a typed key is bound to it). Which
-     * function uses it is chosen on Settings → Functions only.
+     * from [ids] (a saved one stays with its address, listed or not: it may have been typed), and its
+     * consent (D121: the typed address is it; a typed key is bound to it). Which
+     * function uses it is chosen on the function's own page only.
      */
     fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
-        val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
+        val was = s.cloud.customCleanup
+        val kept = was.model.isNotEmpty() && LiteLLM.normalizeBaseUrl(was.baseUrl) == url
+        val c = was.copy(baseUrl = url, model = if (kept) was.model else pickCleanupModel(ids, was.model))
         return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
-    }
-
-    /** The picked provider's setup at a glance (never a key). */
-    fun setupLine(s: DevSettings, openRouterKey: Boolean): String {
-        val c = s.cloud.customCleanup
-        return when {
-            !s.cloud.customProvider -> "${OpenRouter.NAME} · ${if (openRouterKey) "key saved" else "no key"}"
-            s.cloud.customNotSetUp -> "${LiteLLM.NAME} · not set up"
-            else -> "${LiteLLM.NAME} · ${c.host} · ${c.model}"
-        }
     }
 
     /** Picker choice for one use. [sttPath] (STT only): auto | transcriptions | chat_audio. */
@@ -152,24 +117,4 @@ object CloudPage {
 
     fun withCleanup(s: DevSettings, f: CleanupSettings.() -> CleanupSettings) = s.copy(cloud = s.cloud.copy(cleanup = s.cloud.cleanup.f()))
     fun withStt(s: DevSettings, f: SttSettings.() -> SttSettings) = s.copy(cloud = s.cloud.copy(stt = s.cloud.stt.f()))
-
-    /** Whether the catalogue may be fetched in the background: only while a cloud use is on (spec §2.2). */
-    fun mayRefreshInBackground(s: DevSettings) = s.allowCloud || s.allowCloudCleanup
-
-    /** One line for the cloud's two uses: "Speech on · Cleanup on (llama-3.3-70b-instruct)". */
-    fun settingsSummary(s: DevSettings, hasKey: Boolean): String {
-        val speech = if (s.cloudRouted && s.cloud.stt.consentOk) "Speech on" else "Speech off"
-        val cleanup = when {
-            s.cloud.customNotSetUp && s.allowCloudCleanup -> "Cleanup off (AI server not set up)"
-            s.cloudCleanupRouted && s.cloud.cleanupConsentOk -> "Cleanup on (${cleanupWho(s.cloud)})"
-            else -> "Cleanup off"
-        }
-        // A custom server's key is optional: only OpenRouter uses need [hasKey].
-        val needsKey = s.allowCloud || (s.allowCloudCleanup && !s.cloud.customProvider)
-        return "$speech · $cleanup" + if (!hasKey && needsKey) " · no key" else ""
-    }
-
-    /** The cleanup model in summaries: OpenRouter's without its author, a custom server's model and host. */
-    private fun cleanupWho(c: CloudSettings) =
-        if (c.customProvider) "${c.customCleanup.model} on ${c.customCleanup.host}" else c.cleanup.model.substringAfter('/')
 }

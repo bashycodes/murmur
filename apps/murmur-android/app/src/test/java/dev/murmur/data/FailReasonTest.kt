@@ -65,7 +65,7 @@ class FailReasonTest {
     @Test fun onlyADictationWithoutSpeechSaysSo() {
         val failed = row("ERROR", FailReason.TIMEOUT)
         for (show in listOf<(HistoryRow) -> String>(
-            { ShellPages.cardText(it) }, { HistoryPages.shown(it) }, { HistoryView.text(it, false) }, { HistoryView.text(it, true) },
+            { HistoryPages.shown(it) }, { HistoryView.text(it, false) }, { HistoryView.text(it, true) },
         )) {
             assertEquals("Not transcribed. It took too long.", show(failed))
             assertEquals("saved before D241", "Not transcribed", show(row("ERROR")))

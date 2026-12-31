@@ -3,55 +3,25 @@ package dev.murmur.server
 import dev.murmur.core.Lockout
 import dev.murmur.data.ModelPages
 
-/** D41: the words of the "From the Murmur server" block, and D238 of the app's own list (JVM-tested; the views are [ServerModelsUi]). */
+/** The words of a model download, from the Murmur server (D41) or the app's own list (D238). */
 object ServerModelPages {
     fun mb(bytes: Long): String = ModelPages.size(bytes)
 
-    /** Row subtitle: size, files, where it goes or why it can't be used. */
-    fun subtitle(m: LibraryModel, plan: Result<Plan>): String {
-        val files = if (m.files.size == 1) "1 file" else "${m.files.size} files"
-        val p = plan.getOrNull()
-        val size = mb(p?.bytes ?: m.size)
-        return when {
-            p == null -> "$size · $files · Can't be used: ${plan.exceptionOrNull()?.message}"
-            p.catalogue != null -> "$size · ${p.slot.label} · verified"
-            else -> "$size · $files · ${p.slot.label}"
-        }
-    }
+    /** The row's button: Get, Resume (a `.part` or some files already here), or Use. */
+    fun action(plan: Plan): String = if (plan.installed) "Use" else if (plan.started) "Resume" else "Get"
 
-    /** The row's action: Download, Resume (a `.part` or some files already here), Use, or none. */
-    fun action(plan: Plan?, inUse: Boolean): String? = when {
-        plan == null -> null
-        plan.installed -> if (inUse) null else "Use"
-        plan.started -> "Resume"
-        else -> "Download"
-    }
-
-    fun state(plan: Plan?, inUse: Boolean, downloading: Boolean): String = when {
-        downloading -> "Downloading"
-        plan == null -> "Not usable"
-        inUse -> "In use"
-        plan.installed -> "Downloaded"
-        else -> ""
-    }
-
-    fun confirmTitle(m: LibraryModel) = "Download ${m.title}?"
+    /** What a tap on [plan]'s button brings, or the size of a model that is here. The language detector of another Hebrew model is no try of this one. */
+    fun size(plan: Plan): String = (plan.bytes - plan.bytesOnDisk).let { if (plan.installed) mb(plan.bytes) else if (plan.started) amount(it, plan.bytes) else mb(it) }
 
     private fun amount(left: Long, total: Long) = if (left < total) "${mb(left)} left of ${mb(total)}" else mb(total)
 
     /** The same, short, on the organization setup's page (D225): [left] of [total] bytes and from where, then the mobile data. */
     fun offer(left: Long, total: Long) = "${amount(left, total)} from your Murmur server.\nUses mobile data when off Wi-Fi."
 
-    /** The confirm dialog: what is fetched, how much (the user may be on mobile data), from where, and how it is checked. */
-    fun confirmMessage(m: LibraryModel, plan: Plan, host: String): String {
-        val check = if (plan.catalogue != null) "the fingerprints built into this app" else "the fingerprints the Murmur server lists"
-        return "${amount(plan.bytes - plan.bytesOnDisk, plan.bytes)} from the Murmur server ($host); uses mobile data when off Wi-Fi. Checked against $check."
-    }
+    fun progress(title: String, done: Long, total: Long): String = "Downloading $title… ${progress(done, total)}"
 
-    fun progress(title: String, done: Long, total: Long): String {
-        val pct = if (total > 0) " (${done * 100 / total} %)" else ""
-        return "Downloading $title… ${done / 1_000_000} / ${total / 1_000_000} MB$pct"
-    }
+    /** Beside the model's name. */
+    fun progress(done: Long, total: Long): String = "${done / 1_000_000} / ${total / 1_000_000} MB" + if (total > 0) " (${done * 100 / total} %)" else ""
 
     fun failed(f: LibraryFailure, resumable: Boolean): String = when {
         f.kind == "not_configured" -> "Set up the Murmur server first."
@@ -61,13 +31,16 @@ object ServerModelPages {
         else -> "Download failed: ${f.message}"
     }
 
-    /** The same for the app's own list (D238). */
-    fun ownFailed(f: LibraryFailure, resumable: Boolean): String =
+    /** The same for a model someone tapped, who can tap again. */
+    fun getFailed(f: LibraryFailure, resumable: Boolean): String =
         if (f.kind == "mismatch") "The downloaded file was wrong, so it was deleted. Try again." else failed(f, resumable)
 
-    /** The own list's button names what it brings: "Download 661 MB". */
-    fun ownAction(plan: Plan, inUse: Boolean): String? =
-        action(plan, inUse)?.let { if (plan.installed) it else "$it ${mb(plan.bytes - plan.bytesOnDisk)}" }
+    /** A button away from the list names what it brings: "Get 661 MB". */
+    fun ownAction(plan: Plan, inUse: Boolean): String? = when {
+        !plan.installed -> "${action(plan)} ${mb(plan.bytes - plan.bytesOnDisk)}"
+        inUse -> null
+        else -> action(plan)
+    }
 
     fun listFailed(f: LibraryFailure): String = when (f.kind) {
         "not_configured" -> "Set up the Murmur server first."
@@ -77,12 +50,4 @@ object ServerModelPages {
     }
 
     fun noSpace(needBytes: Long, freeBytes: Long) = "Not enough free space: needs ${mb(needBytes)}, ${mb(freeBytes)} free."
-
-    fun empty(screen: ModelPages.Screen?) = "The Murmur server has no ${when (screen) {
-        null -> ""
-        ModelPages.Screen.WHISPER -> "whisper speech "
-        ModelPages.Screen.PARAKEET -> "Parakeet "
-        ModelPages.Screen.HEBREW -> "Hebrew "
-        ModelPages.Screen.LLM -> "AI cleanup "
-    }}models. Add one to its library folder with a model.toml tag."
 }

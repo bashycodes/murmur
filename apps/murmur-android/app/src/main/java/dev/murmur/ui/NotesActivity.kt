@@ -166,8 +166,8 @@ class NotesActivity : Activity() {
         val what = if (n.id == DocumentStore.SCRATCHPAD) "the Quick note" else "this note"
         ui.confirm("Delete $what?", "Its text is deleted from this phone.", "Delete", onYes = {
             io {
-                app.documents.delete(n.id)
-                runOnUiThread { ui.announce("Deleted") }
+                val gone = runCatching { app.documents.delete(n.id) }.isSuccess
+                runOnUiThread { if (gone) ui.announce("Deleted") else Toast.makeText(this, "Couldn't delete $what", Toast.LENGTH_LONG).show() }
                 load()
             }
         })

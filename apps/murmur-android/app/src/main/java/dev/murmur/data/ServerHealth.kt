@@ -40,7 +40,7 @@ class ServerHealth {
     /**
      * Blocking (off the main thread): [d]'s newest probe ([latest] with the router's own [router]
      * health), probing again with [probe] when due ([needsProbe]); the new probe is
-     * shared only while [stillSaved]. Settings' hub and Engines' quiet check (D207) both use it.
+     * shared only while [stillSaved]. The Settings tab and the quiet check (D207) both use it.
      */
     fun check(d: DevSettings, router: HealthReport?, nowMs: () -> Long, probe: () -> HealthReport, stillSaved: () -> Boolean): Probe? {
         val p = latest(d, router)

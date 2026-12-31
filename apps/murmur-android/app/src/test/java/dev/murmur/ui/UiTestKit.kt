@@ -50,6 +50,13 @@ internal object UiTestKit {
 
     private fun dp(a: Activity, v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
+    /** Get a model › Import a file › A file or A folder. */
+    fun pickImport(a: Activity, folder: Boolean) {
+        rowTitled(a, "Import a file").performClick(); idle()
+        val d = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        walk(d.window!!.decorView).first { v -> v.isClickable && v is ViewGroup && walk(v).any { it is TextView && it.text.toString() == if (folder) "A folder" else "A file" } }.performClick(); idle()
+    }
+
     /** 48 dp minimum for every visible clickable view (selectable text is not a button). */
     fun assertTouchTargets(a: Activity, what: String) {
         for (v in walk(a.window.decorView).filter { it.isClickable && visible(it) && !(it is TextView && it.isTextSelectable && it !is EditText) }) {

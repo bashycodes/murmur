@@ -65,7 +65,6 @@ object AdminCode {
     const val LAST_ADMIN = "last_admin"
     const val NAME_TAKEN = "name_taken"
     const val BAD_REQUEST = "bad_request"
-    const val SERVER_ERROR = "server_error"
     const val CONNECT_FAILED = "connect_failed"
     const val CERT_UNTRUSTED = "cert_untrusted"
     const val CERT_MISMATCH = "cert_mismatch"
@@ -201,20 +200,19 @@ object UsersKeys {
 
     private fun day(secs: Long) = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(secs * 1000))
 
-    private fun seen(secs: Long?) = if (secs == null || secs == 0L) "never" else
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(secs * 1000))
+    private fun seen(secs: Long?) = if (secs == null || secs == 0L) "never" else day(secs)
 
     /** Row badge: "admin", "this app", both or none. */
     fun badge(k: KeyView) = listOfNotNull("admin".takeIf { k.admin }, "this app".takeIf { k.current }).joinToString(" · ")
 
-    /** "Last used" time; "unknown" for a key with usage from before the server tracked it (as Windows). */
+    /** "Last used" date; "unknown" for a key with usage from before the server tracked it (as Windows). */
     fun lastUsed(k: KeyView) = if (k.lastUsed == null && (k.dictations > 0 || k.downloads > 0)) "unknown" else seen(k.lastUsed)
 
     /** Row meta: client, last used, last connected, usage incl. downloads; or when it was revoked. */
     fun meta(k: KeyView): String {
         val usage = "${k.dictations} dictation${if (k.dictations == 1L) "" else "s"} · ${minutes(k.audioMs)} min audio · " +
             "${k.downloads} download${if (k.downloads == 1L) "" else "s"}" + if (k.downloads > 0) " (${megabytes(k.downloadBytes)})" else ""
-        val first = (k.client ?: "not used yet") + "\nLast used ${lastUsed(k)} · last connected ${seen(k.lastConnected)}"
+        val first = (k.client ?: "not used yet") + "\nLast used ${lastUsed(k)}\nLast connected ${seen(k.lastConnected)}"
         return if (k.revoked != null) "Revoked ${day(k.revoked)} · $usage" else "$first\n$usage · created ${day(k.created)}"
     }
 
