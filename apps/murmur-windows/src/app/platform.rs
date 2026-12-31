@@ -253,7 +253,8 @@ impl Platform for WinPlatform {
     }
 
     fn save_prefs(&self) {
-        if let Err(e) = save_current(&self.app.state::<AppState>()) {
+        let state = self.app.state::<AppState>();
+        if let Err(e) = Prefs::save_shared(&state.prefs, &state.path) {
             eprintln!("[prefs] {e}");
         }
     }

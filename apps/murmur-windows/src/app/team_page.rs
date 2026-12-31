@@ -11,34 +11,19 @@ pub(super) fn team_cache(app: &AppHandle) -> (DevSettings, PathBuf) {
 /// Use `view`'s list for dictation from now on, unless the saved server
 /// or key changed since it was fetched (`team_dictionary::apply`). Under
 /// the prefs write lock; every other prefs write goes through
-/// [`save_and_put`], which keeps the team list, so neither loses the other.
+/// [`change_prefs`], which keeps the team list, so neither loses the other.
 pub(super) fn apply_team(app: &AppHandle, view: &crate::team_dictionary::TeamView) {
     let state = app.state::<AppState>();
     let mut p = state.prefs.write().unwrap();
     crate::team_dictionary::apply(&mut p, view);
 }
 
-/// Held from saving prefs.json until what is in it is in use: a
-/// [`save_current`] in between would write the old settings back.
-static SAVING: Mutex<()> = Mutex::new(());
-
-/// Save `prefs`, then put them in use, keeping the team dictionary in place (it is the server's, applied only by [`apply_team`]): a
-/// read-clone-modify-write never rolls back a list applied meanwhile.
-pub(super) fn save_and_put(state: &AppState, prefs: &Prefs) -> Result<(), String> {
-    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    let mut prefs = prefs.clone();
-    let mut g = state.prefs.write().unwrap();
-    prefs.team_dictionary = std::mem::take(&mut g.team_dictionary);
-    *g = prefs;
-    Ok(())
-}
-
-/// Save the settings in use.
-pub(super) fn save_current(state: &AppState) -> Result<(), String> {
-    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
-    let prefs = state.prefs.read().unwrap().clone();
-    prefs.save(&state.path).map_err(|e| e.to_string())
+/// [`Prefs::change`] of the app's settings.
+pub(super) fn change_prefs(
+    state: &AppState,
+    edit: impl FnOnce(&mut Prefs) -> Result<(), String>,
+) -> Result<(Prefs, Prefs), String> {
+    Prefs::change(&state.prefs, &state.path, edit)
 }
 
 /// Fetch the saved server's team dictionary (blocking, off the UI thread)

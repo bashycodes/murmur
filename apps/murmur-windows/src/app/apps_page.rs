@@ -129,9 +129,11 @@ fn apply(state: &AppState) -> Result<(), String> {
 }
 
 fn save_api(state: &AppState, api: local_api::ApiPrefs) -> Result<(), String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.local_api = api;
-    save_and_put(state, &prefs)
+    change_prefs(state, |p| {
+        p.local_api = api;
+        Ok(())
+    })
+    .map(drop)
 }
 
 #[tauri::command]

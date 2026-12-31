@@ -1,7 +1,7 @@
 // The single owner of prefs.json on this page: the ONLY caller of
-// `set_prefs`. Pages save a patch of the fields they own; the store lays
-// it over the latest saved prefs, so one page's save can never roll back
-// another page's earlier save. Field names mirror `src/prefs.rs` (snake_case).
+// `set_prefs`. Pages save a patch of the fields they own; the backend
+// lays it over the saved prefs, so a save never rolls back another page's,
+// or the backend's own. Field names mirror `src/prefs.rs` (snake_case).
 
 import { invoke } from "./ipc.js";
 import type { ModelSource } from "./model-source.js";
@@ -88,6 +88,9 @@ export interface Prefs {
 type Listener = (p: Prefs) => void;
 
 let current: Prefs | null = null;
+/** What the saves under way send, and how many there are. */
+let sending: Partial<Prefs> = {};
+let saves = 0;
 const listeners: Listener[] = [];
 
 function publish(p: Prefs): void {
@@ -112,13 +115,29 @@ export const prefsStore = {
     return p;
   },
 
-  /** Save `patch` over the latest prefs. Throws the backend's error. */
+  /** Save `patch` over the saved prefs. Throws the backend's error. */
   async save(patch: Partial<Prefs>): Promise<Prefs> {
     if (!current) throw new Error("prefs not loaded yet");
+    sending = { ...sending, ...patch };
+    saves += 1;
+    try {
+      await invoke("set_prefs", { prefs: patch });
+    } finally {
+      saves -= 1;
+      if (!saves) sending = {};
+    }
     const next: Prefs = { ...current, ...patch };
-    await invoke("set_prefs", { prefs: next });
     publish(next);
     return next;
+  },
+
+  /** Save the fields of a page that the user changed. Those that still show
+   *  the last known value are not sent: the backend may have a newer one (a
+   *  model import). */
+  async saveShown(shown: Partial<Prefs>): Promise<Prefs> {
+    const was: Partial<Prefs> = { ...current, ...sending };
+    const changed = Object.entries(shown).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
+    return prefsStore.save(Object.fromEntries(changed));
   },
 
   /** Take prefs the backend changed itself (e.g. `suggestion_accept`). */

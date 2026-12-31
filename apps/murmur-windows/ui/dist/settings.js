@@ -227,14 +227,14 @@ function go(page) {
 // ------------------------------------------------------------ saving
 let saveTimer = 0;
 let statusTimer = 0;
-/** A prefs field changed: save every prefs field the settings pages show. */
+/** A prefs field changed: save those the settings pages show that differ. */
 async function savePrefs() {
     if (!prefsStore.get())
         return;
     // AI last: Rules only switches the formatting rules (a general field) on.
-    const patch = { ...collectGeneral(), ...collectAi() };
+    const shown = { ...collectGeneral(), ...collectAi() };
     try {
-        await prefsStore.save(patch);
+        await prefsStore.saveShown(shown);
         showSaved("status");
     }
     catch (e) {

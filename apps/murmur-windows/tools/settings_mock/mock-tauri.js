@@ -912,7 +912,8 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
     summary_prompt_default: () => SUMMARY_PROMPT,
-    set_prefs: ({ prefs: p }) => {
+    set_prefs: ({ prefs: changed }) => {
+      let p = { ...prefs, ...changed };
       const own = (p.summary_prompt ?? "").trim();
       if (own.length > SUMMARY_PROMPT_MAX) throw `The summary prompt is too long: ${own.length} characters, the limit is ${SUMMARY_PROMPT_MAX}`;
       p = { ...p, summary_prompt: own === SUMMARY_PROMPT ? "" : own };

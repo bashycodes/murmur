@@ -153,15 +153,16 @@ pub(super) fn save_dev(
     state: &AppState,
     mut dev: DevSettings,
 ) -> Result<(), String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    // Its own toggle (debug_log_set) owns it; a form save keeps it.
-    dev.debug_log = prefs.developer.debug_log;
-    dev.keep_cloud(&prefs.developer);
-    prefs.developer = dev;
-    if let Some(r) = state.router.get() {
-        r.apply(&prefs.developer)?;
-    }
-    save_and_put(state, &prefs)?;
+    let (_, prefs) = change_prefs(state, |p| {
+        // Its own toggle (debug_log_set) owns it; a form save keeps it.
+        dev.debug_log = p.developer.debug_log;
+        dev.keep_cloud(&p.developer);
+        p.developer = dev;
+        match state.router.get() {
+            Some(r) => r.apply(&p.developer),
+            None => Ok(()),
+        }
+    })?;
     ensure_local(state, &prefs);
     sync_on_demand(state, &prefs);
     refresh_debug_secrets(state, &prefs.developer);
@@ -218,9 +219,10 @@ pub(super) fn debug_log_set(
     state: tauri::State<'_, AppState>,
     enabled: bool,
 ) -> Result<DebugLogView, String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.developer.debug_log = enabled;
-    save_and_put(&state, &prefs)?;
+    change_prefs(&state, |p| {
+        p.developer.debug_log = enabled;
+        Ok(())
+    })?;
     state.debug.set_enabled(enabled);
     Ok(debug_view(&state))
 }

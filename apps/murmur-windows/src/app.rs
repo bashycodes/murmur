@@ -22,7 +22,7 @@ use crate::prefs::{LoadOutcome, Prefs};
 use crate::recent_apps::{self, RecentAppStore};
 use crate::router_adapter::{self, Readiness, RouteView, RouterAdapter, SessionTest};
 use crate::suggestions::{self as sugg, SuggestionStore};
-use crate::undo::SetupServers;
+use crate::undo::{Edit, SetupServers};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -308,9 +308,11 @@ fn get_prefs(state: tauri::State<'_, AppState>) -> Prefs {
 /// so the page's cached prefs never overwrite a newer backend change.
 #[tauri::command]
 fn whats_new_seen(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let mut p = state.prefs.read().unwrap().clone();
-    p.whats_new_2 = false;
-    save_and_put(&state, &p)
+    change_prefs(&state, |p| {
+        p.whats_new_2 = false;
+        Ok(())
+    })
+    .map(drop)
 }
 
 /// W27: the release notes bundled at build time, newest first.
@@ -319,21 +321,35 @@ fn whats_new_notes() -> Vec<crate::whats_new::Release> {
     crate::whats_new::notes()
 }
 
+/// `prefs`: the fields to change.
 #[tauri::command]
 fn set_prefs(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
-    prefs: Prefs,
+    prefs: serde_json::Map<String, serde_json::Value>,
 ) -> Result<(), String> {
-    save_prefs(&app, &state, prefs)
+    save_prefs(&app, &state, |p| p.set_fields(prefs))
 }
 
-/// Validate, save and apply new prefs (reloads the model when its choice
-/// changed). `set_prefs` and a finished model download use it.
-fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), String> {
-    let old = state.prefs.read().unwrap().clone();
-    let prefs = prefs.into_saved(&old)?;
-    save_and_put(state, &prefs)?;
+/// Edit, validate, save and apply the prefs (reloads the model when its
+/// choice changed). `set_prefs` and a finished model download use it.
+fn save_prefs(
+    app: &AppHandle,
+    state: &AppState,
+    edit: impl FnOnce(&mut Prefs) -> Result<(), String>,
+) -> Result<(), String> {
+    let (old, new) = change_prefs(state, |p| {
+        let now = p.clone();
+        edit(p)?;
+        *p = std::mem::take(p).into_saved(&now)?;
+        Ok(())
+    })?;
+    use_prefs(app, state, &old, new);
+    Ok(())
+}
+
+/// Apply the saved `prefs`, in place of `old`.
+fn use_prefs(app: &AppHandle, state: &AppState, old: &Prefs, prefs: Prefs) {
     if let Some(h) = state.hook.lock().unwrap().as_ref() {
         h.set_bindings(prefs.hotkey_bindings());
     }
@@ -345,9 +361,9 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
         }
     }
     let _ = autostart::set(prefs.launch_at_login);
-    let reload = core_adapter::needs_reload(&old, &prefs) || !model_ready(state);
+    let reload = core_adapter::needs_reload(old, &prefs) || !model_ready(state);
     let reload_llm =
-        core_adapter::needs_llm_reload(&old, &prefs) || llm_wanted_but_down(state, &prefs);
+        core_adapter::needs_llm_reload(old, &prefs) || llm_wanted_but_down(state, &prefs);
     if let Some(core) = state.core.get() {
         let ad = state.appdata.as_deref();
         if want_local(&prefs) {
@@ -364,7 +380,7 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
             }
         } else if core.is_ready() {
             // D24: a model loaded on demand follows the new model choice.
-            if core_adapter::needs_reload(&old, &prefs) {
+            if core_adapter::needs_reload(old, &prefs) {
                 core.load(ModelSpec::from_prefs(&prefs, ad));
             }
             if core_adapter::needs_language_reload(core, &prefs, ad) {
@@ -391,7 +407,6 @@ fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), Str
         refresh_debug_secrets(state, &prefs.developer);
     }
     show_suggestion_count(app, pending);
-    Ok(())
 }
 
 /// Native folder / file picker owned by the settings window ("Browse" /

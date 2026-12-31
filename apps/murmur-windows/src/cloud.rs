@@ -514,7 +514,10 @@ mod tests {
         assert!(saver.ask());
         let first = saver.save(&path, || {
             // Its count is read: the next one needs another save, only one.
-            assert_eq!([saver.ask(), saver.ask(), saver.ask()], [true, false, false]);
+            assert_eq!(
+                [saver.ask(), saver.ask(), saver.ask()],
+                [true, false, false]
+            );
             count(1)
         });
         first.unwrap();

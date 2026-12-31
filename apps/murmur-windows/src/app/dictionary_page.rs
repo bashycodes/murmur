@@ -35,10 +35,10 @@ pub(super) fn suggestion_accept(
         .data
         .accept(&word, as_replacement)
         .ok_or("suggestion not found")?;
-    let mut prefs = state.prefs.read().unwrap().clone();
-    let merged = crate::dictionary::merge(&prefs.dictionary, vec![entry]);
-    prefs.dictionary = merged.entries;
-    set_prefs(app, state.clone(), prefs)?;
+    save_prefs(&app, &state, |p| {
+        p.dictionary = crate::dictionary::merge(&p.dictionary, vec![entry]).entries;
+        Ok(())
+    })?;
     Ok(state.prefs.read().unwrap().clone())
 }
 

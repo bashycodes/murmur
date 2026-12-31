@@ -404,9 +404,10 @@ pub(super) async fn model_folder_import(
             let mut saved = Ok(());
             if done.any() {
                 let state = app.state::<AppState>();
-                let mut prefs = state.prefs.read().unwrap().clone();
-                done.apply(&mut prefs, &dir, state.appdata.as_deref());
-                saved = save_prefs(&app, &state, prefs);
+                saved = save_prefs(&app, &state, |p| {
+                    done.apply(p, &dir, state.appdata.as_deref());
+                    Ok(())
+                });
             }
             Ok((done, saved))
         })
@@ -502,9 +503,11 @@ where
         let last = match r {
             Ok(path) => {
                 let st = app.state::<AppState>();
-                let mut prefs = st.prefs.read().unwrap().clone();
-                apply(&mut prefs, &path, &dir);
-                match save_prefs(&app, &st, prefs) {
+                let saved = save_prefs(&app, &st, |p| {
+                    apply(p, &path, &dir);
+                    Ok(())
+                });
+                match saved {
                     Ok(()) => end(State::Done, None, Some(path.display().to_string())),
                     Err(e) => end(
                         State::Error,
@@ -551,7 +554,10 @@ pub(super) fn model_delete(
     let dir = core_adapter::models_dir(ad);
     let mut prefs = state.prefs.read().unwrap().clone();
     if entry.forget_in(&mut prefs, &dir, ad) {
-        save_prefs(&app, &state, prefs)?;
+        save_prefs(&app, &state, |p| {
+            entry.forget_in(p, &dir, ad);
+            Ok(())
+        })?;
     }
     entry.delete(&dir)
 }
