@@ -86,7 +86,7 @@ Libraries: `--features jni,remote` adds the WebSocket client (`murmur-remote`, r
 
 ## Cloud STT (D18, docs/cloud-stt.md) — additive
 
-Third-party speech-to-text, opt-in from Developer settings. The app's library is
+Third-party speech-to-text, opt-in on the OpenRouter page. The app's library is
 built with feature `cloud` (`murmur-cloud`: reqwest + rustls, webpki roots; `check_native_so.sh`
 requires it). **Every library exports these symbols**; without `cloud` they answer "not in this build". API keys enter native
 code only through `nativeSetCloudKey` / `nativeSetCloudKeyFor` / `nativeProbeCloud` (never in router JSON); Rust keeps them
@@ -99,7 +99,7 @@ in a wiped-on-drop `SecretString` and never logs or returns them (C3).
 | `nativeProbeCloud(h: Long, providerJson: String, key: String?): String` | `(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeProbeCloud` | `murmur_probe_cloud` | Blocking "Test provider": `HealthReport` (`engine:"cloud"`, `provider`, `model`, `transcript`, `latency_ms`, `cost_usd`) for an unsaved `OpenRouterConfig` (D28; the STT part is used; a legacy OpenRouter `CloudProviderConfig` is converted, any other adapter → `cloud_not_configured`, nothing sent); uploads the bundled 3 s JFK clip to openrouter.ai. `key` null = the stored key. `h = 0` = temporary router (key required). Without `cloud`: `ok:false, error:"cloud_not_configured"` |
 | `nativeCloudUsage(h: Long): String` | `(J)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudUsage` | `murmur_cloud_usage` | `CloudUsage` JSON `{month:"YYYY-MM", providers:[{provider_id, purpose?, requests, billed_audio_ms, cost_usd, cost_estimated}]}` (D28: `purpose` `"stt"` (also absent) / `"cleanup"`; one budget covers both); Kotlin persists it after each commit |
 | `nativeSetCloudUsage(h: Long, usageJson: String): Boolean` | `(JLjava/lang/String;)Z` | `Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudUsage` | `murmur_set_cloud_usage` | Restore persisted counters after `nativeOpenRouter` (another month's are dropped). `false` + `bad_config` on bad JSON |
-| `nativeResetCloudUsage(h: Long)` | `(J)V` | `Java_dev_murmur_core_NativeMurmurCore_nativeResetCloudUsage` | `murmur_reset_cloud_usage` | Developer "Reset counters" |
+| `nativeResetCloudUsage(h: Long)` | `(J)V` | `Java_dev_murmur_core_NativeMurmurCore_nativeResetCloudUsage` | `murmur_reset_cloud_usage` | not called by the app any more |
 | `nativeCloudCapabilities(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudCapabilities` | `murmur_cloud_capabilities` | `{cloud, adapters}` of this build; the app expects `cloud:true` (Developer page warns otherwise) |
 | `nativeCloudPresets(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudPresets` | `murmur_cloud_presets` | D28: exactly one entry (OpenRouter, id `openrouter`, default model); `[]` without `cloud`. Kept for ABI; the model list comes from `nativeCloudCatalog`, `nativeCustomCleanupAddress` |
 

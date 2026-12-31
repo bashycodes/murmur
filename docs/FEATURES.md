@@ -91,7 +91,7 @@ mind" and the part before it is dropped. "No wait", "actually I mean" and
 and Murmur types the text, then presses Enter. In a chat app that sends
 the message.
 *How:* say it as the last words. "Send it press enter." types "Send it."
-and sends it.
+and sends it. On Android the words are typed like any others.
 
 **Spoken lists become real lists** (Both). Items you number out loud
 ("first … second …") become a numbered list. Other lists of three or more
@@ -180,7 +180,7 @@ Android: *Settings → Style*; the apps you moved are listed below the groups.
 **Try a dictation again** (Both). Murmur keeps the audio of your newest
 dictations (20 unless you change it). After you change the model or the
 cleanup, run one of them again and compare; earlier versions are kept, and
-you can go back to one.
+you can go back to one. *Edit* corrects the text.
 *How:* the Retry button on a dictation (Windows: **Dictation** page; Android:
 Home, the arrow beside it). How many are kept is in *Settings → Data and
 privacy* (Windows) or *Settings → Privacy & backup → Keep recordings*
@@ -201,7 +201,8 @@ on the screen, so that names come out right. Never from password, banking or
 other sensitive fields. The app asks before a job moves to OpenRouter,
 and lists what is sent.
 *How:* nothing is sent until you choose it for a job. Android lists what
-leaves the phone under *Settings → Privacy & backup*.
+leaves the phone under *Settings → Privacy & backup*, and each line opens the page
+where you change it.
 
 **No bubble in some apps** (Android). The bubble stays away from banking and
 payment apps. You can add more apps.
@@ -243,7 +244,7 @@ same by listening.
 **A separate Hebrew model** (Both). Hebrew dictations go to their own
 speech model, and everything else to your main one.
 *How:* Windows: *Settings → Functions → Speech to text → Advanced*. Android:
-*Settings → Speech to text*, the gear beside *This phone*, *Get another model*.
+*Settings → Speech to text*, the gear beside *This phone*, *Get a model*.
 *Keep both languages loaded* (Android, *Settings → Advanced*, off by default)
 removes the wait when you switch, at the cost of about 1 GB of memory.
 
@@ -312,7 +313,8 @@ or why not, such as "needs 8 GB RAM", and lets you use it all the same. Android
 lists only what the phone can run.
 *How:* Windows: setup's model steps start on the recommended ones;
 *Settings → Functions → Speech to text* and *AI cleanup* mark them. Android:
-*Settings → Speech to text*, the gear beside *This phone*, *Get another model*.
+*Settings → Speech to text*, the gear beside *This phone*, *Get a model* (*Get
+another model* once there is one).
 
 **Models from a folder** (Windows). Point setup at one folder of model
 files, such as the unzipped models bundle, and it sets up English, Hebrew
@@ -350,9 +352,10 @@ internet works.
 *How:* [air-gapped.md](air-gapped.md). With a server set, the apps' own model
 lists come from it.
 
-**A speech model without a server** (Both). The app downloads one from
+**Models without a server** (Both). The app downloads one from
 Hugging Face when you ask for it, and checks it before it is used.
-*How:* Android: *Use this phone* in setup, or *Get another model* as above.
+*How:* Android: *Use this phone* in setup, or *Get a model* as above, for speech and
+for AI cleanup.
 Windows: *Settings → Functions → Speech to text*.
 
 **Cloud only if you ask** (Both). Cloud speech-to-text and cleanup

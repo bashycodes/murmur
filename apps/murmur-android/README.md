@@ -53,7 +53,7 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
 - D18 cloud STT (`docs/cloud-stt.md`): the native library links the provider client (murmur-ffi
   feature `cloud`). Off by default; per-provider consent naming the host; API keys only in the
   Keystore (`SecretVault("murmur_cloud_<id>")`) and native memory.
-- On a phone without a Murmur server the app downloads the speech model the user taps from
+- On a phone without a Murmur server the app downloads the models the user taps from
   huggingface.co (D238): only the files listed in `crates/murmur-core/src/catalogue.rs`, each checked
   against its SHA-256. It sends no key, name or version there. With a server set it never does.
 - `src/main/AndroidManifest.xml` adds `INTERNET` and `ACCESS_NETWORK_STATE` (is this mobile data,

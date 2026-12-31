@@ -85,7 +85,7 @@ Owner guide: [`docs/air-gapped.md`](docs/air-gapped.md).
   (OpenRouter, or an AI server that isn't yours). The app asks before
   anything goes to OpenRouter. No telemetry, no Murmur account.
 * The Android app may use the internet, for the user's own server, an opt-in
-  cloud provider and, on a phone without a server, the speech model the user taps
+  cloud provider and, on a phone without a server, the models the user taps
   to download (from huggingface.co). It may see whether it is on mobile data, to
   ask before a download uses it. A build gate enforces that no other network
   permission sneaks in.

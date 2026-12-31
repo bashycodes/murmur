@@ -3,7 +3,7 @@
 Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
 model on the phone, with your own `murmur-server` (your LAN or a VPN), or, opt-in, with a cloud
 provider. It uses the internet only for the server address you
-enter, a cloud provider you turn on yourself and, without a server, the speech model you tap to
+enter, a cloud provider you turn on yourself and, without a server, the models you tap to
 download (from huggingface.co). It can also see whether the phone is on mobile data, to ask before
 an app update or a model uses it.
 
@@ -75,7 +75,7 @@ text runs there. Plain `ws://` works to any address. To dictate on the phone ins
 - [ ] **Hold** the bubble: nothing records; the half circle of modes opens (D154). Let go in the
       middle or outside it: cancelled, nothing recorded.
 - [ ] Start a long dictation, stop `murmur-server` (Ctrl+C) mid-sentence: the dictation fails with
-      "Speech to text is set to your server, which can't be reached." and is kept on Home (D171).
+      "Speech to text is set to the Murmur server, which can't be reached." and is kept on Home (D171).
       Tap the bubble: *Try again*, *Use this phone* (with a speech model on the phone) and *Open Murmur
       server settings*.
 - [ ] Start the server again and tap the failed dictation on Home: its text appears.
@@ -232,10 +232,12 @@ cores, such as a Cortex-A53-only budget SoC. Rebuild for it:
 
 **On the phone** (D238): install the app first (step 3). *Use this phone* in setup downloads the model
 that fits the phone and its language. Later: *Settings → Speech to text*, the gear beside *This
-phone*, *Get another model*. Every model shows its languages and size; the recommended one is first.
-Tap *Get*. It asks first on mobile data, and says so when the model would replace the one in use. A
-stopped download goes on where it was, also after the app was closed. Models come from your Murmur
-server when it offers some, else from the internet. Skip the rest of this step and step 5.
+phone*, *Get a model* (*Get another model* once there is one). The page lists what the phone can run,
+speech and AI cleanup, each with its languages and size; the recommended one is first. Tap *Get*. It
+asks first on mobile data, and says so when the model would replace the one in use. A stopped download
+goes on where it was, also after the app was closed. Once it is there, it is the model this phone uses.
+Without a Murmur server the models come from huggingface.co. With one, the list is that server's, and nothing
+comes from the internet, also when the server doesn't answer. Skip the rest of this step and step 5.
 
 **On the PC**, to import a file by hand:
 
@@ -247,7 +249,7 @@ one in a browser from the whisper.cpp model repository on Hugging Face,
 |---|---|---|
 | `ggml-base.en-q5_1.bin` | ~57 MB | **Recommended.** English only, good accuracy |
 | `ggml-tiny.en-q5_1.bin` | ~31 MB | English only, fastest. Try this first on slow phones |
-| `ggml-base-q5_1.bin` | ~57 MB | Many languages |
+| `ggml-base-q5_1.bin` | ~57 MB | Many languages. The app calls it "Whisper base, smaller" |
 | `ggml-tiny.en.bin` / `ggml-base.en.bin` | 75 / 142 MB | Unquantised. The host tests use these, so they are the proven builds |
 
 *Settings → Language* is *Automatic* unless you pick a language. Whisper finds the language of a
@@ -279,8 +281,8 @@ somewhere else than the release, and no release installs over it, by hand either
 1. *Settings → Privacy & backup → Back up*, and save the file outside Murmur's own folders, e.g. in
    Downloads.
 2. Uninstall Murmur, and install the release's APK.
-3. *Restore* in the same place, or *Restore a backup* on the first page of setup. Your saved keys and the models aren't in the backup:
-   enter and import those again.
+3. *Restore a backup* on the first page of setup, or *Restore* in the same place later. Your saved keys
+   and the models aren't in the backup: enter and get those again.
 
 Updating keeps your data. Uninstalling deletes the imported model, the dictionary and the
 history.
@@ -316,8 +318,8 @@ steps 4 and 6. The bubble shows a red **!** in that state; tapping it opens the 
 
 ## 5. Import a model by hand
 
-*Settings → Speech to text*, the gear beside *This phone*, *Get another model*, and at the end of that
-list *Import a file*. Choose *A file* and pick `Download/ggml-base.en-q5_1.bin`, or the model you
+*Settings → Speech to text*, the gear beside *This phone*, *Get a model* (or *Get another model*), and at the
+end of that list *Import a file*. Choose *A file* and pick `Download/ggml-base.en-q5_1.bin`, or the model you
 copied. The app copies it into its private storage and uses it; the original in `Download/` can be
 deleted afterwards.
 
@@ -368,15 +370,16 @@ was. By hand:
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
 3. *Settings → Speech to text → Murmur server* opens its page: *Address* (`100.x.y.z` or the VPN DNS
    name; port 7313 unless you type another), *Key*, *Connect*. Both are saved once the server
-   answered. If it didn't, *Save anyway* keeps them, but the job stays where it was.
+   answered. If it didn't, *Save anyway* keeps them, but the job stays where it was. Later
+   the button says *Check connection*, until you change something.
 4. AI cleanup and Read aloud each have their own page under *Settings* and can run there too. After
    AI cleanup moved, *Move them too* takes Translate along.
 5. Under *More* on the server's page: the speech and AI model in use, the certificate pin (a server
-   with its own certificate), and the time limits. The connect limit is **2500 ms** by default (D24);
+   with its own certificate), and the time limits, in seconds. The one to connect is **2.5** by default (D24);
    on a slow path the app raises it by itself, up to 10 s.
 6. With an admin key the page has *Users & keys*, to add and revoke other people's keys.
 7. **The server being down never loses a dictation** (D24, D171): the audio is recorded and kept. The
-   dictation stops with "Speech to text is set to your server, which can't be reached." and waits on
+   dictation stops with "Speech to text is set to the Murmur server, which can't be reached." and waits on
    Home for another try. Nothing else takes over by itself: *Use this phone* on Home or on the bubble
    moves Speech to text to the phone.
 
@@ -394,8 +397,9 @@ permission: they use `INTERNET`.
 
 1. *Settings → Speech to text* (or *AI cleanup*) → *OpenRouter* opens its page. Paste a key from
    openrouter.ai/keys and tap *Connect*. It is stored encrypted with the phone's key store, and shown
-   only as saved.
-2. Before the first job moves there, a dialog says what that job sends. Each job asks by itself.
+   only by its last four characters.
+2. Before the first job moves there, a dialog says what that job sends. Each job asks by itself; after a
+   restored backup, one OK covers every job that ran there.
 3. The page shows what this month cost, your *Monthly budget* (OpenRouter pauses once it is reached;
    empty = no limit), the *Speech model* and the *AI model*. *Only providers that keep nothing* is on by
    default; turning it off asks first.
@@ -403,7 +407,7 @@ permission: they use `INTERNET`.
    it (transcription, fast, free, keeps nothing).
 5. *More* has *Provider choice* and *Send dictionary words*.
 
-**AI server**: *Address*, *Key* if it needs one, *Connect*, then its *Model*.
+**AI server**: *Address*, *Key* if it needs one, *Connect*, then its *Model*, from the server's own list.
 
 If AI cleanup takes too long, the formatted text is typed without it. The limit is *Settings →
 Advanced → Give up on AI cleanup after*.
@@ -422,10 +426,10 @@ an address or a key waits for *Connect*.
 | Style | One row for each group of apps, and the apps you moved to another group |
 | Bubble | Show it, hide it for 15 minutes, its size, words as you speak, stop when you go quiet, *Hold the bubble*, *Start with the side button*, *Hidden in apps* |
 | Call recordings | Transcripts of recorded calls, *Transcribe new calls* |
-| Theme | Light, dark, or like the phone |
-| Privacy & backup | What leaves this phone; how long dictations and recordings are kept; back up, restore, delete |
+| Theme | System (like the phone), light or dark |
+| Privacy & backup | What leaves this phone, each line opening the page where you change it; how long dictations and recordings are kept; back up, restore, delete |
 | Advanced | Longest dictation, the time limit for AI cleanup, how the resting bubble looks, shaking, what stays loaded |
-| About Murmur | Version, whether everything works, *Copy report*, Insights, help, debug log, *Reset places and keys* |
+| About Murmur | Version, whether everything works, *Copy report*, Insights, *Keep Murmur running* (some phones), help, debug log, *Reset places and keys* |
 
 ## 6. AI cleanup (optional)
 
@@ -435,20 +439,21 @@ numbers, lists and your *Style* (chats casual: no final period). A small local l
 model can additionally polish each transcript: run-on sentences, leftover fillers, corrections.
 It is **off by default**, and on this phone it never uses the network.
 
-With a Murmur server that has AI models, *Get a model* (§2) offers them. By hand:
+*Get a model* (§2) has them under *AI cleanup*, the recommended one for your phone first; then choose
+*Settings → AI cleanup → This phone*. By hand:
 
 1. On the PC, download one GGUF file in a browser:
 
    | File | Size | Use |
    |---|---|---|
-   | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | ~490 MB | **Recommended.** Fast; fixes punctuation and casing, misses some backtracking |
+   | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | ~490 MB | Fast; fixes punctuation and casing, misses some corrections |
    | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | ~1.1 GB | Best quality, about 3× slower. Flagship phones with 8 GB+ RAM |
 
    From `https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF` (or `…1.5B…`), file
    *Files and versions* → the `q4_k_m` file.
 2. Copy it to the phone's `Download/`.
-3. *Import a file* (§5), *A file*, and pick it. Then *Settings → AI cleanup → This phone*. The app checks the file and the
-   free space; a 1 GB copy takes a minute.
+3. *Import a file* (§5), *A file*, and pick it. Then *Settings → AI cleanup → This phone*. The app
+   checks the file and the free space; a 1 GB copy takes a minute.
 4. Pick the *Strength*. Loading the model takes 10–60 s the first time.
 
 When the formatted text leaves nothing for the model to do, it is skipped. If cleanup takes longer than
@@ -457,7 +462,8 @@ arrow beside it) says which under *Details*. The AI's answer is otherwise used a
 
 ## 7. Use it
 
-The bubble is on the screen's edge (*Settings → Bubble → Show the bubble*):
+The bubble is on the screen's edge (*Settings → Bubble → Show the bubble*; off also frees the speech
+model's memory):
 
 - **tap** starts a dictation; tap again to stop and type. ✕ throws it away;
 - **hold** opens a half circle: slide to Command Mode, Translate or a plugin and let go to start
@@ -478,13 +484,13 @@ typed.
 
 **Home** lists every dictation, newest first, with a search. Tap one to copy it. One that never reached
 its field says *Not typed in. Tap to copy.* One that failed says why; tap it to try again. The arrow
-opens its page: correct the text, use an earlier version again, see what was heard and how long it took.
+opens its page: *Edit* the text, use an earlier version again, see what was heard and how long it took.
 
 ### Dictate from a button (side key, Routines, Edge panel)
 
 **Murmur › Dictate**, the shortcut on the Murmur icon (long-press it), starts a hands-free
 dictation with no screen: the bubble shows it recording. Usually that is at once; the first press
-after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble, or ✓) to stop. The text
+after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble) to stop. The text
 goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
 as the *Run plugin* tile does. The app you were in stays in front (D195).
@@ -527,6 +533,8 @@ Three ways in, for the apps that allow each (D160, D163, D183):
 - **Selection menu → Share → Murmur** (D183): works wherever the menu has *Share*, e.g. a chat
   app whose menu has only *Copy* and *Share*. The sheet lists *Read aloud* first, then every plugin that
   is on (D190; a Paste here plugin's answer replaces an editable selection, else shows in a card).
+  It works with the bubble off too: a plugin then waits a moment for the speech engine, and *Cancel* during
+  that wait sends nothing (D265).
 - **Hold the bubble** (D160): with text selected, the wheel offers *Read aloud* and the plugins.
   Needs accessibility to read the selection; some apps don't expose it ("Nothing to pick").
 
@@ -593,9 +601,9 @@ press stops it. This replaces your current assistant.
 **On the lock screen** (D176, D179) it works without the unlock, for everything: a dictation, or Auto and
 the plugin it picks (Home Assistant included). A plugin's own shortcut works the same way, also when
 an app such as RegiStar runs it from the side key. Murmur stays over the lock screen while it
-records and while its card is up, so the bubble (with its ✓ to stop) and the result show there; with
+records and while its card is up, so the bubble and the result show there; with
 no text field, the result card shows over the lock screen until you close it or the screen goes off.
-To stop a recording: the side key's long press again, the bubble's ✓, or a short press on the
+To stop a recording: the side key's long press again, a tap on the bubble, or a short press on the
 power key (the screen goes off and the dictation is kept on Home as usual). Copy works while
 locked; pasting needs the unlock. Murmur's own screens (Home,
 Settings, Plugins) never show over the lock screen: a tap that opens one asks for the unlock first.
@@ -674,7 +682,7 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
 
 **Style (D27)**
 - [ ] WhatsApp / Messages: "sounds good see you there" ends without a final period; Gmail: the same words
-      keep it. *Settings → Style → Work messages → Formal*: the next Slack dictation keeps the period.
+      keep it. *Settings → Style → Work → Formal*: the next Slack dictation keeps the period.
 - [ ] An app moved to another group follows that group's style at the next dictation.
 
 **Bubble**
@@ -703,7 +711,8 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
 
 **Dictionary, dictations, notes**
 - [ ] *Dictionary* → **+**: "jason" → "JSON", dictate "jason file" → "JSON file". Edit it, delete it.
-- [ ] A snippet: "my address" → several lines, *Insert exactly as written* on; say only "my address" → the
+- [ ] A snippet: "my address" → several lines, *Insert exactly as written* on (the switch shows once
+      *When I say* is filled); say only "my address" → the
       text.
 - [ ] Learn from my edits (real engine): dictate "mer mur" into Notes, change it to "Murmur" within 45 s and
       leave it → it is under *Suggested* in Dictionary. ✓ adds it. One you dismissed is not suggested again.
