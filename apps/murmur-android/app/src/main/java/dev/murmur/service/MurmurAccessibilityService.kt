@@ -238,11 +238,14 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
             app.fieldFocus.value = published
         }
         // The setting changes on our own screen (no bubble there); leaving it is a window event that re-runs this.
-        val allowed = BubbleVisibilityPolicy.showsWithoutField(
-            pkg, appWindowFocused = appWindow != null,
+        fun mayRest(locked: Boolean, blocked: Boolean, recents: Boolean) = BubbleVisibilityPolicy.showsWithoutField(
+            pkg, appWindowFocused = appWindow != null, locked = locked, blockedFieldFocused = blocked,
+            ownApp = pkg == packageName, userDenylist = settings.userDenylist, recents = recents,
+        )
+        // Every event comes here: what is known already first, then what has to be asked of Android.
+        val allowed = mayRest(locked = false, blocked = imeVisible && published == null, recents = false) && mayRest(
             locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true,
-            blockedFieldFocused = (imeVisible && published == null) || sensitiveFocus(if (imeVisible) node else null),
-            ownApp = pkg == packageName, userDenylist = settings.userDenylist,
+            blocked = sensitiveFocus(if (imeVisible) node else null),
             recents = pkg != null && pkg == homePackage && root?.let { r ->
                 BubbleVisibilityPolicy.recentsViewIds(pkg).any { r.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
             } == true,
