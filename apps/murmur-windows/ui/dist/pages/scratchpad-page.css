@@ -1,8 +1,10 @@
 /* Scratchpad and Notetaker pages (ui/src/pages/scratchpad.ts), after
    PageScratchpad.dc.html / PageNotetaker.dc.html. The banner rules are the
    design system's (docs/design/app-design/ds/murmur/components/bundle.css),
-   copied as is; pages/transforms.css says why they stay. lw-sp-* and lw-nt-*
-   are these pages' layout. Colours are theme.css tokens. */
+   copied as is. They are also in pages/style.css: loaded after it, this copy
+   wins over .lw-style-banner's height and direction, so deleting it changes
+   the Style page. lw-sp-* and lw-nt-* are these pages' layout. Colours are
+   theme.css tokens. */
 
 .fl-banner { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 148px; padding: 24px; border-radius: 12px; color: var(--lumen-400); }
 .fl-banner-title { margin: 0; font: 400 28px/28px var(--font-serif); letter-spacing: -0.04em; }
