@@ -114,9 +114,7 @@ internal class UxPhone {
         HistoryActivity::class.java -> mapOf("row" to HistoryActivity.detailIntent(ctx, app.history.recent().first().id))
         NoteEditorActivity::class.java -> mapOf("note" to NoteEditorActivity.note(ctx, "n1"))
         PluginEditorActivity::class.java -> mapOf("plugin" to PluginEditorActivity.edit(ctx, PLUGIN))
-        ModelImportActivity::class.java -> mapOf(
-            "parakeet" to ModelImportActivity.parakeetIntent(ctx), "hebrew" to ModelImportActivity.hebrewIntent(ctx), "ai" to ModelImportActivity.llmIntent(ctx),
-        )
+        ModelImportActivity::class.java -> mapOf("ai" to ModelImportActivity.getIntent(ctx, ai = true))
         else -> emptyMap()
     }
 

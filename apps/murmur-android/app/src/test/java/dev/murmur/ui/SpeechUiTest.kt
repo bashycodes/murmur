@@ -87,7 +87,7 @@ class SpeechUiTest {
         val a = launch()
         assertEquals("Models on this phone", a.title.toString())
         val t = texts(a)
-        for (want in listOf("Speech", "Parakeet TDT 0.6B", "English · 661 MB", "Whisper small", "99 languages · 190 MB", "Zipformer Hebrew (ivrit.ai)", "Hebrew · 72 MB · Not in use", "AI cleanup", "Qwen2.5 0.5B Instruct", "491 MB", "Get another model", "Import a file"))
+        for (want in listOf("Speech", "Parakeet TDT 0.6B", "English · 661 MB", "Whisper small", "99 languages · 190 MB", "Zipformer Hebrew (ivrit.ai)", "Hebrew · 72 MB · Not in use", "AI cleanup", "Qwen2.5 0.5B Instruct", "491 MB", "Get another model"))
             assertTrue("$want in $t", want in t)
         for (gone in listOf("Engine", "On-device engine", "Keep both languages loaded", "Get a model")) assertFalse(gone, gone in t)
         assertTrue(checked(rowTitled(a, "Parakeet TDT 0.6B")))
@@ -99,6 +99,7 @@ class SpeechUiTest {
     @Test fun withoutAModelEachKindOffersOne() {
         val a = launch()
         assertEquals(2, texts(a).count { it == "Get a model" })
+        assertFalse("Get another model" in texts(a))
         rowTitled(a, "Get a model").performClick()
         val i = shadowOf(a).nextStartedActivity
         assertEquals(ModelImportActivity::class.java.name, i.component?.className)
@@ -164,28 +165,6 @@ class SpeechUiTest {
         app.settings.modelPath = whisper("ggml-small-q5_1.bin").path
         app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.WHISPER))
         assertEquals("", asked(hebrew, Fn.SPEECH to Engine.DEVICE))
-    }
-
-    @Test fun aFileIsImportedAsTheModelItIs() {
-        val a = launch()
-        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Import a file" }.performClick(); idle()
-        walk(dialog().window!!.decorView).filterIsInstance<android.widget.LinearLayout>().first { it.isClickable }.performClick(); idle()
-        fun page() = Robolectric.buildActivity(ModelImportActivity::class.java, ModelImportActivity.importIntent(ctx, folder = false)).setup().visible().get()
-        assertEquals(ModelImportActivity.importIntent(ctx, folder = false).extras.toString(), shadowOf(a).nextStartedActivity.extras.toString())
-        val b = page()
-        val pick = shadowOf(b).nextStartedActivityForResult.intent
-        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, pick.action)
-        val uri = android.net.Uri.parse("content://test/example-ai.gguf")
-        shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri) { java.io.ByteArrayInputStream("GGUF".toByteArray() + ByteArray(1_100_000)) }
-        shadowOf(b).receiveResult(pick, Activity.RESULT_OK, android.content.Intent().setData(uri))
-        val end = System.currentTimeMillis() + 5_000
-        while (!b.isFinishing && System.currentTimeMillis() < end) { Thread.sleep(5); idle() }
-        assertTrue("back to the list", b.isFinishing)
-        assertTrue(app.settings.llmModelPath!!.startsWith(app.engine.llmDir().path))
-        // No file: no page.
-        val c = page()
-        shadowOf(c).receiveResult(shadowOf(c).nextStartedActivityForResult.intent, Activity.RESULT_CANCELED, null)
-        assertTrue(c.isFinishing)
     }
 
     @Test fun itFitsTheLargestFont() {

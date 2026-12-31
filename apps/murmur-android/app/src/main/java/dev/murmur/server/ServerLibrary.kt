@@ -37,9 +37,9 @@ data class LibraryModel(
     val catalogueId: String? = null,
     val engine: String? = null,
     val files: List<LibraryFile>,
-    /** Own list only: its languages and what sets it apart ("English · fastest"). */
+    /** What the app knows of it, also for a server's copy: its languages and what sets it apart ("English · fastest"). */
     val about: String? = null,
-    /** Own list only: its row in the machine-class table (D117). */
+    /** The same: its row in the machine-class table (D117). */
     val fit: ModelFit.Model? = null,
 ) {
     val size: Long get() = files.sumOf { it.size }

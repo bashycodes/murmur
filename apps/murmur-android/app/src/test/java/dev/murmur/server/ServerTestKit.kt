@@ -58,7 +58,7 @@ internal class FakeTransport(private val bytes: Map<String, ByteArray>) : Librar
 }
 
 /**
- * Hugging Face through `murmur_remote::library`: what arrives goes to `part`, which outlives a
+ * Hugging Face or a Murmur server through `murmur_remote::library`: what arrives goes to `part`, which outlives a
  * break and a stop but not a wrong end. The files are empty space of the right size.
  */
 internal class Hub : LibraryTransport {
@@ -74,7 +74,14 @@ internal class Hub : LibraryTransport {
     /** A file here that has the right size and isn't the model's. */
     @Volatile var wrong: File? = null
 
-    override fun list(): ListResult = error("the list needs no network")
+    /** A Murmur server's library: every model of the shared list and the AI models, without what only the app knows of them. */
+    @Volatile var library: () -> ListResult = {
+        val speech = LibraryJson.parseList(Hub::class.java.classLoader!!.getResource("phone-models.json")!!.readText()) as ListResult.Ok
+        val ai = ServerCatalog.ALL.filter { it.slot == Slot.LLM }.map { model(it.id, ModelKind.LLM, "gguf", it.pins, it.id, it.title) }
+        ListResult.Ok(speech.models.map { it.copy(about = null, fit = null) } + ai)
+    }
+
+    override fun list(): ListResult = library()
 
     override fun download(modelId: String, file: LibraryFile, dest: File, part: File, onProgress: (Long) -> Unit, cancelled: () -> Boolean): LibraryFailure? {
         if (dest.length() == file.size && dest != wrong) { onProgress(file.size); return null }

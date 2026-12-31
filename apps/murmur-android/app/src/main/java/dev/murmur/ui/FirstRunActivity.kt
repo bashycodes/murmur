@@ -326,7 +326,7 @@ class FirstRunActivity : Activity(), DictationScreen {
             val permission = firstMissing()
             // A backup brings none.
             val keys = BackupIo(app).placesWithoutKey()
-            val get = if (own && job == null) ServerModelPages.ownAction(plan(m!!), false)?.replace("Download ", "Get ") else null
+            val get = if (own && job == null) ServerModelPages.ownAction(plan(m!!), false) else null
             val now = listOf(permission != null, keys, org, get, m?.id)
             if (drawn != now) {
                 drawn = now

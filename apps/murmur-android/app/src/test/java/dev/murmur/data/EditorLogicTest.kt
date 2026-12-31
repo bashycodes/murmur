@@ -53,30 +53,16 @@ class ModelFilesTest {
         assertEquals(ModelFiles.Kind.UNKNOWN, ModelFiles.kindOf(ByteArray(2)))
     }
 
-    @Test fun wrongKindExplainsWhereItBelongs() {
-        assertNull(ModelFiles.mismatch(expected = ModelFiles.Kind.ASR_GGML, actual = ModelFiles.Kind.ASR_GGML))
-        assertTrue(ModelFiles.mismatch(ModelFiles.Kind.ASR_GGML, ModelFiles.Kind.LLM_GGUF)!!.contains("AI cleanup"))
-        assertTrue(ModelFiles.mismatch(ModelFiles.Kind.LLM_GGUF, ModelFiles.Kind.ASR_GGML)!!.contains("speech model"))
-        assertNotNull(ModelFiles.mismatch(ModelFiles.Kind.LLM_GGUF, ModelFiles.Kind.UNKNOWN))
-    }
-
-    /** Device bug (S25+, ggml-base-q5_1.bin): a valid header made `mismatch` null and the elvis said "Could not read". */
+    /** Device bug (S25+, ggml-base-q5_1.bin): a valid header was refused with "Could not read". */
     @Test fun importDecisionAcceptsValidHeader() {
-        val ggml = byteArrayOf(0x6c, 0x6d, 0x67, 0x67)
-        assertNull(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, ggml))
-        assertNull(ModelFiles.rejection(ModelFiles.Kind.LLM_GGUF, "GGUF".toByteArray()))
+        assertNull(ModelFiles.rejection(byteArrayOf(0x6c, 0x6d, 0x67, 0x67)))
+        assertNull(ModelFiles.rejection("GGUF".toByteArray()))
     }
 
-    @Test fun importDecisionExplainsWrongKind() {
-        assertEquals(
-            ModelFiles.mismatch(ModelFiles.Kind.ASR_GGML, ModelFiles.Kind.LLM_GGUF),
-            ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, "GGUF".toByteArray()),
-        )
-        assertTrue(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, "PK\u0003\u0004".toByteArray())!!.contains("ggml"))
+    @Test fun importDecisionRefusesWhatIsNoModel() {
+        assertEquals("This file is not a model.", ModelFiles.rejection("PK\u0003\u0004".toByteArray()))
+        assertEquals("Could not read the file.", ModelFiles.rejection(null))
     }
-
-    @Test fun importDecisionUnreadableFile() =
-        assertEquals("Could not read the file.", ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, null))
 
     /** A content provider stream may return fewer bytes per read() than asked (pipes, cloud providers). */
     @Test fun readHeaderLoopsOverShortReads() {
@@ -98,13 +84,14 @@ class ModelFilesTest {
     @Test fun readHeaderOfTinyFileIsShortAndRejected() {
         val h = ModelFiles.readHeader(java.io.ByteArrayInputStream(byteArrayOf(0x6c, 0x6d)))
         assertEquals(2, h.size)
-        assertNotNull(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, h))
+        assertNotNull(ModelFiles.rejection(h))
     }
 
     @Test fun recommendationsAreSmallQwenQ4KM() {
         val r = ModelFiles.LLM_RECOMMENDATIONS
         assertTrue(r.first().file.startsWith("qwen2.5-0.5b-instruct-q4_k_m"))
-        assertTrue(r.all { it.file.endsWith(".gguf") && it.url.startsWith("https://huggingface.co/") })
+        // Their size and fingerprint are the catalogue's.
+        assertTrue(r.all { m -> dev.murmur.server.ServerCatalog.ALL.single { it.dest == m.file }.slot == dev.murmur.server.Slot.LLM })
     }
 }
 

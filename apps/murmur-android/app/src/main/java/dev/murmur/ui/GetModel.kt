@@ -2,7 +2,6 @@ package dev.murmur.ui
 
 import android.widget.Toast
 import dev.murmur.MurmurApp
-import dev.murmur.data.ModelPages.Screen
 import dev.murmur.data.PhoneLanguages
 import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerSlots
@@ -23,10 +22,10 @@ object GetModel {
                 onStarted()
             }
         }
-        val (m, plan) = offer(app, code) ?: return toast(ui, "No speech model fits this phone.")
         // With a server the phone's models come from its library, and a download from elsewhere stops by itself.
-        if (app.dev.hasServer()) return ui.ctx.startActivity(page(ui, plan.slot.screen))
-        ask(ui, app, plan.slot, plan.target, m.title, "Get") { PhoneModels.download(ui, m, onStarted)?.let { toast(ui, it) } }
+        if (app.dev.hasServer()) return ui.ctx.startActivity(ModelImportActivity.getIntent(ui.ctx, code))
+        val (m, plan) = offer(app, code) ?: return toast(ui, "No speech model fits this phone.")
+        ask(ui, app, plan.slot, plan.target, m.title, "Get") { PhoneModels.download(ui, m, onStarted = onStarted)?.let { toast(ui, it) } }
     }
 
     private fun offer(app: MurmurApp, code: String?) =
@@ -42,12 +41,6 @@ object GetModel {
     }
 
     private fun engine(s: Slot) = if (s == Slot.STT_PARAKEET) "Parakeet" else "Whisper"
-
-    private fun page(ui: DevUi, s: Screen) = when (s) {
-        Screen.PARAKEET -> ModelImportActivity.parakeetIntent(ui.ctx)
-        Screen.HEBREW -> ModelImportActivity.hebrewIntent(ui.ctx)
-        else -> android.content.Intent(ui.ctx, ModelImportActivity::class.java)
-    }
 
     private fun toast(ui: DevUi, text: String) = Toast.makeText(ui.ctx, text, Toast.LENGTH_LONG).show()
 }

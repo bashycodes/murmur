@@ -505,7 +505,7 @@ object CloudText {
         "budget_exceeded" -> "monthly budget reached"
         "cloud_not_configured" -> "add a key and accept the consent"
         "cloud_cleanup_not_configured" -> "turn on cleanup, accept its consent and add a key"
-        "no_private_route" -> "no zero-retention provider serves this model: pick one marked ZDR"
+        "no_private_route" -> "no zero-retention provider serves this model: pick one marked \"${CloudCatalog.KEEPS_NOTHING}\""
         "busy" -> "rate limited, try again"
         "timeout" -> "too slow"
         "provider_error" -> "provider error"
