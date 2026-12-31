@@ -28,13 +28,13 @@ import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevSettingsForm.Field
-import dev.murmur.data.DevSummary
 import dev.murmur.data.EngineStatus
 import dev.murmur.data.EngineStatus.Badge
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.HostRules
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
+import dev.murmur.data.ServerAddress
 import dev.murmur.data.ServerHealth
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsSummary
@@ -52,9 +52,8 @@ import kotlin.concurrent.thread
  * everything it needs:
  *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
  *                       formerly Settings → Speech to text and Model on this phone)
- *   Murmur server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Test
- *                       connection; with an admin key (D39) USERS & KEYS. Formerly Server &
- *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
+ *   Murmur server         address (its scheme sets TLS, with the port), key (secret), Connect; with an
+ *                       admin key (D39) USERS & KEYS; pin, models in use and time limits under More
  *   AI server  D52/D121 address, optional key, Test connection (saves both and picks the
  *                       model), model. Formerly on the separate cloud page
  *   OpenRouter          the key (Save, Test), the consents given, this month's cost, and a row to its
@@ -74,6 +73,7 @@ class EnginesActivity : Activity() {
     private var engine: Engine? = null
     /** OpenRouter's Models & limits sub-page. */
     private var cloudPage = false
+    private val forPlace get() = intent.getBooleanExtra(EXTRA_FOR_PLACE, false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,12 +203,12 @@ class EnginesActivity : Activity() {
         when (draft.onLeave()) {
             DevDraft.Leave.CLOSE -> finish()
             DevDraft.Leave.SAVE -> { onSave(); finish() }
-            DevDraft.Leave.ASK -> AlertDialog.Builder(this)
+            DevDraft.Leave.ASK -> showErrors().also { AlertDialog.Builder(this)
                 .setTitle("Discard changes?")
                 .setMessage("Some server values are not valid yet, so your changes can't be saved.")
                 .setNegativeButton("Keep editing", null)
                 .setPositiveButton("Discard") { _, _ -> finish() }
-                .show()
+                .show() }
         }
     }
 
@@ -259,18 +259,16 @@ class EnginesActivity : Activity() {
     // =====================================================================================
 
     private lateinit var draft: DevDraft
-    private lateinit var host: DevUi.FieldRow
-    private lateinit var port: DevUi.FieldRow
+    private lateinit var address: DevUi.FieldRow
+    private lateinit var plaintext: TextView
     private lateinit var pin: DevUi.FieldRow
     private lateinit var token: DevUi.FieldRow
     private lateinit var connectTimeout: DevUi.FieldRow
     private lateinit var commitTimeout: DevUi.FieldRow
-    private var banner: DevUi.Result? = null
-    private var probeResult: DevUi.Result? = null
-    /** A probe the user asked for is running: what it says meanwhile. */
-    private var probing: String? = null
-    /** The user tested on this page: the result line shows what is known now ([showServer]). */
-    private var probeAsked = false
+    private lateinit var more: DevUi.Expander
+    private lateinit var status: TextView
+    /** Connect is asking the server. */
+    private var connecting = false
     private var usersKeys: UsersKeysActivity.Entry? = null
     private lateinit var speechInUse: TextView
     private lateinit var cleanupInUse: TextView
@@ -279,103 +277,112 @@ class EnginesActivity : Activity() {
     private fun LinearLayout.serverCard() = with(ui) {
         val s = app.dev.load()
         val edit = { if (fieldRows.isNotEmpty()) validate(); Unit }
-        sectionLabel("MURMUR SERVER")
-        // Fixed height: its lines come and go while you type, and a banner that grew and shrank
-        // above the fields moved them under your finger.
-        banner = fixedBanner(BANNER_LINES)
+        status = note("").apply { visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        fun LinearLayout.pinRow() {
+            pin = fieldRow("Certificate pin", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT, help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
+        }
         card {
-            val head = header(SERVER, R.drawable.ic_dev_server)
-            host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                help = "Start with https:// for TLS. No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
-            port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
-            pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
-                help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
-            token = secretRow("Murmur key", s.token, TOKEN_HELP, "key", onEdit = edit)
-            speechInUse = infoRow("Speech model in use")
-            cleanupInUse = infoRow("AI cleanup model in use")
-            refreshers += {
-                val d = app.dev.load()
-                val h = app.serverReport(d)
-                head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
-                showServer(draft.result().settings)
+            item {
+                address = fieldRow("Address", ServerAddress.show(ServerAddress.Parts(s.host, s.port.toString())),
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, hint = "https://murmur.example", onEdit = edit)
+                plaintext = tv(DevSettingsForm.PLAINTEXT, TypeScale.META, p.danger).apply { setPadding(dp(20), 0, dp(20), dp(12)) }.also(::addView)
             }
+            item { token = secretRow("Key", s.token, TOKEN_HELP, "key", onEdit = edit) }
+            if (s.tlsPinSha256.isNotEmpty()) pinRow()
         }
-        action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to the Murmur server"
-        probeResult = result()
-        sectionLabel("MURMUR SERVER · TIMEOUTS")
-        card {
-            connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
-            commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
-        }
+        action(CONNECT, DevUi.Style.PRIMARY) { connect() }.contentDescription = "Connect to the Murmur server"
         refreshers += OrgSetupActivity.entry(this@EnginesActivity, ui, this@serverCard)
         // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
         usersKeys = UsersKeysActivity.entry(this@EnginesActivity, ui, this@serverCard)
+        card {
+            more = expandRow(null, "More", "") {
+                if (s.tlsPinSha256.isEmpty()) pinRow()
+                speechInUse = infoRow("Speech model in use")
+                cleanupInUse = infoRow("AI model in use")
+                connectTimeout = fieldRow("Time limit to connect (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; usually ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
+                commitTimeout = fieldRow("Time limit for the text (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
+            }
+        }
+        refreshers += { showServer(draft.result().settings) }
         fieldRows += mapOf(
-            Field.HOST to host, Field.PORT to port, Field.PIN to pin, Field.TOKEN to token,
+            Field.HOST to address, Field.PIN to pin, Field.TOKEN to token,
             Field.CONNECT_TIMEOUT to connectTimeout, Field.COMMIT_TIMEOUT to commitTimeout,
         )
-        chainAddress()
+        imeChain(address, token)
         imeChain(connectTimeout, commitTimeout)
     }
 
-    private var chainedTls: Boolean? = null
-
-    /** TLS as the typed host's scheme says ([HostRules.tls]). */
-    private val typedTls get() = HostRules.tls(host.text)
-
-    /** Keyboard Next: host → port → (pin, with https://) → token → Done. Re-chained when TLS flips. */
-    private fun chainAddress() {
-        if (chainedTls == typedTls) return
-        chainedTls = typedTls
-        ui.imeChain(*listOfNotNull(host, port, pin.takeIf { typedTls }, token).toTypedArray())
+    private fun readViews(i: DevSettingsForm.Input): DevSettingsForm.Input {
+        val a = ServerAddress.parse(address.text, draft.saved.address)
+        return i.copy(
+            host = a.host, port = a.port, pin = pin.text, token = token.text,
+            connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text,
+        )
     }
 
-    private fun readViews(i: DevSettingsForm.Input): DevSettingsForm.Input = i.copy(
-        host = host.text, port = port.text, pin = pin.text, token = token.text,
-        connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text,
-    )
+    private val DevSettingsForm.Input.address get() = ServerAddress.Parts(host, port)
 
     /** The server form's views, in [restoreFields] order; the token is left out on purpose. */
-    private fun readFields(): Array<String> = arrayOf(host.text, port.text, pin.text, connectTimeout.text, commitTimeout.text)
+    private fun readFields(): Array<String> = arrayOf(address.text, pin.text, connectTimeout.text, commitTimeout.text)
 
     private fun restoreFields(v: Array<String>) {
-        if (v.size != 5) return
-        host.text = v[0]; port.text = v[1]; pin.text = v[2]
-        connectTimeout.text = v[3]; commitTimeout.text = v[4]
+        if (v.size != 4) return
+        address.text = v[0]; pin.text = v[1]
+        connectTimeout.text = v[2]; commitTimeout.text = v[3]
     }
 
     private fun validate(): DevSettingsForm.Result {
-        // The server form is only on The Murmur server's page.
+        // The server form is only on the Murmur server's page.
         if (fieldRows.isEmpty()) return draft.result()
         draft = draft.edit { readViews(this) }
         val r = draft.result()
         for ((f, row) in fieldRows) row.setError(r.errors[f])
-        pin.edit.isEnabled = typedTls
-        pin.edit.alpha = if (typedTls) 1f else 0.5f
-        chainAddress()
+        // One field holds both; the form's own words still name a field for the port.
+        address.setError((r.errors[Field.HOST] ?: r.errors[Field.PORT])?.removeSuffix(" (and ports go in the port field)"))
+        val tls = HostRules.tls(draft.draft.host)
+        pin.edit.isEnabled = tls
+        pin.edit.alpha = if (tls) 1f else 0.5f
+        plaintext.visibility = if (tls || address.text.isBlank()) View.GONE else View.VISIBLE
         showServer(r.settings)
-        // Every server field is on this page; "no engine is on" is Speech to text's.
-        val lines = DevPages.warningsFor(DevPages.Page.SERVER, r.warnings)
-        if (lines.isEmpty()) banner?.show(NO_WARNINGS) else banner?.show(lines.joinToString("\n"), Tone.WARN)
         return r
     }
 
+    /** An error inside More would name nothing you can see. */
+    private fun showErrors() {
+        if (draft.result().errors.keys.any { it == Field.PIN || it == Field.CONNECT_TIMEOUT || it == Field.COMMIT_TIMEOUT }) more.expanded = true
+    }
+
     /**
-     * What is known about the server in the fields ([typed]; null = not valid): its models, hidden until it
-     * answered, and the result line of a Test. Both follow [dev.murmur.MurmurApp.serverReport], like the badge.
+     * What is known about the server in the fields ([typed]; null = not valid): the status line, a refused
+     * key under its field, and its models, hidden until it answered ([dev.murmur.MurmurApp.serverReport]).
      */
     private fun showServer(typed: DevSettings?) {
         // The page's own copy: loading the stored key again for each letter typed is slow.
-        val saved = DevSettingsForm.validate(draft.saved).settings
-        val h = typed?.let { app.serverReport(it, saved) }
-        // A server that isn't the saved one is named.
-        val at = if (typed != null && (saved == null || !ServerHealth.sameServer(typed, saved))) "${typed.host}:${typed.port}: " else ""
-        val said = h?.takeIf { probeAsked }?.let { at + DevText.probe(it) }
-        probeResult?.show(probing ?: said.orEmpty(), if (probing != null || h == null) Tone.NEUTRAL else if (h.ok) Tone.OK else Tone.BAD)
+        val h = typed?.takeIf { it.serverConfigured }?.let { app.serverReport(it, DevSettingsForm.validate(draft.saved).settings) }
+        val said = if (connecting) CONNECTING else h?.let(::words).orEmpty()
+        // Its height stays while you type, so the fields below don't move.
+        if (said.isEmpty()) { if (status.visibility == View.VISIBLE) status.visibility = View.INVISIBLE }
+        else {
+            if (status.text.toString() != said) status.text = said
+            status.setTextColor(if (connecting) ui.p.muted else if (h?.ok == true) ui.p.ok else ui.p.danger)
+            status.visibility = View.VISIBLE
+        }
+        if (typed != null) token.setError(if (connecting || h?.error != KEY_REFUSED) null else if (typed.token.isEmpty()) "This server asks for a key." else "This key isn't accepted.")
         for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
             row.text = text.orEmpty()
             (row.parent as View).visibility = if (text == null) View.GONE else View.VISIBLE
         }
+    }
+
+    /** A test of the server in words; a refused key says so under its own field. */
+    private fun words(h: HealthReport): String = when {
+        h.ok -> CONNECTED
+        h.error in NO_ANSWER -> "Can't reach the Murmur server."
+        h.error == KEY_REFUSED -> ""
+        h.error == "cert_untrusted" -> "This phone doesn't trust the server's certificate." + h.message?.let { "\n$it" }.orEmpty()
+        h.error == "proto_mismatch" -> "The app and the server don't match: update the older one."
+        h.error == "busy" -> "The server is busy. Try again."
+        else -> DevText.probe(h)
     }
 
     /**
@@ -386,11 +393,14 @@ class EnginesActivity : Activity() {
         draft = draft.rebase(app.dev.load())
         if (fieldRows.isEmpty()) return
         val d = draft.draft
-        for ((row, v) in listOf(host to d.host, port to d.port, pin to d.pin, token to d.token, connectTimeout to d.connectTimeoutMs, commitTimeout to d.commitTimeoutBaseMs))
+        // An edit is left as typed: ":7313" says something its short form doesn't.
+        if (!draft.dirty || ServerAddress.parse(address.text, draft.saved.address) != d.address) ServerAddress.show(d.address).let { if (address.text != it) address.text = it }
+        for ((row, v) in listOf(pin to d.pin, token to d.token, connectTimeout to d.connectTimeoutMs, commitTimeout to d.commitTimeoutBaseMs))
             if (row.text != v) row.text = v
     }
 
-    private fun onSave(savedText: String = "Saved: applies to the next dictation") {
+    /** [savedText] null: said by the page itself (Connect). */
+    private fun onSave(savedText: String? = "Saved: applies to the next dictation") {
         rebase()
         val typed = validate().settings ?: return
         if (!draft.dirty) { Toast.makeText(this, OTHER_SERVER, Toast.LENGTH_LONG).show(); return }
@@ -398,34 +408,57 @@ class EnginesActivity : Activity() {
         // Read again: with its server's address typed back, a key the form didn't show is back too (D228).
         val s = app.dev.load()
         app.engine.applyDevSettings(s)
-        Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
+        val said = if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText
+        if (said != null) Toast.makeText(this, said, Toast.LENGTH_LONG).show()
         draft = DevDraft.of(s, DevPages.Page.SERVER)
         rebase()
         validate()
         usersKeys?.check()
         // Another server (or none) has another team dictionary.
         app.team.refresh()
-        // §5: a probe runs after each save; its result fills the badge and Status → Server info.
-        if (s.effective().allowServer && s.serverConfigured) probe(s)
+        // §5: a probe runs after each save; Connect made its own.
+        if (savedText != null && s.effective().allowServer && s.serverConfigured) probe(s) { }
         refresh()
     }
 
-    private fun onTestConnection() {
-        val line = probeResult ?: return
-        val s = validate().settings ?: run { line.show("Fix the highlighted fields first.", Tone.BAD); return }
-        probe(s)
+    /** Asks the server in the fields; what it says decides what is saved ([connected]). */
+    private fun connect() {
+        val s = validate().settings ?: run { showErrors(); return }
+        if (!s.serverConfigured) { address.setError("Type the server's address."); return }
+        connecting = true
+        probe(s) { h -> connecting = false; connected(s, h) }
+        validate()
+    }
+
+    /** The server in the fields answered Connect with [h]. */
+    internal fun connected(s: DevSettings, h: HealthReport) {
+        val now = validate().settings
+        // Typed on meanwhile: this answer is about another server or key.
+        if (now == null || !ServerHealth.sameServer(now, s)) return
+        when {
+            h.ok -> {
+                if (draft.dirty) onSave(null)
+                if (forPlace) { setResult(RESULT_OK); finish() }
+            }
+            // The saved key may be this server's (D228): only a save brings it back.
+            h.error == KEY_REFUSED && s.token.isEmpty() && draft.saved.token.isEmpty() && draft.dirty -> {
+                onSave(null)
+                if (draft.saved.token.isNotEmpty()) connect()
+            }
+            h.error in NO_ANSWER && draft.dirty -> AlertDialog.Builder(this)
+                .setTitle("No answer. Save anyway?")
+                .setNegativeButton("Keep editing", null)
+                .setPositiveButton("Save") { _, _ -> if (draft.dirty) onSave(null) }
+                .show()
+        }
     }
 
     /** Probe [s] (the saved server, or the form's unsaved values) off the UI thread. */
-    private fun probe(s: DevSettings) {
-        val line = "Testing ${s.host}:${s.port}…"
-        probing = line
-        probeAsked = true
-        probeResult?.show(line)
+    private fun probe(s: DevSettings, then: (HealthReport) -> Unit) {
         thread(name = "engines-probe") {
             val h = runCatching { app.probeServer(s.effective()) }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
             probed(s, h)
-            runOnUiThread { if (alive()) { if (probing === line) probing = null; refresh() } }
+            runOnUiThread { if (alive()) { then(h); refresh() } }
         }
     }
 
@@ -749,10 +782,11 @@ class EnginesActivity : Activity() {
         const val SET_UP_IN_ENGINES = "Set up in Engines →"
         /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
         const val TOKEN_HELP = "From `murmur-server keys add <name>` on the Murmur server."
-        /** The server banner's fixed height: room for the no-address warning on a phone. */
-        private const val BANNER_LINES = 3
-        /** The banner's line while nothing needs fixing (it keeps its height either way). */
-        const val NO_WARNINGS = "Nothing to fix."
+        const val CONNECT = "Connect"
+        const val CONNECTED = "Connected"
+        private const val CONNECTING = "Connecting…"
+        private const val KEY_REFUSED = "auth_failed"
+        private val NO_ANSWER = setOf("connect_failed", "timeout")
         private const val OTHER_SERVER = "Not saved: another server was set up meanwhile."
         private const val STATE_DRAFT = "server_draft"
         private const val STATE_SERVER = "server_draft_of"
@@ -763,6 +797,7 @@ class EnginesActivity : Activity() {
         const val EXTRA_ENGINE = "engine"
         /** With [Engine.OPENROUTER]: its Models & limits sub-page (the cloud settings). */
         const val EXTRA_CLOUD = "cloud"
+        private const val EXTRA_FOR_PLACE = "for_place"
         const val MODELS_AND_LIMITS = "Models & limits"
         private val ICONS = listOf(
             Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
@@ -780,6 +815,9 @@ class EnginesActivity : Activity() {
         fun engineOf(i: Intent): Engine? = i.getStringExtra(EXTRA_ENGINE)?.let { w -> Engine.entries.firstOrNull { it.wire == w && it != Engine.OFF } }
 
         fun intent(ctx: Context, e: Engine? = null): Intent = Intent(ctx, EnginesActivity::class.java).apply { e?.let { putExtra(EXTRA_ENGINE, it.wire) } }
+
+        /** [e]'s page for a job that will run there: it closes with RESULT_OK once Connect worked. */
+        fun forPlace(ctx: Context, e: Engine): Intent = intent(ctx, e).putExtra(EXTRA_FOR_PLACE, true)
 
         fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
 
