@@ -10,10 +10,10 @@ class ErrorTapTest {
     @Test fun aStillLoadingBubbleChecksAgainInsteadOfOpeningTheApp() =
         assertEquals(ErrorTap.Action.RECHECK, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.EngineLoading("Loading…")))
 
-    @Test fun onlyARealEngineErrorOpensTheApp() {
-        assertEquals(ErrorTap.Action.OPEN_APP, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.EngineUnavailable("missing")))
+    @Test fun whatWasNotTranscribedListsWhatHelps() {
+        assertEquals(ErrorTap.Action.LIST, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.EngineUnavailable("missing")))
         assertEquals(ErrorTap.Action.DISMISS, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.MicUnavailable))
-        assertEquals(ErrorTap.Action.DISMISS, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.FailedToTranscribe))
+        assertEquals(ErrorTap.Action.LIST, ErrorTap.of(dev.murmur.session.DictationState.ErrorKind.FailedToTranscribe))
     }
 }
 

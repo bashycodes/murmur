@@ -4,13 +4,16 @@ import dev.murmur.MurmurApp
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 
-/** "Use this phone" after speech failed elsewhere: moves only the job that failed, and only when the phone can really do it. */
+/**
+ * "Use this phone" after speech failed elsewhere: moves only the job that failed, and only when the phone can really do it.
+ * `spoken`: the language of the dictation that failed, where it is known; null = the next dictation's.
+ */
 object PhoneFallback {
-    fun offered(app: MurmurApp): Boolean = move(app) != null
+    fun offered(app: MurmurApp, spoken: String? = null): Boolean = move(app, spoken) != null
 
     /** Moves the failed job to this phone. Returns the undo (its place and its OpenRouter OK back), or null when it is not [offered]. */
-    fun use(app: MurmurApp): (() -> Unit)? {
-        val (f, change) = move(app) ?: return null
+    fun use(app: MurmurApp, spoken: String? = null): (() -> Unit)? {
+        val (f, change) = move(app, spoken) ?: return null
         val old = app.dev.load()
         save(app, change.dev)
         app.failures.clear(f.engine)
@@ -25,13 +28,13 @@ object PhoneFallback {
         }
     }
 
-    private fun move(app: MurmurApp): Pair<PlaceFailure, Functions.Change>? {
+    private fun move(app: MurmurApp, spoken: String?): Pair<PlaceFailure, Functions.Change>? {
         val f = app.failures.speech.value ?: return null
         val d = app.dev.load()
         val s = app.settings.load()
         // Another place was chosen since.
         if (Functions.engine(d, f.fn) != f.engine) return null
-        val l = language(app, s, f.fn)
+        val l = language(app, s, f.fn, spoken)
         if (l?.let { PhoneLanguages.runs(app, it) } == false) return null
         val o = Functions.set(d, s, app.functionsSetup(s), f.fn, Engine.DEVICE, confirmed = true, System.currentTimeMillis())
         val change = (o as? Functions.Outcome.Done)?.change ?: return null
@@ -41,9 +44,10 @@ object PhoneFallback {
         return f to change
     }
 
-    /** The next dictation's language; the keyboard's is the best guess under Automatic. Null = no way to tell. */
-    private fun language(app: MurmurApp, s: Settings, f: Fn): String? = when {
+    /** The language to run: [spoken], else the next dictation's; the keyboard's is the best guess under Automatic. Null = no way to tell. */
+    private fun language(app: MurmurApp, s: Settings, f: Fn, spoken: String?): String? = when {
         f == Fn.HEBREW_SPEECH -> HebrewModels.LANGUAGE
+        spoken != null && spoken != Settings.LANGUAGE_AUTO -> spoken
         s.language == Settings.LANGUAGE_AUTO -> app.keyboardLanguage()
         s.language == Settings.LANGUAGE_KEYBOARD -> app.keyboardLanguage() ?: phone()
         s.language == Settings.LANGUAGE_UNSET -> phone()

@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import dev.murmur.MurmurApp
+import dev.murmur.R
 import dev.murmur.data.Insights
 import dev.murmur.data.InsightsPage
 import dev.murmur.data.ShellPages
@@ -52,7 +53,13 @@ class InsightsActivity : Activity() {
 
     private fun render(s: Insights.Summary): Unit = with(ui) {
         rebuild(t.bg) {
-            topBar(TITLE, DevUi.TopNav.BACK, { finish() })
+            lateinit var bar: DevUi.TopBar
+            bar = topBar(TITLE, DevUi.TopNav.BACK, { finish() }, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_more, MORE) {
+                android.widget.PopupMenu(this@InsightsActivity, bar.actions.single()).apply {
+                    menu.add(RESET)
+                    setOnMenuItemClickListener { confirmReset(); true }
+                }.show()
+            }))
             statRow(ShellPages.stats(s))
             InsightsPage.speedVsTyping(s.avgWpm, s.typingWpm)?.let { note(it, p.text) }
             sectionLabel("WORDS PER DAY")
@@ -82,13 +89,12 @@ class InsightsActivity : Activity() {
             note(
                 "Counted on this phone only." + (s.since?.let { " Since $it." } ?: ""),
             )
-            action("Reset stats", DevUi.Style.DANGER) {
-                confirm("Reset stats?", "All counts go back to zero. History is kept.", "Reset", onYes = {
-                    thread { runCatching { app.insights.reset() }; runOnUiThread { announce("Stats reset"); load() } }
-                })
-            }
         }
     }
+
+    private fun confirmReset() = ui.confirm("Reset stats?", "All counts go back to zero. Your dictations are kept.", "Reset", onYes = {
+        thread { runCatching { app.insights.reset() }; runOnUiThread { ui.announce("Stats reset"); load() } }
+    })
 
     /** A top app: name and word count over a thin ink bar as long as its share of the busiest app. */
     private fun LinearLayout.appRow(name: String, words: Long, share: Float): Unit = with(ui) {
@@ -117,6 +123,9 @@ class InsightsActivity : Activity() {
 
     companion object {
         const val TITLE = "Insights"
+        /** The ⋮ button's TalkBack name, and its item. */
+        const val MORE = "More for Insights"
+        const val RESET = "Reset stats"
     }
 }
 

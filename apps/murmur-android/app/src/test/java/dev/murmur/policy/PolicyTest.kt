@@ -124,6 +124,15 @@ class BubbleVisibilityPolicyTest {
 
     @Test fun systemUiHidesTheDot() = assertFalse(anywhere(pkg = "com.android.systemui"))
 
+    @Test fun onlyAnAppTheBubbleShowsInIsOfferedForHiding() {
+        fun offered(pkg: String?, home: Boolean = false, denied: Set<String> = emptySet()) =
+            BubbleVisibilityPolicy.canHideIn(pkg, home, "dev.murmur", denied)
+        assertTrue(offered("com.example.video"))
+        assertFalse(offered("com.example.video", denied = setOf("com.example.video")))
+        assertFalse(offered("com.example.launcher", home = true))
+        for (pkg in listOf(null, "dev.murmur", "com.android.systemui", "com.chase.sig.android")) assertFalse("$pkg", offered(pkg))
+    }
+
     @Test fun bankingAppHidesTheDot() = assertFalse(anywhere(pkg = "com.chase.sig.android"))
 
     @Test fun hideListHidesTheDot() = assertFalse(anywhere(userDenylist = setOf("com.example.reader")))
