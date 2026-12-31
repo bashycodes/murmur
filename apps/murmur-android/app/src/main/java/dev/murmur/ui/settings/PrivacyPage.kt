@@ -83,13 +83,26 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
         kept.postDelayed(::measure, AFTER_DELETE_MS)
     }
 
+    /** The copies that no question here deletes; [text] false = the question is about recordings only. */
+    private fun debugStays(text: Boolean = true): String {
+        val log = text && (app.dev.debugLog || app.debugFile.file.length() > 0)
+        val audio = app.debugAudioKept()
+        return when {
+            log && audio -> " The debug log and debug audio stay; clear them in About Murmur."
+            log -> " The debug log stays; clear it in About Murmur."
+            audio -> " The debug audio stays; clear it in About Murmur."
+            else -> ""
+        }
+    }
+
     private fun pickRetention() = app.settings.load().retention.let { old ->
         ui.choose(KEEP_DICTATIONS, RETENTIONS, old) { r ->
             val save = { change { copy(retention = r) } }
+            val new = if (app.dev.debugLog || app.dev.keepDebugAudio) "" else ", and new ones are not saved"
             when {
                 !SettingsPages.deletesHistory(old, r) -> save()
-                r == Retention.NEVER -> ui.confirm("Delete all dictations?", "Every dictation and its recording is deleted now, and new ones are not saved.", "Delete", onYes = save)
-                else -> ui.confirm("Delete older dictations?", "Dictations older than 24 hours are deleted now, with their recordings.", "Delete", onYes = save)
+                r == Retention.NEVER -> ui.confirm("Delete all dictations?", "Every dictation and its recording is deleted now$new.${debugStays()}", "Delete", onYes = save)
+                else -> ui.confirm("Delete older dictations?", "Dictations older than 24 hours are deleted now, with their recordings.${debugStays()}", "Delete", onYes = save)
             }
         }
     }
@@ -97,15 +110,16 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
     private fun pickKeep() = RetryLogic.keepOf(app.settings.load().retryAudioKeep).let { old ->
         ui.choose(KEEP_RECORDINGS, (listOf(0, 20, 100) + old).distinct().sorted().map { DevUi.Choice(it, keepName(it)) }, old) { n ->
             val save = { change { copy(retryAudioKeep = n) } }
+            val new = if (app.dev.keepDebugAudio) "" else " New recordings aren't kept either."
             when {
                 n > old -> save()
-                n == 0 -> ui.confirm("Delete the kept recordings?", "Your dictations stay. New recordings aren't kept either.", "Delete", onYes = save)
-                else -> ui.confirm("Delete older recordings?", "Only the newest $n are kept.", "Delete", onYes = save)
+                n == 0 -> ui.confirm("Delete the kept recordings?", "Your dictations stay.$new${debugStays(text = false)}", "Delete", onYes = save)
+                else -> ui.confirm("Delete older recordings?", "Only the newest $n are kept.${debugStays(text = false)}", "Delete", onYes = save)
             }
         }
     }
 
-    private fun deleteAll() = ui.confirm("Delete all dictations?", "Every saved dictation and its recording is deleted from this phone.", "Delete all", onYes = {
+    private fun deleteAll() = ui.confirm("Delete all dictations?", "Every saved dictation and its recording is deleted from this phone.${debugStays()}", "Delete all", onYes = {
         thread(name = "history-clear") {
             app.history.clear()
             host.runOnUiThread { ui.announce("All dictations deleted"); measure() }

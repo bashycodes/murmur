@@ -7,10 +7,12 @@ import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.DevSettings
+import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HistoryRow
+import dev.murmur.data.OpenRouter
 import dev.murmur.data.Retention
 import dev.murmur.data.RetryLogic
 import dev.murmur.data.SettingsPages.Page
@@ -44,12 +46,12 @@ import org.robolectric.shadows.ShadowAlertDialog
 class PrivacyShotUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val dev get() = MurmurApp.of(ctx).dev
-    @After fun reset() { dev.save(DevSettings.defaults()); MurmurApp.of(ctx).history.clear() }
+    @After fun reset() { dev.save(DevSettings.defaults()); MurmurApp.of(ctx).history.clear(); FakeAndroidKeystore.remove() }
 
-    private fun mixed() = dev.save(dev.load().copy(host = "203.0.113.5", functions = mapOf(
+    private fun mixed() = FakeAndroidKeystore.install().also { dev.save(dev.load().copy(host = "203.0.113.5", token = "tok_0123456789abcdef", openRouterConsent = setOf(Fn.CLEANUP, Fn.COMMANDS), functions = mapOf(
         Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER,
         Fn.TRANSLATE to Engine.OFF, Fn.READ_ALOUD to Engine.SERVER,
-    )))
+    ))) }
 
     private fun shot(a: Activity, name: String) = UiTestKit.drawPage(a, "privacy", name)
 
@@ -136,6 +138,39 @@ class PrivacyShotUiTest {
         dev.keepDebugAudio = false
     }
 
+    /** Each question that deletes, against the copies it doesn't delete: the debug log and debug audio, empty, on, or off with something left. */
+    @Test fun everyDeleteQuestionNamesTheDebugCopiesThatStay() {
+        val app = MurmurApp.of(ctx)
+        app.settings.save(app.settings.load().copy(retryAudioKeep = 100))
+        a = page()
+        fun said(ask: () -> Unit): String { ask(); return ShadowAlertDialog.getLatestAlertDialog().let { d -> shadowOf(d).message.toString().also { d.dismiss() } } }
+        val states = listOf(false to false, true to false, false to true) // on, something left
+        for ((logOn, logLeft) in states) for ((audioOn, audioLeft) in states) {
+            app.debugFile.clear(); app.debugAudio.clear()
+            dev.debugLog = logOn; dev.keepDebugAudio = audioOn
+            if (logLeft) app.debugFile.write("""{"event":"example"}""")
+            if (audioLeft) app.debugAudio.save(System.currentTimeMillis(), ShortArray(160))
+            val questions = mapOf(
+                "all" to said { rowTitled(a, PrivacyPage.DELETE_ALL).performClick() },
+                "24 hours" to said { pick(PrivacyPage.KEEP_DICTATIONS, "24 hours") },
+                "Nothing" to said { pick(PrivacyPage.KEEP_DICTATIONS, "Nothing") },
+                "Off" to said { pick(PrivacyPage.KEEP_RECORDINGS, "Off") },
+                "fewer" to said { pick(PrivacyPage.KEEP_RECORDINGS, "Newest 20") },
+            )
+            for ((q, text) in questions) {
+                val what = "$q, log on=$logOn left=$logLeft, audio on=$audioOn left=$audioLeft: $text"
+                val recordingsOnly = q == "Off" || q == "fewer"
+                assertEquals(what, (logOn || logLeft) && !recordingsOnly, "debug log" in text)
+                assertEquals(what, audioOn || audioLeft, "debug audio" in text)
+                assertEquals(what, "debug" in text, "in About Murmur." in text)
+                if (q == "Nothing") assertEquals(what, !logOn && !audioOn, "new ones are not saved" in text)
+                if (q == "Off") assertEquals(what, !audioOn, "New recordings aren't kept" in text)
+            }
+        }
+        dev.debugLog = false; dev.keepDebugAudio = false
+        app.debugFile.clear(); app.debugAudio.clear()
+    }
+
     private fun recordings(n: Int): Set<Long> {
         val h = MurmurApp.of(ctx).history
         return (1..n).map { h.add(HistoryRow(0, System.currentTimeMillis() - it * 1000, null, "FORMATTED", "one", "One.", true, 800), Retention.KEEP)!!.also { id -> h.audio.save(id, ShortArray(800_000)) } }.toSet()
@@ -206,6 +241,7 @@ class PrivacyShotUiTest {
 
     @Test fun settingsRowsSayWhatRunsWhere() {
         mixed()
+        MurmurApp.of(ctx).cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
         val a = UiTestKit.settingsTab()
         assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Speech to text: Murmur server") })
         for ((row, place) in listOf("Speech to text" to "Murmur server", "AI cleanup" to "OpenRouter", "Read aloud" to "Murmur server"))
