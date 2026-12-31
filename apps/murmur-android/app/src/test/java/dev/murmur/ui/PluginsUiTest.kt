@@ -31,15 +31,17 @@ class PluginsUiTest {
 
     @Test fun emptyListSaysWhatAPluginIs() {
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        assertTrue("No plugins yet" in texts(a))
-        assertTrue(PluginsActivity.INTRO in texts(a))
+        assertTrue(PluginsActivity.EMPTY in texts(a))
+        assertTrue(PluginsActivity.EMPTY_HINT in texts(a))
     }
 
     @Test fun rowsShowWhatEachDoesAndPcOnlyOnesAreLocked() {
         fake.rows = FakePluginsNative.SAMPLE
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        assertFalse("folded", "Start coding agent" in texts(a))
+        UiTestKit.rowTitled(a, PluginsActivity.PC_ONLY).performClick(); idle()
         val t = texts(a)
-        for (w in listOf("Add a task", "Windows only", "On this phone", "Only on your PC")) assertTrue(w, w in t)
+        for (w in listOf("Add a task", "Windows only", "Start coding agent", PluginsActivity.PC_ONLY)) assertTrue(w, w in t)
         for (w in listOf("Sends to a web address", "Shows in a card", "A task for my to-do list.")) assertFalse("no preview line: $w", w in t)
         val title = walk(a.window.decorView).first { it is android.widget.TextView && it.text == "Add a task" } as android.widget.TextView
         assertEquals("the title may wrap once", 2, title.maxLines)
@@ -47,7 +49,7 @@ class PluginsUiTest {
         assertFalse("no host or URL query on the list", t.any { "token" in it || "example.com" in it || "192.168" in it })
         assertFalse("A23: no AI badge", "AI" in t || "No AI" in t)
         val switches = walk(a.window.decorView).filterIsInstance<Switch>()
-        assertEquals("six plugins and Allow automation apps", 7, switches.size)
+        assertEquals("six plugins", 6, switches.size)
         assertFalse("a Windows-only plugin can't be switched on here", switches.first { it.contentDescription == "Start coding agent" }.isEnabled)
         switches.first { it.contentDescription == "Reply politely" }.performClick(); idle()
         assertEquals("enable", fake.edits.last().getString("op"))
@@ -108,6 +110,7 @@ class PluginsUiTest {
         val a = editor("va_t5x1")
         val t = texts(a)
         assertFalse("no read-only banner", t.any { "change it on your PC" in it })
+        assertTrue("its step is not the template's", a.more.expanded)
         for (w in listOf("AI reads fields", "A task for my to-do list.", "title\ndue: YYYY-MM-DD or null", "Preview", "Save")) assertTrue(w, w in t)
         assertTrue(t.any { it.endsWith("and the AI's fields.") })
         UiTestKit.assertTouchTargets(a, "plugin editor with AI step")
@@ -146,6 +149,8 @@ class PluginsUiTest {
 
     @Test fun aNewAiTemplateStartsWithItsFields() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "popup_ai")).setup().get()
+        assertFalse(a.more.expanded)
+        a.more.expanded = true
         assertTrue("title\ndue: YYYY-MM-DD or null" in texts(a))
     }
 
@@ -168,6 +173,7 @@ class PluginsUiTest {
 
     @Test fun aNewPastePluginOffersTheAiStep() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "blank")).setup().get()
+        a.more.expanded = true
         assertTrue("AI reads fields" in texts(a))
         a.aiOn.isChecked = true; idle()
         assertTrue(PluginEditorActivity.AI_PASTE_NOTE in texts(a))
@@ -255,13 +261,13 @@ class PluginsUiTest {
         serverRow(sample[2], "same_id", "skip"), serverRow(sample[4], "new", "add", "skip"),
     )
 
-    /** The Plugins page once both reads of the server's file are in. */
-    private fun pluginsPage(file: String): PluginsActivity {
+    /** "Add a plugin" once both reads of the server's file are in. */
+    private fun serverPage(file: String): PluginsActivity {
         val load = dev.murmur.admin.ServerPlugins.load
         val asked = java.util.concurrent.CountDownLatch(2)
         dev.murmur.admin.ServerPlugins.load = { _, fetch -> asked.countDown(); if (fetch) file else "" }
         try {
-            val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().visible().get()
+            val a = addPage().get()
             assertTrue(asked.await(10, java.util.concurrent.TimeUnit.SECONDS))
             var n = 0
             while (file.isNotEmpty() && PluginsActivity.FROM_SERVER !in texts(a) && n++ < 200) { Thread.sleep(10); idle() }
@@ -274,14 +280,160 @@ class PluginsUiTest {
         return Robolectric.buildActivity(MainActivity::class.java, MainActivity.intent(RuntimeEnvironment.getApplication(), Tab.PLUGINS)).setup().visible().get().also { idle() }
     }
 
-    @Test fun theTabHoldsTheListItsActionsAndTheAutomationSwitch() {
+    private fun addPage() = Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(RuntimeEnvironment.getApplication(), PluginsActivity.NEW)).setup().visible()
+
+    private val menu = listOf(PluginsActivity.IMPORT, PluginsActivity.EXPORT, PluginsActivity.TILE, PluginsActivity.AUTOMATION_PAGE)
+
+    @Test fun theTabHoldsTheListAndTheRestInItsMenu() {
         fake.rows = FakePluginsNative.SAMPLE
-        UiTestKit.assertShows(pluginsTab(), "Add a task", PluginsActivity.IMPORT, PluginsActivity.EXPORT, PluginsActivity.NEW, PluginsActivity.TILE, PluginsActivity.AUTOMATION)
+        val a = pluginsTab()
+        UiTestKit.assertShows(a, "Add a task", PluginsActivity.NEW)
+        assertEquals(menu, UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginsActivity.AUTOMATION_PAGE))
+        val page = Robolectric.buildActivity(PluginsActivity::class.java, org.robolectric.Shadows.shadowOf(a).nextStartedActivity).setup().get()
+        UiTestKit.assertShows(page, PluginsActivity.AUTOMATION_PAGE, PluginsActivity.AUTOMATION)
+        fake.rows = emptyList()
+        assertEquals("no tile without a plugin to run", menu - PluginsActivity.TILE, UiTestKit.moreMenu(pluginsTab(), PluginEditorActivity.MORE))
+    }
+
+    // ---- "Add a plugin" ----
+
+    /** The titles of the rows with a template, in order. */
+    private fun offeredTemplates(a: PluginsActivity) = texts(a).filter { t -> Plugins.TEMPLATES.any { it.title == t } }
+
+    private fun install(pkg: String) = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = pkg })
+
+    @Test fun thePageOffersTenTemplatesAndTwoMoreWithTasker() {
+        val ten = listOf("Calendar event", "Timer", "Wake-up alarm", "Contact", "Email", "Text message", "Fix grammar", "Make it shorter", "Web address", "Start from scratch")
+        assertEquals(ten, offeredTemplates(addPage().get()))
+        assertEquals(17, Plugins.TEMPLATES.size)
+        install(dev.murmur.data.TaskerOutput.PACKAGES[0])
+        val a = addPage().get()
+        assertEquals(ten.dropLast(1) + listOf("Do not disturb", "Play a song", "Start from scratch"), offeredTemplates(a))
+        UiTestKit.assertTouchTargets(a, "add a plugin")
+        for (t in listOf("Web address", "Do not disturb", "Start from scratch")) {
+            UiTestKit.rowTitled(a, t).performClick(); idle()
+            val form = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+            assertEquals(t, Plugins.TEMPLATES.first { it.id == form.getStringExtra(PluginEditorActivity.EXTRA_TEMPLATE) }.title)
+        }
+        assertTrue("a form adds nothing by itself", fake.edits.isEmpty())
+    }
+
+    @Test fun oneTapAddsATemplateSwitchedOnAndUndoRemovesIt() {
+        val c = addPage()
+        UiTestKit.rowTitled(c.get(), "Calendar event").performClick(); idle()
+        val e = fake.edits.single()
+        assertEquals(listOf("put", "", "Calendar event", true, "calendar"), listOf(e.getString("op"), e.getString("id"), e.getString("name"), e.getBoolean("enabled"), e.getString("system")))
+        org.junit.Assert.assertNull("no form", org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivity)
+        val said = "Calendar event added. Hold the bubble to use it."
+        assertTrue(said in texts(c.get()))
+        UiTestKit.rowTitled(c.get(), "Calendar event").performClick(); idle()
+        assertEquals("a double tap adds one", 1, fake.edits.size)
+        UiTestKit.assertTouchTargets(c.get(), "added line")
+        c.recreate()
+        assertTrue("still there after a rotation", said in texts(c.get()))
+        fun tap(b: String) { walk(c.get().window.decorView).first { it is android.widget.Button && it.text == b }.performClick(); idle() }
+        tap("Undo")
+        assertEquals("delete" to "va_new", fake.edits.last().let { it.getString("op") to it.getString("id") })
+        assertFalse(said in texts(c.get()))
+        UiTestKit.rowTitled(c.get(), "Timer").performClick(); idle()
+        tap("Edit")
+        assertEquals("va_new", org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivity.getStringExtra(PluginEditorActivity.EXTRA_ID))
+        assertFalse("the line went with the page", "Timer added. Hold the bubble to use it." in texts(c.get()))
+    }
+
+    @Test fun withoutAPlaceForAiThePageAndTheListSaySo() {
+        val fn = dev.murmur.data.Functions.Fn.COMMANDS
+        fun place(e: dev.murmur.data.Functions.Engine) = app.dev.save(app.dev.load().let { it.copy(functions = it.functions + (fn to e)) })
+        fake.rows = FakePluginsNative.SAMPLE
+        fun list() = texts(Robolectric.buildActivity(PluginsActivity::class.java).setup().get()).count { it == PluginsActivity.NEEDS_AI }
+        place(dev.murmur.data.Functions.Engine.OFF)
+        assertEquals("the one with an AI step", 1, list())
+        val a = addPage().get()
+        UiTestKit.rowTitled(a, AddPluginPage.NEEDS_PLACE).performClick(); idle()
+        val page = Robolectric.buildActivity(SettingsActivity::class.java, org.robolectric.Shadows.shadowOf(a).nextStartedActivity).setup().get()
+        assertTrue(texts(page).toString(), fn.title in texts(page))
+        place(dev.murmur.data.Functions.Engine.DEVICE)
+        assertEquals("no model on the phone", 1, list())
+        app.settings.llmModelPath = "/models/some.gguf"
+        assertEquals(0, list())
+        assertFalse(AddPluginPage.NEEDS_PLACE in texts(addPage().get()))
+    }
+
+    // ---- the form: what shows, what it keeps ----
+
+    @Test fun moreIsOpenOnlyWhenSomethingInItDiffersFromTheTemplate() {
+        val event = Plugins.TEMPLATES.first { it.id == "system_calendar" }
+        val row = dev.murmur.data.PluginRow("va_e1", "My event", true, "system", system = "calendar", hasAi = true, ai = Plugins.ai(event.ai!!.first, event.ai!!.second).toString(), template = event.id, icon = "send")
+        val web = FakePluginsNative.SAMPLE[0].copy(template = "webhook", keyHeader = "X-Api-Key", confirm = true)
+        fun open(r: dev.murmur.data.PluginRow): Boolean { fake.rows = listOf(r); return editor(r.id).more.expanded }
+        for (r in listOf(row, web, web.copy(template = ""), dev.murmur.data.PluginRow("va_p", "Plain", true, "paste", confirm = true))) assertFalse(r.toString(), open(r))
+        val changed = listOf(row.copy(useWhen = "I ask"), row.copy(system = "timer"), row.copy(sink = "popup", system = ""), row.copy(confirm = true), row.copy(skipUi = true), row.copy(hasAi = false, ai = ""),
+            row.copy(ai = """{"prompt":"Another.","fields":[{"name":"title"}]}"""), web.copy(body = "{}"), web.copy(useWhen = "I ask"), dev.murmur.data.PluginRow("va_c", "Card", true, "popup"))
+        for (r in changed) assertTrue(r.toString(), open(r))
+    }
+
+    @Test fun aRotationAfterTheFirstSaveMakesNoSecondPluginAndKeepsWhatWasTyped() {
+        app.settings.acceptPluginHost("hooks.example.com")
+        val c = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "webhook")).setup().visible()
+        c.get().name.text = "Notes of the day"
+        c.get().url!!.text = "https://hooks.example.com/notes"
+        c.get().ask!!.isChecked = true
+        c.recreate()
+        assertEquals("Notes of the day" to "https://hooks.example.com/notes", c.get().name.text to c.get().url!!.text)
+        assertTrue(c.get().ask!!.isChecked)
+        assertFalse("nothing to delete yet", walk(c.get().window.decorView).first { it.contentDescription == PluginEditorActivity.MORE }.isShown)
+        fake.rows = listOf(dev.murmur.data.PluginRow("va_n9", "Notes of the day", true, "webhook", "https://hooks.example.com/notes", "hooks.example.com", template = "webhook"))
+        button(c.get(), "Save").performClick(); idle()
+        assertTrue("Delete" in UiTestKit.moreMenu(c.get(), PluginEditorActivity.MORE))
+        c.get().more.expanded = true
+        c.get().useWhen.text = "I ask to keep a note"
+        c.recreate()
+        assertEquals("I ask to keep a note", c.get().useWhen.text)
+        assertTrue(c.get().more.expanded)
+        button(c.get(), "Save").performClick(); idle()
+        assertEquals(listOf("", "va_n9"), fake.edits.map { it.getString("id") })
+    }
+
+    @Test fun whatTheFormDoesNotShowIsSavedAsItWas() {
+        fake.rows = listOf(
+            dev.murmur.data.PluginRow("va_p", "Plain", false, "paste", confirm = true, useWhen = "I ask"),
+            dev.murmur.data.PluginRow("va_t", "Tea", true, "system", system = "timer", skipUi = true, confirm = true),
+        )
+        button(editor("va_p"), "Save").performClick(); idle()
+        fake.edits.last().let { assertEquals(listOf(true, false, "I ask"), listOf(it.getBoolean("confirm"), it.getBoolean("enabled"), it.getString("use_when"))) }
+        button(editor("va_t"), "Save").performClick(); idle()
+        fake.edits.last().let { assertEquals(listOf(true, true, "timer"), listOf(it.getBoolean("confirm"), it.getBoolean("skip_ui"), it.getString("system"))) }
+    }
+
+    @Test fun theAddressSaysWhereItSendsAndWhat() {
+        fake.rows = FakePluginsNative.SAMPLE
+        val t = texts(editor("va_q1w2"))
+        val at = listOf("Web address", "Sends to: 192.168.1.20 · Sent unencrypted.", "What is sent: the cleaned text, the raw transcript, the app's name and the time.", PluginEditorActivity.ADD_KEY).map(t::indexOf)
+        assertTrue("$at in $t", at.first() >= 0 && at == at.sorted())
+        assertFalse("not for a card", editor("va_abcd").url!!.edit.isShown)
+    }
+
+    @Test fun everyPageFitsTheLargestFont() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp")
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            fake.rows = FakePluginsNative.SAMPLE
+            val pages = listOf(pluginsTab(), addPage().get(), editor("va_k3m9"), editor("va_t5x1"),
+                Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(RuntimeEnvironment.getApplication(), PluginsActivity.AUTOMATION_PAGE)).setup().visible().get())
+            for (a in pages) {
+                val what = a.javaClass.simpleName
+                UiTestKit.assertTouchTargets(a, what)
+                val shown = walk(a.window.decorView).filter(UiTestKit::visible)
+                for (b in shown.filterIsInstance<android.widget.ImageButton>()) assertFalse("$what: an icon without a name", b.contentDescription.isNullOrBlank())
+                for (v in shown.filterIsInstance<android.widget.TextView>().filter { it.layout != null && it.maxLines > 2 && it !is android.widget.EditText })
+                    assertTrue("$what cuts \"${v.text}\"", v.height >= v.layout.height)
+            }
+        } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     @Test fun pluginsTabImportsAndExportsThroughThePluginsScreen() {
         val a = pluginsTab()
-        walk(a.window.decorView).single { it.contentDescription == PluginsActivity.IMPORT }.performClick()
+        UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginsActivity.IMPORT)
         val c = Robolectric.buildActivity(PluginsActivity::class.java, org.robolectric.Shadows.shadowOf(a).nextStartedActivity).setup()
         assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, org.robolectric.Shadows.shadowOf(c.get()).nextStartedActivityForResult.intent.action)
         // Recreated behind the file picker: no second picker, and a cancelled one closes the screen.
@@ -291,8 +443,8 @@ class PluginsUiTest {
         assertTrue(c.get().isFinishing)
     }
 
-    /** The tab lives as long as the app is open: a server changed or removed in Settings must show there. */
-    @Test fun theTabReadsTheServersPluginsAgainWheneverItShows() {
+    /** A server changed or removed while the page was away must show there. */
+    @Test fun thePageReadsTheServersPluginsAgainWheneverItShows() {
         serverPreview(*offered)
         val load = dev.murmur.admin.ServerPlugins.load
         val reads = java.util.concurrent.atomic.AtomicInteger()
@@ -305,8 +457,9 @@ class PluginsUiTest {
             assertTrue(what, done())
         }
         try {
-            val a = pluginsTab()
-            fun again() { a.frame.navView(Tab.HOME).performClick(); a.frame.navView(Tab.PLUGINS).performClick(); idle() }
+            val c = addPage()
+            val a = c.get()
+            fun again() { c.pause().resume(); idle() }
             gate.release(2)
             until("the server's plugins") { PluginsActivity.FROM_SERVER in texts(a) }
             // Shown three times while one read runs: that one ends, then one more, not three.
@@ -334,9 +487,9 @@ class PluginsUiTest {
 
     @Test fun withoutAServerOrItsPluginsTheRowIsNotShown() {
         serverPreview(*offered)
-        assertFalse(PluginsActivity.FROM_SERVER in texts(pluginsPage("")))
+        assertFalse(PluginsActivity.FROM_SERVER in texts(serverPage("")))
         serverPreview()
-        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        val a = addPage().get()
         idle()
         assertFalse("no server saved", PluginsActivity.FROM_SERVER in texts(a))
         assertTrue("a catalogue without plugins", dev.murmur.admin.ServerPlugins.rows("", "file").isEmpty())
@@ -345,7 +498,7 @@ class PluginsUiTest {
     @Test fun thePickerSaysWhatEachDoesAndWhatCantRunHere() {
         fake.rows = sample.take(3)
         serverPreview(*offered)
-        val a = pluginsPage("file")
+        val a = serverPage("file")
         assertTrue(texts(a).toString(), "1 update" in texts(a))
         walk(a.window.decorView).first { it.contentDescription == "${PluginsActivity.FROM_SERVER}, 1 update" }.performClick(); idle()
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
@@ -390,7 +543,7 @@ class PluginsUiTest {
     private fun serverShots(mode: String) {
         fake.rows = sample.take(3)
         serverPreview(*offered)
-        val a = pluginsPage("file")
+        val a = serverPage("file")
         UiTestKit.shot(a, "server-plugins", "android-page-$mode.png")
         walk(a.window.decorView).first { it.contentDescription == "${PluginsActivity.FROM_SERVER}, 1 update" }.performClick(); idle()
         UiTestKit.shot(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "server-plugins", "android-pick-$mode.png")
@@ -400,8 +553,7 @@ class PluginsUiTest {
 
     @Test fun theListOffersImportAndExport() {
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        val descs = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }
-        assertTrue(PluginsActivity.IMPORT in descs && PluginsActivity.EXPORT in descs)
+        assertEquals(listOf(PluginsActivity.IMPORT, PluginsActivity.EXPORT), UiTestKit.moreMenu(a, PluginEditorActivity.MORE).take(2))
     }
 
     // ---- D170: "Use when…" for Auto ----
@@ -427,6 +579,7 @@ class PluginsUiTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun aTemplateBringsItsOwnExampleAndSample() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "selection_grammar")).setup().get()
+        a.more.expanded = true
         assertEquals("e.g. I ask to fix the grammar", useWhenEdit(a).hint.toString())
         assertTrue(Plugins.EXAMPLES.getValue("selection_grammar").second in texts(a))
         assertTrue(PluginEditorActivity.NO_USE_WHEN in texts(a))
@@ -457,6 +610,7 @@ class PluginsUiTest {
         // What the save reads back (the fake answers with its first row's id).
         fake.rows = listOf(dev.murmur.data.PluginRow("va_ar", "Arabic letters", true, "paste"))
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "selection_arabic")).setup().get()
+        a.more.expanded = true
         val t = texts(a)
         assertFalse(t.toString(), "Runs on" in t || "What I say" in t || "Selected text" in t)
         assertTrue(PluginEditorActivity.AI_PASTE_NOTE in t)

@@ -74,15 +74,14 @@ class PluginIconsUiTest {
     @Test fun theEditorPicksAnIconAndSavesIt() {
         fake.rows = FakePluginsNative.SAMPLE.take(1)
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().visible().get()
-        val iconRow = rowTitled(a, "Icon")
-        assertTrue(UiTestKit.texts(a).contains(PluginIconPicker.NONE))
-        iconRow.performClick(); idle()
+        assertEquals("Icon, ${PluginIconPicker.NONE}", a.iconButton.contentDescription)
+        a.iconButton.performClick(); idle()
         val dialog = ShadowDialog.getLatestDialog() as android.app.AlertDialog
         val cells = walk(dialog.window!!.decorView).filterIsInstance<ImageButton>()
         assertEquals(PluginIcons.ALL.size, cells.size)
         shootDialog(dialog, "editor-icon-picker")
         cells.first { it.contentDescription == "alarm" }.performClick(); idle()
-        assertTrue(UiTestKit.texts(a).contains("alarm"))
+        assertEquals("Icon, alarm", a.iconButton.contentDescription)
         saveEditor(a)
         assertEquals("alarm", fake.edits.last().getString("icon"))
     }
@@ -121,7 +120,8 @@ class PluginIconsUiTest {
 
     @Test fun aTemplateStartsWithItsIcon() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "system_wake_alarm")).setup().get()
-        assertTrue(UiTestKit.texts(a).contains("alarm"))
+        assertEquals("Icon, alarm", a.iconButton.contentDescription)
+        assertEquals(R.drawable.ic_pi_alarm, shadowOf(a.iconButton.drawable).createdFromResId)
     }
 
     private fun shoot(a: android.app.Activity, name: String) = UiTestKit.drawPage(a, "plugin-icons", name)
