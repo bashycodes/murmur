@@ -134,9 +134,9 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
     private fun problem(d: DevSettings, f: Fn, last: PlaceFailure?): String? {
         val e = Functions.engine(d, f) ?: Engine.OFF
         if (e == Engine.OFF) return "Off"
-        cantStart(d, app.functionsSetup(), f)?.let { return it }
-        val report = if (e == Engine.SERVER) app.serverReport(d) else null
         val place = e.inSentence.replaceFirstChar(Char::uppercase)
+        cantStart(d, app.functionsSetup(), f)?.let { return if (it.startsWith(NEEDS)) "$place ${it.replaceFirstChar(Char::lowercase)}" else it }
+        val report = if (e == Engine.SERVER) app.serverReport(d) else null
         return when {
             e == Engine.DEVICE -> when (val st = app.engine.state.value) {
                 is EngineHolder.State.Failed -> st.message.takeIf { f != Fn.CLEANUP }

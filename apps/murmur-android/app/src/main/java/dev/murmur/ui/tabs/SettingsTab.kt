@@ -81,8 +81,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
             val problem = cantStart(d, setup, f) ?: CANT_REACH.takeIf { e in check.engineErrors(d) }
             r.show(problem ?: e.label)
             r.value.setTextColor(if (problem != null) ui.p.danger else ui.p.muted)
-            if (problem != null) r.view.contentDescription =
-                "${f.title}, " + if (e.label in problem) problem else "${e.label}, ${problem.replaceFirstChar(Char::lowercase)}"
+            if (problem != null) r.view.contentDescription = "${f.title}, ${e.label}, ${problem.replaceFirstChar(Char::lowercase)}"
         }
     }
 

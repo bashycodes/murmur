@@ -29,12 +29,15 @@ internal fun DevUi.valueLine(col: LinearLayout, title: String, value: String = "
     return ValueLine(r.view, r.subtitle) { v -> r.setSubtitle(listOf(v, sub).filter(String::isNotEmpty).joinToString("\n")) }.also { it.show(value) }
 }
 
+/** What [cantStart] says of the place itself: short, so that it fits beside a title. */
+internal const val NEEDS = "Needs "
+
 /** Why [f] doesn't even start at the place chosen for it; null = it is tried there. */
 internal fun cantStart(d: DevSettings, setup: Functions.Setup, f: Fn): String? {
     val e = Functions.engine(d, f) ?: Engine.OFF
     return Functions.missing(d, setup, f, e) ?: when {
-        f in Functions.unconsented(d.functions, d.openRouterConsent) -> "OpenRouter needs your OK"
-        e == Engine.OWN_AI && CloudPage.keyElsewhere(d, setup.ownAiKey) != null -> "The AI server needs its key"
+        f in Functions.unconsented(d.functions, d.openRouterConsent) -> "${NEEDS}your OK"
+        e == Engine.OWN_AI && CloudPage.keyElsewhere(d, setup.ownAiKey) != null -> "${NEEDS}its key"
         else -> null
     }
 }

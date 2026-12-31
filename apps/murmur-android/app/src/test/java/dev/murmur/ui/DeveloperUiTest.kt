@@ -125,7 +125,7 @@ class DeveloperUiTest {
         assertEquals("Speech to text, OpenRouter", tab("Speech to text"))
         app.dev.clearOpenRouterConsents() // what a restore does
         assertEquals("OpenRouter needs your OK" to "OpenRouter needs your OK", about().let { value(it, "Speech to text") to value(it, "AI cleanup") })
-        assertEquals("Speech to text, OpenRouter needs your OK", tab("Speech to text"))
+        assertEquals("Speech to text, OpenRouter, needs your OK", tab("Speech to text"))
 
         fun own(url: String) = app.dev.save(app.dev.load().let { d -> d.copy(functions = mapOf(Fn.CLEANUP to Engine.OWN_AI), cloud = d.cloud.copy(customCleanup = CustomCleanupSettings(url, "example-chat"))) })
         app.cloudKeys.set(LiteLLM.ID, "example-key", "https://ai.example.com/v1")
@@ -133,7 +133,7 @@ class DeveloperUiTest {
         assertEquals("Works", value(about(), "AI cleanup"))
         own("https://other.example.com/v1")
         assertEquals("The AI server needs its key", value(about(), "AI cleanup"))
-        assertEquals("AI cleanup, The AI server needs its key", tab("AI cleanup"))
+        assertEquals("AI cleanup, AI server, needs its key", tab("AI cleanup"))
     }
 
     @Test fun speechNamesHebrewsPlaceWhenThatOneFails() {
