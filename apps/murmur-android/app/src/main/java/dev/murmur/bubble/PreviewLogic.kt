@@ -6,13 +6,15 @@ import dev.murmur.data.LanguageDefault
 import dev.murmur.session.DictationHint
 import dev.murmur.session.DictationState
 
-/** "via phone | server | provider" for the live route, + why it is not the first route. */
+/** "via phone | server | provider" for a live route that isn't the usual one, + why. */
 object RouteLabel {
     /** D24: the server is unreachable and the phone model is loading on demand (audio is kept). */
     const val LOADING_PHONE_MODEL = "Loading phone model…"
 
-    fun of(route: SessionRoute?, providerLabel: (String) -> String? = { null }): String? {
+    /** [usual]: the place chosen for speech, as [SessionRoute.engine] names it; running there without a hitch says nothing. */
+    fun of(route: SessionRoute?, usual: String? = null, providerLabel: (String) -> String? = { null }): String? {
         val r = route ?: return null
+        if (r.engine == usual && r.fallback == null && !r.loading) return null
         val base = when (r.engine) {
             "local" -> if (r.loading) r.loadingLabel ?: LOADING_PHONE_MODEL else "via phone"
             "remote" -> "via server"
@@ -85,6 +87,8 @@ object PreviewContent {
     const val NO_AI_FOR_TRANSLATION = "No AI set up for translation."
     /** D90: no server or cloud could, so the phone's own model translated. */
     const val TRANSLATED_ON_DEVICE = "Translated on this phone: lower quality"
+    /** Shown once, to someone who dictates but never held the bubble. */
+    const val HOLD_FOR_MORE = "Hold for more. Tap to dictate."
     /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill says the same. */
     const val CLEANUP_TIMED_OUT = "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after"
 
@@ -118,14 +122,14 @@ object PreviewContent {
     data class Line(val text: String, val dim: Boolean, val card: Boolean = false)
 
     /**
-     * [badge]: "C" when the last dictation went to the cloud (D18), prefixed while recording.
-     * [route]: the live session's [RouteLabel] ("via server"); shown instead of the badge while
-     * recording / processing, so the user sees where the audio goes before the commit.
+     * [route]: the live session's [RouteLabel] ("via server") when it is worth saying, shown while recording / processing.
      */
-    fun line(state: DictationState, partial: String?, hint: DictationHint?, enabled: Boolean, badge: String? = null, route: String? = null): Line? {
+    fun line(state: DictationState, partial: String?, hint: DictationHint?, enabled: Boolean, route: String? = null): Line? {
         // A command's answer is the card itself, whatever the live-preview setting.
         val answer = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.CommandAnswer)?.text
         if (answer != null) return Line(answer, dim = false, card = true)
+        val offered = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.FailedToPaste)?.takeIf { it.show }
+        if (offered != null) return Line(offered.text, dim = false, card = true)
         val failed = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginFailed
         if (failed != null) return Line(failed.message, dim = false)
         val ask = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm
@@ -139,19 +143,19 @@ object PreviewContent {
         }
         val live = state is DictationState.Recording || state is DictationState.Processing
         if (route != null && live) {
-            val l = lineNoBadge(state, partial, hint, enabled)
+            val l = plain(state, partial, hint, enabled)
             return if (l == null) Line(route, dim = true) else l.copy(text = "$route · ${l.text}")
         }
-        return lineNoBadge(state, partial, hint, enabled)?.let { l -> if (badge == null) l else l.copy(text = "[$badge] ${l.text}") }
-            ?: if (badge != null && state is DictationState.Recording) Line("[$badge]", dim = true) else null
+        return plain(state, partial, hint, enabled)
     }
 
-    private fun lineNoBadge(state: DictationState, partial: String?, hint: DictationHint?, enabled: Boolean): Line? {
+    private fun plain(state: DictationState, partial: String?, hint: DictationHint?, enabled: Boolean): Line? {
         when (hint) {
             DictationHint.NoSpeechDetected -> return Line(NO_SPEECH, dim = false)
             DictationHint.OnlyFiller -> return Line(ONLY_FILLER, dim = false)
             is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName, hint.message), dim = false)
             DictationHint.TranslatedOnDevice -> return Line(TRANSLATED_ON_DEVICE, dim = false)
+            DictationHint.HoldForMore -> return Line(HOLD_FOR_MORE, dim = false)
             DictationHint.CleanupTimedOut -> return Line(CLEANUP_TIMED_OUT, dim = false)
             is DictationHint.CleanupFailed -> return Line(cleanupFailed(hint.engine), dim = false)
             is DictationHint.PluginSent -> return Line(hint.message, dim = false)

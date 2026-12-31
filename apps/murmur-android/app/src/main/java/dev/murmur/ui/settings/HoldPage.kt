@@ -6,21 +6,17 @@ import android.widget.LinearLayout
 import dev.murmur.R
 import dev.murmur.data.Carousel
 import dev.murmur.data.Plugins
-import dev.murmur.data.SettingsPages
-import dev.murmur.data.SettingsPages.Page
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.TypeScale
 
 /** What the wheel over a held bubble shows, and in what order (D168). */
 internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
-    override val title = SettingsPages.TITLES.getValue(Page.HOLD)
+    override val title = TITLE
     /** "Change order" shows ↑ / ↓ instead of the switches. */
     private var reordering = false
 
     override fun build(col: LinearLayout): Unit = with(ui) {
-        col.note(INTRO)
-        col.sectionLabel("ON THE CAROUSEL")
         lateinit var box: LinearLayout
         lateinit var order: DevUi.OrderRow
         col.card {
@@ -35,7 +31,7 @@ internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, 
         fillCarousel(box)
     }
 
-    /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
+    /** The items: a show / hide switch each, or ↑ / ↓ while reordering. */
     private fun fillCarousel(box: LinearLayout): Unit = with(ui) {
         box.removeAllViews()
         val plugins = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
@@ -56,10 +52,7 @@ internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, 
             if (reordering) box.addView(orderRow(i, keys.size, title) { dir ->
                 host.applyNow { copy(carousel = carousel.moved(keys, key, dir)) }
                 fillCarousel(box)
-            }) else {
-                box.toggleRow(title, desc, s.carousel.shows(key)).onChange { on -> host.applyNow { copy(carousel = carousel.withShown(key, on)) } }
-                if (key == Carousel.TRANSLATE) box.navRow(null, "Translate into", host.translateName(s.translateTo)) { host.pickTranslateTo { fillCarousel(box) } }
-            }
+            }) else box.toggleRow(title, desc, s.carousel.shows(key)).onChange { on -> host.applyNow { copy(carousel = carousel.withShown(key, on)) } }
         }
     }
 
@@ -81,8 +74,5 @@ internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, 
         }
     }
 
-    companion object {
-        /** UX A13: the first line, above the list. */
-        const val INTRO = "Hold the bubble to open the Carousel: these items, in this order."
-    }
+    internal companion object { const val TITLE = "Hold the bubble" }
 }

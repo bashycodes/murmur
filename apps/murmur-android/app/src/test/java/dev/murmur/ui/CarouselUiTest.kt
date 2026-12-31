@@ -31,13 +31,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
 /**
- * D168: Settings → Carousel lists every item the wheel can show (the plugins that are on included) with a
- * switch each, ↑ / ↓ under "Change order" (the wheel always uses that order), Translate into on the Translate row,
- * and the bubble's look in one card. Draws the page (light, dark) and a wheel in a custom order to
+ * D168: Settings → Bubble → Hold the bubble lists every item the wheel can show (the plugins that are on included) with a
+ * switch each, ↑ / ↓ under "Change order" (the wheel always uses that order). Draws the page (light, dark) and a wheel in a custom order to
  * app/build/reports/screens/carousel/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -52,7 +50,7 @@ class CarouselUiTest {
 
     @After fun restore() {
         Plugins.native = before
-        app.settings.save(app.settings.load().copy(carousel = Carousel(), translateTo = ""))
+        app.settings.save(app.settings.load().copy(carousel = Carousel()))
     }
 
     private fun launch(): Activity =
@@ -62,9 +60,9 @@ class CarouselUiTest {
 
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())
-        for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights")) assertTrue(want, want in t)
+        for (want in listOf("Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights")) assertTrue(want, want in t)
         // Off ("Reply politely", "Meeting digest") or not runnable here ("Start coding agent"): not listed.
-        for (gone in listOf("Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
+        for (gone in listOf("ON THE CAROUSEL", "Translate into", "Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
         assertTrue("Copy last starts hidden", !rowTitled(launch(), "Copy last").createAccessibilityNodeInfo().isChecked)
     }
 
@@ -91,15 +89,6 @@ class CarouselUiTest {
             listOf(Carousel.COMMAND, Carousel.READ_ALOUD, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_k3m9"), Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd"), Carousel.AUTO),
             c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
         )
-    }
-
-    @Test fun translateIntoIsOnTheTranslateRow() {
-        val a = launch()
-        rowTitled(a, "Translate into").performClick(); idle()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        d.listView.performItemClick(d.listView, 2, 2); idle()
-        assertEquals("he", app.settings.load().translateTo)
-        assertTrue("Hebrew" in texts(a))
     }
 
     @Test fun anOlderInstallKeepsItsWheel() {

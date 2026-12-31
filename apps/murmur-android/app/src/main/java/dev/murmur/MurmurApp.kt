@@ -329,7 +329,10 @@ class MurmurApp : Application() {
         )
 
     /** The language whose model the phone keeps loaded for the next dictation ([LanguageDefault.Resolved.load]). */
-    fun loadLanguage(s: Settings = settings.load()): String = resolveLanguage(s).load
+    fun loadLanguage(s: Settings = settings.load()): String = retryLoad ?: resolveLanguage(s).load
+
+    /** The language whose model a retry on this phone needs, while it runs. Not what [resolveLanguage] says: a call is in its own. */
+    @Volatile var retryLoad: String? = null
 
     /**
      * D119: the language the phone's language ID last heard (`he`, or `en` for the default
@@ -618,10 +621,10 @@ class EngineHolder(
     }
 
     /** The models the phone loads for the next dictation ([LoadSet.of]). */
-    private fun wantedSet(s: Settings = app.settings.load()): LoadSet =
+    private fun wantedSet(s: Settings = app.settings.load(), language: String = app.loadLanguage(s)): LoadSet =
         if (setProbe != null) setProbe.invoke()
         else if (s.mockEngine) LoadSet.Default
-        else LoadSet.of(app.loadLanguage(s), hebrewModel() != null, s.keepBothLanguages) { defaultModelInstalled(s) }
+        else LoadSet.of(language, hebrewModel() != null, s.keepBothLanguages) { defaultModelInstalled(s) }
 
     /**
      * The phone can transcribe the next dictation: what [wantedSet] loads for the current language
@@ -998,7 +1001,9 @@ class EngineHolder(
         // D28: the catalogue cache (no network here; the router's STT / cleanup resolve models from it).
         runCatching { NativeMurmurCore.setCloudCacheDir(app.cacheDir.path) }
         app.migrateCloud()
-        val set = wantedSet(s)
+        // Read once: a retry starts or ends at any time, and what loads must be what [loadedSet] says.
+        val language = app.loadLanguage(s)
+        val set = wantedSet(s, language)
         loadingLabel = labelFor(set, switching = loadingLabel != null || set != loadedSet)
         loadedSet = set
         val decoding = wantedDecoding(s, set)
@@ -1009,7 +1014,7 @@ class EngineHolder(
             s, app.settings.modelPath, app.settings.llmModelPath, { File(it).isFile }, threads,
             parakeetPath = app.settings.parakeetPath, isModelDir = { ParakeetFiles.isModelDir(File(it)) },
             parakeetDecoding = decoding ?: ParakeetDecoding.GREEDY,
-            language = app.loadLanguage(s), hebrew = hebrew, keepBoth = s.keepBothLanguages, lidPath = lidPath(s),
+            language = language, hebrew = hebrew, keepBoth = s.keepBothLanguages, lidPath = lidPath(s),
         )
         return when (val plan = EngineRoute.plan(local, app.dev.load())) {
             EngineRoute.Plan.Mock -> State.Ready(FakeMurmurCore("This is a test of on-device dictation."), "mock engine", mock = true)

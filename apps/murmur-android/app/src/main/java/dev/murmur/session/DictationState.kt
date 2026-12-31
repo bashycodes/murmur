@@ -83,6 +83,8 @@ sealed interface DictationHint {
     data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "", val message: String = "") : DictationHint
     /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
     data object TranslatedOnDevice : DictationHint
+    /** Once ever: a hold offers more than a tap. */
+    data object HoldForMore : DictationHint
     /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */
     data object CleanupTimedOut : DictationHint
     /** D167: AI cleanup's one engine failed ([engine] = `local` | `server` | `cloud`); the rules' text was inserted. */
@@ -105,7 +107,8 @@ sealed interface DictationState {
     data class Error(val kind: ErrorKind) : DictationState
 
     sealed interface ErrorKind {
-        data class FailedToPaste(val text: String) : ErrorKind
+        /** [show]: the text wasn't seen yet (a failed dictation that worked when tried again), so the card shows it. */
+        data class FailedToPaste(val text: String, val show: Boolean = false) : ErrorKind
         data object FailedToTranscribe : ErrorKind
         data object MicUnavailable : ErrorKind
         data class EngineUnavailable(val message: String) : ErrorKind

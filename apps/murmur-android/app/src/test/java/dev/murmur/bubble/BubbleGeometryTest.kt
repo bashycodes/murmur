@@ -95,7 +95,7 @@ class BubbleGeometryTest {
         assertEquals(COPY, hit(readyCopy, 64f))
         assertEquals(COPY, hit(readyCopy, 119f))
         assertEquals(CANCEL, hit(recTap, 55f))
-        assertEquals(MAIN, hit(recTap, 115f)) // waveform
+        assertEquals(DONE, hit(recTap, 115f)) // waveform
         assertEquals(DONE, hit(recTap, 174f))
         assertEquals(PASTE, hit(failedPaste, 30f))
         assertEquals(COPY, hit(failedPaste, 90f))
@@ -123,7 +123,7 @@ class BubbleGeometryTest {
         assertEquals(COPY, hit(readyCopy.copy(scale = s), 100f)) // 64·1.5 = 96 .. 180
         assertEquals(MAIN, hit(readyCopy.copy(scale = s), 80f))
         assertEquals(CANCEL, hit(recTap.copy(scale = s), 80f)) // ✕ is 84 wide
-        assertEquals(MAIN, hit(recTap.copy(scale = s), 172f))
+        assertEquals(DONE, hit(recTap.copy(scale = s), 172f))
         assertEquals(DONE, hit(recTap.copy(scale = s), 262f)) // 345 − 84 = 261
         assertEquals(DONE, hit(recTap.copy(scale = s), 344f))
         assertEquals(PASTE, hit(failedPaste.copy(scale = s), 83f))
@@ -137,11 +137,23 @@ class BubbleGeometryTest {
         assertEquals(MAIN, hit(readyCopy.copy(scale = s), 47f))
         assertEquals(COPY, hit(readyCopy.copy(scale = s), 48f)) // 64·0.75 = 48
         assertEquals(CANCEL, hit(recTap.copy(scale = s), 41f))
-        assertEquals(MAIN, hit(recTap.copy(scale = s), 50f))
+        assertEquals(DONE, hit(recTap.copy(scale = s), 50f))
         assertEquals(DONE, hit(recTap.copy(scale = s), 131f)) // 172.5 − 42 = 130.5
         assertEquals(PASTE, hit(failedPaste.copy(scale = s), 41f)) // ✓ is 42 wide
         assertEquals(COPY, hit(failedPaste.copy(scale = s), 46f)) // 60·0.75 = 45
         assertEquals(DISMISS, hit(failedPaste.copy(scale = s), 91f)) // 120·0.75 = 90
+    }
+
+    @Test fun everythingButTheCrossStopsAndTypesOnBothSides() {
+        for (s in listOf(0.75f, 1f, 1.5f)) for (left in listOf(false, true)) {
+            val u = recTap.copy(scale = s, dockedLeft = left)
+            val w = BubbleGeometry.widthDp(u); val cross = 56 * s
+            for (x in 0 until w.toInt()) assertEquals(
+                "$s left=$left $x", if (if (left) x >= w - cross else x < cross) CANCEL else DONE, hit(u, x.toFloat()),
+            )
+        }
+        assertEquals("✕ stays where it was while typing", CANCEL, hit(procTap.copy(dockedLeft = true), 200f))
+        assertEquals(MAIN, hit(procTap.copy(dockedLeft = true), 30f))
     }
 
     @Test fun heldProcessingHasNoCancelUntilItShows() {

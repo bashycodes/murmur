@@ -79,15 +79,15 @@ object ErrorTap {
     enum class Action {
         /** Check the engine again and start dictating when it is ready. */
         RECHECK,
-        /** A real engine error: open the app, where it is fixed. */
-        OPEN_APP,
+        /** Not transcribed: a list of what can be done about it. */
+        LIST,
         /** Just dismiss the error. */
         DISMISS,
     }
 
     fun of(kind: dev.murmur.session.DictationState.ErrorKind): Action = when (kind) {
         is dev.murmur.session.DictationState.ErrorKind.EngineLoading -> Action.RECHECK
-        is dev.murmur.session.DictationState.ErrorKind.EngineUnavailable -> Action.OPEN_APP
+        is dev.murmur.session.DictationState.ErrorKind.EngineUnavailable, dev.murmur.session.DictationState.ErrorKind.FailedToTranscribe -> Action.LIST
         else -> Action.DISMISS
     }
 }
@@ -135,6 +135,7 @@ class BubblePositioner(
     /** Where a bubble resting at [y] is drawn: fully above the keyboard, at the top if it cannot fit. */
     fun shownY(y: Int, bubbleH: Int) = if (y + bubbleH <= bottomLimit) y else maxOf(0, bottomLimit - bubbleH)
     private var saved: Saved = store.load() ?: Saved(Side.RIGHT, DEFAULT_Y_INDEX)
+    val side: Side get() = saved.side
 
     /** Never off-screen: a bubble wider than the screen minus its margin is pulled back in. */
     fun xFor(side: Side, bubbleW: Int) = when (side) {

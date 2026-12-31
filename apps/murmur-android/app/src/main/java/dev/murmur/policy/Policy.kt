@@ -66,6 +66,10 @@ object BubbleVisibilityPolicy {
     ) = pkg != null && appWindowFocused && !locked && !blockedFieldFocused && !ownApp && !recents &&
         !isRestricted(pkg) && pkg !in userDenylist && !PolicyLists.isSystemUi(pkg)
 
+    /** May [pkg] be offered for the hide list? Not the launcher ([home]), nor an app the bubble never shows in anyway. */
+    fun canHideIn(pkg: String?, home: Boolean, ownPackage: String, userDenylist: Set<String>) =
+        pkg != null && !home && pkg != ownPackage && pkg !in userDenylist && !isRestricted(pkg) && !PolicyLists.isSystemUi(pkg)
+
     /** A password / number / phone field, or one the app marks data-sensitive: never a bubble over it. */
     fun isSensitiveField(inputType: Int, nodePassword: Boolean, dataSensitive: Boolean) =
         EditorInputType.isSensitive(inputType) || nodePassword || dataSensitive
