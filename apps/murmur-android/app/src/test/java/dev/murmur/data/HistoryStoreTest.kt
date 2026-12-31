@@ -28,6 +28,31 @@ class HistoryStoreTest {
         s.close()
     }
 
+    @Test fun searchFindsATranslationBeyondTheNewest500() {
+        val s = HistoryStore(ctx)
+        fun add(at: Long, text: String, translated: String? = null) =
+            s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", text, text, true, 10, transform = translated?.let { "Translate to Spanish" }, transformed = translated), Retention.KEEP)!!
+        val old = add(1, "the ladder", "la ESCALERA École")
+        for (i in 2..602) add(i.toLong(), "note $i")
+        assertEquals(listOf(old), s.search("escalera", null).map { it.id })
+        assertEquals("not only English letters", listOf(old), s.search(" école ", null).map { it.id })
+        // Page by page, newest first, each row once.
+        val seen = ArrayList<Long>()
+        while (true) seen += s.search("note", seen.lastOrNull(), 250).ifEmpty { break }.map { it.id }
+        assertEquals((602L downTo 2L).toList(), seen.map { s.row(it)!!.createdAt })
+        s.close()
+    }
+
+    /** A restored backup's ids are not in the order of its times. */
+    @Test fun pagesFollowTheTimeAndMissNoneOfTheSameTime() {
+        val s = HistoryStore(ctx)
+        for (at in listOf(5L, 9L, 5L, 5L, 2L)) s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", "x", "x", true, 10), Retention.KEEP)
+        val ids = ArrayList<Long>()
+        while (true) ids += s.page(ids.lastOrNull(), 2).ifEmpty { break }.map { it.id }
+        assertEquals(listOf(2L, 4L, 3L, 1L, 5L), ids)
+        s.close()
+    }
+
     /** Insights backfill: every saved dictation (not just the 500 the list shows), errors left out. */
     @Test fun statsRowsCoverAllRowsOldestFirstWithoutErrors() {
         val s = HistoryStore(ctx)

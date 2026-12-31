@@ -193,6 +193,12 @@ object Functions {
     fun engine(d: DevSettings, f: Fn): Engine? =
         if (f == Fn.CALLS) Engine.DEVICE else d.functions[f]
 
+    /** Hebrew speech gets a row of its own: its place differs from Speech to text's, and it is off the phone or Hebrew is [inUse]. */
+    fun hebrewShown(d: DevSettings, inUse: Boolean): Boolean {
+        val he = engine(d, Fn.HEBREW_SPEECH)
+        return he != engine(d, Fn.SPEECH) && (he != Engine.DEVICE || inUse)
+    }
+
     /** Read aloud's engine from the saved choices [m]: missing once others are chosen is Off (`Function::off_in`, as the page shows it); null = no choice at all. */
     fun readAloud(m: Map<Fn, Engine>): Engine? = m[Fn.READ_ALOUD] ?: Engine.OFF.takeIf { m.isNotEmpty() }
 

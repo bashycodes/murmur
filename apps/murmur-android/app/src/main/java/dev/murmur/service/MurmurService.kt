@@ -37,6 +37,7 @@ import dev.murmur.assistant.Assistant
 import dev.murmur.bubble.BubbleButton
 import dev.murmur.bubble.BubbleOverlay
 import dev.murmur.bubble.BubblePresence
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.bubble.PreviewContent
 import dev.murmur.bubble.ShakeDetector
 import dev.murmur.bubble.BubbleUi
@@ -207,6 +208,7 @@ class MurmurService : Service() {
         createChannels()
         if (!promote(withMic = false)) { stopSelf(); return }
         running = true
+        app.bubbleStatus.value = BubbleStatus(running = true)
         scope.launch(Dispatchers.Default) { cues.prepare() }
         controller = DictationController(
             scope = scope, audio = audio, host = Host(),
@@ -218,6 +220,8 @@ class MurmurService : Service() {
             loadWait = { app.engine.loadWait() },
         )
         presence = BubblePresence(scope) { app.settings.load().shrinkBubble }
+        // However it ends: the time, a shake or the notification.
+        scope.launch { presence.presence.collect { p -> if (!p.snoozed) app.bubbleStatus.update { it.copy(snoozedUntilMs = null) } } }
         val bubble = BubbleListener()
         overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
@@ -438,6 +442,7 @@ class MurmurService : Service() {
 
     override fun onDestroy() {
         running = false
+        app.bubbleStatus.value = BubbleStatus()
         micPromotion = null
         recording = false
         onScreen = OnScreen.NONE
@@ -602,6 +607,7 @@ class MurmurService : Service() {
 
     private fun snoozeDrop(): Boolean {
         if (!presence.snooze()) return false
+        app.bubbleStatus.update { it.copy(snoozedUntilMs = System.currentTimeMillis() + BubblePresence.SNOOZE_MS) }
         haptic(VibrationEffect.EFFECT_CLICK)
         val n = Notification.Builder(this, CHANNEL_STATUS)
             .setContentTitle(getString(R.string.notif_snooze_title))
@@ -738,9 +744,13 @@ class MurmurService : Service() {
                     val bucket = row.appCategory ?: dev.murmur.policy.AppCategorizer.categorize(row.appId, null).coreName
                     val ctx = s.withAppBucket(FieldContext(appId = row.appId.orEmpty(), appCategory = bucket))
                     when (val out = controller.retry(pcm, ctx.takeIf { row.appId != null })) {
-                        is dev.murmur.session.RetryOutcome.Failed -> out.message
+                        is dev.murmur.session.RetryOutcome.Failed -> {
+                            out.reason?.let { noteFailures(row.copy(status = CommitStatus.ERROR.name, fallbackReason = it), sessionHebrew) }
+                            out.message
+                        }
                         is dev.murmur.session.RetryOutcome.Done -> withContext(Dispatchers.IO) {
                             val r = out.result
+                            noteFailures(dev.murmur.data.RetryLogic.retried(row, r), sessionHebrew)
                             val applied = runCatching { app.history.applyRetry(id, r, level = out.level, style = out.style) }.getOrNull()
                             if (applied == null) dev.murmur.data.RetryLogic.GONE
                             else {
@@ -766,6 +776,8 @@ class MurmurService : Service() {
             toast(msg)
         }
     }
+
+    private fun noteFailures(row: HistoryRow, hebrew: Boolean) = app.failures.after(app.dev.load(), row, hebrew, System.currentTimeMillis())
 
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -923,7 +935,9 @@ class MurmurService : Service() {
                 )
             }
             Log.i(TAG, dev.murmur.debug.CommitLine.of(result))
+            val hebrew = sessionHebrew
             scope.launch(Dispatchers.IO) {
+                noteFailures(row, hebrew)
                 // Insights first, in the same coroutine: its one-time backfill from History must
                 // not already see this row, or it would be counted twice. Kept whatever the retention.
                 if (result.status != dev.murmur.core.CommitStatus.ERROR) {
@@ -1036,6 +1050,7 @@ class MurmurService : Service() {
             sessionOffPhone = offPhone
             val lang = app.resolveLanguage(it, offPhone)
             languageSource = lang.source.wire
+            sessionHebrew = dev.murmur.data.HebrewModels.isHebrew(lang.language)
             it.toSessionConfig(app.dictationDictionary(), language = lang.language, cloudCleanup = cloudCleanup)
         }
 
@@ -1056,6 +1071,7 @@ class MurmurService : Service() {
             val lang = app.resolveLanguage(s, sessionOffPhone)
             // D119: the phone's language ID decides (the controller re-runs in what it heard), not the keyboard.
             if (lang.source == dev.murmur.data.LanguageDefault.Source.LID) return null
+            sessionHebrew = dev.murmur.data.HebrewModels.isHebrew(lang.language)
             return DictationController.StopLanguage(lang.sessionLanguages, lang.source.wire)
         }
 
@@ -1156,6 +1172,8 @@ class MurmurService : Service() {
     @Volatile private var languageSource: String? = null
     /** D113: [MurmurApp.dictationGoesOffPhone] at the current dictation's start. */
     @Volatile private var sessionOffPhone: Boolean = false
+    /** The dictation (or retry) that runs was sent as Hebrew ([Functions.Fn.HEBREW_SPEECH]). */
+    @Volatile private var sessionHebrew = false
 
     private var hiddenWhy: BubblePresence.Hidden? = null
     /** The bubble is not on screen now (for the plugin "Sent" toast). */

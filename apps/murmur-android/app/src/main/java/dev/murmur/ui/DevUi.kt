@@ -504,7 +504,7 @@ internal class DevUi(val activity: Activity) {
         var onPick: ((T) -> Unit)? = null
 
         /** Shows [v] as selected without calling [onPick] (initial value, a cancelled change). */
-        fun select(v: T) {
+        fun select(v: T?) {
             selected = v
             for ((value, r) in rows) r.second.isChecked = value == v
         }
@@ -519,7 +519,7 @@ internal class DevUi(val activity: Activity) {
     }
 
     /** [trailing]: a view at a row's end (a button of its own, e.g. play a sample), or none. */
-    fun <T> LinearLayout.choiceRows(choices: List<Choice<T>>, selected: T, trailing: ((T) -> View?)? = null, onPick: (T) -> Unit): ChoiceGroup<T> {
+    fun <T> LinearLayout.choiceRows(choices: List<Choice<T>>, selected: T?, trailing: ((T) -> View?)? = null, onPick: (T) -> Unit): ChoiceGroup<T> {
         val built = ArrayList<Pair<T, Pair<View, android.widget.RadioButton>>>()
         lateinit var group: ChoiceGroup<T>
         for (c in choices) {
@@ -552,6 +552,18 @@ internal class DevUi(val activity: Activity) {
         group.select(selected)
         group.onPick = onPick
         return group
+    }
+
+    /** One of [items] in a dialog: a tap picks it and closes. [selected] null = none yet; tapping the selected one only closes. */
+    fun <T> choose(title: String, items: List<Choice<T>>, selected: T?, onPick: (T) -> Unit) {
+        lateinit var dialog: android.app.AlertDialog
+        val rows = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            choiceRows(items, selected) { }
+            items.forEachIndexed { i, c -> getChildAt(i).setOnClickListener { dialog.dismiss(); if (c.value != selected) onPick(c.value) } }
+        }
+        dialog = android.app.AlertDialog.Builder(activity).setTitle(title)
+            .setView(ScrollView(ctx).apply { addView(rows) }).setNegativeButton("Cancel", null).show()
     }
 
     // ---- fields ----
@@ -724,6 +736,13 @@ internal class DevUi(val activity: Activity) {
         background = ripple(outlined(Color.TRANSPARENT, r), r)
         if (pill) setPadding(dp(16), 0, dp(16), 0)
         setOnClickListener { onClick() }
+    }
+
+    /** What a change just did, with its buttons ("Undo"), under the row that changed. Read out when it appears. */
+    fun LinearLayout.actionLine(text: CharSequence, vararg actions: Pair<String, () -> Unit>): View = item {
+        addView(tv(text, TypeScale.SUB, p.muted).apply { setPadding(dp(20), dp(8), dp(20), dp(4)) })
+        chipRow(*actions.map { (t, act) -> chip(t) { act() } }.toTypedArray())
+        announce(text)
     }
 
     // ---- actions + results ----
@@ -1294,6 +1313,14 @@ internal class DevUi(val activity: Activity) {
         const val ROW_MIN_DP = 58
     }
 }
+
+/** How long a message with a button stays: 6 s, or what the user set in Android's accessibility settings. */
+fun messageMs(ctx: Context): Int {
+    val am = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java) ?: return MESSAGE_MS
+    return am.getRecommendedTimeoutMillis(MESSAGE_MS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS or android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT)
+}
+
+private const val MESSAGE_MS = 6_000
 
 internal fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 

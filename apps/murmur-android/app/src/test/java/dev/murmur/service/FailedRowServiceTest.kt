@@ -1,22 +1,29 @@
 package dev.murmur.service
 
 import dev.murmur.MurmurApp
+import dev.murmur.bubble.BubblePresence
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.RouteInfo
 import dev.murmur.core.Timings
+import dev.murmur.data.DevSettings
 import dev.murmur.data.FailReason
+import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 import dev.murmur.data.LastDictation
 import dev.murmur.data.Retention
 import dev.murmur.debug.InsertOutcome
 import dev.murmur.session.DictationController
 import dev.murmur.session.Recording
+import dev.murmur.ui.UiTestKit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +75,46 @@ class FailedRowServiceTest {
         val before = app.historyRevision.value
         timeOut(Retention.KEEP)
         assertEquals(before + 1, app.historyRevision.value)
+    }
+
+    /** Hands [r] to the service's own host, and waits until it is saved. */
+    private fun MurmurService.record(r: CommitResult) {
+        val host = field<DictationController.Host>(field(this, "controller"), "host")
+        val jobs = field<CoroutineScope>(this, "scope").coroutineContext.job
+        val before: Set<Job> = jobs.children.toSet()
+        host.recordHistory(r, false, "com.example.notes", null, null, null, null)
+        runBlocking { jobs.children.filter { it !in before }.forEach { it.join() } }
+    }
+
+    @Test fun aFailedServerDictationIsRememberedUntilAGoodOne() {
+        app.dev.save(DevSettings.defaults().copy(host = "murmur.example.com", functions = mapOf(Fn.SPEECH to Engine.SERVER)))
+        val c = Robolectric.buildService(MurmurService::class.java).create()
+        c.get().record(CommitResult(CommitStatus.ERROR, error = "x", fallbackReason = FailReason.OTHER))
+        assertEquals(Engine.SERVER to FailReason.OTHER, app.failures.speech.value?.let { it.engine to it.reason })
+        c.get().record(CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = "hello", finalText = "hello"))
+        assertNull(app.failures.speech.value)
+        c.destroy()
+    }
+
+    @Test fun screensSeeTheBubbleStartSleepAndStop() {
+        assertEquals(BubbleStatus(), app.bubbleStatus.value)
+        val c = Robolectric.buildService(MurmurService::class.java).create()
+        UiTestKit.idle()
+        assertEquals(BubbleStatus(running = true), app.bubbleStatus.value)
+        val presence = field<BubblePresence>(c.get(), "presence")
+        // Accessibility is off in a test, and a bubble that asks for repair can't be hidden.
+        presence.repair = false
+        val hide = MurmurService::class.java.getDeclaredMethod("snoozeDrop").apply { isAccessible = true }
+        val from = System.currentTimeMillis()
+        assertEquals(true, hide.invoke(c.get()))
+        UiTestKit.idle()
+        assertTrue(app.bubbleStatus.value.snoozedUntilMs!! >= from + BubblePresence.SNOOZE_MS)
+        presence.unsnooze()
+        UiTestKit.idle()
+        assertEquals(BubbleStatus(running = true), app.bubbleStatus.value)
+        hide.invoke(c.get())
+        c.destroy()
+        assertEquals(BubbleStatus(), app.bubbleStatus.value)
     }
 
     @Test fun withHistoryOffNothingIsSaved() {

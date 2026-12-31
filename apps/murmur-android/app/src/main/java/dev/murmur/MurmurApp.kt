@@ -7,6 +7,7 @@ import dev.murmur.admin.TeamDictionary
 import dev.murmur.admin.TeamDictionaryStore
 import dev.murmur.core.DictEntry
 import dev.murmur.core.RouterErrors
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.bubble.DictationScreen
 import dev.murmur.bubble.OwnScreens
 import dev.murmur.debug.DebugAudioStore
@@ -38,6 +39,7 @@ import dev.murmur.data.RouterOpener
 import dev.murmur.data.LoadSet
 import dev.murmur.data.LoadTimingsLog
 import dev.murmur.data.ParakeetFiles
+import dev.murmur.data.PlaceFailures
 import dev.murmur.data.EngineRoute
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
@@ -146,6 +148,12 @@ class MurmurApp : Application() {
 
     /** Settings → Engines: the own AI server's and OpenRouter's last Test; in-memory only. */
     val engineTests = EngineStatus.Tests()
+
+    /** The places off the phone that failed the last dictation. */
+    val failures = PlaceFailures()
+
+    /** The bubble's service, as it is now (MurmurService sets it). */
+    val bubbleStatus = MutableStateFlow(BubbleStatus())
 
     /** D35: History rows being retried now (their Retry shows busy). */
     val retrying = MutableStateFlow<Set<Long>>(emptySet())

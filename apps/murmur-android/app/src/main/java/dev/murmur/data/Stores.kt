@@ -657,6 +657,27 @@ class HistoryStore(
 
     fun recent(limit: Int = 500): List<HistoryRow> = rows("created_at DESC", limit.toString())
 
+    /** The [limit] rows before row [beforeId] (null = the newest), newest first. */
+    fun page(beforeId: Long?, limit: Int = 100): List<HistoryRow> {
+        val order = "created_at DESC, id DESC"
+        if (beforeId == null) return rows(order, limit.toString())
+        // By time first: a restored backup's ids don't follow it.
+        return rows(order, limit.toString(), "(created_at, id) < (SELECT created_at, id FROM history WHERE id = ?)", arrayOf(beforeId.toString()))
+    }
+
+    /** [page] of the rows with [query] in one of their texts, among all rows. Read here: SQLite's LIKE knows upper and lower case only in English. */
+    fun search(query: String, beforeId: Long?, limit: Int = 100): List<HistoryRow> {
+        val q = query.trim()
+        val out = ArrayList<HistoryRow>()
+        var before = beforeId
+        while (out.size < limit) {
+            val p = page(before, 500)
+            out += p.filter { HistoryView.matches(it, q) }
+            before = p.lastOrNull()?.id ?: break
+        }
+        return out.take(limit)
+    }
+
     /** Every saved row, oldest first (backup export). */
     fun all(): List<HistoryRow> = rows("created_at ASC, id ASC", null)
 

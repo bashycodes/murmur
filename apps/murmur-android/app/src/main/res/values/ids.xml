@@ -13,4 +13,6 @@
     <item name="wheel_action_3" type="id" />
     <item name="wheel_action_4" type="id" />
     <item name="wheel_action_5" type="id" />
+    <!-- The bubble's TalkBack action "Hide for 15 minutes". -->
+    <item name="bubble_action_hide" type="id" />
 </resources>

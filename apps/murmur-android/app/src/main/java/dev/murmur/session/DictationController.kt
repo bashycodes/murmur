@@ -819,7 +819,7 @@ class DictationController(
             val c = try {
                 core()
             } catch (e: CoreException) {
-                return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"))
+                return RetryOutcome.Failed(RouterErrors.userMessage(e.kind, e.message ?: "engine unavailable"), FailReason.of(e.kind, e.message))
             }
             val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
             // Not a child: a hung native call must be abandonable.
@@ -829,7 +829,7 @@ class DictationController(
                 withTimeoutOrNull(RETRY_TIMEOUT_MS) { pending.await() }
             } catch (e: CoreException) {
                 val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                return RetryOutcome.Failed(msg)
+                return RetryOutcome.Failed(msg, FailReason.of(e.kind, e.message))
             }
             if (r == null) {
                 pending.cancel()
@@ -839,7 +839,7 @@ class DictationController(
             if (isCancelled(r)) return RetryOutcome.Failed("Cancelled")
             if (r.status == CommitStatus.ERROR) {
                 val routed = routerFailure(r)
-                return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!)
+                return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!, FailReason.of(commitKind(r), r.error))
             }
             dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
             return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire)

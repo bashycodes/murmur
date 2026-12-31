@@ -62,7 +62,8 @@ class LoadedEngine(val core: MurmurCore, val phoneOnly: Boolean)
 sealed interface RetryOutcome {
     /** D131: [level] / [style] = the wire names the retry was sent with. */
     data class Done(val result: CommitResult, val level: String? = null, val style: String? = null) : RetryOutcome
-    data class Failed(val message: String) : RetryOutcome
+    /** [reason]: the engine's failure as a sentence to keep ([dev.murmur.data.FailReason]); null = no engine failed. */
+    data class Failed(val message: String, val reason: String? = null) : RetryOutcome
 }
 
 /** Transient hint shown next to the bubble (live preview line). */

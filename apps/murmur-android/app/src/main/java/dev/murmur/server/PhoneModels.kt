@@ -59,16 +59,19 @@ internal object PhoneModels {
 
     /**
      * A tap on [m] that showed its size: downloads what is missing of it and dictates with it. Asks
-     * first on mobile data. Returns why it can't, or null.
+     * first on mobile data, and calls [onStarted] once it runs. Returns why it can't, or null.
      */
-    fun download(ui: DevUi, m: LibraryModel): String? {
+    fun download(ui: DevUi, m: LibraryModel, onStarted: () -> Unit = {}): String? {
         val app = MurmurApp.of(ui.ctx)
         val plan = ServerSlots.plan(m, app.engine.modelDirs()).getOrElse { return it.message }
         if (ServerDownloads.job != null) return "Another model is downloading."
         val left = plan.bytes - plan.bytesOnDisk
         if (left > 0) ServerDownloads.noSpace(plan)?.let { return it }
         fun start(meteredToo: Boolean) {
-            if (ServerDownloads.start(app, m, plan, plan.slot.screen, serverJson = null, meteredToo)) ui.announce("Downloading ${m.title}")
+            if (ServerDownloads.start(app, m, plan, plan.slot.screen, serverJson = null, meteredToo)) {
+                ui.announce("Downloading ${m.title}")
+                onStarted()
+            }
         }
         if (left > 0 && metered(app)) ui.askMobileData(left) { start(meteredToo = true) } else start(meteredToo = false)
         return null
