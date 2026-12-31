@@ -116,10 +116,9 @@ the PolicyLists header document the method and sources).
 ## Look and fonts
 Screens follow the Murmur design (`docs/design/app-design`, Android artboards): tokens in
 `ui/Tokens.kt` (light from `.lw-android`, dark from `.lw-dark`), helpers in `ui/DevUi.kt`.
-Text uses Figtree and stat numbers EB Garamond, both variable-weight fonts bundled in
-`app/src/main/assets/fonts/` under the SIL Open Font License 1.1; the licence texts ship in the
-APK at `assets/licenses/figtree-OFL.txt` and `assets/licenses/ebgaramond-OFL.txt`
-(EB Garamond is a Latin subset). If a font fails to load, the system sans / serif is used.
+Text uses Figtree, a variable-weight font bundled in `app/src/main/assets/fonts/` under the SIL
+Open Font License 1.1; the licence text ships in the APK at `assets/licenses/figtree-OFL.txt`.
+If it fails to load, the system sans is used.
 
 ## Needs a device
 See the checklist in [`INSTALL.md`](INSTALL.md) and `PROJECT_CONTEXT.md` §Android.

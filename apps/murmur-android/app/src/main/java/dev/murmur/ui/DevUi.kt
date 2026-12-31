@@ -106,9 +106,6 @@ internal class DevUi(val activity: Activity) {
     /** Figtree at [weight] (system sans if the font cannot load). */
     fun TextView.sans(weight: Int = TypeScale.W_REGULAR): TextView = apply { typeface = Fonts.sans(ctx, weight) }
 
-    /** EB Garamond at [weight] (system serif if the font cannot load). */
-    fun TextView.serif(weight: Int = TypeScale.W_REGULAR): TextView = apply { typeface = Fonts.serif(ctx, weight) }
-
     /** A Figtree TextView in the design's type scale. */
     fun tv(text: CharSequence, sizeSp: Float = TypeScale.ROW, color: Int = p.text, weight: Int = TypeScale.W_REGULAR) = TextView(ctx).apply {
         this.text = text; textSize = sizeSp; setTextColor(color); sans(weight)
@@ -499,7 +496,7 @@ internal class DevUi(val activity: Activity) {
         val (texts, ts) = titleSub(title, "")
         val steps = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; addView(minus); addView(shown); addView(plus) }
         row = LinearLayout(ctx).apply {
-            rowBox(false, endPad = 12)
+            rowBox(false)
             addView(BesideOrUnder(texts, ts.first, steps, gap = dp(8), under = dp(8), lines = 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             isFocusable = true
             contentDescription = title
@@ -646,23 +643,33 @@ internal class DevUi(val activity: Activity) {
         label: String, value: String, help: String, what: String, onEdit: () -> Unit,
         clearLabel: String = "Clear", onClear: ((FieldRow) -> Unit)? = null,
     ): FieldRow {
-        val f = fieldRow(label, value, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, help, onEdit = onEdit)
-        SecretField.protect(f.edit)
-        // Never in saved-instance-state: a typed secret must not outlive the page on disk.
-        f.edit.isSaveEnabled = false
-        val show = chip("Show") { b ->
-            val on = !SecretField.isShown(f.edit)
-            SecretField.setShown(f.edit, on)
-            b.text = if (on) "Hide" else "Show"; b.contentDescription = "${b.text} $what"
-        }.apply { contentDescription = "Show $what" }
-        val paste = chip("Paste") {
-            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-            val tx = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
-            if (tx.isNullOrEmpty()) android.widget.Toast.makeText(ctx, "Clipboard is empty", android.widget.Toast.LENGTH_SHORT).show() else f.edit.setText(tx)
-        }.apply { contentDescription = "Paste $what from the clipboard" }
-        val clear = chip(clearLabel) { onClear?.invoke(f) ?: f.edit.setText("") }.apply { contentDescription = "$clearLabel $what" }
-        chipRow(show, paste, clear)
+        lateinit var f: FieldRow
+        // One item, so no hairline touches the chips.
+        item {
+            f = fieldRow(label, value, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, help, onEdit = onEdit)
+            SecretField.protect(f.edit)
+            // Never in saved-instance-state: a typed secret must not outlive the page on disk.
+            f.edit.isSaveEnabled = false
+            val show = chip("Show") { b ->
+                val on = !SecretField.isShown(f.edit)
+                SecretField.setShown(f.edit, on)
+                b.text = if (on) "Hide" else "Show"; b.contentDescription = "${b.text} $what"
+            }.apply { contentDescription = "Show $what" }
+            val paste = chip("Paste") {
+                val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                val tx = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
+                if (tx.isNullOrEmpty()) android.widget.Toast.makeText(ctx, "Clipboard is empty", android.widget.Toast.LENGTH_SHORT).show() else f.edit.setText(tx)
+            }.apply { contentDescription = "Paste $what from the clipboard" }
+            val clear = chip(clearLabel) { onClear?.invoke(f) ?: f.edit.setText("") }.apply { contentDescription = "$clearLabel $what" }
+            chipRow(show, paste, clear)
+        }
         return f
+    }
+
+    /** The placeholder of a [secretRow]: dots like a typed key's while one is [saved], else [hint]. */
+    fun savedHint(f: FieldRow, saved: Boolean, hint: String = "") {
+        hint(f.edit, if (saved) SecretField.SAVED else hint)
+        if (saved) f.edit.setHintTextColor(p.text)
     }
 
     /**
@@ -1291,7 +1298,7 @@ internal class DevUi(val activity: Activity) {
         append(" "); append(text)
     }
 
-    /** Three-number stat card: serif numbers (EB Garamond 26 sp) over 13 sp grey units; one TalkBack stop per stat. */
+    /** Three-number stat card: 26 sp numbers over 13 sp grey units; one TalkBack stop per stat. */
     class StatRow(val view: LinearLayout, val numbers: List<TextView>, val units: List<TextView>) {
         fun set(i: Int, number: String, unit: String = units[i].text.toString()) {
             numbers[i].text = number; units[i].text = unit
@@ -1306,7 +1313,7 @@ internal class DevUi(val activity: Activity) {
             background = rounded(p.surface, 24)
             setPadding(dp(20), dp(16), dp(20), dp(16))
             for ((n, u) in stats) {
-                val num = tv(n, TypeScale.STAT, p.text).apply { serif(); includeFontPadding = false }
+                val num = tv(n, TypeScale.STAT, p.text).apply { includeFontPadding = false }
                 val unit = tv(u, TypeScale.META, p.muted)
                 nums += num; units += unit
                 addView(LinearLayout(ctx).apply {

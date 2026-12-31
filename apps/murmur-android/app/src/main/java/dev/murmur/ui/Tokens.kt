@@ -120,7 +120,7 @@ internal object TypeScale {
     /** Badge / route tag (550 12 / 11). */
     const val BADGE = 12f
     const val ROUTE = 11f
-    /** Serif stat number (EB Garamond 26/28). */
+    /** Stat number. */
     const val STAT = 26f
 
     const val W_REGULAR = 400

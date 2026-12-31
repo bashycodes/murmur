@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 /**
  * The design-system helpers in [DevUi] (docs/design/app-design): 48 dp targets and TalkBack labels
  * on every new control, the light / dark token switch, the design switch, segmented tabs,
- * progress, stats in the serif face, and the font fallback.
+ * progress, stats, and the font fallback.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
@@ -114,7 +114,7 @@ class KitUiTest {
         assertEquals("5 of 5 done", b.progress.caption.text.toString())
         b.stats.set(1, "130")
         assertEquals("130 wpm", (b.stats.numbers[1].parent as View).contentDescription)
-        assertSame(Fonts.serif(b.a), b.stats.numbers[0].typeface)
+        assertSame(Fonts.sans(b.a), b.stats.numbers[0].typeface)
     }
 
     @Test fun lightPaletteFollowsTheAndroidTokens() {
@@ -139,7 +139,6 @@ class KitUiTest {
         val ctx = RuntimeEnvironment.getApplication()
         Fonts.clear()
         assertNotNull(Fonts.sans(ctx))
-        assertNotNull(Fonts.serif(ctx, 600))
         // Same weight comes from the cache.
         assertSame(Fonts.sans(ctx, 550), Fonts.sans(ctx, 550))
         val missing = Fonts.get(ctx.assets, "fonts/missing.ttf", 600, Typeface.SANS_SERIF)
