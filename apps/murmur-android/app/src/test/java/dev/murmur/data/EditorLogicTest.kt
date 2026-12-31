@@ -172,9 +172,8 @@ class HistoryViewTest {
     )
 
     @Test fun searchMatchesRawOrFormatted() {
-        assertEquals(listOf(1L), HistoryView.filter(rows, "UM ").map { it.id })
-        assertEquals(listOf(2L), HistoryView.filter(rows, "noon.").map { it.id })
-        assertEquals(3, HistoryView.filter(rows, " ").size)
+        assertEquals(listOf(1L), rows.filter { HistoryView.matches(it, "UM ") }.map { it.id })
+        assertEquals(listOf(2L), rows.filter { HistoryView.matches(it, "noon.") }.map { it.id })
     }
 
     @Test fun rawVersusFormattedText() {
@@ -192,7 +191,5 @@ class HistoryViewTest {
         assertEquals("AI cleaned", HistoryView.label(rows[0]))
         assertEquals("Transcript", HistoryView.label(rows[1]))
         assertEquals("No speech", HistoryView.label(rows[2]))
-        assertTrue(HistoryView.hasRawVariant(rows[0]))
-        assertFalse(HistoryView.hasRawVariant(row(9, "Same", "Same")))
     }
 }

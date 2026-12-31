@@ -187,8 +187,4 @@ object RetryLogic {
     /** Words Insights counted for a row's text (failed rows were never counted). */
     fun countedWords(status: String, text: String): Long =
         if (status == CommitStatus.ERROR.name) 0 else Insights.words(text).toLong()
-
-    /** Pill labels: "0", "1", … (nothing for a row never retried). */
-    fun pills(versions: List<HistoryVersion>): List<String> =
-        if (versions.size < 2) emptyList() else versions.map { it.n.toString() }
 }

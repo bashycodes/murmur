@@ -14,9 +14,6 @@ import java.util.Locale
 object HistoryPages {
     data class Group(val label: String, val rows: List<HistoryRow>)
 
-    /** Lists this long get a search field (same as Dictionary & snippets). */
-    const val SEARCH_FROM = DictionaryPages.SEARCH_FROM
-
     private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
     private val THIS_YEAR = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
     private val OTHER_YEAR = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH)
@@ -40,13 +37,6 @@ object HistoryPages {
         return groups.map { (day, list) -> Group(dayLabel(day, today), list) }
     }
 
-    /** Row title: the first non-blank line of what the row shows. */
-    fun title(r: HistoryRow, raw: Boolean): String =
-        HistoryView.text(r, raw).lineSequence().map { it.trim() }.first { it.isNotEmpty() }
-
-    /** A card's text: everything the row shows (formatted, or raw with [raw]), else [FailReason.noText]. */
-    fun cardText(r: HistoryRow, raw: Boolean): String = HistoryView.text(r, raw).trim()
-
     /** A card's TalkBack text: "text. 9:37 AM · app, Murmur server, AI cleaned, Not typed in. Tap to copy.". */
     fun cardDescription(text: String, meta: String, route: String?, outcome: String, flag: String?): String =
         (if (text.trimEnd().lastOrNull() in SENTENCE_END) "$text " else "$text. ") + listOfNotNull(meta, route, outcome.ifEmpty { null }, flag).joinToString(", ")
@@ -61,9 +51,6 @@ object HistoryPages {
 
     fun app(r: HistoryRow): String = r.appId?.takeIf { it.isNotBlank() } ?: "Unknown app"
 
-    /** [time] = the row's time as the phone formats it (12 / 24 h). */
-    fun meta(r: HistoryRow, time: String) = "$time · ${app(r)}"
-
     /** Where it was transcribed, from [HistoryRow.route] (router engine); null when unknown. */
     fun routeLabel(r: HistoryRow): String? = when (r.route) {
         "local" -> "Phone"
@@ -71,9 +58,6 @@ object HistoryPages {
         "cloud" -> "Cloud"
         else -> null
     }
-
-    /** The engine outcome badge, prefixed with the route when the row has it: "Murmur server · AI cleaned". */
-    fun badge(r: HistoryRow): String = listOfNotNull(routeLabel(r), HistoryView.label(r)).joinToString(" · ")
 
     /**
      * What Copy puts on the clipboard: the saved text ([CommitResult.historyText] at save time,
@@ -218,13 +202,6 @@ object HistoryPages {
 
     /** "0.8 s"; null for 0 (not timed). */
     private fun seconds(ms: Long): String? = if (ms <= 0) null else "${ms / 100 / 10.0} s"
-
-    /** [kept]: [FunctionStatus.recordingsKept]. */
-    fun summary(count: Int, kept: String): String = when (count) {
-        0 -> "No dictations saved"
-        1 -> "1 dictation"
-        else -> "$count dictations"
-    } + ". $kept"
 
     data class Empty(val title: String, val hint: String)
 

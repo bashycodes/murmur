@@ -80,12 +80,11 @@ class RetryLogicTest {
         assertNull(RetryLogic.failure(CommitResult(CommitStatus.FORMATTED, finalText = "Hi.")))
     }
 
-    @Test fun pillsAppearOnceRetried() {
-        val v0 = HistoryVersion(0, 1, "FORMATTED", "a", "A.")
-        val v1 = HistoryVersion(1, 2, "FORMATTED", "b", "")
-        assertEquals(emptyList<String>(), RetryLogic.pills(listOf(v0)))
-        assertEquals(listOf("0", "1"), RetryLogic.pills(listOf(v0, v1)))
-        assertEquals("b", v1.text)
+    @Test fun aVersionWithoutACleanedTextShowsWhatWasHeard() {
+        assertEquals("b", HistoryVersion(1, 2, "FORMATTED", "b", "").text)
+    }
+
+    @Test fun keptRecordingsAreCounted() {
         assertEquals("Off", RetryLogic.keepLabel(0))
         assertEquals("Newest 20 dictations", RetryLogic.keepLabel(20))
     }

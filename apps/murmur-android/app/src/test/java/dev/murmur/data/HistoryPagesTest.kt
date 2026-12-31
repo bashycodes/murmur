@@ -36,29 +36,17 @@ class HistoryPagesTest {
         assertEquals(emptyList<HistoryPages.Group>(), HistoryPages.groupByDay(emptyList(), now, zone))
     }
 
-    @Test fun rowTitleIsTheFirstLine() {
-        assertEquals("Dear Sam,", HistoryPages.title(row(1, now, "Dear Sam,\n\nThe slides are attached."), raw = false))
-        assertEquals("(no speech)", HistoryPages.title(row(1, now, "", status = "EMPTY"), raw = false))
-        assertEquals("first", HistoryPages.title(row(1, now, "\n  first\nsecond"), raw = false))
-    }
-
     @Test fun cardTextIsTheWholeTextAndItsDescriptionOneSentence() {
-        assertEquals("line one\nline two", HistoryPages.cardText(row(1, now, "  line one\nline two \n"), raw = false))
+        assertEquals("line one\nline two", HistoryPages.shown(row(1, now, "  line one\nline two \n")))
         assertEquals("Running late. 9:37 AM · com.whatsapp, Murmur server, Transcript",
             HistoryPages.cardDescription("Running late.", "9:37 AM · com.whatsapp", "Murmur server", "Transcript", null))
         assertEquals("Call me back. 9:37 AM · app, AI cleaned, Not inserted — tap to copy",
             HistoryPages.cardDescription("Call me back", "9:37 AM · app", null, "AI cleaned", "Not inserted — tap to copy"))
     }
 
-    @Test fun metaLineHasTimeAndTargetApp() {
-        assertEquals("14:00 · com.whatsapp", HistoryPages.meta(row(1, now), "14:00"))
-        assertEquals("14:00 · Unknown app", HistoryPages.meta(row(1, now, app = null), "14:00"))
-    }
-
-    @Test fun badgeIsTheEngineOutcome() {
-        assertEquals("Transcript", HistoryPages.badge(row(1, now)))
-        assertEquals("AI cleaned", HistoryPages.badge(row(1, now, status = "FORMATTED")))
-        assertEquals("Error", HistoryPages.badge(row(1, now, status = "nonsense")))
+    @Test fun detailsNameTheTargetApp() {
+        assertEquals("com.whatsapp", HistoryPages.app(row(1, now)))
+        assertEquals("Unknown app", HistoryPages.app(row(1, now, app = null)))
     }
 
     /** The recovery state: text that was dictated but never reached the field. */
@@ -85,12 +73,11 @@ class HistoryPagesTest {
         assertNull("inserted rows need no reason", HistoryPages.reason(row(2, now).copy(insertOutcome = "inserted")))
     }
 
-    @Test fun badgeIsPrefixedWithTheRouteWhenKnown() {
-        assertEquals("Phone · Transcript", HistoryPages.badge(row(1, now).copy(route = "local")))
-        assertEquals("Murmur server · AI cleaned", HistoryPages.badge(row(1, now, status = "FORMATTED").copy(route = "remote")))
-        assertEquals("Cloud · Transcript", HistoryPages.badge(row(1, now).copy(route = "cloud")))
-        assertEquals("unknown route: no prefix", "Transcript", HistoryPages.badge(row(1, now).copy(route = "warp")))
-        assertEquals("Transcript", HistoryPages.badge(row(1, now)))
+    @Test fun detailsSayWhereSpeechRanWhenKnown() {
+        fun ran(route: String?) = HistoryPages.details(row(1, now).copy(route = route)).toMap()["Speech ran on"]
+        assertEquals(listOf("Phone", "Murmur server", "Cloud"), listOf("local", "remote", "cloud").map(::ran))
+        assertNull("unknown route", ran("warp"))
+        assertNull(ran(null))
     }
 
     /** History copy == what the "Dictation not inserted" notification copies ([CommitResult.historyText]). */
@@ -142,12 +129,6 @@ class HistoryPagesTest {
         assertFalse(d.toString(), HistoryPages.NOT_RECORDED in d.values)
         assertFalse("Speech model" in d)
         assertEquals("Hebrew", HistoryPages.languageName("he"))
-    }
-
-    @Test fun summaryAndRetention() {
-        assertEquals("No dictations saved. KEPT", HistoryPages.summary(0, "KEPT"))
-        assertEquals("1 dictation. KEPT", HistoryPages.summary(1, "KEPT"))
-        assertEquals("12 dictations. KEPT", HistoryPages.summary(12, "KEPT"))
     }
 
     @Test fun emptyStates() {
