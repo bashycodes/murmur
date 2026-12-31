@@ -60,7 +60,7 @@ class CarouselUiTest {
 
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())
-        for (want in listOf("Read aloud", "Command mode", "Translate", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights")) assertTrue(want, want in t)
+        for (want in listOf("Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights")) assertTrue(want, want in t)
         // Off ("Reply politely", "Meeting digest") or not runnable here ("Start coding agent"): not listed.
         for (gone in listOf("ON THE CAROUSEL", "Translate into", "Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
         assertTrue("Copy last starts hidden", !rowTitled(launch(), "Copy last").createAccessibilityNodeInfo().isChecked)

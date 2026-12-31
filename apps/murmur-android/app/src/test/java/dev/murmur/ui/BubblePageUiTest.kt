@@ -90,7 +90,7 @@ class BubblePageUiTest {
         val native = Plugins.native
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         try {
-            UiTestKit.assertShows(launch(Page.HOLD), "Read aloud", "Command mode", "Translate", "Copy last", "Auto", "Change order")
+            UiTestKit.assertShows(launch(Page.HOLD), "Read aloud", "Command Mode", "Translate", "Copy last", "Auto", "Change order")
         } finally { Plugins.native = native }
     }
 
