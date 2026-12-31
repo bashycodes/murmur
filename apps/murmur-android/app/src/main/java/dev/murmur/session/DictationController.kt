@@ -108,6 +108,8 @@ class DictationController(
         /** captureFieldSnapshot at dictation start (also pins the target field); null when extraction isn't allowed. */
         fun captureContext(): FieldContext?
         fun sessionConfig(): SessionConfig
+        /** [sessionConfig] for a dictation in [language], whatever the settings and the keyboard say now. */
+        fun sessionConfig(language: String): SessionConfig = sessionConfig()
         /** true at record start (promote FGS to microphone, arm keep-alive), false when audio stops. */
         fun onRecordingActive(active: Boolean)
         /** D19: trailing silence that ends a hands-free (tap) dictation, 300-10000 ms; null = never. */
@@ -809,9 +811,10 @@ class DictationController(
      * processes or starts, or another retry runs.
      *
      * [onBubble]: asked for on the bubble's error, so the bubble works on it (✕ drops it), waits for a model that
-     * loads, and offers the text with ✓ ⧉ ✕, or shows the new error.
+     * loads, and offers the text with ✓ ⧉ ✕, or shows the new error. [language]: the one it was spoken in; null = as
+     * the next dictation.
      */
-    suspend fun retry(pcm: ShortArray, ctx: FieldContext?, onBubble: Boolean = false): RetryOutcome {
+    suspend fun retry(pcm: ShortArray, ctx: FieldContext?, onBubble: Boolean = false, language: String? = null): RetryOutcome {
         if (retrying) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.RUNNING)
         if (replaying) return RetryOutcome.Failed(dev.murmur.data.RetryLogic.BUSY)
         val s = _state.value
@@ -822,10 +825,10 @@ class DictationController(
         retrying = true
         val gen = if (onBubble) ++generation else generation
         try {
-            if (!onBubble) return replayed(pcm, ctx, gen) { core() }
+            if (!onBubble) return replayed(pcm, ctx, gen, language) { core() }
             traceStart = null // no dictation: an X here must not trace the last one again
             _state.value = DictationState.Processing(false, now())
-            val out = replayed(pcm, ctx, gen) { engineForRetry(gen)?.also { processingCore = it } }
+            val out = replayed(pcm, ctx, gen, language) { engineForRetry(gen)?.also { processingCore = it } }
             if (generation != gen) return out
             processingCore = null
             _state.value = DictationState.Error(
@@ -854,8 +857,9 @@ class DictationController(
     }
 
     /** [retry]'s work; [engine] null = dropped. */
-    private suspend fun replayed(pcm: ShortArray, ctx: FieldContext?, gen: Long, engine: suspend () -> MurmurCore?): RetryOutcome {
-        val cfg = host.sessionConfig().copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
+    private suspend fun replayed(pcm: ShortArray, ctx: FieldContext?, gen: Long, spoken: String?, engine: suspend () -> MurmurCore?): RetryOutcome {
+        val cfg = (if (spoken == null) host.sessionConfig() else host.sessionConfig(spoken))
+            .copy(maxSamples = cap.maxSamples, endpointSilenceMs = null, partialIntervalMs = null)
         val language = cfg.languages.singleOrNull()
         val c = try {
             engine() ?: return RetryOutcome.Failed("Cancelled")

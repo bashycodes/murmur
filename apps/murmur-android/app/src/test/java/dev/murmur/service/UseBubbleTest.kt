@@ -32,6 +32,7 @@ import dev.murmur.session.DictationState
 import dev.murmur.session.DictationState.ErrorKind
 import dev.murmur.session.Recording
 import dev.murmur.ui.EnginesActivity
+import dev.murmur.ui.FunctionsPage
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
@@ -70,7 +71,7 @@ class UseBubbleTest : LiveBubble() {
         app.history.clear(); app.lastRoute.value = null
         app.failures.clear(Engine.SERVER)
         app.settings.bubblePosition.save(BubblePositioner.Saved(BubblePositioner.Side.RIGHT, BubblePositioner.DEFAULT_Y_INDEX))
-        app.settings.save(app.settings.load().copy(mockEngine = false, carousel = Carousel()))
+        app.settings.save(app.settings.load().copy(mockEngine = false, carousel = Carousel(), language = dev.murmur.data.Settings().language))
     }
 
     private val MurmurService.controller get() = field<DictationController>(this, "controller")
@@ -99,8 +100,8 @@ class UseBubbleTest : LiveBubble() {
 
     private fun record(s: MurmurService) {
         looper.idleFor(Duration.ofMillis(600)) // two starts can't be closer
-        field<AudioSwitch>(s, "audio").arm(object : AudioSource {
         healthy(s); s.state(DictationState.Ready)
+        field<AudioSwitch>(s, "audio").arm(object : AudioSource {
             override fun start(onFrame: (ShortArray, Int) -> Unit): Boolean { onFrame(ShortArray(1600) { 3000 }, 1600); return true }
             override fun stop() = Unit
         })
@@ -183,10 +184,10 @@ class UseBubbleTest : LiveBubble() {
         assertNull(org.robolectric.shadows.ShadowToast.getLatestToast())
         MurmurService::class.java.getDeclaredField("lastText").apply { isAccessible = true }.set(s, "Oat milk")
         assertEquals(listOf("Copy last"), hold(s))
-        keyguard.setKeyguardLocked(true)
         app.settings.save(app.settings.load().copy(carousel = Carousel(hidden = setOf(Carousel.READ_ALOUD, Carousel.COPY_LAST))))
         s.state(DictationState.Idle)
         assertEquals("items on, but they need a text field", listOf("Copy last"), hold(s))
+        keyguard.setKeyguardLocked(true)
         assertNull("locked", hold(s))
     }
 
@@ -195,15 +196,15 @@ class UseBubbleTest : LiveBubble() {
     private fun host(s: MurmurService) = field<DictationController.Host>(s.controller, "host")
 
     /** A dictation the server didn't take; its recording is kept unless [kept] is false. */
-    private fun fail(s: MurmurService, kept: Boolean = true) {
+    private fun fail(s: MurmurService, reason: String = FailReason.OTHER, kept: Boolean = true, error: ErrorKind = ErrorKind.EngineUnavailable(WHY)) {
         healthy(s)
         val rows = app.historyRevision.value
         host(s).recordHistory(
-            CommitResult(CommitStatus.ERROR, error = WHY, timings = Timings(audioMs = 1_000), fallbackReason = FailReason.OTHER),
+            CommitResult(CommitStatus.ERROR, error = WHY, timings = Timings(audioMs = 1_000), fallbackReason = reason),
             false, "com.example.notes", InsertOutcome.ERROR, Recording(ShortArray(16_000) { 3000 }, null).takeIf { kept }, null, null,
         )
         until("saved") { app.historyRevision.value > rows }
-        s.state(DictationState.Error(ErrorKind.EngineUnavailable(WHY)))
+        s.state(DictationState.Error(error))
     }
 
     private fun list(s: MurmurService) = s.overlay.pickView?.let { walk(it).filterIsInstance<TextView>().map { t -> t.text.toString() } }
@@ -234,6 +235,60 @@ class UseBubbleTest : LiveBubble() {
         s.state(DictationState.Error(ErrorKind.EngineUnavailable("The speech model is missing.")))
         tapBubble(s)
         assertEquals(listOf("The speech model is missing.", "Try again", "Open Speech to text settings"), list(s))
+        pick(s, "Open Speech to text settings")
+        assertEquals(Fn.SPEECH, FunctionsPage.fnOf(shadowOf(ctx).nextStartedActivity))
+    }
+
+    /** No answer in time, or an engine error without a name. */
+    @Test fun aDictationThatWasNotTranscribedListsTheSame() {
+        val s = start()
+        fail(s, FailReason.TIMEOUT, error = ErrorKind.FailedToTranscribe); tapBubble(s)
+        assertEquals("one slow answer says nothing about the place", listOf("Not transcribed. It took too long.", "Try again", "Open Murmur server settings"), list(s))
+        s.state(DictationState.Ready)
+        fail(s, error = ErrorKind.FailedToTranscribe); tapBubble(s)
+        assertEquals(listOf("Not transcribed. ${FailReason.OTHER}", "Try again", "Use this phone", "Open Murmur server settings"), list(s))
+    }
+
+    private val sentAs get() = ((app.engine.state.value as dev.murmur.EngineHolder.State.Ready).core as dev.murmur.core.FakeMurmurCore).lastConfig?.languages
+
+    /** Dictated and failed in Hebrew; the setting (or the keyboard) says English by the time of the tap. */
+    private fun failedInHebrew(): MurmurService {
+        app.dev.save(app.dev.load().copy(functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        val s = start()
+        until("engine") { app.engine.state.value is dev.murmur.EngineHolder.State.Ready }
+        speak("he"); host(s).sessionConfig()
+        fail(s); speak("en"); tapBubble(s)
+        return s
+    }
+    private fun speak(language: String) = app.settings.save(app.settings.load().copy(language = language))
+
+    @Test fun tryAgainIsInTheLanguageThatWasSpoken() {
+        val s = failedInHebrew()
+        pick(s, "Try again")
+        until("the text") { offered(s) != null }
+        assertEquals(listOf("he"), sentAs)
+        assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), app.dev.load().functions)
+    }
+
+    /** The phone holds the English model by then: neither that one nor the server gets the Hebrew recording. */
+    @Test fun useThisPhoneWaitsForTheLanguageThatWasSpoken() {
+        val dir = java.io.File(app.engine.hebrewDir(), "example-hebrew").apply { mkdirs() }
+        for (n in listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")) java.io.RandomAccessFile(java.io.File(dir, n), "rw").use { it.setLength(2_000_000) }
+        java.io.File(dir, dev.murmur.data.HebrewModels.ENGINE_FILE).writeText("""{"engine":"parakeet","title":"Example Hebrew"}""")
+        app.settings.hebrewModelPath = dir.path
+        try {
+            val s = failedInHebrew()
+            val before = sentAs
+            pick(s, "Use this phone")
+            assertEquals(mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE), app.dev.load().functions)
+            assertEquals("Switch back to the language you spoke, then try again.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+            looper.idleFor(Duration.ofSeconds(1))
+            assertEquals("not sent anywhere", before, sentAs)
+            assertEquals(CommitStatus.ERROR.name, app.history.recent().single().status)
+            speak("he"); tapBubble(s); pick(s, "Try again")
+            until("the text") { offered(s) != null }
+            assertEquals(listOf("he"), sentAs)
+        } finally { app.settings.hebrewModelPath = null; dir.deleteRecursively() }
     }
 
     private fun offered(s: MurmurService) = ((s.now as? DictationState.Error)?.kind as? ErrorKind.FailedToPaste)?.also { assertTrue(it.show) }?.text
@@ -282,6 +337,7 @@ class UseBubbleTest : LiveBubble() {
         val s = start()
         ReflectionHelpers.callInstanceMethod<Any>(s, "limitNotification")
         val n = notes.allNotifications.single { it.extras.getString(Notification.EXTRA_TITLE) == "Stopped at ${app.settings.load().capMinutes} minutes" }
+        assertEquals("Stopped at 1 minute", ctx.resources.getQuantityString(R.plurals.notif_limit_open_title, 1, 1))
         assertEquals("Tap to allow longer.", n.extras.getString(Notification.EXTRA_TEXT))
         assertEquals(SettingsPages.Page.TIMING.name, shadowOf(n.contentIntent).savedIntent.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
@@ -330,4 +386,3 @@ class UseBubbleTest : LiveBubble() {
     @Test fun drawDark() = draw("dark", dark = true)
     @Config(qualifiers = "w360dp-h640dp-xhdpi") @Test fun drawLargest() = draw("dark-largest", dark = true, font = 2f)
 }
-        assertEquals("Stopped at 1 minute", ctx.resources.getQuantityString(R.plurals.notif_limit_open_title, 1, 1))

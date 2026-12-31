@@ -79,15 +79,15 @@ object ErrorTap {
     enum class Action {
         /** Check the engine again and start dictating when it is ready. */
         RECHECK,
-        /** A real engine error: a list of what can be done about it. */
-        OPEN_APP,
+        /** Not transcribed: a list of what can be done about it. */
+        LIST,
         /** Just dismiss the error. */
         DISMISS,
     }
 
     fun of(kind: dev.murmur.session.DictationState.ErrorKind): Action = when (kind) {
         is dev.murmur.session.DictationState.ErrorKind.EngineLoading -> Action.RECHECK
-        is dev.murmur.session.DictationState.ErrorKind.EngineUnavailable -> Action.OPEN_APP
+        is dev.murmur.session.DictationState.ErrorKind.EngineUnavailable, dev.murmur.session.DictationState.ErrorKind.FailedToTranscribe -> Action.LIST
         else -> Action.DISMISS
     }
 }
