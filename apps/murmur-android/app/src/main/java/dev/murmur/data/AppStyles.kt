@@ -4,7 +4,7 @@ import dev.murmur.policy.AppCategorizer
 import dev.murmur.policy.AppCategorizer.Category
 
 /**
- * Style tab → Style per app: the per-app bucket overrides ([Settings.appBuckets])
+ * Settings › Style, its apps: the per-app bucket overrides ([Settings.appBuckets])
  * as a list of apps instead of typed `package = bucket` lines. Storage is unchanged (the
  * `app_buckets` pref in [WritingStyle.formatOverrides] form), so overrides typed before this page
  * load as rows. Pure logic; the page (ui/AppStylesPage) supplies the installed apps.
@@ -53,11 +53,17 @@ object AppStyles {
             rest.sortedWith(compareBy<App, String>(String.CASE_INSENSITIVE_ORDER) { it.label }.thenBy { it.pkg })
     }
 
-    /** The group the picker preselects for [pkg]: its built-in one. */
+    /** The built-in group of [pkg]. */
     fun suggested(pkg: String): Category = AppCategorizer.categorize(pkg, null)
 
     /** [overrides] with [pkg] put in [c] (added or moved). */
     fun set(overrides: Map<String, Category>, pkg: String, c: Category): Map<String, Category> = LinkedHashMap(overrides).apply { put(pkg, c) }
+
+    /**
+     * The overrides that change something. One equal to the built-in group is none to look at, and its app can be
+     * picked again under "Another app".
+     */
+    fun moved(overrides: Map<String, Category>): Map<String, Category> = overrides.filter { (pkg, c) -> c != suggested(pkg) }
 
     fun remove(overrides: Map<String, Category>, pkg: String): Map<String, Category> = overrides - pkg
 
