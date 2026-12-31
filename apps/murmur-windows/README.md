@@ -576,7 +576,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
    - Rust (`rustup`, MSVC toolchain).
    - Visual Studio 2022 Build Tools with "Desktop development with C++" (this gives MSVC, the Windows SDK and `rc.exe`).
    - CMake (whisper.cpp; bundled with the VS C++ workload) and LLVM/clang (`bindgen` in whisper-rs-sys; `winget install LLVM.LLVM`, set `LIBCLANG_PATH`).
-   - Node.js 18+.
+   - Node.js 24+.
    - WebView2 Runtime (preinstalled on Windows 11).
 2. Build the front-end:
    ```powershell
