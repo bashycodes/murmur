@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** Note editor (Quick note + notes): restore on open, save on pause, Copy / Share / Clear, word count, dictation screen, note ids. */
+/** Note editor (Quick note + notes): restore on open, save on pause, Copy / Share / Delete, dictation screen, note ids. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class NoteEditorUiTest {
@@ -55,14 +55,6 @@ class NoteEditorUiTest {
         // Process killed and reopened: a fresh activity reads it back from files/notes/.
         val a = launch().get()
         assertEquals("Call the plumber tomorrow", editor(a).text.toString())
-        assertTrue(texts(a).toString(), "4 words" in texts(a))
-    }
-
-    @Test fun wordCountFollowsTheText() {
-        val a = launch().get()
-        assertTrue("0 words" in texts(a))
-        editor(a).setText("one two three")
-        assertTrue(texts(a).toString(), "3 words" in texts(a))
     }
 
     @Test fun isTheDictationScreenOnlyWhileInFront() {
@@ -97,21 +89,52 @@ class NoteEditorUiTest {
         assertEquals("share me", send.getStringExtra(Intent.EXTRA_TEXT))
     }
 
-    @Test fun clearAsksFirstThenEmptiesAndSaves() {
+    private fun answer(button: Int) { ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle() }
+
+    /** Its shortcut and Notes open it by its id: the note stays, empty. */
+    @Test fun deleteOnTheQuickNoteAsksThenEmptiesIt() {
         val a = launch().get()
         editor(a).setText("keep unless confirmed")
         awaitSaved("keep unless confirmed") // the debounced autosave, without a pause
-        button(a, "Clear").performClick()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
-        idle()
+        button(a, "Delete").performClick()
+        answer(android.content.DialogInterface.BUTTON_NEGATIVE)
         assertEquals("keep unless confirmed", editor(a).text.toString())
-        button(a, "Clear").performClick()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
-        idle()
+        button(a, "Delete").performClick()
+        answer(android.content.DialogInterface.BUTTON_POSITIVE)
         assertEquals("", editor(a).text.toString())
         awaitSaved("")
         assertTrue(file.isFile)
+        assertFalse(a.isFinishing)
+        assertEquals(DocumentStore.SCRATCHPAD, a.noteId)
+        assertEquals(DocumentStore.SCRATCHPAD, launch().get().noteId)
+    }
+
+    /** With an edit that is not saved yet, and one that comes after: neither brings it back. */
+    @Test fun deleteOnAnotherNoteRemovesOnlyThatOne() {
+        app.documents.save("n-shop", "milk")
+        app.documents.save("n-other", "stays")
+        val c = Robolectric.buildActivity(NoteEditorActivity::class.java, NoteEditorActivity.note(ctx, "n-shop")).setup()
+        editor(c.get()).setText("milk and eggs")
+        button(c.get(), "Delete").performClick()
+        answer(android.content.DialogInterface.BUTTON_NEGATIVE)
+        assertFalse(c.get().isFinishing)
+        button(c.get(), "Delete").performClick()
+        answer(android.content.DialogInterface.BUTTON_POSITIVE)
+        assertTrue(c.get().isFinishing)
+        editor(c.get()).setText("a late dictation")
+        c.pause().stop().destroy()
+        app.documentsIo.submit {}.get(); Thread.sleep(1_000); app.documentsIo.submit {}.get()
+        assertEquals(listOf("n-other"), app.documents.list().map { it.id })
+    }
+
+    /** Nothing to lose: no question, and nothing is left behind. */
+    @Test fun deleteOnAnUntouchedNewNoteClosesIt() {
+        val c = Robolectric.buildActivity(NoteEditorActivity::class.java, NoteEditorActivity.newNote(ctx)).setup()
+        button(c.get(), "Delete").performClick(); idle()
+        assertTrue(c.get().isFinishing)
+        c.pause().stop().destroy()
+        app.documentsIo.submit {}.get()
+        assertTrue(app.documents.list().isEmpty())
     }
 
     private fun awaitNote(id: String, want: String?) {
