@@ -122,7 +122,7 @@ nobody is told. The installer still has no Windows code signature: SmartScreen
 asks about files that came through a browser, not about this one, but a PC
 with Smart App Control may refuse it.
 
-## Models from Hugging Face (D31, D238, D267)
+## Models from Hugging Face (D31, D238, D266)
 
 The Windows app, and the Android app while no Murmur server is set, can
 download a speech model from huggingface.co, the Android app also a model for AI
