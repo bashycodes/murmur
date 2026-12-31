@@ -4,21 +4,26 @@
 // or the backend's own. Field names mirror `src/prefs.rs` (snake_case).
 import { invoke } from "./ipc.js";
 let current = null;
-/** What the saves under way send, and how many there are. */
-let sending = {};
-let saves = 0;
+/** What each save under way sends, oldest first. */
+let sending = [];
 const listeners = [];
+/** `p` with the saves under way: what the pages show. */
+function shownFrom(p) {
+    return Object.assign({ ...p }, ...sending);
+}
 function publish(p) {
     current = p;
+    const shown = shownFrom(p);
     for (const l of listeners)
-        l(p);
+        l(shown);
 }
 export const prefsStore = {
     /** The last saved (or loaded) prefs; null before `load()`. */
     get() {
         return current;
     },
-    /** Called with the new prefs after every load, save or adopt. */
+    /** Called with the new prefs after every load, save or adopt, and in them
+     *  what other saves still send: a page must not go back to the old value. */
     subscribe(l) {
         listeners.push(l);
     },
@@ -31,15 +36,14 @@ export const prefsStore = {
     async save(patch) {
         if (!current)
             throw new Error("prefs not loaded yet");
-        sending = { ...sending, ...patch };
-        saves += 1;
+        // A copy: the same patch may be sent twice.
+        const mine = { ...patch };
+        sending.push(mine);
         try {
             await invoke("set_prefs", { prefs: patch });
         }
         finally {
-            saves -= 1;
-            if (!saves)
-                sending = {};
+            sending = sending.filter((s) => s !== mine);
         }
         const next = { ...current, ...patch };
         publish(next);
@@ -49,7 +53,9 @@ export const prefsStore = {
      *  the last known value are not sent: the backend may have a newer one (a
      *  model import). */
     async saveShown(shown) {
-        const was = { ...current, ...sending };
+        if (!current)
+            throw new Error("prefs not loaded yet");
+        const was = shownFrom(current);
         const changed = Object.entries(shown).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
         return prefsStore.save(Object.fromEntries(changed));
     },

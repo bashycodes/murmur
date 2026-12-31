@@ -88,14 +88,19 @@ export interface Prefs {
 type Listener = (p: Prefs) => void;
 
 let current: Prefs | null = null;
-/** What the saves under way send, and how many there are. */
-let sending: Partial<Prefs> = {};
-let saves = 0;
+/** What each save under way sends, oldest first. */
+let sending: Partial<Prefs>[] = [];
 const listeners: Listener[] = [];
+
+/** `p` with the saves under way: what the pages show. */
+function shownFrom(p: Prefs): Prefs {
+  return Object.assign({ ...p }, ...sending);
+}
 
 function publish(p: Prefs): void {
   current = p;
-  for (const l of listeners) l(p);
+  const shown = shownFrom(p);
+  for (const l of listeners) l(shown);
 }
 
 export const prefsStore = {
@@ -104,7 +109,8 @@ export const prefsStore = {
     return current;
   },
 
-  /** Called with the new prefs after every load, save or adopt. */
+  /** Called with the new prefs after every load, save or adopt, and in them
+   *  what other saves still send: a page must not go back to the old value. */
   subscribe(l: Listener): void {
     listeners.push(l);
   },
@@ -118,13 +124,13 @@ export const prefsStore = {
   /** Save `patch` over the saved prefs. Throws the backend's error. */
   async save(patch: Partial<Prefs>): Promise<Prefs> {
     if (!current) throw new Error("prefs not loaded yet");
-    sending = { ...sending, ...patch };
-    saves += 1;
+    // A copy: the same patch may be sent twice.
+    const mine = { ...patch };
+    sending.push(mine);
     try {
       await invoke("set_prefs", { prefs: patch });
     } finally {
-      saves -= 1;
-      if (!saves) sending = {};
+      sending = sending.filter((s) => s !== mine);
     }
     const next: Prefs = { ...current, ...patch };
     publish(next);
@@ -135,7 +141,8 @@ export const prefsStore = {
    *  the last known value are not sent: the backend may have a newer one (a
    *  model import). */
   async saveShown(shown: Partial<Prefs>): Promise<Prefs> {
-    const was: Partial<Prefs> = { ...current, ...sending };
+    if (!current) throw new Error("prefs not loaded yet");
+    const was = shownFrom(current);
     const changed = Object.entries(shown).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]));
     return prefsStore.save(Object.fromEntries(changed));
   },

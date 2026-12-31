@@ -37,3 +37,29 @@ test("a page sends the fields it changed, not the others it shows", async () => 
   void prefsStore.saveShown({ ...page, theme: "dark" });
   assert.deepEqual(sent.slice(2), [{ theme: "dark" }, { theme: "dark" }]);
 });
+
+test("the form keeps a change whose save is still running", async () => {
+  sent.length = 0;
+  waiting.splice(0).forEach((w) => w.ok());
+  saved = { x: 0, y: 0, z: 0 };
+  await prefsStore.load();
+  // The page: filled with what the store says, then changed by the user.
+  let form;
+  prefsStore.subscribe((p) => (form = { ...p }));
+  form = { x: 0, y: 0, z: 0 };
+  const change = (fields) => prefsStore.saveShown(Object.assign(form, fields));
+  const x = change({ x: 1 });
+  const y = change({ y: 1 });
+  waiting.shift().ok();
+  await x;
+  assert.deepEqual(form, { x: 1, y: 1, z: 0 });
+  assert.equal(prefsStore.get().y, 0, "not saved yet");
+  const z = change({ z: 1 });
+  assert.deepEqual(sent, [{ x: 1 }, { y: 1 }, { z: 1 }]);
+  // Refused: the next fill shows what is saved, and the others stay.
+  waiting.shift().fail("no");
+  await assert.rejects(y);
+  waiting.shift().ok();
+  await z;
+  assert.deepEqual(form, { x: 1, y: 0, z: 1 });
+});
