@@ -444,16 +444,18 @@ impl Prefs {
 
     pub fn load(path: &Path) -> (Prefs, LoadOutcome) {
         // Taken for empty while another program holds it, it would be saved over.
-        let text = match crate::backup::patiently(|| std::fs::read_to_string(path)) {
-            Ok(t) => t,
+        let read = match crate::backup::patiently(|| std::fs::read_to_string(path)) {
+            Ok(t) => serde_json::from_str::<Prefs>(&t).ok(),
+            // Not UTF-8: damaged, not missing.
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
             Err(_) => return (Prefs::default(), LoadOutcome::Missing),
         };
-        match serde_json::from_str::<Prefs>(&text) {
-            Ok(mut p) => {
+        match read {
+            Some(mut p) => {
                 p.migrate();
                 (p, LoadOutcome::Loaded)
             }
-            Err(_) => {
+            None => {
                 let bak = path.with_extension("json.corrupt");
                 let _ = std::fs::rename(path, &bak);
                 // The app was set up before; don't replay first-run setup.
@@ -1723,21 +1725,24 @@ mod tests {
         let d = tmpdir("corrupt");
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join(FILE_NAME);
-        std::fs::write(&path, "{not json").unwrap();
-        let (p, o) = Prefs::load(&path);
-        assert_eq!(
-            p,
-            Prefs {
-                onboarded: true,
-                ..Prefs::default()
+        // Not JSON, and not UTF-8.
+        for bytes in [&b"{not json"[..], b"{\"language\": \"\xff\"}"] {
+            std::fs::write(&path, bytes).unwrap();
+            let (p, o) = Prefs::load(&path);
+            assert_eq!(
+                p,
+                Prefs {
+                    onboarded: true,
+                    ..Prefs::default()
+                }
+            );
+            match o {
+                LoadOutcome::Corrupt(bak) => {
+                    assert_eq!(std::fs::read(&bak).unwrap(), bytes);
+                    assert!(!path.exists());
+                }
+                other => panic!("{other:?}"),
             }
-        );
-        match o {
-            LoadOutcome::Corrupt(bak) => {
-                assert_eq!(std::fs::read_to_string(&bak).unwrap(), "{not json");
-                assert!(!path.exists());
-            }
-            other => panic!("{other:?}"),
         }
         let _ = std::fs::remove_dir_all(&d);
     }
