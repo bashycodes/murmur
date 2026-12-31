@@ -110,14 +110,14 @@ class EnginesActivity : Activity() {
         refresh()
         phone?.resume()
         quietCheck()
-        if (engine == Engine.OWN_AI) main.postDelayed(prefillPoll, 2_000)
+        // With the bubble off no engine is loaded that could hear of an address.
+        if (engine == Engine.OWN_AI && !app.settings.serviceStoppedByUser) main.postDelayed(prefillPoll, 2_000)
     }
 
     /** Backgrounding (home, recents, another app to copy a token from) saves valid server edits, unless [held]. */
     override fun onPause() {
         phone?.pause()
         main.removeCallbacks(prefillPoll)
-        main.removeCallbacks(quietPoll)
         super.onPause()
         validate()
         if (!held && draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
@@ -207,27 +207,21 @@ class EnginesActivity : Activity() {
 
     /** D207: Test's own calls, for the quiet checks ([QuietCheck]). */
     private val probes = object : QuietCheck.Probes {
-        override fun ready() = app.engine.router() != null
         override fun savedServer() = app.dev.load().takeIf { it.serverConfigured }?.effective()
         override fun routerHealth() = app.routerHealth()
         override fun server(d: DevSettings) = app.probeServer(d)
         override fun ownUrl() = LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl)
         override fun ownSetup() = this@EnginesActivity.ownSetup()
-        override fun ownKeyStored() = app.cloudKeys.has(LiteLLM.ID)
         override fun ownModels(url: String) = this@EnginesActivity.ownModels(url, null)
         override fun openRouterSetup() = if (app.cloudKeys.has(OpenRouter.ID)) this@EnginesActivity.openRouterSetup() else null
         override fun keyInfo() = keyCheck(null)
     }
     private val checks by lazy { QuietCheck(app.engineTests, app.serverHealth, probes) }
 
-    /** Retries while a check waits for the engine to load (a cold start). */
-    private val quietPoll = Runnable { quietCheck(again = true) }
-
-    private fun quietCheck(again: Boolean = false) {
-        main.removeCallbacks(quietPoll)
+    private fun quietCheck() {
         // Every probe is native (none in JVM tests, where nothing could answer).
         if (NativeMurmurCore.loadLibrary() !is NativeMurmurCore.LibraryState.Loaded) return
-        if (checks.start(again) { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
+        checks.start { runOnUiThread { if (alive()) refresh() } }
     }
 
     /**
