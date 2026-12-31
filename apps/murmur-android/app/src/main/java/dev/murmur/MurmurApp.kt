@@ -979,12 +979,15 @@ class EngineHolder(
 
     /**
      * D52 blocking (≤ 8 s, off the main thread): the custom server's model list with the typed [key].
-     * Without one, the router lends the stored key only to the server it was saved for (D228);
+     * Without one, a router lends the stored key only to the server it was saved for (D228);
      * the shell never sends the stored key itself, so a URL typed into the page cannot receive it.
+     * A router of its own (D265): the one that dictates may be loading, or not loaded at all.
      */
     fun customCleanupModels(baseUrl: String, key: String?): CustomModels {
         val typed = CustomModelsKey.typedOnly(key)
-        return router()?.customCleanupModels(baseUrl, typed) ?: NativeMurmurCore.customCleanupModels(baseUrl, typed)
+        if (typed != null || !app.cloudKeys.has(LiteLLM.ID)) return NativeMurmurCore.customCleanupModels(baseUrl, typed)
+        val r = NativeMurmurCore.routerOpener.open(DevSettings.defaults().routerConfig(), null) as NativeMurmurCore
+        return try { giveKey(r, LiteLLM.ID); r.customCleanupModels(baseUrl, null) } finally { r.unload() }
     }
 
     /** Read aloud blocking (off the main thread): the own AI server's MP3 of [text], or null (none, or it failed). */

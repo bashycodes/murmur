@@ -16,7 +16,8 @@ import kotlin.concurrent.thread
 /**
  * D207: Engines checks each set-up engine quietly when it opens, with the manual Tests' own calls
  * ([Probes]): the server's health probe, the AI server's model list and OpenRouter's free key info
- * (never a completion). A result younger than its max age is reused; one check per engine at a time.
+ * (never a completion). None needs the speech engine (D265). A result younger than its max age is reused; one check
+ * per engine at a time.
  */
 class QuietCheck(
     private val tests: EngineStatus.Tests,
@@ -27,8 +28,6 @@ class QuietCheck(
 ) {
     /** The calls Test makes, and what is saved now (read again when a result lands). */
     interface Probes {
-        /** The speech engine has loaded: OpenRouter's key, and a stored AI server key, live in it. */
-        fun ready(): Boolean
         /** The saved server's effective settings; null = none saved. */
         fun savedServer(): DevSettings?
         fun routerHealth(): HealthReport?
@@ -36,42 +35,27 @@ class QuietCheck(
         /** The AI server's saved address, normalised; null = none. */
         fun ownUrl(): String?
         fun ownSetup(): String
-        fun ownKeyStored(): Boolean
         fun ownModels(url: String): CustomModels
         /** What the page sees of the stored OpenRouter key; null = none. */
         fun openRouterSetup(): String?
         fun keyInfo(): CloudKeyInfo
     }
 
-    /**
-     * Starts the checks that are due; [changed] runs on a check's thread as it starts and ends. True: some wait
-     * for the engine; [again] = only those (a server that just failed is not asked again each time).
-     */
-    fun start(again: Boolean = false, changed: () -> Unit): Boolean {
+    /** Starts the checks that are due; [changed] runs on a check's thread as it starts and ends. */
+    fun start(changed: () -> Unit) {
         val now = nowMs()
-        var waiting = false
-        if (!again) probes.savedServer()?.let { d ->
+        probes.savedServer()?.let { d ->
             if (ServerHealth.needsProbe(health.latest(d, probes.routerHealth()), now)) run(SERVER, changed) {
                 health.check(d, probes.routerHealth(), nowMs, { probes.server(d) }) { probes.savedServer()?.let { ServerHealth.sameServer(it, d) } == true }
             }
         }
         probes.ownUrl()?.let { url ->
             val setup = probes.ownSetup()
-            when {
-                !tests.stale(OWN_AI, setup, now) -> Unit
-                // A stored key is lent only by the engine; without it the server would refuse us.
-                probes.ownKeyStored() && !probes.ready() -> waiting = true
-                else -> run(OWN_AI, changed) { ownResult(setup, now, probes.ownModels(url)) }
-            }
+            if (tests.stale(OWN_AI, setup, now)) run(OWN_AI, changed) { ownResult(setup, now, probes.ownModels(url)) }
         }
         probes.openRouterSetup()?.let { setup ->
-            when {
-                !tests.stale(OpenRouter.NAME, setup, now) -> Unit
-                !probes.ready() -> waiting = true
-                else -> run(OpenRouter.NAME, changed) { keyResult(setup, now, probes.keyInfo()) }
-            }
+            if (tests.stale(OpenRouter.NAME, setup, now)) run(OpenRouter.NAME, changed) { keyResult(setup, now, probes.keyInfo()) }
         }
-        return waiting
     }
 
     /** The AI server's model list for [setup], from a check started at [startedAt] (Test's too). */
