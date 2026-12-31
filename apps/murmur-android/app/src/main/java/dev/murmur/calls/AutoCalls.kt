@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -17,6 +18,7 @@ import android.util.Log
 import dev.murmur.MurmurApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -84,10 +86,14 @@ object AutoCalls {
 
     fun hasPermission(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** The language of call jobs: the Calls page's choice, else the dictation language. */
+    /** The language of call jobs: the one stored for calls, else the dictation language. */
     fun language(app: MurmurApp): String = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LANG, null) ?: CallEngine.defaultLanguage(app)
 
-    fun setLanguage(ctx: Context, l: String) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LANG, l).apply() }
+    /** [l] null: dictation's again. */
+    fun setLanguage(ctx: Context, l: String?) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LANG, l).apply() }
+
+    /** Only here does the phone's own recorder put its calls. */
+    fun hasCallFolder(): Boolean = File(Environment.getExternalStorageDirectory(), MediaStoreRecordings.CALL_DIR).isDirectory
 
     /** Opt in (the page asked for READ_MEDIA_AUDIO first) and start watching. */
     fun enable(ctx: Context) {

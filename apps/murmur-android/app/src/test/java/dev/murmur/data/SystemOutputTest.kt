@@ -131,6 +131,7 @@ class SystemOutputTest {
     @Test fun everyAppHasATemplateAndTheEditorSavesItsApp() {
         assertEquals(SystemOutput.APPS.map { "system_${it.id}" } + "system_wake_alarm", Plugins.TEMPLATES.filter { it.sink == "system" }.map { it.id })
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_calendar")).setup().get()
+        tapMore(a)
         val t = texts(a)
         assertTrue("Open a phone app" in t && "Calendar event" in t && "Text message draft" in t)
         assertTrue(t.any { "Fields: title, start, end, duration, location, description" in it })
@@ -211,6 +212,7 @@ class SystemOutputTest {
         assertEquals("alarm" to true, tpl.system to tpl.skipUi)
         assertEquals(listOf("hour", "minute", "label"), tpl.ai!!.second.map { it.name })
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_wake_alarm")).setup().get()
+        tapMore(a)
         val t = texts(a)
         assertTrue(PluginEditorActivity.QUIET in t && "Wake-up alarm" in t)
         assertTrue(t.any { "without opening the clock app" in it })
@@ -223,4 +225,6 @@ class SystemOutputTest {
         walk(cal.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
         assertFalse(fake.edits.last().getBoolean("skip_ui"))
     }
+
+    private fun tapMore(a: PluginEditorActivity) { UiTestKit.rowTitled(a, "More").performClick(); idle() }
 }

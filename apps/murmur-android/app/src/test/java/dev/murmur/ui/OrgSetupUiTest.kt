@@ -461,7 +461,7 @@ class OrgSetupUiTest {
     /** What the setup moved to this phone and can't run yet is said right after the settings, not only at the end. */
     @Test fun functionsWithoutTheirModelAreNamedBeforeTheDownload() {
         native.setup.put("engines", JSONObject("""{"hebrew_speech":"device","translate":"device"}"""))
-        val lacks = "Add a model in Settings › Engines › This phone for: Hebrew speech, Translate."
+        val lacks = "Add a model in Settings for: Hebrew speech, Translate."
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.MODEL, app.org.step)
@@ -718,7 +718,7 @@ class OrgSetupUiTest {
             val a = open().get()
             app.org.startOver(); type(a); connect(a)
             assertEquals(Step.DONE, app.org.step)
-            assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Speech to text." in texts(a))
+            assertTrue(texts(a).toString(), "Add a model in Settings for: Speech to text." in texts(a))
         } finally { MODEL.put("kind", "stt").put("engine", "whisper") }
     }
 
@@ -761,7 +761,7 @@ class OrgSetupUiTest {
         native.hebrew = listOf(JSONObject(HEBREW.toString()).put("engine", "whisper"))
         val a = setUpFully()
         assertEquals(Step.DONE to setOf("synthetic"), app.org.step to library.got.toSet())
-        assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Hebrew speech." in texts(a))
+        assertTrue(texts(a).toString(), "Add a model in Settings for: Hebrew speech." in texts(a))
     }
 
     @Test fun aModelThatChangedOnTheServerIsLookedUpAgain() {
@@ -975,7 +975,7 @@ class OrgSetupUiTest {
         assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) || it.startsWith("Keys are missing") })
         // Because the typed key was saved for the AI server too (D237).
         app.cloudKeys.remove(LiteLLM.ID)
-        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings › Engines: AI server key, if it needs one." in tryIt())
+        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings: AI server key, if it needs one." in tryIt())
         a.finish()
     }
 
@@ -1032,7 +1032,7 @@ class OrgSetupUiTest {
         assertEquals("https://ai.example.com/v1", c.baseUrl)
         assertFalse(c.consentOk)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
-        assertTrue("If your AI server needs a key, add it in Settings › Engines." in texts(a))
+        assertTrue("If your AI server needs a key, add it in Settings." in texts(a))
     }
 
     /** The server's admin made that key the AI server's too since: no typing again, but a key of the person's own stays. */

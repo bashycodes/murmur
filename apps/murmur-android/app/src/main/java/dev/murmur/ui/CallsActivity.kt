@@ -7,12 +7,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.provider.OpenableColumns
 import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
+import dev.murmur.R
 import dev.murmur.calls.AutoCalls
 import dev.murmur.calls.AutoQueue
 import dev.murmur.calls.CallEngine
@@ -24,22 +26,30 @@ import dev.murmur.calls.CallsView
 import dev.murmur.calls.SamsungRecorder
 import dev.murmur.calls.SamsungRefused
 import dev.murmur.calls.SamsungSend
+import dev.murmur.data.EnginePlan
+import dev.murmur.data.HistoryPages
+import dev.murmur.data.Settings
+import dev.murmur.server.ServerDownloads
+import dev.murmur.server.ServerModelPages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * Calls (D46): pick a call recording with the system picker, transcribe it on the phone in
- * Hebrew, English or whatever is spoken, keep the transcript. The list shows each transcript's date, length and
+ * Call recordings (D46): pick one with the system picker, transcribe it on the phone in the dictation
+ * language, keep the transcript. The list shows each transcript's date, length and
  * first line; one opens with the full text, Copy and Delete. Transcribing only reads
  * the picked file. D245: "Send to Samsung" writes the transcript into its Samsung call recording.
  * The job runs in [CallJobService]; this page shows its progress while open.
- * D49: "Transcribe new call recordings" (opt-in, READ_MEDIA_AUDIO) queues every recording made
+ * D49: "Transcribe new calls" (opt-in, READ_MEDIA_AUDIO) queues every recording made
  * after it was turned on; the section shows what waits and what failed (tap to try again).
  */
 class CallsActivity : Activity() {
@@ -49,6 +59,13 @@ class CallsActivity : Activity() {
     private var items: List<CallTranscript> = emptyList()
     private var jobBox: LinearLayout? = null
     private var listBox: LinearLayout? = null
+    private var chooseBox: LinearLayout? = null
+    /** What [chooseBox] holds: the button, or the speech model that comes in. Neither: the offer of one. */
+    private var chooseButton: android.widget.Button? = null
+    private var modelBar: DevUi.Progress? = null
+    // Twice a second while a model downloads: with the button there it changes nothing, and looking costs file checks.
+    private val onDownload: () -> Unit = { if (!isDestroyed && (chooseButton == null || ServerDownloads.job == null)) fillChoose() }
+    private var callFolder = false
     private var autoBox: LinearLayout? = null
     private var autoToggle: DevUi.ToggleRow? = null
     private var scope: CoroutineScope? = null
@@ -67,6 +84,12 @@ class CallsActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = DevUi(this)
         detailId = intent.getStringExtra(EXTRA_ID)
+        ServerDownloads.listen(onDownload)
+    }
+
+    override fun onDestroy() {
+        ServerDownloads.unlisten(onDownload)
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -96,12 +119,14 @@ class CallsActivity : Activity() {
         thread(name = "calls-load") {
             val lost = !app.samsungSend.recover()
             val all = runCatching { if (id == null) app.callsStore.list() else listOfNotNull(app.callsStore.load(id)) }.getOrDefault(emptyList())
+            val folder = id == null && AutoCalls.hasCallFolder()
             val installed = id != null && SamsungRecorder.installed(this)
             val canLook = installed && SamsungRecorder.canLook(this)
             val samsung = if (canLook) all.firstOrNull()?.let { SamsungRecorder.find(this, it) } else null
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 items = all
+                callFolder = folder
                 recording = samsung
                 canSend = samsung != null || (installed && !canLook && all.firstOrNull()?.let(SamsungRecorder::namedLikeACall) == true)
                 if (sendAsked && canLook && samsung == null && !app.samsungSend.busy.value) sendResult = NOT_FOUND to Tone.BAD
@@ -117,25 +142,63 @@ class CallsActivity : Activity() {
     private fun renderList(): Unit = with(ui) {
         rebuild {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
-            note("Transcribe call recordings on this phone.")
             if (recordingLost) banner().show(lost(), Tone.BAD)
-            sectionLabel("Language of the call")
-            val langs = listOf(dev.murmur.data.Settings.LANGUAGE_AUTO, "he", "en")
-            val current = language()
-            segmented(langs.map(CallsView::languageName), langs.indexOf(current).coerceAtLeast(0)) { i -> setLanguage(langs[i]) }
-            action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
-            sectionLabel("New call recordings")
-            card {
-                autoToggle = toggleRow(AUTO, AUTO_DESC, app.autoCalls.isEnabled).also { r -> r.onChange { on -> setAuto(on) } }
+            val auto = app.autoCalls.isEnabled || callFolder
+            val stored = language().takeIf { it != CallEngine.defaultLanguage(app) }
+            if (auto || stored != null) card {
+                autoToggle = if (auto) toggleRow(AUTO, "", app.autoCalls.isEnabled).also { r -> r.onChange { on -> setAuto(on) } } else null
+                if (stored != null) languageRow(stored)
             }
             autoBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+            chooseBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             jobBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
-            sectionLabel("Transcripts")
             listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
         }
+        chooseButton = null; modelBar = null
+        fillChoose()
         fillList()
         fillAuto()
         lastState?.let { renderJob(it) }
+    }
+
+    /** A language [stored] for calls that isn't dictation's: it can go back to that, and is offered until the page is left. */
+    private fun LinearLayout.languageRow(stored: String): Unit = with(ui) {
+        lateinit var row: DevUi.ValueRow
+        row = valueRow(null, "Language", CallsView.languageName(stored)) {
+            val dictation = CallEngine.defaultLanguage(app)
+            choose("Language", listOf(
+                DevUi.Choice(dictation, "Same as dictation", CallsView.languageName(dictation)), DevUi.Choice(stored, CallsView.languageName(stored)),
+            ), language()) { l ->
+                AutoCalls.setLanguage(this@CallsActivity, l.takeIf { it == stored })
+                row.set(CallsView.languageName(l))
+                modelBar = null
+                fillChoose()
+            }
+        }
+    }
+
+    /** The recording picker, or the way to the speech model it needs. */
+    private fun fillChoose(): Unit = with(ui) {
+        val box = chooseBox ?: return@with
+        val job = ServerDownloads.job
+        val label = job?.let { ServerModelPages.progress(it.title, it.done, it.total) }.orEmpty()
+        val done = job?.takeIf { it.total > 0 }?.let { it.done.toFloat() / it.total } ?: 0f
+        if (job != null) modelBar?.let { return@with it.set(done, label) }
+        modelBar = null
+        val language = language()
+        val ready = CallEngine.plan(app, CallEngine.settings(app, language)) !is EnginePlan.Plan.Missing
+        // The same view: a new one loses a press and TalkBack's place.
+        if (ready && chooseButton != null) return@with
+        chooseButton = null
+        box.removeAllViews()
+        when {
+            ready -> chooseButton = box.action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
+            job != null -> modelBar = box.progress(done, label)
+            else -> {
+                ServerDownloads.last?.takeIf { it.tone != Tone.OK }?.let { box.banner().show(it.text, it.tone) }
+                box.card { actionLine(NO_MODEL, GET to { GetModel.start(ui, language.takeIf { it != Settings.LANGUAGE_AUTO }, ::fillChoose) }) }
+            }
+        }
     }
 
     // ---- auto-transcribe (D49) ----
@@ -206,21 +269,31 @@ class CallsActivity : Activity() {
         val box = listBox ?: return@with
         box.removeAllViews()
         if (items.isEmpty()) {
-            box.card { emptyState("No transcripts yet", "Choose a call recording to transcribe it.") }
+            box.note(EMPTY)
             return@with
         }
         box.card {
             for (t in items) {
-                val title = CallsView.firstLine(t)
-                listRow(title, meta(t), actions = listOf("Copy" to { copy(t) }, "Delete" to { delete(t) })) {
-                    startActivity(detailIntent(this@CallsActivity, t.id))
+                val length = CallsView.minutes(t.durationMs)
+                val end = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(tv(length, TypeScale.SUB, p.muted).apply { setPadding(dp(8), 0, dp(4), 0) })
+                    addView(icon(R.drawable.ic_lw_chevron, p.text, 22))
+                    setPadding(0, 0, dp(12), 0)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
+                listRow(whenText(t), CallsView.firstLine(t), trailing = end, actions = listOf("Copy" to { copy(t) }, "Delete" to { delete(t) })) {
+                    startActivity(detailIntent(this@CallsActivity, t.id))
+                }.view.apply { contentDescription = "$contentDescription, $length" }
             }
         }
     }
 
-    private fun meta(t: CallTranscript): String =
-        DateFormat.getMediumDateFormat(this).format(Date(t.recordedAt)) + " · " + CallsView.clock(t.durationMs)
+    /** "Yesterday 10:12". */
+    private fun whenText(t: CallTranscript): String {
+        val day = Instant.ofEpochMilli(t.recordedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        return HistoryPages.dayLabel(day, LocalDate.now()) + " " + DateFormat.getTimeFormat(this).format(Date(t.recordedAt))
+    }
 
     private fun onJob(s: CallJobState) {
         val before = lastState
@@ -292,7 +365,6 @@ class CallsActivity : Activity() {
     }
 
     private fun language(): String = AutoCalls.language(app)
-    private fun setLanguage(l: String) = AutoCalls.setLanguage(this, l)
 
     // ---- detail ----
 
@@ -327,7 +399,8 @@ class CallsActivity : Activity() {
         if (!app.samsungSend.hasAccess) {
             toast("Allow all files access, then tap $SEND again")
             SetupEntry.openFirst(
-                this, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                this, Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
             )
             return
         }
@@ -383,7 +456,7 @@ class CallsActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     companion object {
-        const val TITLE = "Calls"
+        const val TITLE = "Call recordings"
         const val DETAIL_TITLE = "Call transcript"
         const val CHOOSE = "Choose a recording"
         const val CANCEL = "Cancel"
@@ -396,8 +469,10 @@ class CallsActivity : Activity() {
         const val EXTRA_ID = "id"
         const val REQ_PICK = 41
         const val REQ_AUDIO = 42
-        const val AUTO = "Transcribe new call recordings"
-        const val AUTO_DESC = "New recordings only, on this phone"
+        const val AUTO = "Transcribe new calls"
+        const val NO_MODEL = "Needs a speech model on this phone."
+        const val GET = "Get one"
+        const val EMPTY = "Choose a recording to turn it into text."
 
         fun detailIntent(c: Context, id: String): Intent = Intent(c, CallsActivity::class.java).putExtra(EXTRA_ID, id)
     }
