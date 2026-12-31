@@ -351,7 +351,7 @@ class FirstRunActivity : Activity(), DictationScreen {
             }
             get.visibility = if (own && job == null) View.VISIBLE else View.GONE
             more.visibility = get.visibility
-            if (own) ServerModelPages.ownAction(plan(m!!), false)?.replace("Download ", "Get ")?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
+            if (own) ServerModelPages.ownAction(plan(m!!), false)?.let { get.text = it; get.contentDescription = "$it, ${m.title}" }
         }
     }
 

@@ -9,9 +9,10 @@
 //!   pin for a catalogue copy, the server's listing for a custom model).
 //!   Resumable: an interrupted download keeps `part` and the next call asks
 //!   for the rest; a cancel or a fingerprint mismatch deletes it.
-//! * [`catalogue`]: the app's own list for a phone without a server (D238), in
-//!   the shape of a server's. Its files come from Hugging Face, and
-//!   [`download`] with no server takes nothing that isn't on it.
+//! * [`catalogue`]: the speech models of the app's own list for a phone without
+//!   a server (D238), in the shape of a server's. [`download`] with no server
+//!   gets any file of the shared catalogue from Hugging Face, the AI cleanup
+//!   models' too, and nothing else.
 //!
 //! Failures: `{"ok":false,"error":"<kind>","message":"…"}` with kind one of
 //! `bad_config`, `not_configured`, `network`, `auth`, `not_found`,

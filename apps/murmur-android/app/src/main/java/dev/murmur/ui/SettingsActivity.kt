@@ -182,7 +182,7 @@ class SettingsActivity : Activity() {
             // Hebrew with a Hebrew model installed loads that model instead (one model in RAM), after a running dictation.
             else if (n.language != old.language) app.engine.dictionaryChanged()
             if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {
-                Toast.makeText(a, "AI cleanup needs a GGUF model: import one first.", Toast.LENGTH_LONG).show()
+                Toast.makeText(a, "Get an AI model first.", Toast.LENGTH_LONG).show()
             }
             return true
         }
