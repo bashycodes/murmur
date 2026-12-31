@@ -46,7 +46,7 @@ import kotlin.concurrent.thread
  * everything it needs:
  *   This phone          the speech and AI models on it ([PhonePage])
  *   Murmur server         address (its scheme sets TLS, with the port), key (secret), Connect; with an
- *                       admin key (D39) USERS & KEYS; pin, models in use and time limits under More
+ *                       admin key (D39) Users & keys; pin, models in use and time limits under More
  *   AI server           address, key, Connect (saves both and picks the model), model (D52, D121)
  *   OpenRouter          key, Connect, then its models, budget and privacy ([CloudSection])
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
@@ -651,7 +651,7 @@ class EnginesActivity : Activity() {
 
     private fun LinearLayout.openRouterCard() = with(ui) {
         statusLine()
-        card { keyField = secretRow("API key", "", OPENROUTER_KEY_HELP, "API key", onEdit = {}, onClear = { confirmClearKey() }) }
+        card { item { keyField = secretRow("API key", "", OPENROUTER_KEY_HELP, "API key", onEdit = {}, onClear = { confirmClearKey() }) } }
         action(CONNECT, DevUi.Style.PRIMARY) { connectOpenRouter() }.contentDescription = "Connect to OpenRouter"
         refreshers += {
             savedKey(keyField, OpenRouter.ID, OPENROUTER_KEY_HELP)

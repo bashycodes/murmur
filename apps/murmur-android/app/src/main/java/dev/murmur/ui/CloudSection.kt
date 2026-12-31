@@ -50,8 +50,11 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         }
         card {
             value("Monthly budget", { it.cloud.monthlyBudgetUsd?.let(CloudText::usd) ?: "None" }) { editBudget() }
-            value("Speech model", { it.cloud.stt.model.substringAfter('/') }) { ModelPickerActivity.open(a, CloudCatalog.Use.STT) }
-            value("AI model", { it.cloud.cleanup.model.substringAfter('/') }) { ModelPickerActivity.open(a, CloudCatalog.Use.CLEANUP) }
+            // Under the title: beside it, a model's name leaves no room for either.
+            for (use in CloudCatalog.Use.entries) {
+                val row = navRow(null, if (use == CloudCatalog.Use.STT) "Speech model" else "AI model", "") { ModelPickerActivity.open(a, use) }
+                refreshers += { s -> row.setSubtitle(CloudPage.model(s, use).substringAfter('/')) }
+            }
             privacy(s0)
         }
         card {
