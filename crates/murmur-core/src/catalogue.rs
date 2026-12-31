@@ -158,7 +158,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "parakeet-tdt-0.6b-v2-int8",
         title: "Parakeet TDT 0.6B",
-        desc: "English · fastest",
+        desc: "English · fast and accurate",
         engine: ModelEngine::Parakeet,
         dest: DEFAULT_PARAKEET_DIR,
         page: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
@@ -199,7 +199,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "parakeet-unified-en-0.6b-int8",
         title: "Parakeet unified 0.6B",
-        desc: "English · as accurate as TDT, keeps long dictations whole",
+        desc: "English · accurate, best for long dictations",
         engine: ModelEngine::Parakeet,
         dest: "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8",
         page: "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming",

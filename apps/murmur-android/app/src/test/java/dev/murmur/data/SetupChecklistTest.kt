@@ -24,7 +24,7 @@ class SetupChecklistTest {
         val r = SetupChecklist.rows(allOk)
         assertEquals(listOf("Granted", "Allowed", "On", "Unrestricted", "Allowed"), r.map { it.state })
         assertTrue(r.all { it.ok && it.action == null })
-        assertNull(ShellPages.featured(r))
+        assertTrue(ShellPages.missing(r).isEmpty())
     }
 
     @Test fun missingRowsOfferTheirAction() {
@@ -56,7 +56,7 @@ class SetupChecklistTest {
         val starting = SetupChecklist.rows(allOk.copy(a11y = Status.STARTING)).first { it.item == Item.ACCESSIBILITY }
         assertEquals("Connecting…", starting.state); assertNull(starting.action)
         // Connecting is transient: nothing to do about it.
-        assertNull(ShellPages.featured(listOf(starting)))
+        assertTrue(ShellPages.missing(listOf(starting)).isEmpty())
     }
 
     @Test fun micSubtitleIsTheStateText() {

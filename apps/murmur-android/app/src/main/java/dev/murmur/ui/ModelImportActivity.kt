@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.data.Functions
 import dev.murmur.data.HebrewImport
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelFiles
@@ -133,6 +132,7 @@ class ModelImportActivity : Activity() {
             val kinds = listOf("Speech" to speech, "AI cleanup" to ai)
             for ((name, list) in if (intent.getStringExtra(EXTRA_KIND) == KIND_LLM) kinds.reversed() else kinds) if (list.isNotEmpty()) {
                 sectionLabel(name)
+                notUsed(app.dev.load(), list === ai)?.let { note(it) }
                 card { for (o in list) offer(o, job) }
             }
             card { navRow(null, "Import a file") { if (!busy) import() } }
@@ -157,16 +157,15 @@ class ModelImportActivity : Activity() {
         val m = o.model
         val downloading = job?.modelId == m.id
         val inUse = o.plan.installed && o.plan.target.absolutePath == used(o.plan.slot)
-        // D178: a model never changes where a job runs; the job's page does.
-        val idle = inUse && o.plan.slot == Slot.LLM && !Functions.phoneAiUsed(app.dev.load().functions)
-        val line = if (idle) PICK_PHONE else tight(listOfNotNull("Recommended".takeIf { o.best }, m.about, ServerModelPages.size(o.plan).takeUnless { downloading }).joinToString(" · "))
+        val idle = inUse && notUsed(app.dev.load(), o.plan.slot == Slot.LLM) != null
+        val line = tight(listOfNotNull("Recommended".takeIf { o.best }, m.about, ServerModelPages.size(o.plan).takeUnless { downloading }).joinToString(" · "))
         item {
             when {
                 downloading -> {
                     stateRow(null, m.title, line, "", Tone.NEUTRAL, "Cancel") { job!!.cancel.set(true) }
                     progress(0f).apply { view.setPadding(dp(20), 0, dp(20), dp(16)) }.follow(job!!)
                 }
-                inUse -> stateRow(null, m.title, line, if (idle) "" else "In use", Tone.NEUTRAL)
+                inUse -> stateRow(null, m.title, line, if (idle) "On this phone" else "In use", Tone.NEUTRAL)
                 else -> stateRow(null, m.title, line, "", Tone.NEUTRAL, ServerModelPages.action(o.plan)) { get(o) }.view
                     // One at a time.
                     .apply { isEnabled = job == null; alpha = if (job == null) 1f else 0.5f }
@@ -460,12 +459,13 @@ class ModelImportActivity : Activity() {
     /** Uses [f] from the next dictation on. [problem]: what didn't come along. */
     private fun use(slot: Slot, f: File, problem: String? = null) {
         app.engine.dictateWith(slot, f)
-        end(problem ?: when (slot) {
+        val pick = notUsed(app.dev.load(), slot == Slot.LLM)?.let { " $it" }.orEmpty()
+        end(problem ?: (when (slot) {
             Slot.STT_PARAKEET -> "Using Parakeet (${f.name})."
             Slot.HEBREW_ZIPFORMER, Slot.HEBREW_PARAKEET -> "Hebrew dictation uses ${HebrewModels.installed(f)?.label ?: f.name}."
-            Slot.LLM -> "Using ${f.name}." + if (Functions.phoneAiUsed(app.dev.load().functions)) "" else " $PICK_PHONE"
+            Slot.LLM -> "Using ${f.name}."
             Slot.STT_WHISPER -> "Using ${f.name}."
-        }, if (problem == null) Tone.OK else Tone.BAD)
+        } + pick), if (problem == null) Tone.OK else Tone.BAD)
         shown?.render()
     }
 
@@ -479,7 +479,6 @@ class ModelImportActivity : Activity() {
         private const val EXTRA_KIND = "kind"
         private const val KIND_LLM = "llm"
         private const val EXTRA_LANGUAGE = "language"
-        private const val PICK_PHONE = "Pick This phone on AI cleanup to use it."
 
         /** [language]: its best model comes first; [ai]: the AI cleanup models do. */
         fun getIntent(c: Context, language: String? = null, ai: Boolean = false): Intent =

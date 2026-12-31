@@ -408,7 +408,7 @@ object Plugins {
     fun does(r: PluginRow): String = when (r.sink) {
         "paste" -> "Pastes where you are"
         "popup" -> "Shows in a card"
-        "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a webhook"
+        "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a web address"
         "script" -> "Runs a script"
         "tasker" -> "Sends to Tasker"
         "system" -> SystemOutput.app(r.system)?.let { "Opens ${it.noun}" } ?: "Opens an app"

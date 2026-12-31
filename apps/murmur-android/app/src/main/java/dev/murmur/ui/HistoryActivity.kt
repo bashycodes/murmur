@@ -140,6 +140,7 @@ class HistoryActivity : Activity() {
                 else if (draft != null) editor()
                 else editableText(said)
             }
+            HistoryPages.notTyped(r)?.let { note(it) }
             if (draft != null && !translated) buttons(save(r), cancel(r)) else if (draft == null) textButtons(r)
             if (appName != null && !r.isCommand) card { styleRow(r.appId!!, appName) }
             card {
@@ -170,7 +171,7 @@ class HistoryActivity : Activity() {
         infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r.createdAt))
         infoRow("App", HistoryPages.app(r))
         if (trace == null) infoRow("Result", HistoryPages.summary(r, null))
-        if (!HistoryPages.pluginRan(r)) infoRow("Inserted", if (HistoryPages.wasInserted(r)) "Yes" else listOfNotNull("No", HistoryPages.reason(r)).joinToString(". "))
+        if (!HistoryPages.pluginRan(r) && HistoryPages.notTyped(r) == null) infoRow("Inserted", if (HistoryPages.wasInserted(r)) "Yes" else listOfNotNull("No", HistoryPages.reason(r)).joinToString(". "))
         HistoryPages.timings(r).ifEmpty { null }?.let { infoRow("Timings", it) }
         for ((k, v) in HistoryPages.details(r)) infoRow(k, v)
     }

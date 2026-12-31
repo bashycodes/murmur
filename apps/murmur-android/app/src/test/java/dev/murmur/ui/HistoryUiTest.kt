@@ -74,7 +74,7 @@ class HistoryUiTest {
         icon(a, "Copy what was heard").performClick()
         assertEquals("full text second line", clip())
         val t = texts(expanded(a))
-        for (want in listOf("Full text\nsecond line", "full text second line", "App", "com.example.chat", "Inserted", "No", "Timings", "2.1 s audio · speech 830 ms · total 1400 ms")) {
+        for (want in listOf("Full text\nsecond line", "full text second line", "App", "com.example.chat", "Not typed in.", "Timings", "2.1 s audio · speech 830 ms · total 1400 ms")) {
             assertTrue(want, want in t)
         }
         assertFalse("nothing earlier", HistoryActivity.VERSIONS in t)
@@ -310,7 +310,8 @@ class HistoryUiTest {
         val id = app.history.recent().first().id
         val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
-        assertTrue(t.toString(), "No. You switched apps" in t && "Murmur server" in t)
+        assertTrue(t.toString(), "Not typed in. You switched apps." in t && "Murmur server" in t)
+        assertFalse("said once", "Inserted" in t)
     }
 
     /** D68: a correction is saved as the next version; with no engine loaded the user is told its words were not learned. */

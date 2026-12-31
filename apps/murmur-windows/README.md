@@ -170,15 +170,15 @@ cross-check builds).
 
 ## Engine and server settings (hybrid mode)
 
-Settings → **Speech to text** (which engines run, in which order) and
-Settings → **Murmur server** (builds with `remote`). The Developer page is gone
+Settings → Functions → **Speech to text** (which engines run, in which order) and
+Settings → Engines → **Murmur server** (builds with `remote`). The Developer page is gone
 (D138):
 
 * **Allow server** / **Allow client** — both on: the first entry of the route
   order runs, the other is the fallback (server first by default; audio pushed
   before a failure is replayed locally, nothing is lost). One on: only that
   engine. Both off: dictation shows "Dictation disabled — turn on an engine
-  under Settings → Speech to text".
+  under Settings → Functions → Speech to text".
 * Server **address** (IPv4, IPv6, or a name such as `mybox.local`, no path
   or port) and **port** (default 7313). The address's scheme sets
   encryption (D138): `https://` or `wss://` = TLS (then an optional
@@ -210,7 +210,7 @@ Settings → **Murmur server** (builds with `remote`). The Developer page is gon
 Default build only (feature `cloud`; never in `local,app`, enforced by
 `tools/check-build-matrix.sh`). OpenRouter (`https://openrouter.ai/api/v1`, a
 constant: no base URL field, no presets, no other provider compiled in) is
-the only third party the app can reach (D28). Settings → **OpenRouter** tab
+the only third party the app can reach (D28). Settings → Engines → **OpenRouter**
 (shown only in cloud builds), applied at once:
 
 * **Account**: one API key (password field, Paste, Save key, Clear) in
@@ -227,7 +227,7 @@ the only third party the app can reach (D28). Settings → **OpenRouter** tab
   ("Send audio to OpenRouter?"); model picker; language; send dictionary
   words; path (auto / transcription endpoint / chat model with audio);
   **Test** (bundled 3 s public-domain clip, typed key allowed). Turning it on
-  puts *OpenRouter* first in Settings → Speech to text (reorder there).
+  puts *OpenRouter* first in Settings → Functions → Speech to text (reorder there).
 * **Text cleanup (sends text)**: opt-in with a separate consent ("Send
   dictated text to OpenRouter?"; audio consent does not count, nor the
   reverse); what is sent (transcript, app category + style, dictionary;
@@ -330,7 +330,7 @@ its built-in tone, and turning sounds off in Settings silences custom ones too.
 
 Put a whisper.cpp ggml model at `%APPDATA%\Murmur\models\ggml-base.bin`
 (the default: multilingual, CPU tier per `docs/DECISIONS.md` D4), or choose
-any ggml file in Settings → Speech model (`model_path` in `prefs.json`;
+any ggml file in Settings → Functions → Speech to text (`model_path` in `prefs.json`;
 `ggml-small-q5_1.bin` is the accuracy step up). The repo's
 `tools/fetch-models.sh` downloads models on explicit request only.
 The model loads in the background at startup. A missing or broken file
@@ -341,8 +341,8 @@ in an error pill that names the path.
 
 The formatting rules always run without it (D27, D199): spoken punctuation,
 quote / unquote, parentheses, brackets, dash, fillers, "scratch that",
-numbers, lists, email layout and the writing style are applied on this PC. Settings → AI cleanup
-turns on llama.cpp cleanup on top (run-on sentences, leftover fillers,
+numbers, lists, email layout and the writing style are applied on this PC. Settings → Functions →
+AI cleanup turns on llama.cpp cleanup on top (run-on sentences, leftover fillers,
 corrections, tone per app; DECISIONS D5/D10/D11). It needs two files, and
 neither is downloaded automatically:
 
@@ -350,7 +350,7 @@ neither is downloaded automatically:
   (the default used to be `qwen2.5-0.5b-instruct-q4_k_m.gguf`: faster,
   much less accurate; a PC that has only that file keeps loading it);
   `tools/fetch-models.sh --llm` fetches both on explicit request. Settings
-  → AI cleanup → This PC model downloads these and Llama 3.2 3B, and
+  → Functions → AI cleanup downloads these and Llama 3.2 3B, and
   recommends Llama 3.2 3B when cleanup runs on a GPU, Qwen2.5 1.5B
   otherwise (benchmark: `docs/findings/2026-10-30-laptop-model-benchmark.md`);
 * the engine plugin **next to `murmur-windows.exe`** (the only place it
@@ -370,7 +370,7 @@ failed). When the formatted text leaves nothing to fix the model is skipped
 (`llm_skipped_clean`: "AI not needed
 (already clean)", not a failure).
 
-Settings → AI cleanup:
+Settings → Functions → AI cleanup:
 
 * **Advanced → Give up after** (`llm_timeout_ms`) default 3000 ms (was 1500,
   which timed out on nearly every dictation; a stored 1500 moves to 3000
@@ -385,7 +385,7 @@ Settings → AI cleanup:
   (`prefs_rev` 3): the old "Raw mode" box, which only ever skipped the LLM,
   becomes No AI and is gone from the UI. The *Verbatim* level (none with the
   rules off) is gone since D130: a saved Verbatim opens as Rules only.
-* **Style** per bucket (Personal chats / Work chats / Email /
+* **Style** (its own page) per bucket (Personal chats / Work chats / Email /
   Everything else: Formal, Casual, Very casual, Excited, each with an example
   line). Defaults: chats casual (no final period), email and everything else
   formal; an untouched all-formal set moves to these once. **Style per app**:
@@ -477,7 +477,7 @@ before the paste.
 | `src/app.rs` | Tauri: tray, overlay window (512x614, click-through, `WS_EX_NOACTIVATE`), settings window, Scratchpad/Notes window (created on demand), commands, autostart |
 | `build.rs`, `capabilities/` | Every command is declared in the app manifest; the settings window gets all of them except the note commands, the overlay only `overlay_action` + `overlay_theme` (not `get_prefs`), the Scratchpad/Notes window only `note_*` + `clipboard_copy`, the "Record this meeting?" prompt (`meeting-prompt`, D48) only `meeting_prompt_answer` (`tests/capabilities.rs`) |
 | `tools/ci/` | CI helpers: Parakeet DLL bundle overlay, installer collection (`.github/workflows/windows-build.yml`) |
-| `ui/` | Plain TypeScript → `ui/dist/*.js` (committed). No bundler, no CDN, no web fonts; the CSP is `'self'` only. Settings tabs: General, AI cleanup, History, Insights, Dictionary, Developer; `scratchpad.html` (`?note=<id>`, default `scratchpad`; `?view=notes` = Notes list) |
+| `ui/` | Plain TypeScript → `ui/dist/*.js` (committed). No bundler, no CDN, no web fonts; the CSP is `'self'` only. Pages: `ui/src/nav.ts`; `scratchpad.html` (`?note=<id>`, default `scratchpad`; `?view=notes` = Notes list) |
 | `tauri.llm.conf.json` | Config overlay that bundles `murmur_llm.dll` next to the exe (`cargo tauri build --config tauri.llm.conf.json`) |
 | `tools/settings_mock/` | Serves `ui/dist` with a fake `__TAURI__` for checking the settings page (and `scratchpad.html`: `check_scratchpad.py`, `check_notes.py`) in a plain/headless browser. `run_checks.py` runs all its checks (`--help`); CI does too (`windows-ui-checks`) |
 
@@ -540,7 +540,7 @@ More info → Run anyway.
    (or the run page → Artifacts), unzip, run `Murmur_<version>_x64-setup_hybrid.exe` (e.g. `Murmur_0.8.0_x64-setup_hybrid.exe`)
    (per-user, no admin) or the `.msi`. The tray icon appears; Settings opens on first start.
 2. **Model** (only for "this PC"): copy `ggml-base.bin` (or `ggml-tiny.en.bin`
-   + set the path in Settings → Speech model) to
+   + choose it in Settings → Functions → Speech to text) to
    `%APPDATA%\Murmur\models\`, or the Parakeet folder
    `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` there and pick Engine =
    Parakeet. The tray's first line turns into "Speech model: …".
@@ -563,7 +563,7 @@ More info → Run anyway.
 - [ ] (1 min) Dictate, and while it is processing Alt+Tab to another window → nothing is typed there; the pill says "the focus moved…", Ctrl+V pastes the text. Dictate into a normal field and tab into a password box before it finishes → nothing is pasted or copied.
 - [ ] (1 min) Copy something, dictate → afterwards Ctrl+V gives your original clipboard. Press Shift+Alt+Z twice quickly → still your original clipboard afterwards. Shift+Alt+X then Win+V → the transcript is **not** in clipboard history.
 - [ ] (1 min) Run `cmd` as administrator, hold Right Alt over it and release → the "runs as administrator" pill; then type `dle` in Notepad: plain letters appear (a stuck Alt would open Notepad's menus instead; with a Ctrl+Win push-to-talk, a stuck Win key would show the desktop / lock the PC, and Start must not open).
-- [ ] (1 min) OpenRouter (optional, costs cents): OpenRouter tab → paste key → Save key → Check key (credit shown) → Speech-to-text Test `OK · "And so, my fellow Americans"…`; tick "Transcribe with OpenRouter" → accept the audio consent; dictate → the line says "Transcribing via OpenRouter (openai/whisper-large-v3-turbo)…", the pill shows **C**. Tick "Clean up text with OpenRouter" → a *second* consent (text) appears.
+- [ ] (1 min) OpenRouter (optional, costs cents): Settings → Engines → OpenRouter → paste key → Save key → Check key (credit shown) → Speech-to-text Test `OK · "And so, my fellow Americans"…`; tick "Transcribe with OpenRouter" → accept the audio consent; dictate → the line says "Transcribing via OpenRouter (openai/whisper-large-v3-turbo)…", the pill shows **C**. Tick "Clean up text with OpenRouter" → a *second* consent (text) appears.
 - [ ] (1 min) Client-only build (from source, see Build flavours): Murmur server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
 
 Report failures with `%APPDATA%\Murmur\prefs.json` (no secrets in it) and the
@@ -613,7 +613,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Releasing pastes into Notepad, Word, Chrome and Slack.
 - [ ] Ctrl+Win+Space or a double-tap locks: the 102.5x30 pill shows ✕/✓.
 - [ ] Clicking ✓ pastes, clicking ✕ cancels, and neither click moves focus or the caret out of the target app (WebView2 + `WS_EX_NOACTIVATE`); clicks next to the pill still reach the app below.
-- [ ] The live transcript appears above the pill while speaking (Settings → "Show live transcript").
+- [ ] The live transcript appears above the pill while speaking (Settings → Dictation → "Live preview").
 - [ ] Shift+Alt+Z pastes the last transcript again (also after a restart, unless history retention is "Never").
 - [ ] Without a model file: tray line "⚠ Speech model missing", Settings opens, and Right Alt ends in an error pill naming the path.
 - [ ] `%APPDATA%\Murmur\history.sqlite` gains a row per dictation; retention "Never" empties it.
@@ -642,21 +642,21 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] AI cleanup on with the DLL + Qwen 0.5B GGUF: tray goes "loading…" → "AI cleanup: qwen2.5-0.5b…"; dictation works during the load; afterwards "um so i think we should uh meet tomorrow" pastes cleaned up, and History shows "AI edited".
 - [ ] The NSIS installer built with `--config tauri.llm.conf.json` puts `murmur_llm.dll` beside `Murmur.exe`, and AI cleanup loads on a PC without Rust/VS (only the VC++ redistributable).
 - [ ] Per-app styles: defaults → a WhatsApp / Slack dictation ends without a final period, Outlook keeps it; with Personal = Very casual and AI cleanup on, WhatsApp gives lowercase without a final period; Email stays formal.
-- [ ] Style per app: dictate into Notepad, open AI cleanup → *Add* lists Notepad; add it as Personal → Save → a Notepad dictation ends without a final period. An old prefs.json with `app_buckets` opens as rows and saves back with the same keys; adding the same app twice says "Already in the list".
+- [ ] Style per app: dictate into Notepad, open Style → *Add* lists Notepad; add it as Personal → Save → a Notepad dictation ends without a final period. An old prefs.json with `app_buckets` opens as rows and saves back with the same keys; adding the same app twice says "Already in the list".
 - [ ] Cleanup level: an old prefs.json with `"cleanup_level":"light","spoken_cleanup":false` still formats: "comma" becomes ","; Advanced has no *Formatting rules first* switch.
 - [ ] Debug log line has `"style":"casual"` for WhatsApp and `"llm"` (`llm_skipped_clean` with AI on and an already clean dictation).
 - [ ] Insights tab: after a dictation the numbers and today's bar update without reopening; Delete all in History leaves them; Reset stats (confirm) zeroes them; a first start with existing History shows its totals.
 - [ ] History tab: search filters, Copy, Re-paste (Settings hides, text lands in the previously focused app), Delete, Delete all (second click), retention change prunes.
 - [ ] Undo AI edit: the diff shows removed/added words; "Re-paste original" inserts the raw ASR text.
 - [ ] Learn from edits: dictate "I use cora note daily" into Notepad, fix it to "Korra Note" within ~45 s, click elsewhere → tray "1 dictionary suggestion…"; Dictionary tab lists it; nothing was added until "Add word". Same in Chrome (textarea), Word and Slack.
-- [ ] Quick note: tray → Notes… (and a set *Open Notes* shortcut) opens it focused; Right Alt dictation lands at the caret; editing it adds no dictionary suggestion and Settings → AI cleanup → *Add* doesn't list Murmur; Quit, start again, reopen → text is there (`%APPDATA%\Murmur\notes\scratchpad.txt`; an old `Murmur\scratchpad.txt` from before Notes was moved there); Copy all → Ctrl+V in Notepad gives the full text; Clear → Undo clear restores it.
+- [ ] Quick note: tray → Notes… (and a set *Open Notes* shortcut) opens it focused; Right Alt dictation lands at the caret; editing it adds no dictionary suggestion and Style → *Add* doesn't list Murmur; Quit, start again, reopen → text is there (`%APPDATA%\Murmur\notes\scratchpad.txt`; an old `Murmur\scratchpad.txt` from before Notes was moved there); Copy all → Ctrl+V in Notepad gives the full text; Clear → Undo clear restores it.
 - [ ] Notes: tray → Notes… lists the Quick note; New note ×3 with text, Quit, start again → all 4 there with content (`%APPDATA%\Murmur\notes\*.txt`); search finds a word from a body line; Pin moves a note to the top and survives a restart; Export… .md lands in Downloads (a second export is `(2)`); Delete twice removes the `.txt`; a set *New note + dictate* shortcut from Notepad opens a new note in front and the hands-free dictation lands in it (not in Notepad); a `.txt` copied into `notes\` by hand is listed.
 - [ ] Back up & restore (Settings › Data and privacy): back up → "Saved. Keep it private."; change a setting, a note and History; with a note's window open and typed into, Restore that file → Murmur restarts by itself, Settings opens with "Restored." and all three are as in the file. The tray has one Murmur. Again with `%APPDATA%\Murmur\notes\index.json` held open by another program that locks it → "Nothing was restored: notes: …" and the data as before. During a dictation it says to finish first.
 - [ ] Learn from edits ignores password fields, and a chat message sent with "press enter".
 - [ ] Dictionary editor: add/edit/delete rows, snippet with a multi-line body, Save; export writes `Downloads\murmur-dictionary.json`; importing that file (merge) changes nothing; importing the Android app's export works.
 - [ ] Dictating into silence shows "No speech heard" above the pill for ~1.5 s, with no error sound.
-- [ ] (2 min) Live transcription (D22, always on since D114): dictate ~30 s with pauses → text appears ≈ 0.5-1 s after release; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0. Settings → Speech to text has no switch for it. With the cloud engine first, the same dictation shows `segments` 0 (one upload at release).
-- [ ] Settings → AI cleanup: Light → Advanced has no formatting-rules switch and "comma" becomes "," (D199); Engine = Parakeet with the model folder in `models\` (parakeet build) → tray shows the folder name and jfk-style speech pastes.
+- [ ] (2 min) Live transcription (D22, always on since D114): dictate ~30 s with pauses → text appears ≈ 0.5-1 s after release; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0. Settings → Functions → Speech to text has no switch for it. With the cloud engine first, the same dictation shows `segments` 0 (one upload at release).
+- [ ] Settings → Functions → AI cleanup: Light → Advanced has no formatting-rules switch and "comma" becomes "," (D199); Engine = Parakeet with the model folder in `models\` (parakeet build) → tray shows the folder name and jfk-style speech pastes.
 
 - [ ] Debug log: Data and privacy → tick "Debug log (includes transcripts)", dictate into Notepad → the count says 1 entry, Open log folder shows `dictations.jsonl` with `"mode":"hold"`, `"insert":{"outcome":"inserted",…}`, `"target":"notepad.exe"`; stop the server and dictate (server-first) → `"fallback":"connect_failed"`; untick → the delete prompt appears, Delete → the file is gone; dictate again → no file.
 
@@ -671,7 +671,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Both toggles on, server up: dictate in Notepad → History details say your server; the pill shows no S/L badge (D138).
 - [ ] `systemctl stop murmur-server` (or disconnect the VPN), dictate again → text still pastes (local), History details say this PC; the next dictation within 5 s shows `circuit_open` and does not wait for the connect timeout; "Reset circuit" clears it.
 - [ ] Kill the server mid-dictation (hold Right Alt, stop it, keep speaking, release): the whole utterance pastes, nothing from before the kill is lost.
-- [ ] Allow client off + server down → error pill "Server unreachable (…)"; Allow server off → dictation never opens a connection (check with `netstat -n` / Resource Monitor); both off → "Dictation disabled — turn on an engine under Settings → Speech to text".
+- [ ] Allow client off + server down → error pill "Server unreachable (…)"; Allow server off → dictation never opens a connection (check with `netstat -n` / Resource Monitor); both off → "Dictation disabled — turn on an engine under Settings → Functions → Speech to text".
 - [ ] Changing toggles / host and pressing Save takes effect on the next dictation without restarting; the local model is not reloaded (tray line unchanged).
 - [ ] Route order "Move up" (client first) with both on → dictation runs on this PC even with the server up.
 - [ ] Client-only build (`--no-default-features --features local,app`): Murmur server page hidden; `murmur-windows.exe` has no ws/tls code (`cargo tree -e normal --no-default-features --features local,app | findstr tungstenite` prints nothing).
@@ -692,7 +692,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Quit and restart: usage counters and the key are unchanged.
 - [ ] Notetaker hidden (D51): the tray has no meeting line, the sidebar's Notetaker shows the "Coming later" page, Shortcuts has no meeting shortcut row, Speech to text has no Meetings group. The two Meetings checks below need it switched on.
 - [ ] Meetings: in a call, tray "Start meeting recording" → the Murmur bar shows "Recording meeting · 0:0x"; speak, let the other side speak; tray "■ Stop meeting recording" → the Meetings page shows "Transcribing… n%", then Me / Others turns in order. Dictate (Right Alt) during the transcription: it pastes as fast as usual.
-- [ ] Speaker labels: Settings → Speech to text → Advanced → *Speaker labels* → Download, then record a call with two or more others → their turns say Speaker 1, Speaker 2, …; Task Manager shows a second `murmur-windows.exe` for a few seconds per minute of call, idle while you dictate and gone after. Delete the model, transcribe again → Others.
+- [ ] Speaker labels: Settings → Functions → Speech to text → Advanced → *Speaker labels* → Download, then record a call with two or more others → their turns say Speaker 1, Speaker 2, …; Task Manager shows a second `murmur-windows.exe` for a few seconds per minute of call, idle while you dictate and gone after. Delete the model, transcribe again → Others.
 - [ ] Speaker names: click Speaker 1 in that transcript, type a name, Enter → all their lines have it, and Copy transcript too; Regenerate → the summary uses it. Pick another language in the page's menu → it asks before the names go.
 - [ ] Ask: on the meeting's Ask tab type a question it answers, Enter → the answer appears under the box; ask one it doesn't cover → it says so. Ask a third and Cancel → nothing new, the question stays in the box. Dictate while one is answered → the dictation comes first. Restart Murmur → the answers are still there
 - [ ] Meetings with nothing playing: the Others track stays silent, the transcript is Me only with the "No sound from the PC" note. After a 4th meeting only the newest 3 have `.wav` files in `%APPDATA%\Murmur\meetings\`.

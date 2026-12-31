@@ -61,11 +61,10 @@ class PrivacyShotUiTest {
         history.add(HistoryRow(0, System.currentTimeMillis(), "com.example.chat", "FORMATTED", "water the plants", "Water the plants.", true, 2_000), Retention.KEEP)
         val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.PRIVACY)).setup().visible().get()
         val t = texts(a)
-        for (line in listOf("Sent to the Murmur server: Speech to text and Read aloud", "Sent to OpenRouter: AI cleanup and Commands & plugins", "Murmur keeps the newest 20 recordings on this phone."))
+        for (line in listOf("Sent to the Murmur server: Speech to text and Read aloud", "Sent to OpenRouter: AI cleanup and Commands & plugins"))
             assertTrue("$line in $t", line in t)
         rowTitled(a, "Sent to OpenRouter: AI cleanup and Commands & plugins").performClick()
         assertEquals(Fn.CLEANUP, FunctionsPage.fnOf(shadowOf(a).nextStartedActivity))
-        assertTrue("nothing to change there", walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Murmur keeps") }.parent.let { it is ViewGroup && !it.isClickable })
         fun answer(button: Int) {
             rowTitled(a, PrivacyPage.DELETE_ALL).performClick()
             ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle()
@@ -135,11 +134,7 @@ class PrivacyShotUiTest {
             assertEquals(what, all.values.none { it in away }, "Nothing leaves this phone" in t)
             assertTrue(what, t.none { "stays on this phone" in it || "stay on this phone" in it })
             val kept = if (retention.stores) keep else 0
-            val said = t.single { it.startsWith("Murmur keeps") }
-            assertEquals("$what: $said", kept == 0 && !debug, "no recordings" in said)
-            assertEquals("$what: $said", kept > 0, "newest" in said)
-            if (kept > 1) assertTrue("$what: $said", "newest $kept recordings" in said)
-            assertEquals("$what: $said", debug, "debug audio" in said)
+            assertTrue("$what: the row below says it", t.none { it.startsWith("Murmur keeps") })
             assertTrue("$what $t", t.none { Regex("never (stored|kept|saved)|n[o']t (stored|kept|saved)", RegexOption.IGNORE_CASE).containsMatchIn(it) })
             assertTrue("$what $t", (if (kept == 0) "Off" else "Newest $kept") in t)
         }
@@ -170,6 +165,7 @@ class PrivacyShotUiTest {
                 val recordingsOnly = q == "Off" || q == "fewer"
                 assertEquals(what, (logOn || logLeft) && !recordingsOnly, "debug log" in text)
                 assertEquals(what, audioOn || audioLeft, "debug audio" in text)
+                assertEquals(what, q == "all" || q == "Nothing", "Notes and call transcripts stay." in text)
                 assertEquals(what, "debug" in text, "in About Murmur." in text)
                 if (q == "Nothing") assertEquals(what, !logOn && !audioOn, "new ones are not saved" in text)
                 if (q == "Off") assertEquals(what, !audioOn, "New recordings aren't kept" in text)

@@ -63,7 +63,7 @@ Home opens what is still missing. *Settings → About Murmur → Copy report* mu
 `Library: murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
 **3. Point it at the server.** *Settings → Speech to text → Murmur server*: its page opens. Enter the
-PC's `100.x.y.z` (or its VPN DNS name) as *Address* and the *Key*, then tap *Connect*. The port is
+PC's `100.x.y.z` (or its VPN DNS name) as *Server address* and the *Murmur key*, then tap *Connect*. The port is
 7313 unless you type another one (`100.x.y.z:7400`). Once it answered, both are saved and Speech to
 text runs there. Plain `ws://` works to any address. To dictate on the phone instead, get a model
 (§2) and pick *This phone*.
@@ -133,7 +133,7 @@ One line per dictation; the fields are the same in the Windows app:
 | `insert` | `{"outcome": inserted / paste_failed / target_changed / target_protected / empty / error / timeout / start_failed / cancelled, "steps": [insertion trail]}` |
 | `raw` / `text` | recogniser output / text inserted |
 | `error` (+ `stack`) | what went wrong |
-| `audio` | Android: file name of the kept WAV in `files/debug/audio/` (*Keep last audio*), else `null` |
+| `audio` | Android: file name of the kept WAV in `files/debug/audio/` (*Debug audio*), else `null` |
 | `source` | Android: where the audio came from: `mic`, or `wav` for a dictation fed from a WAV file (debug builds, *Feed a WAV file as the microphone* below); the viewer shows `source=wav` |
 | `llm` | `formatted` (AI text used), `llm_skipped_clean` (nothing for the AI to do: a normal result), `llm_timeout`, `llm_error: <code>` (cloud cleanup refused up front: no consent / key / budget, open circuit, `no_private_route`), `null` = AI off |
 | `llm_engine` / `llm_provider` / `llm_model` / `llm_cost_usd` | who ran the AI cleanup (`local`, `cloud`, `server`); with `cloud`, `llm_provider` says AI cleanup's cloud engine (`openrouter`, or `custom` = your LiteLLM proxy; the viewer shows "OpenRouter" / "LiteLLM"); its model; and the cost (OpenRouter's, or what your proxy reported, if anything) |
@@ -146,7 +146,7 @@ or `… no Parakeet model folder imported`, or `selected whisper, loaded none: �
 engine failed behind the server. (D21 schema additions on Android, 2026-10-23: `engine`,
 `model`, `language`, `audio`, event `engine_mismatch`.)
 
-**Keep last audio** (*Settings → About Murmur*; debug builds, or while it is on; off by default): saves
+**Debug audio** (*Settings → About Murmur*; debug builds, or while it is on; off by default): saves
 what the microphone heard for the last 30 dictations as 16 kHz mono WAV files in the app's
 private storage, `files/debug/audio/<ts with - for :>.wav` (e.g. `2026-10-23T10-15-02.123Z.wav`
 for `"ts":"2026-10-23T10:15:02.123Z"`), linked from the line's `audio` field. Never for password
@@ -342,7 +342,8 @@ words as hints (beam search) once there is one, and decodes greedily while there
 ### Hebrew model (optional)
 
 Hebrew dictation on whisper has 51–67 % word errors; a Hebrew model brings that to ~27 %
-(`docs/proposals/hebrew-stt.md`). *Get a model* offers it, with the language-detection file that
+(`docs/proposals/hebrew-stt.md`). *Get a model* offers it to who has a Hebrew
+keyboard or picked Hebrew as the language, with the language-detection file that
 Automatic needs. By hand: on the PC, download the four files from the pinned revision
 (`docs/findings/2026-10-30-hebrew-model-pins.md`):
 
@@ -371,8 +372,8 @@ was. By hand:
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
    paste into the app as the Murmur key.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
-3. *Settings → Speech to text → Murmur server* opens its page: *Address* (`100.x.y.z` or the VPN DNS
-   name; port 7313 unless you type another), *Key*, *Connect*. Both are saved once the server
+3. *Settings → Speech to text → Murmur server* opens its page: *Server address* (`100.x.y.z` or the VPN DNS
+   name; port 7313 unless you type another), *Murmur key*, *Connect*. Both are saved once the server
    answered. If it didn't, *Save anyway* keeps them, but the job stays where it was. Later
    the button says *Check connection*, until you change something. Changes you never sent with *Connect*
    are saved when you leave the page, if they are valid.
@@ -433,7 +434,7 @@ address or a key is checked with *Connect* first.
 | Theme | System (like the phone), light or dark |
 | Privacy & backup | What leaves this phone, each line opening the page where you change it; how long dictations and recordings are kept; back up, restore, delete |
 | Advanced | Longest dictation, the time limit for AI cleanup, how the resting bubble looks, shaking, what stays loaded |
-| About Murmur | Version, whether everything works, *Copy report*, Insights, *Keep Murmur running* (some phones), help, debug log, *Reset places and keys* |
+| About Murmur | Version, whether everything works, *Copy report*, Insights, *Keep Murmur running* (some phones), help, debug log, *Reset servers and keys* |
 
 ## 6. AI cleanup (optional)
 
@@ -665,7 +666,7 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
       that it may paraphrase.
 - [ ] A model without a provider that keeps nothing, with that switch on: the dictation says so.
 - [ ] Monthly budget lower than this month's cost: the page and the next dictation say it is reached.
-- [ ] *Reset places and keys* (*About Murmur*) deletes the key.
+- [ ] *Reset servers and keys* (*About Murmur*) deletes the key.
 - [ ] logcat (`MurmurEngine`, `MurmurService`, `MurmurDebug`) never shows the key (search for its last 8
       characters).
 
@@ -728,7 +729,7 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
       leave it → it is under *Suggested* in Dictionary. ✓ adds it. One you dismissed is not suggested again.
       Switched off (*Dictionary*) → no `learn_edit` event after a dictation.
 - [ ] Switch fields while a dictation is processing: on Home it says *Not typed in. Tap to copy.*; tapping
-      it copies the text.
+      it copies the text, and its page says why.
 - [ ] Quick note (long-press the app icon → *Note*): the keyboard opens and the bubble shows; dictate twice
       → each text appears **once**; swipe the app away from Recents and reopen → the text is still there.
 - [ ] Notes (the icon on Home): make three, swipe the app away, reopen → all there. Search finds a word from

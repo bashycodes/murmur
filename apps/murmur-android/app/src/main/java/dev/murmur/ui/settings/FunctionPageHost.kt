@@ -62,7 +62,7 @@ internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPag
             choiceRows(
                 listOf(
                     DevUi.Choice(CleanupLevel.LIGHT, "Light", "Punctuation and fillers"),
-                    DevUi.Choice(CleanupLevel.MEDIUM, "Medium"),
+                    DevUi.Choice(CleanupLevel.MEDIUM, "Medium", "Also trims extra words, splits long sentences"),
                     DevUi.Choice(CleanupLevel.HIGH, "High", "Rewrite for clarity"),
                 ),
                 SettingsPages.shownStrength(app.settings.load().cleanup),
@@ -81,7 +81,7 @@ internal class FunctionPageHost(host: SettingsActivity, ui: DevUi) : SettingsPag
                 shown = now
                 rows.removeAllViews()
                 namedValue(rows, "Translate into", now[0]) { pickTranslateInto() }
-                jobs.forEachIndexed { i, f -> namedValue(rows, f.title, now[i + 1]) { host.startActivity(FunctionsPage.intent(host, f)) } }
+                jobs.forEachIndexed { i, f -> namedValue(rows, if (f == Fn.TRANSLATE) "Translate runs on" else f.title, now[i + 1]) { host.startActivity(FunctionsPage.intent(host, f)) } }
             }
         }
     }

@@ -68,7 +68,7 @@ MODEL-LICENSES.txt.
 
 2. Fonts and icons (ship)
 
-- EB Garamond and Figtree (Windows settings window, Android app)
+- EB Garamond (Windows settings window) and Figtree (also the Android app)
   OFL-1.1. Licence texts ship beside the fonts (ui/dist/fonts/*-OFL.txt,
   APK assets/licenses/) and in THIRD-PARTY-LICENSES. https://github.com/octaviopardo/EBGaramond12,
   https://github.com/erikdkennedy/figtree

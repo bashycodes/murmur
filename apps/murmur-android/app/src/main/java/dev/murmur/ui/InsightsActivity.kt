@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 
 /**
  * Insights (main screen → *Insights*), in the design's look (no Android artboard: the desktop
- * PageInsights.dc.html): top bar with back, the serif stat row
+ * PageInsights.dc.html): top bar with back, the stat row
  * (words / wpm / day streak) with how that compares with typing, then words dictated, last 7 days, speaking speed, streaks,
  * time saved vs typing, dictations, top apps and a words-per-day chart. Read from
  * [dev.murmur.data.InsightsStore] (counts only, on this phone; History can be cleared without
@@ -77,8 +77,10 @@ class InsightsActivity : Activity() {
                 infoRow("Average speed", InsightsPage.wpm(s.avgWpm))
                 infoRow("Current streak", InsightsPage.days(s.currentStreak))
                 infoRow("Longest streak", InsightsPage.days(s.longestStreak))
-                infoRow("Time saved", InsightsPage.saved(s.savedMinutes))
-                note(InsightsPage.savedHint(s.typingWpm)).setPadding(dp(20), 0, dp(20), dp(14))
+                item {
+                    infoRow("Time saved", InsightsPage.saved(s.savedMinutes))
+                    note(InsightsPage.savedHint(s.typingWpm)).setPadding(dp(20), 0, dp(20), dp(14))
+                }
             }
             sectionLabel("TOP APPS")
             card {

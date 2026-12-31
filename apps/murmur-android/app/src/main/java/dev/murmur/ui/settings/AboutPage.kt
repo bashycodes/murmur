@@ -85,7 +85,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
             }
             audioItem = item {
                 val hours = DebugAudioStore.MAX_AGE_MS / 3_600_000
-                audio = toggleRow("Keep last audio", "Your last ${DebugAudioStore.MAX_FILES} dictations, for $hours hours", app.dev.keepDebugAudio)
+                audio = toggleRow("Debug audio", "For bug reports: last ${DebugAudioStore.MAX_FILES} dictations, $hours hours", app.dev.keepDebugAudio)
                 audio.onChange { on -> if (on != app.dev.keepDebugAudio) { app.dev.keepDebugAudio = on; showDebug() } }
                 audioActions = chipRow(chip("Clear") { clearAudio() }.apply { contentDescription = CLEAR_AUDIO })
             }.apply { visibility = View.GONE }
@@ -117,7 +117,7 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         val last = app.failures.speech.value
         show(speech, problem(d, Fn.SPEECH, last) ?: if (hebrewCounts(d)) problem(d, Fn.HEBREW_SPEECH, last)?.let { "${Fn.HEBREW_SPEECH.title}: $it" } else null)
         show(cleanup, problem(d, Fn.CLEANUP, app.failures.cleanup.value) ?: Functions.waiting(d, Fn.CLEANUP).firstOrNull()?.let { "${it.title}: ${problem(d, it, null)}" })
-        val missing = SetupChecklist.rows(SetupEntry.state(host)).filter { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
+        val missing = SetupChecklist.rows(SetupEntry.state(host)).let(ShellPages::missing)
         show(bubble, if (missing.isNotEmpty()) "Needs: " + missing.joinToString(", ") { it.title } else bubbleValue(app).takeIf { it != "On" })
     }
 
@@ -289,14 +289,14 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
         if (!warm) app.dev.save(app.dev.load().copy(keepLocalWarm = false))
         app.engine.applyDevSettings(app.dev.load())
         host.rebuild()
-        ui.announce("Places and keys are reset")
+        ui.announce("Servers and keys are reset")
     }
 
     companion object {
         const val COPY_REPORT = "Copy report"
         const val CLEAR_LOG = "Clear the debug log"
         const val CLEAR_AUDIO = "Delete the kept audio"
-        const val RESET = "Reset places and keys"
+        const val RESET = "Reset servers and keys"
         val RESET_GROUPS = listOf(
             "Where things run", "Server and AI server addresses, and the server's time limits", "All keys, also those of plugins and automation apps", "OpenRouter settings",
             "Your organization's setup", "Tile plugin, debug log and debug audio switches",

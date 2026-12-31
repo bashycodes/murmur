@@ -69,7 +69,8 @@ internal object PhoneModels {
         val machine = machine(app)
         val dirs = app.engine.modelDirs()
         val here = all.filter { runs(it, machine) }.mapNotNull { m -> ServerSlots.plan(m, dirs, library.orEmpty()).getOrNull()?.let { m to it } }
-        val (cleaning, hearing) = here.partition { it.second.slot == Slot.LLM }
+        val (cleaning, speaking) = here.partition { it.second.slot == Slot.LLM }
+        val hearing = speaking.filter { (m, plan) -> plan.installed || plan.started || wanted(app, m, language) }
         fun knows(m: LibraryModel, plan: Plan, l: String) =
             if (plan.catalogue == null && m.language != null) ModelPages.language(m.language, "") == l else PhoneLanguages.Model(plan.slot, plan.target, m.title).runs(l)
         fun begin(l: String) = hearing.filter { (m, plan) -> knows(m, plan, l) }.let { all ->
@@ -79,6 +80,12 @@ internal object PhoneModels {
         val cleanup = ModelFit.recommend(machine).cleanup
         return hearing.sortedBy { (m) -> first.indexOf(m).let { if (it < 0) first.size else it } }.map { (m, plan) -> Offer(m, plan, best = m === first.firstOrNull()) } +
             cleaning.sortedBy { (m) -> m.fit == null || m.fit != cleanup }.map { (m, plan) -> Offer(m, plan, best = m.fit != null && m.fit == cleanup) }
+    }
+
+    /** A model for one language other than English is only for who uses that language, or came for it ([asked]). */
+    fun wanted(app: MurmurApp, m: LibraryModel, asked: String? = null): Boolean {
+        val l = m.language?.let { ModelPages.language(it, "") } ?: return true
+        return l == "en" || l in languages(app) || l == defaultLanguage(app) || l == asked?.let { ModelPages.language(it, "") }
     }
 
     private fun defaultLanguage(app: MurmurApp) = ModelPages.language(app.settings.load().language, Locale.getDefault().language)

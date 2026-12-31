@@ -66,7 +66,7 @@ object FunctionStatus {
     fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String {
         val (speech, hebrew) = engine(d, Fn.SPEECH) to hebrew(d)
         val kept = recordingsKept(s, debugAudio)
-        return if (speech == hebrew) speechGoes(d) + " " + kept
+        return if (speech == hebrew) (if (speech == Engine.OFF) "" else speechGoes(d) + " ") + kept
         else "Speech: ${speech.label}. Hebrew: ${hebrew.label}. " + kept.replace(" on this phone.", ".")
     }
 

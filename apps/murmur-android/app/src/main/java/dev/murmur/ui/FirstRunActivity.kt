@@ -300,7 +300,7 @@ class FirstRunActivity : Activity(), DictationScreen {
 
     private fun others() {
         fun about(m: LibraryModel) = listOfNotNull("Recommended".takeIf { m == best }, m.about, ServerModelPages.mb(plan(m).bytes)).joinToString(" · ")
-        ui.choose("Speech model", models.sortedBy { it != best }.map { DevUi.Choice(it, it.title, about(it)) }, selected = null) { m -> picked = m.id; download(m) }
+        ui.choose("Speech model", models.filter { it == best || PhoneModels.wanted(app, it) }.sortedBy { it != best }.map { DevUi.Choice(it, it.title, about(it)) }, selected = null) { m -> picked = m.id; download(m) }
     }
 
     // ---- the last step ----
@@ -345,7 +345,7 @@ class FirstRunActivity : Activity(), DictationScreen {
                     buttons.action(get, if (finish) DevUi.Style.TONAL else DevUi.Style.PRIMARY) { current()?.let(::download) }.contentDescription = "$get, ${m!!.title}"
                     buttons.card { navRow(null, "Other models") { others() } }
                 }
-                buttons.action("Done", if (finish || get != null) DevUi.Style.QUIET else DevUi.Style.PRIMARY) { SetupEntry.askBattery(this@FirstRunActivity); end() }
+                buttons.action(if (finish || get != null) "Later" else "Done", if (finish || get != null) DevUi.Style.QUIET else DevUi.Style.PRIMARY) { SetupEntry.askBattery(this@FirstRunActivity); end() }
             }
             cancel.visibility = if (job != null) View.VISIBLE else View.GONE
             cancel.contentDescription = job?.let { "Cancel downloading ${it.title}" }

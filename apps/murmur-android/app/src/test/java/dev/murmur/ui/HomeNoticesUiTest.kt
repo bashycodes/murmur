@@ -191,6 +191,16 @@ class HomeNoticesUiTest {
         one(a, HomeNotices.NOT_READY, "Fix")
     }
 
+    /** One missing thing is named, and the button leads to the same steps. */
+    @Test fun theOneThingThatIsMissingIsNamed() {
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val a = home().get()
+        one(a, "Murmur can't use the microphone.", "Finish setup")
+        assertEquals(FirstRunActivity::class.java.name, opens(a).component?.className)
+        noModel(); later(a)
+        one(a, HomeNotices.NOT_READY, "Finish setup")
+    }
+
     /** The organization's setup stopped before its speech model was here: Home leads back to it. */
     @Test fun aMissingOrganizationModelLeadsBackToItsSetup() {
         val (linked, call) = OrgNative.linked to OrgNative.call
@@ -199,7 +209,7 @@ class HomeNoticesUiTest {
         OrgNative.call = { """{"ok":true,"value":{"address":"murmur.example.com:443","applied":true,"name":"Example Org","model_pending":true}}""" }
         noModel()
         val a = home().get()
-        one(a, HomeNotices.NOT_READY, "Finish setup")
+        one(a, HomeNotices.NO_MODEL, "Finish setup")
         assertEquals(OrgSetupActivity::class.java.name, opens(a).component?.className)
     }
 

@@ -313,7 +313,8 @@ page in either app, when the app uses an admin key. See
 AI cleanup models that suit this PC or phone (its RAM, free disk and, on
 Windows, the graphics chip). Windows says next to each model whether it fits
 or why not, such as "needs 8 GB RAM", and lets you use it all the same. Android
-lists only what the phone can run.
+lists only what the phone can run, and a model for one language such as Hebrew
+only to who uses that language.
 *How:* Windows: setup's model steps start on the recommended ones;
 *Settings → Functions → Speech to text* and *AI cleanup* mark them. Android:
 *Settings → Speech to text*, the gear beside *This phone*, *Get a model* (*Get

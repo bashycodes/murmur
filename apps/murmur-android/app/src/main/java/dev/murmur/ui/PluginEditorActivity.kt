@@ -415,7 +415,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     /** The Key field's placeholder: whether one is saved for this address, and nothing of the key itself. */
     private fun showKey() {
         val k = key ?: return
-        ui.hint(k.edit, if (savedKeyFor != null && savedKeyFor == url?.text?.trim()) KEY_SAVED else "Paste key")
+        ui.savedHint(k, savedKeyFor != null && savedKeyFor == url?.text?.trim(), "Paste key")
     }
 
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
@@ -558,7 +558,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val ASK = "Ask before sending"
         const val ASK_RUN = "Ask before running"
         const val ADD_KEY = "Add a key"
-        const val KEY_SAVED = "Saved"
         private const val STATE_TEXTS = "texts"
         private const val STATE_PICKS = "picks"
         private const val STATE_SWITCHES = "switches"
@@ -578,7 +577,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
         internal val OUTPUTS = listOf(
             DevUi.Choice("paste", "Paste here", "Types it into the field you are in"),
-            DevUi.Choice("webhook", "Send to a webhook", "Posts it as JSON to a web address"),
+            DevUi.Choice("webhook", "Send to a web address", "Posts it as JSON"),
             DevUi.Choice("popup", "Show in a card", "Shows it above the bubble, with Copy"),
             DevUi.Choice("tasker", "Send to Tasker", "Hands it to a Tasker task on this phone"),
             DevUi.Choice("system", "Open a phone app", "Event, contact, email, text, timer or alarm"),
