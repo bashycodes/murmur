@@ -30,8 +30,8 @@ class ShortCopyTest {
             listOf("menu →", "Open Murmur → Speech model", "Carousel", "Server & diagnostics", "Server &amp; diagnostics")
         val texts = src.walk().filter { it.extension == "kt" }.flatMap { f ->
             val raw = f.readLines().filter { "\"\"\"" in it }.map { it.substringAfter("\"\"\"") }
-            (literals(f.readText()) + raw).map { "${f.name}: $it" }
-        } + File("src/main").walk().filter { it.extension == "xml" }.flatMap { f -> f.readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "").lines().map { "${f.name}: $it" } }
+            literals(f.readText()) + raw
+        } + File("src/main").walk().filter { it.extension == "xml" }.flatMap { f -> f.readText().replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "").lines() }
         assertEquals("", texts.filter { t -> gone.any { it in t } }.joinToString("\n"))
     }
 

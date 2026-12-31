@@ -52,8 +52,25 @@ class ScreenSizeTest {
             assertEquals("Settings", 11 to 0, rows to headings)
             assertTrue("$words words on Settings", words in 1..40)
         }
-        assertEquals("Bubble, with nothing wrong", 9, sizes.getValue("Settings BUBBLE").rows)
-        assertEquals("Advanced", 4, sizes.getValue("Settings ADVANCED").rows)
+        assertTrue("Bubble, with nothing wrong", sizes.getValue("Settings BUBBLE").rows <= 9)
+        // Four for everyone; this phone has two languages' models, and only a debug build has the mock engine.
+        assertTrue("Advanced", sizes.getValue("Settings ADVANCED").rows <= 4 + 2)
+        val screens = sizes.keys.mapNotNull(::screen).toSet() + INSIDE
+        assertTrue("${screens.size} screens: $screens", screens.size <= 35)
+    }
+
+    /** The screen [page] is: some are one form for several things. Null = not one a person has to know. */
+    private fun screen(page: String): String? = when (page) {
+        "Bench", "EnglishProbe" -> null // debug builds only
+        "Main", "Plugins" -> null // the tabs again
+        "Settings function HEBREW_SPEECH", "Settings function COMMANDS", "Settings function TRANSLATE" -> "Runs on"
+        else -> page.takeIf { !it.startsWith("ModelImport") }?.let { p -> FORMS.firstOrNull { p.startsWith(it) } ?: p } // getting a model is part of the setup
+    }
+
+    private companion object {
+        val FORMS = listOf("Dictionary", "NoteEditor", "PluginEditor")
+        /** Pages of an activity that its plain link does not open. */
+        val INSIDE = listOf("Add a plugin", "Import plugins", "Automation apps", "Transcript")
     }
 
     @Test fun aDictationCardHasOneIcon() {

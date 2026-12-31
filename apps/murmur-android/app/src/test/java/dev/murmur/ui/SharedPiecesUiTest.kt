@@ -159,7 +159,7 @@ class SharedPiecesUiTest {
             lateinit var steps: View
             lateinit var plain: DevUi.StateRow
             page(font) { ui -> with(ui) { card {
-                value = valueRow(dev.murmur.R.drawable.ic_set_mic, "Speech to text", "Murmur server") {}
+                value = valueRow(dev.murmur.R.drawable.ic_set_style, "Speech to text", "Murmur server") {}
                 short = valueRow(null, "Theme", "Dark") {}
                 state = stateRow(null, "Hebrew speech model", "", "Not done", Tone.NEUTRAL)
                 plain = stateRow(null, "A model for English and Hebrew", "", "", Tone.NEUTRAL)

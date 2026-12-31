@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.view.View
 import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
@@ -83,8 +84,9 @@ class TapTableTest {
 
     private fun tap(what: String, match: (View) -> Boolean) {
         val all = walk(root()).filter { it.isClickable && it.isEnabled && visible(it) }
+        val fit = all.filter(match)
         // The innermost: a card holds buttons of its own.
-        val v = checkNotNull(all.lastOrNull(match)) { "$what isn't in ${walk(root()).filter(::visible).mapNotNull { (it as? TextView)?.text ?: it.contentDescription }}" }
+        val v = checkNotNull(fit.firstOrNull { v -> walk(v).none { it !== v && it in fit } }) { "$what isn't in ${walk(root()).filter(::visible).mapNotNull { (it as? TextView)?.text ?: it.contentDescription }}" }
         taps++
         v.performClick()
         phone.settle()
@@ -92,7 +94,8 @@ class TapTableTest {
         if (next?.component?.className?.startsWith("dev.murmur.") == true) go(next)
     }
 
-    private fun field(label: String) = walk(root()).filterIsInstance<EditText>().first { visible(it) && it.contentDescription?.toString()?.startsWith(label) == true }
+    private fun field(label: String): EditText =
+        root().findViewById(walk(root()).first { it is TextView && it.text.toString() == label && it.labelFor != View.NO_ID }.labelFor)
 
     /** Taps a text field and types [text] over what it holds. */
     private fun type(label: String, text: String) {
@@ -130,7 +133,7 @@ class TapTableTest {
     }
 
     @Test fun editAPlugin() {
-        home(); tap("Plugins"); tap("Example plugin 1"); type("Name", "Example renamed"); tap("Save")
+        home(); tap("Plugins"); tap("the row, not its switch") { v -> v !is Switch && walk(v).any { it is TextView && it.text.toString() == "Example plugin 1" } }; type("Name", "Example renamed"); tap("Save")
         assertTrue("${plugins.edits}", plugins.edits.last().toString().contains("Example renamed"))
         assertEquals(4, taps)
     }
@@ -160,7 +163,7 @@ class TapTableTest {
     @Test fun addAWord() {
         home(); tap("Dictionary"); tap("Add")
         // The first field has the focus already.
-        (on.currentFocus as EditText).setText("Brindlewood")
+        walk(root()).filterIsInstance<EditText>().single { it.isFocused }.setText("Brindlewood")
         tap("Save")
         assertTrue(app.dictionary.all().any { it.word == "Brindlewood" })
         assertEquals(3, taps)
@@ -211,7 +214,7 @@ class TapTableTest {
 
     @Test fun whatLeavesThePhone() {
         home(); tap("Settings"); tap("Privacy & backup")
-        UiTestKit.assertShows(on, "What leaves this phone")
+        assertTrue(UiTestKit.texts(on).any { it.startsWith("Sent to OpenRouter: AI cleanup") })
         assertEquals(2, taps)
     }
 
