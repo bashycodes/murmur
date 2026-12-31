@@ -49,8 +49,9 @@ internal class BackupRestore(private val a: Activity, private val request: Int, 
             is Backup.Parsed.Ok -> AlertDialog.Builder(a)
                 .setTitle("Replace your data with this backup?")
                 .setMessage(
-                    Backup.summary(p.meta, p.data).joinToString("\n") +
-                        "\n\nThis replaces your data and can't be undone. " + Backup.SECRETS_NOTE,
+                    Backup.summary(p.meta, p.data).joinToString("\n") + "\n\nThis replaces your data and can't be undone. " +
+                        // They belong to the dictations that go.
+                        (if (p.data.history != null && app.history.audio.ids().isNotEmpty()) "Kept recordings are deleted. " else "") + Backup.SECRETS_NOTE,
                 )
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Replace") { _, _ -> restore(p.data) }
