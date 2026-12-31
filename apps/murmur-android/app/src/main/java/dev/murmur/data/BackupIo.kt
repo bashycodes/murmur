@@ -73,16 +73,18 @@ class BackupIo(private val app: MurmurApp) {
     /** [missingKeys] and the plugins' (D256). */
     fun allMissingKeys(): List<String> = Plugins.missingKeys(app.cloudKeys, app.settings.voiceActions).map { "$it key" } + missingKeys()
 
-    /** The keys the settings need and this phone lacks. With no AI server key saved, only the person knows if the server needs one. */
-    fun missingKeys(): List<String> {
+    fun missingKeys(): List<String> = placesWithoutKey().map { it.second }
+
+    /** The keys the settings need and this phone lacks, each with its place. With no AI server key saved, only the person knows if the server needs one. */
+    fun placesWithoutKey(): List<Pair<Functions.Engine, String>> {
         val d = app.dev.load()
         val aiKey = app.cloudKeys.has(LiteLLM.ID)
         return listOfNotNull(
-            "Murmur key".takeIf { d.serverConfigured && d.token.isEmpty() },
-            "OpenRouter key".takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
+            (Functions.Engine.SERVER to "Murmur key").takeIf { d.serverConfigured && d.token.isEmpty() },
+            (Functions.Engine.OPENROUTER to "OpenRouter key").takeIf { Functions.Engine.OPENROUTER in d.functions.values && !app.cloudKeys.has(OpenRouter.ID) },
             // Last: its comma would run into the next name.
-            "AI server key".takeIf { CloudPage.keyElsewhere(d, aiKey) != null }
-                ?: "AI server key, if it needs one".takeIf { !aiKey && d.cloud.customCleanup.baseUrl.isNotEmpty() },
+            (Functions.Engine.OWN_AI to "AI server key").takeIf { CloudPage.keyElsewhere(d, aiKey) != null }
+                ?: (Functions.Engine.OWN_AI to "AI server key, if it needs one").takeIf { !aiKey && d.cloud.customCleanup.baseUrl.isNotEmpty() },
         )
     }
 

@@ -361,8 +361,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     /** What TalkBack offers on a card: the tap by its name, and [actions]. */
     private class CardActions(private val tap: String, private val actions: List<Pair<String, () -> Unit>>) : View.AccessibilityDelegate() {
-        // Not View.generateViewId(): its small numbers can be one of Android's own actions (16 is the click).
-        private val ids = actions.indices.map { 0x7e000001 + it }
+        private val ids = actionIds(actions.size)
 
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)

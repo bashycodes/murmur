@@ -149,7 +149,7 @@ open class MurmurApp : Application() {
     /** Last server health probe (Test connection, Settings pages); in-memory only. */
     val serverHealth = ServerHealth()
 
-    /** Settings → Engines: the own AI server's and OpenRouter's last Test; in-memory only. */
+    /** The own AI server's and OpenRouter's last Test; in-memory only. */
     val engineTests = EngineStatus.Tests()
 
     /** The places off the phone that failed the last dictation. */
@@ -427,11 +427,11 @@ open class MurmurApp : Application() {
         }
     }
 
-    /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
+    /** What choosing a function's engine needs besides the stores (D178): which engines have their models and keys. */
     /**
      * D98: the Murmur server's models from [serverReport] (in memory, no network call) and
      * the router's hello (cleanup_status); none when no server is set up or it is down. Settings and
-     * Server & diagnostics name the same models.
+     * About Murmur name the same models.
      */
     fun serverModels(d: DevSettings = dev.load()): ServerModelNames {
         if (!d.serverConfigured) return ServerModelNames()

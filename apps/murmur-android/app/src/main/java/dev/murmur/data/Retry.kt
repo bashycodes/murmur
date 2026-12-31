@@ -116,8 +116,6 @@ object RetryLogic {
     /** "Keep recordings for retry" default: the newest 20 History rows. */
     const val DEFAULT_KEEP = 20
     const val MAX_KEEP = 200
-    /** The History page's choices (0 = off); the organization setup takes only these (`KEEP_RECORDINGS` in murmur-protocol). */
-    val KEEP_CHOICES = listOf(0, 5, 10, 20, 50, 100)
 
     const val RETRY_LABEL = "Retry"
     const val GONE = "The recording is no longer kept"
@@ -127,12 +125,6 @@ object RetryLogic {
     const val DONE = "Retried: the newest version is shown"
 
     fun keepOf(n: Int): Int = n.coerceIn(0, MAX_KEEP)
-
-    fun keepLabel(n: Int): String = when (n) {
-        0 -> "Off"
-        1 -> "Newest dictation"
-        else -> "Newest $n dictations"
-    }
 
     /** The row ids whose recording stays: the newest [keep] rows ([newestFirst] = every row, newest first). */
     fun keepIds(newestFirst: List<Long>, keep: Int): Set<Long> = newestFirst.take(keepOf(keep)).toSet()
@@ -152,8 +144,7 @@ object RetryLogic {
 
     /** Why a retry gave no new version, or null when [r] is one. */
     fun failure(r: CommitResult): String? = when {
-        // The core's own words for a panic name a place in the code.
-        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { if ("internal error" in it) FailReason.OTHER else it } ?: "Transcription failed"
+        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { RouterErrors.userMessage(null, it) } ?: "Transcription failed"
         r.status == CommitStatus.EMPTY || r.historyText.isBlank() -> EMPTY
         else -> null
     }

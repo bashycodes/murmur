@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 
-/** What Server & diagnostics held, on About Murmur: the status, the report, the debug log and audio, the reset. And its old links. */
+/** On About Murmur: the status, the report, the debug log and audio, the reset. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class DeveloperUiTest {
@@ -81,16 +81,6 @@ class DeveloperUiTest {
     private fun answer(button: Int) { ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); worked(); worked() }
     /** The text under the label [title]. */
     private fun value(a: Activity, title: String) = texts(a).let { it[it.indexOf(title) + 1] }
-
-    @Test fun oldLinksOpenAboutAndTheServerPageOpensEngines() {
-        for (p in DevPages.Page.entries.map { it.name } + null) {
-            val a = Robolectric.buildActivity(DeveloperActivity::class.java, Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, p)).create().get()
-            val i = shadowOf(a).nextStartedActivity
-            if (p == "SERVER") assertEquals(EnginesActivity::class.java.name, i.component?.className)
-            else assertEquals("$p", Page.ABOUT.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-            assertTrue(a.isFinishing)
-        }
-    }
 
     // ---- status ----
 
@@ -134,6 +124,23 @@ class DeveloperUiTest {
         own("https://other.example.com/v1")
         assertEquals("The AI server needs its key", value(about(), "AI cleanup"))
         assertEquals("AI cleanup, AI server, needs its key", tab("AI cleanup"))
+    }
+
+    /** Hebrew speech, Translate and Commands & plugins have no row here, but without the OK they fail. */
+    @Test fun aJobWithoutARowOfItsOwnIsNamedWhileItNeedsTheOk() {
+        fun tab(title: String) = rowTitled(UiTestKit.settingsTab(), title).contentDescription.toString()
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
+        val all = setOf(Fn.SPEECH, Fn.HEBREW_SPEECH, Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS)
+        fun missing(vararg f: Fn) = app.dev.save(DevSettings.defaults().copy(functions = all.associateWith { Engine.OPENROUTER }, openRouterConsent = all - f.toSet()))
+        missing(Fn.HEBREW_SPEECH, Fn.COMMANDS)
+        assertEquals("Hebrew speech: OpenRouter needs your OK", value(about(), "Speech to text"))
+        assertEquals("Commands & plugins: OpenRouter needs your OK", value(about(), "AI cleanup"))
+        assertEquals("Speech to text, OpenRouter, Hebrew speech needs your OK", tab("Speech to text"))
+        assertEquals("AI cleanup, OpenRouter, Commands & plugins needs your OK", tab("AI cleanup"))
+        assertTrue("Needs your OK" in texts(UiTestKit.settingsTab()))
+        missing()
+        assertEquals("Works" to "Works", about().let { value(it, "Speech to text") to value(it, "AI cleanup") })
+        assertEquals("Speech to text, OpenRouter", tab("Speech to text"))
     }
 
     @Test fun speechNamesHebrewsPlaceWhenThatOneFails() {
@@ -226,7 +233,7 @@ class DeveloperUiTest {
     private val groups = mapOf(
         "Where things run" to setOf(
             "allow_server", "allow_client", "allow_cloud", "route_order", "allow_cloud_cleanup", "cleanup_order", "cleanup_off", "command_route",
-            "functions", "functions_migrated", "functions_openrouter_consent", "setup_cleanup_dismissed",
+            "functions", "functions_migrated", "functions_openrouter_consent",
         ),
         // The AI server's address is in "cloud", with OpenRouter's settings.
         "Server and AI server addresses, and the server's time limits" to setOf(

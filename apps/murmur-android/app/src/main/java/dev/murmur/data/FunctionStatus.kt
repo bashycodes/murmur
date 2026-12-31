@@ -6,7 +6,7 @@ import dev.murmur.data.Functions.Fn
 
 /**
  * The one answer to "what runs this?", read from the Functions map (D178, D193):
- * the Settings rows, Permissions' mic row and footer, and Server & diagnostics all use it, so
+ * the Settings rows, the setup's microphone text, Privacy & backup and About Murmur all use it, so
  * no two screens disagree. A function with no choice reads as [Engine.OFF].
  */
 object FunctionStatus {
@@ -62,7 +62,7 @@ object FunctionStatus {
         return "Murmur keeps $kept${if (debugAudio && n > 0) " and debug audio" else ""} on this phone."
     }
 
-    /** Permissions' mic row: [speechGoes] and [recordingsKept], shorter when Hebrew speech has a place of its own, so it stays one line. */
+    /** The setup's microphone text: [speechGoes] and [recordingsKept], shorter when Hebrew speech has a place of its own, so it stays one line. */
     fun mic(d: DevSettings, s: Settings, debugAudio: Boolean): String {
         val (speech, hebrew) = engine(d, Fn.SPEECH) to hebrew(d)
         val kept = recordingsKept(s, debugAudio)
@@ -85,28 +85,32 @@ object FunctionStatus {
 
     private const val MAX = 90
 
+    /** A line of [leaves], and what it comes from: the first of its jobs, or the plugins. */
+    data class Leaves(val text: String, val job: Fn? = null, val plugins: Boolean = false)
+
     /**
-     * Permissions' footer: what leaves the phone, one line per engine ("Sent to OpenRouter: AI cleanup
+     * Privacy & backup: what leaves the phone, one line per engine ("Sent to OpenRouter: AI cleanup
      * and Commands & plugins"; speech alone: "Speech is sent to the Murmur server.") and one for [webPlugins] ("Plugins send to web addresses: Tasks").
      * "Nothing leaves this phone" only when every function is chosen and runs here (or is off) and no
      * such plugin is on. With no choices yet (an unmigrated map) the router still uses the old
      * settings, so it says nothing either way. Read aloud on This phone uses the phone's text-to-speech
      * engine, which may itself use the network; that is the phone's setting, not Murmur's.
      */
-    fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): String {
+    fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): List<Leaves> {
         val lines = listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
             val fs = usedBy(d, e)
-            when {
-                fs.isEmpty() -> null
+            val text = when {
+                fs.isEmpty() -> return@mapNotNull null
                 fs == listOf(Fn.HEBREW_SPEECH) -> "Hebrew speech is sent to ${e.inSentence}."
                 fs - Fn.HEBREW_SPEECH == listOf(Fn.SPEECH) -> "Speech is sent to ${e.inSentence}."
                 else -> capped("Sent to ${e.inSentence}: ", fs.map { it.title })
             }
-        } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { capped("Plugins send to web addresses: ", it) })
+            Leaves(text, fs.first())
+        } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { Leaves(capped("Plugins send to web addresses: ", it), plugins = true) })
         return when {
-            d.functions.isEmpty() -> (listOf("Pick where things run in Settings") + lines).joinToString("\n")
-            lines.isEmpty() -> "Nothing leaves this phone"
-            else -> lines.joinToString("\n")
+            d.functions.isEmpty() -> listOf(Leaves("Pick where things run in Settings")) + lines
+            lines.isEmpty() -> listOf(Leaves("Nothing leaves this phone"))
+            else -> lines
         }
     }
 }

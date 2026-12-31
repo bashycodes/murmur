@@ -89,7 +89,7 @@ class SpeechUiTest {
         val t = texts(a)
         for (want in listOf("Speech", "Parakeet TDT 0.6B", "English · 661 MB", "Whisper small", "99 languages · 190 MB", "Zipformer Hebrew (ivrit.ai)", "Hebrew · 72 MB · Not in use", "AI cleanup", "Qwen2.5 0.5B Instruct", "491 MB", "Get another model"))
             assertTrue("$want in $t", want in t)
-        for (gone in listOf(SettingsSummary.ENGINE_ROW, "On-device engine", "Keep both languages loaded", "Get a model")) assertFalse(gone, gone in t)
+        for (gone in listOf("Engine", "On-device engine", "Keep both languages loaded", "Get a model")) assertFalse(gone, gone in t)
         assertTrue(checked(rowTitled(a, "Parakeet TDT 0.6B")))
         assertFalse(checked(rowTitled(a, "Whisper small")))
         UiTestKit.assertTouchTargets(a, "models")

@@ -109,7 +109,7 @@ class StyleUiTest {
 
     /** Old links to the list of apps. */
     @Test fun stylePerAppOpensThisPage() {
-        val a = launch(Page.APP_STYLES)
+        val a = launch(Page.STYLE)
         assertEquals("Style", a.title.toString())
         assertTrue("Personal" in texts(a) && "Another app" in texts(a))
     }

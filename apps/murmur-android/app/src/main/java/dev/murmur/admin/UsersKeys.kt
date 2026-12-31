@@ -65,7 +65,6 @@ object AdminCode {
     const val LAST_ADMIN = "last_admin"
     const val NAME_TAKEN = "name_taken"
     const val BAD_REQUEST = "bad_request"
-    const val SERVER_ERROR = "server_error"
     const val CONNECT_FAILED = "connect_failed"
     const val CERT_UNTRUSTED = "cert_untrusted"
     const val CERT_MISMATCH = "cert_mismatch"

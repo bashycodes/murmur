@@ -111,7 +111,7 @@ data class CleanupStatus(
     val serverCircuit: CircuitStatus? = null,
     /** D98: the server's cleanup model (its title, else its id); null = not known yet or an older server. */
     val serverLlmModel: String? = null,
-    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills Engines › AI server. */
+    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills the AI server's page. */
     val serverAiUrl: String? = null,
     /** D52: "openrouter" | "custom" (the cloud cleanup route's service). */
     val provider: String = "openrouter",
@@ -419,8 +419,7 @@ object DevText {
         else -> "open (${c.reason ?: "?"})"
     }
 
-    /** "Active engine (last dictation)" row. */
-    /** [cloudName]: who the cloud cleanup route called (`CloudSettings.cleanupProviderName`, D52). */
+    /** "Active engine (last dictation)" row; [cloudName]: who the cloud cleanup route called (D52). */
     fun lastDictation(r: CommitResult?, cloudName: String = dev.murmur.data.OpenRouter.NAME): String {
         if (r == null) return "No dictation yet in this process."
         val route = r.route

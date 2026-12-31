@@ -128,7 +128,7 @@ class CloudSettingsTest {
             CloudUsage.ProviderUsage(OpenRouter.ID, requests = 3, costUsd = 0.5, purpose = CloudUsage.PURPOSE_STT),
             CloudUsage.ProviderUsage(LiteLLM.ID, requests = 9, costUsd = 4.0, purpose = CloudUsage.PURPOSE_CLEANUP),
         ))
-        assertEquals(0.5, u.budgetCostUsd, 1e-9); assertEquals(4.0, u.customCostUsd, 1e-9)
+        assertEquals(0.5, u.budgetCostUsd, 1e-9)
         // The page header: OpenRouter only, against the budget.
         assertEquals(listOf("\$0.50" to "this month of \$1.00", "\$0.50" to "speech", "\$0" to "cleanup"),
             CloudText.usageStats(u, CloudSettings(monthlyBudgetUsd = 1.0)))
@@ -183,7 +183,7 @@ class CloudSettingsTest {
         val fake = FakeVaultKeys()
         val keys = CloudKeyStore(kv) { id -> SecretVault(SecretVault.cloudAlias(id), fake) }
         val store = DevStore(kv, SecretVault("murmur_dev_token", fake))
-        val s = withCloudCleanup(CloudPage.enableStt(DevSettings.defaults(), now), now)
+        val s = withCloudCleanup(withCloudSpeech(DevSettings.defaults(), now), now)
             .let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 3.0)) }
         store.save(s)
         keys.set(OpenRouter.ID, " $key ")
@@ -259,7 +259,6 @@ class CloudSettingsTest {
         assertFalse("another host voids it", ok.copy(customCleanup = ok.customCleanup.copy(baseUrl = "http://10.0.0.6:4000/v1")).cleanupConsentOk)
         assertTrue("host compared case-insensitively", CustomCleanupSettings("http://LLM.Lan:4000", "m", consentHost = "llm.lan", consentAtMs = 1).consentOk)
         assertFalse(CustomCleanupSettings("not a url", "m", consentHost = "", consentAtMs = 1).consentOk)
-        assertEquals(LiteLLM.ID, ok.cleanupKeyId); assertEquals(OpenRouter.ID, CloudSettings().cleanupKeyId)
         assertEquals("Qwen/Qwen2.5-7B-Instruct", ok.cleanupModel); assertEquals(4_000L, ok.cleanupTimeoutMs)
     }
 
@@ -302,7 +301,6 @@ class CloudSettingsTest {
             assertNull(LiteLLM.normalizeBaseUrl("http://10.0.0.5:4000"))
             val c = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom.withConsent(now))
             assertFalse(c.cleanupConsentOk); assertTrue(c.customNotSetUp)
-            assertEquals(LiteLLM.NOT_SET_UP, c.cleanupProviderName)
         } finally { FakeCustomAddress.install() }
     }
 
@@ -340,13 +338,9 @@ class CloudSettingsTest {
         assertEquals(now, j.getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
     }
 
-    @Test fun customWordingNamesTheHost() {
-        val c = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)
+    @Test fun theAiServersAnswerIsSaidInItsOwnWords() {
         // D121: only OpenRouter has a cleanup consent dialog.
         assertEquals(CloudText.CLEANUP_CONSENT_TITLE, CloudText.cleanupConsent().first)
-        assertEquals("AI server (10.0.0.5)", c.cleanupProviderName)
-        assertEquals(LiteLLM.NOT_SET_UP, CloudSettings(cleanupProvider = CleanupProvider.CUSTOM).cleanupProviderName)
-        assertEquals("OpenRouter", CloudSettings().cleanupProviderName)
         assertEquals("Connected: 2 models", CloudText.customModelsLine(dev.murmur.core.CustomModels(listOf("a", "b"))))
         assertEquals("Failed: key rejected (Authentication Error)", CloudText.customModelsLine(dev.murmur.core.CustomModels(error = "auth_failed", message = "Authentication Error")))
         assertEquals("Failed: server not reachable", CloudText.customModelsLine(dev.murmur.core.CustomModels(error = "connect_failed")))

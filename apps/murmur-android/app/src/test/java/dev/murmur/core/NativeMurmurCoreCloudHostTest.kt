@@ -9,7 +9,7 @@ import dev.murmur.data.DevStore
 import dev.murmur.data.EnginePlan
 import dev.murmur.data.EngineRoute
 import dev.murmur.data.OpenRouter
-import dev.murmur.data.CloudPage
+import dev.murmur.data.withCloudSpeech
 import dev.murmur.data.SecretVault
 import dev.murmur.data.withCloudCleanup
 import org.json.JSONObject
@@ -76,7 +76,7 @@ class NativeMurmurCoreCloudHostTest {
     @Test fun routerWithBothUsesButNoKeyRefusesUpFront() {
         requireCloudLib()
         val dev = withCloudCleanup(
-            CloudPage.enableStt(DevSettings(allowServer = false, allowClient = true), 1), 1,
+            withCloudSpeech(DevSettings(allowServer = false, allowClient = true), 1), 1,
         ).copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD, DevSettings.CleanupRoute.LOCAL, DevSettings.CleanupRoute.SERVER))
         val plan = EngineRoute.plan(EnginePlan.Plan.Native(ModelConfig(asrPath = "", threads = 2), EnginePlan.LlmStatus.Off), dev) as EngineRoute.Plan.Routed
         assertTrue(plan.routerConfigJson, plan.routerConfigJson.contains("\"cleanup_order\":[\"cloud\",\"local\",\"server\"]"))

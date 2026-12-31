@@ -15,10 +15,8 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
-import dev.murmur.data.SettingsSummary
 import dev.murmur.ui.CallsActivity
 import dev.murmur.ui.DevUi
-import dev.murmur.ui.EnginesActivity
 import dev.murmur.ui.FunctionsPage
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.ShellTab
@@ -26,6 +24,7 @@ import dev.murmur.ui.settings.ServerCheck
 import dev.murmur.ui.settings.ValueLine
 import dev.murmur.ui.settings.bubbleValue
 import dev.murmur.ui.settings.cantStart
+import dev.murmur.ui.settings.placeOrOk
 import dev.murmur.ui.settings.valueLine
 
 /** Settings tab: one row per page with its current value. */
@@ -60,18 +59,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
             page(Page.ADVANCED)
             page(Page.ABOUT) { _, _ -> AppVersion.current.version }
         }
-        // Remove when Speech to text, AI cleanup and Read aloud hold everything these two lists do.
-        card {
-            val functions = navRow(null, SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { SettingsActivity.open(activity, Page.FUNCTIONS) }
-            val engines = navRow(null, EnginesActivity.TITLE) { EnginesActivity.open(activity) }
-            values += { s, d ->
-                functions.update(SettingsSummary.functions(d, app.serverModels(d)))
-                engines.update(SettingsSummary.engines(d, setup, check.engineErrors(d)))
-            }
-        }
     }
-
-    private fun DevUi.NavRow.update(text: String) { if (subtitle.text.toString() != text) setSubtitle(text) }
 
     /** Where [f] runs, or why it doesn't (About Murmur names the cause). */
     private fun LinearLayout.place(f: Fn) {
@@ -79,9 +67,12 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
         values += { _, d ->
             val e = Functions.engine(d, f) ?: Engine.OFF
             val problem = cantStart(d, setup, f) ?: CANT_REACH.takeIf { e in check.engineErrors(d) }
-            r.show(problem ?: e.label)
-            r.value.setTextColor(if (problem != null) ui.p.danger else ui.p.muted)
+            // It works, but a job on its page waits for OpenRouter's OK.
+            val waits = Functions.waiting(d, f).firstOrNull().takeIf { problem == null }
+            r.show(problem ?: placeOrOk(d, waits ?: f))
+            r.value.setTextColor(if (problem != null || waits != null) ui.p.danger else ui.p.muted)
             if (problem != null) r.view.contentDescription = "${f.title}, ${e.label}, ${problem.replaceFirstChar(Char::lowercase)}"
+            if (waits != null) r.view.contentDescription = "${f.title}, ${e.label}, ${waits.title} needs your OK"
         }
     }
 

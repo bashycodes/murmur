@@ -244,7 +244,7 @@ class DictationController(
         /** Plugins: [id] passed every check and starts recording now (the wheel's most-used count, D154). */
         fun pluginStarted(id: String) = Unit
 
-        /** D180: Commands & plugins' engine on Settings → Functions (D178; Auto follows it), for History; null = unknown. */
+        /** D180: Commands & plugins' engine (D178; Auto follows it), for History; null = unknown. */
         fun aiEngine(): String? = null
 
         /**
@@ -286,7 +286,7 @@ class DictationController(
         const val PROCESSING_TIMEOUT_MS = 20_000L
 
         /**
-         * The dictation's limit with AI cleanup › Give up after at [llmTimeoutMs]: a longer wait than
+         * The dictation's limit with Advanced › Give up on AI cleanup after at [llmTimeoutMs]: a longer wait than
          * the default may run on each of the three cleanup engines (phone, server, cloud), as on Windows.
          */
         fun processingTimeoutMs(llmTimeoutMs: Long) =
@@ -763,19 +763,6 @@ class DictationController(
             if (host.insert(text)) { _state.value = restingState(); host.offerInserted() }
             else host.feedback(FeedbackEvent.PasteRetryFailed)
         }
-    }
-
-    /**
-     * History → "Insert with the bubble": arm the bubble's ✓ insert ([pasteRetry]: the field
-     * focused when ✓ is tapped, never a protected one) with a saved [text]. Only while resting,
-     * so it never interrupts a dictation or replaces a pending not-inserted text.
-     */
-    fun offerInsert(text: String): Boolean {
-        if (text.isBlank()) return false
-        val s = _state.value
-        if (s != DictationState.Idle && s != DictationState.Ready) return false
-        _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
-        return true
     }
 
     /**

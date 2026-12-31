@@ -43,8 +43,7 @@ const BUBBLE_SIZE_RANGE: (u32, u32) = (75, 150);
 const BUBBLE_SIZE_STEP: u32 = 5;
 /// The phone's longest dictation, in minutes.
 const DICTATION_RANGE_MIN: (u32, u32) = (1, 20);
-/// The choices of the phone's History page (`RetryLogic.KEEP_CHOICES`): it
-/// would show another number as one of these.
+/// How many recordings an organization can have the phone keep.
 const KEEP_RECORDINGS: [u32; 6] = [0, 5, 10, 20, 50, 100];
 /// The entries that are tables of entries.
 const TABLES: [&str; 5] = [

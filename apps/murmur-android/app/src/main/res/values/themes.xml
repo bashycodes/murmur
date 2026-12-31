@@ -6,7 +6,7 @@
     </style>
 
     <!-- App shell (own top bar, bottom nav from ui/DevUi.kt, ui/Shell.kt): no action bar.
-         MainActivity and PermissionsActivity; restyled screens switch to it as they get their own top bar. -->
+         Every page of ours. -->
     <style name="Theme.Murmur.Shell">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

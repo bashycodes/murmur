@@ -241,7 +241,7 @@ class CallsUiTest {
     @Test fun deleteAsksThenRemovesOnlyTheTranscript() {
         seed()
         val a = await(detail("k1"), "rec-1.m4a")
-        button(a, CallsActivity.DELETE).performClick(); idle()
+        walk(a.window.decorView).first { it.contentDescription == "Delete" }.performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
         d.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         repeat(300) { idle(); if (a.isFinishing) return@repeat; Thread.sleep(10) }

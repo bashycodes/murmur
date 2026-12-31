@@ -311,7 +311,7 @@ class DictionaryUiTest {
         UiTestKit.assertTouchTargets(a, "new entry")
         val save = a.saveButton!!
         assertFalse("pristine", save.isEnabled)
-        assertFalse("no Delete on a new entry", "Delete" in texts(a))
+        assertTrue("no Delete on a new entry", walk(a.window.decorView).none { it.contentDescription == "Delete" })
         text.setText("Tailscale")
         assertTrue(save.isEnabled)
         save.performClick()
@@ -435,7 +435,7 @@ class DictionaryUiTest {
         store.replaceAll(listOf(DictEntry("sig", "Best,\nAlex", true)))
         val a = launch(DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "sig"))
         UiTestKit.assertTouchTargets(a, "edit")
-        walk(a.window.decorView).single { it is android.widget.Button && it.text.toString() == "Delete" }.performClick()
+        byDescription(a, "Delete").performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertTrue(store.all().isEmpty())
         assertTrue(a.isFinishing)

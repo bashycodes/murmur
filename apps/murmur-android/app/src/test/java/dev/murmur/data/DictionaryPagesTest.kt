@@ -43,7 +43,7 @@ class DictionaryPagesTest {
         assertFalse(d.canSave(all))
         assertEquals(emptyMap<Field, String>(), d.visibleErrors(all))
         // The error exists; it is just not shown on a pristine form.
-        assertEquals("Enter a word or trigger phrase.", d.errors(all)[Field.WORD])
+        assertEquals("Type a word.", d.errors(all)[Field.WORD])
     }
 
     @Test fun validNewWordCanBeSavedAndAppends() {
@@ -62,9 +62,9 @@ class DictionaryPagesTest {
         val d = DictionaryDraft(null, "", "", true).copy(word = "x".repeat(61))
         val e = d.visibleErrors(all)
         assertEquals("Keep it to 60 characters or fewer.", e[Field.WORD])
-        assertEquals("A snippet needs the text it expands to.", e[Field.REPLACEMENT])
+        assertEquals("Type the text to insert.", e[Field.REPLACEMENT])
         val tooLong = DictionaryDraft(null, "", "", true).copy(word = "sig2", replacement = "y".repeat(DictionaryEdit.MAX_EXPANSION + 1))
-        assertEquals("Expansion is limited to 2000 characters.", tooLong.visibleErrors(all)[Field.REPLACEMENT])
+        assertEquals("Keep it to 2000 characters or fewer.", tooLong.visibleErrors(all)[Field.REPLACEMENT])
         assertNull(tooLong.visibleErrors(all)[Field.WORD])
     }
 
@@ -84,7 +84,7 @@ class DictionaryPagesTest {
     @Test fun switchingKindIsAChangeAndKeepsValidation() {
         val d = DictionaryDraft.of(kubectl).copy(snippet = true)
         assertTrue(d.dirty)
-        assertEquals("A snippet needs the text it expands to.", d.visibleErrors(all)[Field.REPLACEMENT])
+        assertEquals("Type the text to insert.", d.visibleErrors(all)[Field.REPLACEMENT])
         val ok = d.copy(replacement = "kubectl get pods")
         assertEquals(DictEntry("kubectl", "kubectl get pods", true), ok.save(all)[1])
     }

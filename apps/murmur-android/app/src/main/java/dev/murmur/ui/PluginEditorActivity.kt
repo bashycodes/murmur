@@ -27,7 +27,7 @@ import dev.murmur.service.MurmurService
  * icon and name, a webhook's address (with "Sends to", an http:// hint and what is sent), its key and "Ask before
  * sending", and Test run. The rest is under More ([Plugins.expert] says when that starts open), and what is not shown is
  * saved as it was: "Use when…", the output with its phone app (D169) or Tasker setup, a webhook's body, the AI step with
- * its Preview. Save is pinned at the bottom, Add to home screen ([PluginShortcuts]) and Delete sit in the top bar's ⋮.
+ * its Preview. Save is in the top bar, Add to home screen ([PluginShortcuts]) and Delete in its ⋮.
  * A plugin the phone can't change (a script, a graph, a newer version's) opens read-only with a banner saying why. The
  * first save or test for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
  *
@@ -44,6 +44,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var icon = ""
     /** The icon it opened with: an id another build wrote that this rule refuses is never sent back unchanged. */
     private var openedIcon = ""
+    /** [form] as it is saved: leaving asks only when something differs. */
+    private var kept: List<Any?> = emptyList()
     internal lateinit var iconButton: android.widget.ImageButton
     private var menuButton: View? = null
     internal lateinit var more: DevUi.Expander
@@ -77,7 +79,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
     private var quiet: DevUi.ToggleRow? = null
-    /** The Save bar's line ("Saved", why it can't save). */
+    /** What Save did, or why it can't. */
     private var status: DevUi.Result? = null
     /** Under Test run: "Speak now…", why it can't run or be pinned. */
     private lateinit var runStatus: DevUi.Result
@@ -136,12 +138,12 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val r = row
         val title = template?.takeIf { it.id != "blank" }?.title ?: if (r == null) "New plugin" else "Edit plugin"
         screen(t.bgSettings, header = {
-            menuButton = topBar(title, DevUi.TopNav.BACK, { finish() }, actions = listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) { showMenu(menuButton!!) }))
-                .actions.single().also { it.visibility = if (r == null) View.GONE else View.VISIBLE }
-        }, footer = if (readOnly) null else ({
-            val st = result().also { status = it }
-            action("Save", DevUi.Style.PRIMARY) { save { st.show("Saved", Tone.OK); st.view.postDelayed({ if (st.text == "Saved") st.show("") }, 3_000) } }
-        })) {
+            val bar = topBar(title, DevUi.TopNav.BACK, { leave() }, actions = listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) { showMenu(menuButton!!) }))
+            menuButton = bar.actions.single().also { it.visibility = if (r == null) View.GONE else View.VISIBLE }
+            if (!readOnly) saveBar(bar) { save { status?.run { show("Saved", Tone.OK); view.postDelayed({ if (text == "Saved") show("") }, 3_000) } } }
+            // Under the bar, so it is seen however far the form is scrolled.
+            status = result()
+        }) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
@@ -196,7 +198,16 @@ class PluginEditorActivity : Activity(), DictationScreen {
         showIcon()
         showUrl()
         showUseWhen()
+        kept = form()
     }
+
+    /** What Save saves. */
+    private fun form(): List<Any?> = (typed() - aiSample).map { it.text } + listOf(key!!.text, sink, system, icon, ask!!.isChecked, quiet!!.isChecked, aiOn.isChecked)
+
+    private fun leave() = if (form() == kept) finish() else ui.confirmDiscard()
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = leave()
 
     /** What few plugins need: all of it is saved, shown or not. */
     private fun LinearLayout.more(): Unit = with(ui) {
@@ -474,6 +485,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             keep?.invoke()
             s.voiceActions = json; row = saved; template = null; menuButton?.visibility = View.VISIBLE
             key?.text = ""; loadKey(saved)
+            kept = form()
             then(saved)
         }
         if (saved.sink == "webhook" && saved.host.isNotEmpty() && !s.pluginHostAccepted(saved.host)) {

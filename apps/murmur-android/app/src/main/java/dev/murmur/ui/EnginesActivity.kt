@@ -28,7 +28,6 @@ import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.EngineStatus
-import dev.murmur.data.EngineStatus.Badge
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
@@ -42,16 +41,14 @@ import dev.murmur.data.speechInUse
 import kotlin.concurrent.thread
 
 /**
- * Settings → Engines (D167, D174, D193; Windows' Engines page): where the functions can run, each set
- * up once. The page is a compact list (icon, name, status: Not set up / Checking… / Not tested / Connected /
- * Ready / Error; D207: opening it checks each set-up engine quietly); a row opens that engine's page ([EXTRA_ENGINE], same activity) with its status badge and
- * everything it needs:
+ * The page of a place where the functions can run ([EXTRA_ENGINE]; D167, D174), each set up once, with what its last
+ * check said (D207: opening it checks each set-up place quietly) and everything it needs:
  *   This phone          the speech and AI models on it ([PhonePage])
  *   Murmur server         address (its scheme sets TLS, with the port), key (secret), Connect; with an
  *                       admin key (D39) Users & keys; pin, models in use and time limits under More
  *   AI server           address, key, Connect (saves both and picks the model), model (D52, D121)
  *   OpenRouter          key, Connect, then its models, budget and privacy ([CloudSection])
- * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
+ * Which engine each function uses is chosen on the function's own page ([FunctionsPage], D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form auto-saves like every settings page: valid edits when leaving or backgrounding ([DevDraft]).
  */
@@ -61,7 +58,7 @@ class EnginesActivity : Activity() {
     private val refreshers = ArrayList<() -> Unit>()
     private var backCallback: OnBackInvokedCallback? = null
     private val main = Handler(Looper.getMainLooper())
-    /** null: the list; else this engine's page. */
+    /** null: an old link to the list of engines, which goes on to Settings. */
     private var engine: Engine? = null
     private var phone: PhonePage? = null
     /** The job whose "Runs on" opened this page. */
@@ -70,7 +67,9 @@ class EnginesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         engine = engineOf(intent)
-        title = if (engine == Engine.DEVICE) MODELS else engine?.let(::nameOf) ?: TITLE
+        // The list of engines is the Settings tab now.
+        if (engine == null) { startActivity(MainActivity.intent(this, dev.murmur.data.ShellPages.Tab.SETTINGS)); finish(); return }
+        title = if (engine == Engine.DEVICE) MODELS else nameOf(engine!!)
         ui = DevUi(this)
         app.migrateCloud()
         draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
@@ -169,37 +168,12 @@ class EnginesActivity : Activity() {
     private fun render() = with(ui) {
         screen(header = { topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::confirmLeave) }) {
             when (engine) {
-                null -> list()
                 Engine.DEVICE -> PhonePage(this@EnginesActivity, ui).also { p -> p.render(this); refreshers += p::refresh; phone = p }
                 Engine.SERVER -> serverCard()
                 Engine.OWN_AI -> ownAiCard()
                 Engine.OPENROUTER -> openRouterCard()
-                Engine.OFF -> Unit
+                Engine.OFF, null -> Unit
             }
-        }
-    }
-
-    /** The list: a row per engine with its status; a row opens its page. */
-    private fun LinearLayout.list() = with(ui) {
-        note(INTRO)
-        sectionLabel(TITLE)
-        card {
-            for ((e, icon) in ICONS) {
-                val row = valueRow(icon, nameOf(e), "") { open(this@EnginesActivity, e) }
-                refreshers += { row.set(badge(e).text) }
-            }
-        }
-    }
-
-    /** [e]'s status, as its page's badge shows it. */
-    private fun badge(e: Engine): Badge {
-        val d = app.dev.load()
-        val setUp = EngineStatus.setUp(d, e, app.cloudKeys.has(OpenRouter.ID))
-        return when (e) {
-            Engine.DEVICE -> EngineStatus.phone(app.engine.phoneSpeechReady(app.settings.load()))
-            Engine.SERVER -> EngineStatus.of(setUp, app.serverReport(d)?.ok, tests.checking(SERVER))
-            Engine.OWN_AI -> EngineStatus.of(setUp, tests.result(OWN_AI, ownSetup(d)), tests.checking(OWN_AI))
-            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(setUp, tests.result(OpenRouter.NAME, openRouterSetup()), tests.checking(OpenRouter.NAME))
         }
     }
 
@@ -322,7 +296,7 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // Murmur server (murmur-server): the form formerly on Server & diagnostics → Server
+    // Murmur server (murmur-server): its form
     // =====================================================================================
 
     private lateinit var draft: DevDraft
@@ -460,7 +434,7 @@ class EnginesActivity : Activity() {
     }
 
     /**
-     * What was saved while this page was open (Functions, or the organization's setup, which can end
+     * What was saved while this page was open (a job's page, or the organization's setup, which can end
      * behind it) goes under this page's edits: the form is saved whole. The fields show the result.
      */
     private fun rebase() {
@@ -826,14 +800,10 @@ class EnginesActivity : Activity() {
     }
 
     companion object {
-        const val TITLE = "Engines"
-        const val INTRO = "Where your functions can run."
         const val PHONE = "This phone"
         const val MODELS = "Models on this phone"
         const val SERVER = "Murmur server"
         const val OWN_AI = "AI server"
-        /** Its name among a job's places. */
-        const val OWN_AI_FULL = OWN_AI
         const val TOKEN_HELP = "You get this with the address."
         const val CONNECT = "Connect"
         const val CHECK = "Check connection"
@@ -855,7 +825,7 @@ class EnginesActivity : Activity() {
         private const val CONNECT_RANGE = "0.1 to 10"
         private const val TEXT_RANGE = "0.5 to 60"
 
-        /** The engine ([Engine.wire]) a page opens on; none = the list. */
+        /** The engine ([Engine.wire]) a page opens on. */
         const val EXTRA_ENGINE = "engine"
         private const val EXTRA_FOR_JOB = "for_job"
 
@@ -881,17 +851,12 @@ class EnginesActivity : Activity() {
             try { r.setCloudKey(OpenRouter.ID, key); r.cloudKeyInfo() } finally { r.unload() }
         }
 
-        private val ICONS = listOf(
-            Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
-            Engine.OWN_AI to R.drawable.ic_set_sparkle, Engine.OPENROUTER to R.drawable.ic_dev_cloud,
-        )
-
         fun nameOf(e: Engine) = when (e) {
             Engine.DEVICE -> PHONE
             Engine.SERVER -> SERVER
             Engine.OWN_AI -> OWN_AI
             Engine.OPENROUTER -> OpenRouter.NAME
-            Engine.OFF -> TITLE
+            Engine.OFF -> e.label
         }
 
         fun engineOf(i: Intent): Engine? = i.getStringExtra(EXTRA_ENGINE)?.let { w -> Engine.entries.firstOrNull { it.wire == w && it != Engine.OFF } }
@@ -903,8 +868,6 @@ class EnginesActivity : Activity() {
 
         fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
 
-        /** OpenRouter's models, budget and privacy: on its one page. */
-        fun modelsAndLimits(ctx: Context): Intent = intent(ctx, Engine.OPENROUTER)
     }
 }
 

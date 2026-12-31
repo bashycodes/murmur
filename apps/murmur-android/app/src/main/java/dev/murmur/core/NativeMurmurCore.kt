@@ -34,9 +34,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
      */
     fun release(): Long = lease.release()
 
-    /** True until [unload] / [release]. */
-    val isLoaded: Boolean get() = lease.isOpen
-
     /** Wait (off Main) until a previous [unload] really freed the native engine. */
     fun awaitFreed(timeoutMs: Long): Boolean = lease.awaitFreed(timeoutMs)
 
@@ -117,8 +114,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
     /** Restore persisted counters (after open). False on bad JSON or an old library. */
     fun setCloudUsage(json: String): Boolean =
         isRouter && lease.use({ false }) { h -> runCatching { nativeSetCloudUsage(h, json) }.getOrDefault(false) }
-
-    fun resetCloudUsage() { if (isRouter) lease.use({}) { h -> runCatching { nativeResetCloudUsage(h) } } }
 
     // ---- D28 OpenRouter (JNI_CONTRACT.md "OpenRouter"); a library without them reads as "no cloud" ----
 
@@ -580,7 +575,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeProbeCloud(handle: Long, providerJson: String, key: String?): String
         @JvmStatic external fun nativeCloudUsage(handle: Long): String
         @JvmStatic external fun nativeSetCloudUsage(handle: Long, usageJson: String): Boolean
-        @JvmStatic external fun nativeResetCloudUsage(handle: Long)
         @JvmStatic external fun nativeCloudCapabilities(): String
         @JvmStatic external fun nativeCloudPresets(): String
 

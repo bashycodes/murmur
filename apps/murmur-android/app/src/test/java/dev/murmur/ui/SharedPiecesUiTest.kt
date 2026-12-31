@@ -70,6 +70,19 @@ class SharedPiecesUiTest {
         assertEquals(listOf("l"), picked)
     }
 
+    /** Android's own actions have small numbers, as generated view ids do: a double tap must never run "Delete". */
+    @Test fun aRowsTalkBackActionsAreNoneOfAndroids() {
+        ReflectionHelpers.getStaticField<java.util.concurrent.atomic.AtomicInteger>(View::class.java, "sNextGeneratedId").set(View.generateViewId().coerceAtMost(14))
+        val ran = ArrayList<String>()
+        val actions = listOf("Copy", "Share", "Pin", "Delete").map { n -> n to { ran += n; Unit } }
+        val row = LinearLayout(a).run { with(ui) { listRow("Title", "meta", actions = actions) { ran += "tap" } } }.view
+        val node = row.createAccessibilityNodeInfo()
+        row.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
+        assertEquals(listOf("tap"), ran)
+        for ((name, _) in actions) row.performAccessibilityAction(node.actionList.first { it.label == name }.id, null)
+        assertEquals(listOf("tap", "Copy", "Share", "Pin", "Delete"), ran)
+    }
+
     @Test fun anActionLineHasItsButtons() {
         var undone = 0
         val v = LinearLayout(a).run { with(ui) { actionLine("Speech now runs on this phone.", "Undo" to { undone++ }) } }
@@ -146,7 +159,7 @@ class SharedPiecesUiTest {
             lateinit var steps: View
             lateinit var plain: DevUi.StateRow
             page(font) { ui -> with(ui) { card {
-                value = valueRow(dev.murmur.R.drawable.ic_set_mic, "Speech to text", "Murmur server") {}
+                value = valueRow(dev.murmur.R.drawable.ic_set_style, "Speech to text", "Murmur server") {}
                 short = valueRow(null, "Theme", "Dark") {}
                 state = stateRow(null, "Hebrew speech model", "", "Not done", Tone.NEUTRAL)
                 plain = stateRow(null, "A model for English and Hebrew", "", "", Tone.NEUTRAL)

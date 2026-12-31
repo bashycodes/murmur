@@ -3,27 +3,11 @@ package dev.murmur.data
 import dev.murmur.core.Lockout
 
 /**
- * Settings → Engines (ui/EnginesActivity): each engine card's status badge, as on Windows. A
- * connection engine is "Not set up" until its address or key is saved, then "Not tested" until a
- * Test of those saved settings ran: "Connected", or "Error" with the cause beside it. D207: opening
- * Engines checks each set-up engine quietly ([Tests.quietly]), so "Checking…" stands in only while
- * nothing is known yet.
+ * Whether a place is set up (its address or key is saved), and what its last check said. D207: opening its page
+ * (ui/EnginesActivity) checks it quietly ([Tests.quietly]).
  */
 object EngineStatus {
-    enum class Badge(val text: String) {
-        NOT_SET_UP("Not set up"), NOT_TESTED("Not tested"), CONNECTED("Connected"), ERROR("Error"), READY("Ready"),
-        CHECKING("Checking…"),
-    }
-
-    /** [test]: the last Test of the saved settings, null = none since they were saved; [checking]: a quiet check runs. */
-    fun of(setUp: Boolean, test: Boolean?, checking: Boolean = false): Badge = when {
-        !setUp -> Badge.NOT_SET_UP
-        test == null -> if (checking) Badge.CHECKING else Badge.NOT_TESTED
-        test -> Badge.CONNECTED
-        else -> Badge.ERROR
-    }
-
-    /** [e]'s address or key is saved (This phone: [phone]). */
+    /** [e]'s address or key is saved. */
     fun setUp(d: DevSettings, e: Functions.Engine, openRouterKey: Boolean): Boolean = when (e) {
         Functions.Engine.SERVER -> d.serverConfigured
         Functions.Engine.OWN_AI -> LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null
@@ -56,13 +40,10 @@ object EngineStatus {
         }
     }
 
-    /** This phone: ready once it has a speech model to dictate with. */
-    fun phone(speechReady: Boolean): Badge = if (speechReady) Badge.READY else Badge.NOT_SET_UP
-
     /**
      * The last Test of the own AI server and of OpenRouter, for the saved setup it ran against
      * ([setup]: what the page can see of it, a masked key at most, never a secret). A Test of
-     * other settings, or new settings saved since, leaves the engine "Not tested".
+     * other settings, or new settings saved since, has no result.
      */
     class Tests {
         private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val error: String?, val atMs: Long, val credit: Double?)
@@ -113,6 +94,6 @@ object EngineStatus {
             last[engine]?.takeIf { !it.ok && !stale(engine, setup, nowMs) }?.let { it.error.orEmpty() }
     }
 
-    /** D207: a quiet check's result is reused this long, so reopening Engines does not ask again. */
+    /** D207: a quiet check's result is reused this long, so reopening the page does not ask again. */
     const val CHECK_MAX_AGE_MS = 5 * 60_000L
 }

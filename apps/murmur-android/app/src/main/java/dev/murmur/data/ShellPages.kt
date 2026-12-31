@@ -8,7 +8,7 @@ import kotlin.math.roundToLong
 
 /**
  * The app shell (ui/MainActivity, docs/design/app-design/AndroidHome / AndroidNav): bottom-navigation
- * model, the Home tab's card lines and the Permissions lines. Formatting only; the
+ * model and the Home tab's card lines. Formatting only; the
  * activity reads the stores and hands the values in.
  */
 object ShellPages {
@@ -20,16 +20,6 @@ object ShellPages {
 
     /** The project page: Settings → About's Help and source rows open it. */
     const val PROJECT_URL = "https://github.com/bashycodes/murmur"
-
-    /**
-     * Settings → About: under the build line ([AppBuild.label], "Version 1.3.0 (hybrid) · abc1234", D26),
-     * a row that opens [PROJECT_URL]. TalkBack gets [SOURCE_DESCRIPTION]: the arrow alone does not say it leaves the app.
-     */
-    const val SOURCE_TITLE = "Source on GitHub"
-    const val SOURCE_DESCRIPTION = "$SOURCE_TITLE, opens in your browser"
-
-    /** Home shows this many recent dictations; History has them all. */
-    const val HOME_LIMIT = 100
 
     /** The tab an intent names; Style is a page of Settings now, and the snippets are on Dictionary. */
     fun tabOf(name: String?): Tab = when (name) {
@@ -76,17 +66,7 @@ object ShellPages {
         s.currentStreak.toString() to "day streak",
     )
 
-    // ---- Permissions ----
-
-    /** Permissions row subtitle: which steps are missing ("Microphone"; "Microphone, Accessibility service"), "" when none. */
-    fun missing(rows: List<SetupChecklist.Row>): String = fixable(rows).joinToString(", ") { it.title }
-
-    private fun fixable(rows: List<SetupChecklist.Row>) = rows.filter { !it.ok && it.action != null }
-
-    /** Permissions progress bar: share of rows done (0..1). */
-    fun doneFraction(rows: List<SetupChecklist.Row>): Float = if (rows.isEmpty()) 1f else rows.count { it.ok }.toFloat() / rows.size
-
-    /** The step the Permissions page puts first, in its own card with a filled button: the first missing required one. */
+    /** The first missing required step, which "Dictation isn't ready" on Home follows; one that is still connecting has nothing to tap. */
     fun featured(rows: List<SetupChecklist.Row>): SetupChecklist.Row? =
         rows.firstOrNull { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
 
@@ -106,9 +86,6 @@ object ShellPages {
     fun usualRoute(rows: List<HistoryRow>): RouteKind? =
         rows.mapNotNull(::route).groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 
-    /** The card's text: what was inserted (formatted), else [FailReason.noText]. */
-    fun cardText(r: HistoryRow): String = HistoryView.text(r, raw = false).trim()
-
     private val MONTH_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
     private val MONTH_DAY_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
@@ -122,15 +99,4 @@ object ShellPages {
             else -> "${day.format(MONTH_DAY_YEAR)}, $time"
         }
     }
-
-    /** Peach callout from a [SetupChecklist.Banner] text: bold lead sentence + the rest ("Dictation can't start yet." / "Allow …"). */
-    fun callout(text: String): Pair<String, String> {
-        val i = text.indexOf(": ")
-        if (i < 0) return "" to text
-        return text.substring(0, i) + "." to text.substring(i + 2).replaceFirstChar { it.uppercase() }
-    }
-
-    /** What still blocks dictation, for a page that opens Permissions (Home, the first-run setup's last step); null = nothing. */
-    fun permissionsCallout(s: SetupChecklist.State): Pair<String, String>? =
-        SetupChecklist.banner(s)?.takeIf { it.blocking }?.let { callout(it.text) }?.let { (lead, text) -> lead to text.replace(" below.", " in Permissions.") }
 }

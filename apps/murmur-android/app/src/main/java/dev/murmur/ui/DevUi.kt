@@ -120,11 +120,10 @@ internal class DevUi(val activity: Activity) {
      * content scrolls *below* the status bar, never under the clock; only the bottom (navigation
      * bar, keyboard) stays edge-to-edge, as scroll padding the last card can move past.
      * [header] (a settings page's top bar) is built above the scroll view and stays put while
-     * the column scrolls. [footer] (a pinned Save bar) is built below it, above the navigation bar and keyboard.
+     * the column scrolls.
      */
     fun screen(
-        background: Int = p.bg, header: (LinearLayout.() -> Unit)? = null, footer: (LinearLayout.() -> Unit)? = null,
-        build: LinearLayout.() -> Unit,
+        background: Int = p.bg, header: (LinearLayout.() -> Unit)? = null, build: LinearLayout.() -> Unit,
     ): LinearLayout {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -138,12 +137,10 @@ internal class DevUi(val activity: Activity) {
             addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val head = header?.let { h -> LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; h() } }
-        val foot = footer?.let { f -> LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background); f() } }
-        val content: View = if (head == null && foot == null) scroll else LinearLayout(ctx).apply {
+        val content: View = if (head == null) scroll else LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            if (head != null) addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            if (foot != null) addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val frame = FrameLayout(ctx).apply {
             setBackgroundColor(background)
@@ -154,9 +151,7 @@ internal class DevUi(val activity: Activity) {
                 v.setPadding(pad.frameLeft, pad.frameTop, pad.frameRight, 0)
                 // The header lines up with the column (its top bar undoes the same side padding).
                 head?.setPadding(pad.scrollSide, pad.scrollTop, pad.scrollSide, 0)
-                // With a footer, the bottom bar / keyboard pad the footer instead of the scroll.
-                foot?.setPadding(pad.scrollSide, dp(8), pad.scrollSide, i.bottom + dp(8))
-                scroll.setPadding(pad.scrollSide, if (head == null) pad.scrollTop else 0, pad.scrollSide, if (foot == null) pad.scrollBottom else dp(16))
+                scroll.setPadding(pad.scrollSide, if (head == null) pad.scrollTop else 0, pad.scrollSide, pad.scrollBottom)
                 insets
             }
         }
@@ -800,11 +795,10 @@ internal class DevUi(val activity: Activity) {
         return b
     }
 
-    /** [fixed]: a [fixedBanner], always shown at the same height. */
-    class Result(val view: TextView, private val p: DevPalette, private val fixed: Boolean = false) {
+    class Result(val view: TextView, private val p: DevPalette) {
         fun show(text: CharSequence, tone: Tone = Tone.NEUTRAL) {
             view.text = text
-            view.visibility = if (text.isEmpty() && !fixed) View.GONE else View.VISIBLE
+            view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
             view.setTextColor(when (tone) { Tone.OK -> p.ok; Tone.BAD -> p.danger; Tone.WARN -> p.t.onPeach; else -> p.text })
             (view.background as? GradientDrawable)?.setColor(when (tone) { Tone.BAD -> p.dangerBg; Tone.WARN -> p.t.peach; else -> p.surface })
         }
@@ -826,21 +820,6 @@ internal class DevUi(val activity: Activity) {
 
     /** Warning / error banner at the top of a page; hidden while empty. */
     fun LinearLayout.banner(): Result = result()
-
-    /**
-     * [banner] for a page whose warnings change while you type: always shown and exactly [lines]
-     * lines tall (longer text ends in "…"; TalkBack still reads all of it), so the fields below
-     * it never move. The page shows a neutral line when there is nothing to warn about.
-     */
-    fun LinearLayout.fixedBanner(lines: Int): Result {
-        val v = result().view.apply {
-            setTextIsSelectable(false)
-            minLines = lines; maxLines = lines
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            visibility = View.VISIBLE
-        }
-        return Result(v, p, fixed = true)
-    }
 
     // =====================================================================================
     // Screens beyond Settings (main screen, Dictionary & snippets, History, model import)
@@ -1051,21 +1030,7 @@ internal class DevUi(val activity: Activity) {
             addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (trailing != null) addView(trailing)
             contentDescription = listOf(title, meta, badge, flag.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
-            if (actions.isNotEmpty()) {
-                setOnLongClickListener { actions.first().second(); true }
-                val ids = actions.map { View.generateViewId() }
-                accessibilityDelegate = object : View.AccessibilityDelegate() {
-                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                        super.onInitializeAccessibilityNodeInfo(host, info)
-                        actions.forEachIndexed { i, a -> info.addAction(AccessibilityNodeInfo.AccessibilityAction(ids[i], a.first)) }
-                    }
-                    override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
-                        val i = ids.indexOf(action)
-                        if (i >= 0) { actions[i].second(); return true }
-                        return super.performAccessibilityAction(host, action, args)
-                    }
-                }
-            }
+            customActions(this, actions)
         }
         addView(row)
         return ListRow(row, tt, m, b, f)

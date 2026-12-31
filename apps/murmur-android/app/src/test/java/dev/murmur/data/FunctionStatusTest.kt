@@ -11,6 +11,8 @@ import org.junit.Test
 class FunctionStatusTest {
     private fun d(vararg m: Pair<Fn, Engine>) = DevSettings.defaults().copy(functions = m.toMap())
 
+    private fun leaves(d: DevSettings, web: List<String> = emptyList()) = FunctionStatus.leaves(d, web).joinToString("\n") { it.text }
+
     @Test fun lineNamesTheEngineAndItsModelWithoutTheRulesFallback() {
         val or = d(Fn.CLEANUP to Engine.OPENROUTER)
         val model = or.cloud.cleanup.model.substringAfter('/')
@@ -73,16 +75,25 @@ class FunctionStatusTest {
     }
 
     @Test fun footerListsWhatLeavesThePhone() {
-        assertEquals("Nothing leaves this phone", FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OFF)))
+        assertEquals("Nothing leaves this phone", leaves(d(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OFF)))
         assertEquals(
             "Speech is sent to the Murmur server.\nSent to OpenRouter: AI cleanup and Commands & plugins",
-            FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
+            leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
         )
         assertEquals("Hebrew speech is sent to the Murmur server.\nSpeech is sent to OpenRouter.",
-            FunctionStatus.leaves(d(Fn.SPEECH to Engine.OPENROUTER, Fn.HEBREW_SPEECH to Engine.SERVER)))
-        assertEquals("Speech is sent to the Murmur server.", FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
-        assertEquals("Sent to the Murmur server: Speech to text and Read aloud", FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.READ_ALOUD to Engine.SERVER)))
-        assertEquals("Sent to the AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
+            leaves(d(Fn.SPEECH to Engine.OPENROUTER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        assertEquals("Speech is sent to the Murmur server.", leaves(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        assertEquals("Sent to the Murmur server: Speech to text and Read aloud", leaves(d(Fn.SPEECH to Engine.SERVER, Fn.READ_ALOUD to Engine.SERVER)))
+        assertEquals("Sent to the AI server: Read aloud", leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
+    }
+
+    @Test fun eachFooterLineKnowsTheJobItComesFrom() {
+        fun jobs(d: DevSettings) = FunctionStatus.leaves(d, listOf("Tasks")).map { it.job to it.plugins }
+        assertEquals(
+            listOf(Fn.HEBREW_SPEECH to false, Fn.CLEANUP to false, null to true),
+            jobs(d(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER)),
+        )
+        assertEquals("nothing to open", listOf(null to false), FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE)).map { it.job to it.plugins })
     }
 
     @Test fun webhookPluginsCountAsLeaving() {
@@ -94,22 +105,22 @@ class FunctionStatusTest {
         val web = FunctionStatus.webPlugins(rows)
         assertEquals(listOf("Tasks"), web)
         val local = d(Fn.SPEECH to Engine.DEVICE)
-        assertEquals("Plugins send to web addresses: Tasks", FunctionStatus.leaves(local, web))
-        assertFalse("example.com" in FunctionStatus.leaves(local, web))
+        assertEquals("Plugins send to web addresses: Tasks", leaves(local, web))
+        assertFalse("example.com" in leaves(local, web))
     }
 
     @Test fun noChoicesYetIsNeutral() {
         // Unmigrated: the router still uses the old settings, so never "Nothing leaves this phone".
-        val t = FunctionStatus.leaves(d())
+        val t = leaves(d())
         assertEquals("Pick where things run in Settings", t)
-        assertFalse("Nothing leaves" in FunctionStatus.leaves(d(), listOf("Tasks")))
+        assertFalse("Nothing leaves" in leaves(d(), listOf("Tasks")))
     }
 
     @Test fun everyFooterLineFitsOneShortLine() {
         val all = DevSettings.defaults().copy(functions = Fn.entries.filter { it != Fn.CALLS && it != Fn.READ_ALOUD }.associateWith { Engine.OPENROUTER })
-        val line = FunctionStatus.leaves(all)
+        val line = leaves(all)
         assertTrue(line, line.length <= 90 && line.startsWith("Sent to OpenRouter: ") && line.endsWith(" more"))
-        val many = FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE), (1..9).map { "Plugin number $it" })
+        val many = leaves(d(Fn.SPEECH to Engine.DEVICE), (1..9).map { "Plugin number $it" })
         assertTrue(many, many.length <= 90)
     }
 }

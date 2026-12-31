@@ -63,6 +63,9 @@ class PrivacyShotUiTest {
         val t = texts(a)
         for (line in listOf("Sent to the Murmur server: Speech to text and Read aloud", "Sent to OpenRouter: AI cleanup and Commands & plugins", "Murmur keeps the newest 20 recordings on this phone."))
             assertTrue("$line in $t", line in t)
+        rowTitled(a, "Sent to OpenRouter: AI cleanup and Commands & plugins").performClick()
+        assertEquals(Fn.CLEANUP, FunctionsPage.fnOf(shadowOf(a).nextStartedActivity))
+        assertTrue("nothing to change there", walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Murmur keeps") }.parent.let { it is ViewGroup && !it.isClickable })
         fun answer(button: Int) {
             rowTitled(a, PrivacyPage.DELETE_ALL).performClick()
             ShadowAlertDialog.getLatestAlertDialog().getButton(button).performClick(); idle()
@@ -109,7 +112,7 @@ class PrivacyShotUiTest {
             mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER) + mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE) +
             (Functions.offered(Fn.CLEANUP) + Engine.OFF).map { mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.DEVICE, Fn.CLEANUP to it, Fn.TRANSLATE to it) } +
             Functions.offered(Fn.READ_ALOUD).map { mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.DEVICE, Fn.READ_ALOUD to it) }
-        for (functions in setups) for (keep in RetryLogic.KEEP_CHOICES + 1) for (retention in Retention.entries) for (debug in listOf(false, true)) {
+        for (functions in setups) for (keep in listOf(0, 5, 10, 20, 50, 100, 1)) for (retention in Retention.entries) for (debug in listOf(false, true)) {
             if (functions !== setups[0] && functions !== setups[1] && (keep !in listOf(0, 20) || retention == Retention.DAY)) continue
             val all = Fn.entries.associateWith { Engine.OFF } + functions
             dev.save(dev.load().copy(host = "203.0.113.5", functions = all))
@@ -239,7 +242,7 @@ class PrivacyShotUiTest {
             return shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
         }
         a = page()
-        assertFalse("none here", "ecording" in asked())
+        assertFalse("none here", "Kept recordings" in asked())
         recordings(1)
         asked().let { assertTrue(it, "Kept recordings are deleted." in it) }
     }
@@ -248,7 +251,6 @@ class PrivacyShotUiTest {
         mixed()
         MurmurApp.of(ctx).cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
         val a = UiTestKit.settingsTab()
-        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Speech to text: Murmur server") })
         for ((row, place) in listOf("Speech to text" to "Murmur server", "AI cleanup" to "OpenRouter", "Read aloud" to "Murmur server"))
             assertEquals("$row, $place", UiTestKit.rowTitled(a, row).contentDescription)
         shot(a, "settings")

@@ -123,9 +123,5 @@ class WritingStyleTest {
         assertEquals("AI result not used (llm_empty), formatted text used", LlmOutcome.label("llm_empty"))
         assertEquals("AI result not used (llm_dropped), formatted text used", LlmOutcome.label("llm_dropped"))
         assertNull(LlmOutcome.label(null))
-        assertTrue(LlmOutcome.isNormal("llm_skipped_clean"))
-        assertTrue(LlmOutcome.isNormal("formatted"))
-        assertTrue(LlmOutcome.isNormal(null))
-        assertTrue(!LlmOutcome.isNormal("llm_timeout"))
     }
 }

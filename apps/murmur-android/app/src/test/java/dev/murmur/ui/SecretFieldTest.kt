@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class SecretFieldTest {
     private val secret = "tok_SUPERSECRET_0123456789abcdef"
 
-    /** Built like DeveloperActivity.field(): input type, text, then setSingleLine (the old bug). */
+    /** Built the wrong way round: input type, text, then setSingleLine (the old bug). */
     private fun field(): EditText = EditText(RuntimeEnvironment.getApplication()).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         setText(secret)
