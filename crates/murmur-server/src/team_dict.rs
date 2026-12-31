@@ -31,6 +31,7 @@ use murmur_protocol::dictionary::{
 };
 
 use crate::etag::{conditional, etag_of, tagged};
+use crate::ws::clip;
 use crate::AppState;
 
 pub const TEAM_DICTIONARY_FILE: &str = "team-dictionary.json";
@@ -198,7 +199,7 @@ fn edit_error(e: EditError) -> Response {
         EditError::NotFound(w) => (
             StatusCode::NOT_FOUND,
             code::NOT_FOUND,
-            format!("\"{w}\" is not in the team dictionary"),
+            format!("\"{}\" is not in the team dictionary", clip(&w)),
         ),
         EditError::Corrupt => {
             tracing::error!(
@@ -275,7 +276,7 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Box<Response>
         Box::new(crate::admin::error(
             StatusCode::BAD_REQUEST,
             code::BAD_REQUEST,
-            e.to_string(),
+            clip(&e.to_string()),
         ))
     })
 }

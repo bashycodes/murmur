@@ -179,7 +179,8 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 
 | Item | Limit |
 |---|---|
-| WebSocket message / frame | 128 KiB (larger → the connection closes) |
+| WebSocket message / frame | 512 KiB (larger → the connection closes); 128 KiB up to v2.6.3 |
+| Audio frame | 64 KiB, else `too_large` |
 | `max_samples` | clamped to the server's `max_session_s` × 16 000 (advertised as `hello_ok.max_samples`) |
 | `ring_capacity_samples` | ≤ that cap + 30 s replay headroom, else `too_large` |
 | `llm_timeout_ms` | ≤ 120 000, else `too_large` |

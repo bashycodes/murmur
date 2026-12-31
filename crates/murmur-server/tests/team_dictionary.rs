@@ -177,6 +177,16 @@ async fn admin_adds_replaces_and_removes() {
     let r = remove(a, TOKEN, "acme corp").await;
     assert_eq!((r.status, err(&r).as_str()), (404, code::NOT_FOUND));
     assert!(r.body.contains("not in the team dictionary"), "{}", r.body);
+    // An error repeats only the start of what was sent.
+    let long = "ש".repeat(1500);
+    let r = remove(a, TOKEN, &long).await;
+    assert_eq!(r.status, 404);
+    assert!(r.body.contains("not in the team dictionary"), "{}", r.body);
+    assert!(r.body.len() < 400, "{} bytes", r.body.len());
+    let (path, body) = ("/v1/admin/dictionary", format!("\"{long}\""));
+    let r = http(a, "POST", path, Some(TOKEN), Some(&body), None).await;
+    assert_eq!(r.status, 400);
+    assert!(r.body.len() < 400, "{} bytes", r.body.len());
     s.kill();
 }
 

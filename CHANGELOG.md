@@ -106,6 +106,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: a slow disk no longer holds up running dictations while the server saves its keys or usage counts and new connections come in.
 - murmur-server: a slow disk no longer holds up dictations while an admin's edit of the team dictionary is saved and apps ask for the list.
 - murmur-server: with `state_dir` set, debug recordings (`[debug] capture`) now go to `<state dir>/debug`, as documented, not to the default state folder. Recordings already there are still deleted after `max_age_h` while capture is on; when you turn it off, delete them yourself.
+- murmur-server: a dictation cancelled just as it started to wait for a free worker no longer takes up a place in the queue until the next restart. After two of them, a busy server refused every new dictation.
+- murmur-server: a long dictionary, such as a full team dictionary in Hebrew, no longer breaks the connection when a dictation starts. The apps need no update for it.
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Windows, Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
