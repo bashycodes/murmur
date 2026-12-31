@@ -42,27 +42,32 @@ so it never takes a key away from another app.
 Settings sidebar and pick a match: its page opens at that setting.
 *How:* **Ctrl+F** while Settings is open, then the arrow keys and Enter.
 
-**Hold the bubble for modes** (Android). Tapping the bubble starts a
-hands-free dictation. Holding it opens the Carousel, a half circle of modes:
-Read aloud, Command Mode, Translate, Copy last and your plugins (up to six at
-a time; More pages on, and letting go on More lists them all). Slide to one and let go to start listening in that mode; let go in
-the middle to cancel. It replaced hold-to-talk (D154). You choose what it shows
-and in what order, and the order stays put (D168). With TalkBack, the
-bubble's actions menu lists the first page, and its More (or a long press)
-opens a list of every mode.
-*How:* long-press the bubble, slide, let go. *Settings → Carousel* to choose.
+**Hold the bubble** (Android). Tapping the bubble starts a dictation.
+Holding it opens a half circle: Read aloud, Command Mode, Translate, Copy
+last and your plugins. Slide to one and let go to start listening in that
+mode; let go in the middle to cancel. What doesn't fit is behind More. You
+choose what it shows and in what order. With TalkBack, the bubble's actions
+menu lists the same.
+*How:* long-press the bubble, slide, let go. *Settings → Bubble → Hold the
+bubble* to choose.
 
-**Snooze the bubble, then shake it back** (Android). Drag the bubble onto
-the target at the bottom of the screen to hide it for 10 minutes. Shake
-the phone to bring it back sooner, or to show a hidden bubble for a few
+**Hide the bubble, then shake it back** (Android). Drag the bubble onto
+**Hide 15 min** at the bottom of the screen to hide it for 15 minutes. It
+works in every app. Shake the phone, or tap *Show now* on the notification,
+to bring it back sooner. A shake also shows a hidden bubble for a few
 seconds.
-*How:* drag it down to snooze. Shaking is on by default: *Settings →
-Carousel → Shake to restore*.
+*How:* drag it down, or *Settings → Bubble → Hide for 15 minutes*. Shaking
+is on by default: *Settings → Advanced → Shake to bring it back*.
+
+**One tap out of a failed dictation** (Android). When a dictation fails,
+tap the bubble: try again, use this phone instead, or open the settings that
+solve it. The recording is kept, so you don't have to say it again.
+*How:* tap the bubble, or tap the dictation on Home.
 
 **A smaller bubble while you're not using it** (Android). After a few idle
-seconds the bubble shrinks, down to a small dot if you like. You can also
-change its size.
-*How:* *Settings → Carousel*, Bubble card (Shrink, Shrink to a dot, size 75–150%).
+seconds the bubble shrinks, down to a small dot if you like.
+*How:* *Settings → Advanced → Resting bubble*. Its size (75–150%) is under
+*Settings → Bubble*.
 
 **Launcher shortcuts for notes** (Android). Long-press the Murmur icon to
 dictate straight into a **New note** or the **Quick note**.
@@ -93,20 +98,19 @@ and sends it.
 items ("a few things for the trip: tent, stove and maps") become a list
 when AI cleanup is on.
 *How:* numbered lists come from the formatting rules, which always run
-(English). For other lists, turn on AI cleanup on the device, your server
-or the cloud.
+(English). For other lists, turn on AI cleanup.
 
 **Plugins on selected text** (Both). Every plugin also runs on the text
 you select instead of what you say: select text in any app, tap the
 plugin's shortcut (Windows) or hold the bubble and pick it (Android), and
 a Paste here output replaces the selection; with nothing selected it
 records as usual. On Windows, a hold over a selection in an app that
-UI Automation can't read stays a dictation: tap the shortcut there. The New plugin list has ready-made ones for it:
-**Polish** (clearer and shorter) and **Prompt Builder** (a rough request
-turned into a clear prompt for an AI assistant) on Windows, Fix grammar,
-Make it shorter and Arabic letters on Android.
-*How:* Plugins → New plugin → pick one, or use any plugin with text
-selected. Windows' old Transforms became plugins on update, with the
+UI Automation can't read stays a dictation: tap the shortcut there. Ready-made
+ones for it: **Polish** (clearer and shorter) and **Prompt Builder** (a rough
+request turned into a clear prompt for an AI assistant) on Windows, **Fix
+grammar** and **Make it shorter** on Android.
+*How:* Windows: Plugins → New plugin → pick one. Android: *Plugins* → **+**;
+one tap adds it. Or use any plugin with text selected. Windows' old Transforms became plugins on update, with the
 same names and shortcuts.
 
 **Plugins after a meeting** (Windows). A plugin can start by itself when a
@@ -142,70 +146,67 @@ the result. Ask a question instead ("what does this mean?") and the answer
 shows in a card, and your text is left alone. With nothing selected, what
 you say is written new at the cursor.
 *How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: in a text field, hold
-the bubble and slide to ✎ (*Settings → Carousel* can hide it). You need
-AI cleanup on the device or in the cloud; your server is not used for
-Command Mode. The cloud is used only if you allow it to get the text
-around the cursor (Windows: *AI cleanup → Advanced → Also send to the
-cloud → Text around the cursor*; Android: *Settings → Engines → OpenRouter → Send
-text around the cursor*).
+the bubble and slide to ✎. It needs AI on the device, your AI server or
+OpenRouter; the Murmur server doesn't do it. You choose where it runs under
+*Commands & plugins* (Windows: *Settings → Functions*; Android: *Settings → AI
+cleanup*).
 
 **Snippets** (Both). Say a short phrase and get a long text you saved,
 such as "my calendar link" → the link.
-*How:* Windows: left sidebar **Snippets**. Android: the **Snippets** tab. On Windows, say the phrase on its own.
+*How:* Windows: left sidebar **Snippets**; say the phrase on its own. Android: *Dictionary* → **+**, with *Insert exactly as
+written* on.
 
 **Dictionary and learning from your fixes** (Both). Add names and jargon
 so they are heard and spelled your way. With "heard as", a word that is
 often misheard is always replaced. If you fix a word right after a
 dictation, Murmur suggests adding it. Nothing is added until you say so.
 *How:* Windows: sidebar **Dictionary**, and *Settings → Dictation →
-Learn from my corrections*. Android: *Dictionary*, and *Settings → Data &
-privacy → Learn from my edits*. Both are on by default. You can import and
-export the list as JSON.
+Learn from my corrections*. Android: the **Dictionary** tab: ✓ adds a suggested
+word, and *Learn from my edits* is there too. Both are on by default. You can
+import and export the list as JSON.
 
 **Team dictionary** (murmur-server, Both). An admin keeps one word list on
 your server and every app using it gets those words too; your own entry
 wins on the same word. Shown read-only under your dictionary.
-*How:* edit it in *Users & keys* (Windows *Settings*, Android *Settings*)
-with an admin key. See [server-advanced.md](server-advanced.md) §4.
+*How:* edit it in *Users & keys*, on the Murmur server's page in each app, with
+an admin key. See [server-advanced.md](server-advanced.md) §4.
 
 **A writing style per kind of app** (Both). Chats get a casual tone,
 email and everything else a formal one. You can change the style for each
 group and move a single app into another group.
 *How:* Windows: sidebar **Style** (with *Style per app* below it).
-Android: the **Style** tab (also *Settings → Style*); tap a group's app icons for *Style per app*.
+Android: *Settings → Style*; the apps you moved are listed below the groups.
 
-**Retry with current settings** (Both). Murmur keeps the audio of your
-newest 20 dictations. After you change the model or the cleanup, run one
-of them again and compare; earlier versions are kept.
-*How:* the Retry button on a dictation in History (Windows: Home).
-The number kept is in *Settings → Data and privacy* (Windows) or *Settings
-→ Keep history → Keep recordings for retry* (Android). Password fields are never kept.
+**Try a dictation again** (Both). Murmur keeps the audio of your newest
+dictations (20 unless you change it). After you change the model or the
+cleanup, run one of them again and compare; earlier versions are kept, and
+you can go back to one.
+*How:* the Retry button on a dictation (Windows: **Dictation** page; Android:
+Home, the arrow beside it). How many are kept is in *Settings → Data and
+privacy* (Windows) or *Settings → Privacy & backup → Keep recordings*
+(Android; it can be Off). Password fields are never kept.
 
 ## Context
 
 **Text around the cursor** (Both). Before cleanup, Murmur reads the field
 you are typing in: up to 500 characters before and after the cursor, and
 any selection. A dictation in mid-sentence then starts in lower case, gets
-the right spacing, and doesn't repeat what is already there. This is only
-done on the device, and never in password fields.
-*How:* this is on by default. Windows: *Settings → AI cleanup → Advanced →
-Use text on screen*.
+the right spacing, and doesn't repeat what is already there. It is never read
+in password fields.
+*How:* this is automatic.
 
-**App and on-screen context for cloud cleanup**. Cloud cleanup can also
-get the app's name, the text around the cursor and the words on screen
-(Windows: the window title; Android: the visible text of the app's window,
-up to 2000 characters, never password or sensitive fields nor the field you
-type in). Each one is off until you turn it on. On Android, the words on
-screen, once on, also help speech recognition on the phone and on your
-server, as the text around the cursor does; cloud speech-to-text never gets
-them, and cloud cleanup only with its consent.
-*How:* Windows: *Settings → AI cleanup → Advanced → Also send to the cloud*
-(App name, Text around the cursor, Words on screen). Android: *Settings →
-Cloud → Send text around the cursor* and *Send on-screen words*.
+**What OpenRouter or your AI server gets** (Both). When one of them does the
+cleanup, it gets what you said, and also the text around the cursor and words
+on the screen, so that names come out right. Never from password, banking or
+other sensitive fields. The app asks before a job moves to OpenRouter,
+and lists what is sent.
+*How:* nothing is sent until you choose it for a job. Android lists what
+leaves the phone under *Settings → Privacy & backup*.
 
-**Excluded apps** (Android). The bubble stays away from banking and
-payment apps; this built-in list is always on. You can add more apps.
-*How:* *Settings → Excluded apps*.
+**No bubble in some apps** (Android). The bubble stays away from banking and
+payment apps. You can add more apps.
+*How:* *Settings → Bubble → Hidden in apps*. Or hide the bubble and tap
+*Never in <app>*.
 
 ## Languages
 
@@ -213,22 +214,20 @@ payment apps; this built-in list is always on. You can add more apps.
 typed, cleaned up, in another. By default the other language is your
 second keyboard language, so with English and Hebrew keyboards, English
 comes out as Hebrew and Hebrew as English.
-*How:* Windows: hold **Ctrl+Win+Shift**. The target language is under
-*Settings → Shortcuts → Translate into*. Android: hold the bubble and slide to ⇄.
-It shows in a text field while two or more keyboard languages are on or a
-language is set; see *Settings → Carousel → Translate into*. It works best with your server or the cloud; the
-on-device model translates poorly. English into Hebrew needs the cloud or a
-stronger model on your server: the server's default 1.5B model can't do it
-reliably. When one AI's answer isn't fully in the target language, Murmur
-tries the next one you have set up; if none can, the dictation is typed as
-said and the bar says why ("Couldn't translate to Hebrew", "timed out", "No
-AI set up").
+*How:* Windows: hold **Ctrl+Win+Shift**. Android: hold the bubble and slide to
+⇄; it shows in a text field while two or more keyboard languages are on or a
+language is set. The other language is set with *Translate into* (Windows:
+*Settings → Functions → Translate*; Android: *Settings → AI cleanup*). It works
+best with your server or the cloud; the on-device model translates poorly.
+English into Hebrew needs the cloud or a stronger model on your server: the
+server's default 1.5B model can't do it reliably. If the AI can't do it, the
+dictation is typed as said and the app says why ("Couldn't translate to
+Hebrew", "timed out", "No AI set up").
 
 **Automatic language** (Both). By default Murmur detects the language of
 each dictation from your speech, and Hebrew goes to the Hebrew model. On
 Android this needs the small language-detection model next to the Hebrew
-model (`ggml-tiny-q5_1.bin`, imported with it or downloaded with it from
-your server); switching to the other language's model then reloads it,
+model (it is downloaded with it); switching to the other language's model then reloads it,
 unless both are kept loaded. Without that file a Hebrew keyboard picks the
 Hebrew model when one is imported.
 *How:* this is the default (*Automatic* under *Settings → Dictation →
@@ -237,13 +236,15 @@ Languages* on Windows, and *Settings → Language* on Android).
 **The language follows your keyboard** (Both). Murmur uses the language of
 the keyboard that is active when you stop speaking. Switch the keyboard to
 Hebrew halfway through and the whole dictation is transcribed as Hebrew.
-*How:* pick *Keyboard language* under *Settings → Dictation → Languages* on
-Windows, or *Settings → Language* on Android.
+*How:* Windows: pick *Keyboard language* under *Settings → Dictation →
+Languages*. Android offers it only to who already used it; *Automatic* does the
+same by listening.
 
 **A separate Hebrew model** (Both). Hebrew dictations go to their own
 speech model, and everything else to your main one.
-*How:* Windows: *Settings → Speech to text → Advanced*. Android: *Settings
-→ Speech to text*. *Keep both languages loaded* (Android, off by default)
+*How:* Windows: *Settings → Functions → Speech to text → Advanced*. Android:
+*Settings → Speech to text*, the gear beside *This phone*, *Get another model*.
+*Keep both languages loaded* (Android, *Settings → Advanced*, off by default)
 removes the wait when you switch, at the cost of about 1 GB of memory.
 
 ## Hands-free and live text
@@ -253,8 +254,7 @@ a pause you choose (for example 1.5 seconds of silence). Off by default: a
 hands-free dictation runs until you stop it. Holding a key or the bubble is
 never cut off.
 *How:* Windows: *Settings → Dictation → Hands-free stops after*. Android:
-*Settings → Timing and limits → Stop after silence (ms)*. "Never" (Windows) or
-0 (Android) turns it off.
+*Settings → Bubble → Stop when I go quiet*.
 
 **Live transcription** (Both). Murmur transcribes while you speak, so a
 long dictation is ready soon after you stop.
@@ -265,56 +265,54 @@ your audio once, after you stop, so it transcribes everything then.
 **Live preview** (Both). Shows the words next to the Murmur bar or the
 bubble as you speak.
 *How:* this is off by default. Windows: *Settings → Dictation → Live
-preview*. Android: *Settings → Bubble & commands → Live preview*.
+preview*. Android: *Settings → Bubble → Show words as I speak*.
 
 ## Notes and recordings
 
-**Notes** (Windows). Notes you dictate and keep on this PC.
-One shortcut makes a new note and starts a hands-free dictation into it.
-*How:* sidebar **Notes**, or tray **Notes…**. *Settings → Shortcuts*
+**Notes** (Both). Notes you dictate and keep on the device. On Windows one
+shortcut makes a new note and starts a hands-free dictation into it.
+*How:* Windows: sidebar **Notes**, or tray **Notes…**. *Settings → Shortcuts*
 has shortcuts for **Open Notes** and **New note and dictate**; neither
-has one by default.
+has one by default. Android: the notes icon on Home.
 
 **Transcribe call recordings** (Android). Pick an audio file or call
-recording and the phone turns it into text, in Hebrew, English or
-*Automatic* (detected, also when a call switches). Optionally, new call
-recordings are transcribed automatically. On a Samsung
+recording and the phone turns it into text, in your dictation language. On a
+phone that records calls, new recordings can be transcribed by themselves.
+Everything stays on the phone. On a Samsung
 phone, **Send to Samsung** writes a transcript into its call recording,
 to read it in Samsung Voice Recorder (a try-out: keep a copy).
-*How:* the **Calls** page in the drawer. (There is no live meeting
-notetaker yet. The Windows meeting recorder is hidden in this version.)
+*How:* *Settings → Call recordings*.
 
 ## Privacy and self-hosting
 
-**Your own server, with a safety net** (Both). Run `murmur-server` on
-your own machine and your PCs and phones dictate through it over your LAN
-or VPN. If the server can't be reached, the dictation is done on the
-device instead and nothing is lost.
-*How:* [server-setup.md](server-setup.md). Then *Settings → Murmur server*
-in each app. To have the on-device model ready at once, use *Keep model
-loaded* (Windows: Speech to text → Advanced) or *Keep loaded while the
-server is used* (Android, on by default).
+**Your own server** (Both). Run `murmur-server` on your own machine and your
+PCs and phones dictate through it over your LAN or VPN. If the server can't be
+reached, the app says so and keeps the recording: try again later, or let the
+device do it.
+*How:* [server-setup.md](server-setup.md). Windows: *Settings → Engines →
+Murmur server*. Android: *Settings → Speech to text → Murmur server*.
 
-**Engine order** (Both). Choose which engines are tried in which order:
-this device, your server, the cloud. If one fails, the next one gets the
-same audio.
-*How:* Android: *Settings → Speech to text* and *AI cleanup*. Windows: *Settings → Speech
-to text* and *AI cleanup*.
+**A place for each job** (Both). Speech to text, AI cleanup, translating,
+plugins and reading aloud can each run on this device, your Murmur server, your
+AI server or OpenRouter. A job runs only where you put it, never somewhere else
+by itself.
+*How:* Windows: *Settings → Functions*. Android: *Settings → Speech to text*,
+*AI cleanup* and *Read aloud*, under *Runs on*.
 
-**One key per person or device** (murmur-server, Windows admin). Give each
+**One key per person or device** (murmur-server, Both). Give each
 device its own key, see when it was last used, and revoke it alone.
-*How:* `murmur-server keys add <name>`, or in Windows *Settings → Users &
-keys* when the app uses an admin key. See
+*How:* `murmur-server keys add <name>`, or *Users & keys* on the Murmur server's
+page in either app, when the app uses an admin key. See
 [server-advanced.md](server-advanced.md) §4.
 
 **Models that fit this device** (Both). Murmur recommends the speech and
 AI cleanup models that suit this PC or phone (its RAM, free disk and, on
-Windows, the graphics chip), and says next to each model whether it fits
-or why not, such as "needs 8 GB RAM". A model that doesn't fit can still be
-used.
+Windows, the graphics chip). Windows says next to each model whether it fits
+or why not, such as "needs 8 GB RAM", and lets you use it all the same. Android
+lists only what the phone can run.
 *How:* Windows: setup's model steps start on the recommended ones;
-*Settings → Speech to text* and *AI cleanup* mark them. Android: *Settings →
-Speech to text* / *AI cleanup* → the model pages, under *Recommended*.
+*Settings → Functions → Speech to text* and *AI cleanup* mark them. Android:
+*Settings → Speech to text*, the gear beside *This phone*, *Get another model*.
 
 **Models from a folder** (Windows). Point setup at one folder of model
 files, such as the unzipped models bundle, and it sets up English, Hebrew
@@ -323,7 +321,7 @@ its files (whatever the folders are called), copied and checked against
 its fingerprint. What isn't there can be downloaded or skipped; files it
 doesn't know, or that fail the check, are listed.
 *How:* setup → *Add a speech model* → *Use model files on this PC*, or
-*Settings → Speech to text → Advanced → Import from folder…*.
+*Settings → Functions → Speech to text → Advanced → Import from folder…*.
 The unzipped models bundle looks like this; pick `library/` (or the folder
 above it):
 
@@ -349,51 +347,53 @@ dictation itself.
 **Models from your own server** (Both). The apps download speech and
 cleanup models from your server's model library, so a network with no
 internet works.
-*How:* [air-gapped.md](air-gapped.md). Windows: *Settings → Murmur server →
-Models on your server*.
+*How:* [air-gapped.md](air-gapped.md). With a server set, the apps' own model
+lists come from it.
 
 **A speech model without a server** (Both). The app downloads one from
-Hugging Face when you tap Download, and checks it before it is used.
-*How:* Android: *Settings → Engines → This phone → Choose a model* (while no
-Murmur server is set). Windows: *Settings → Speech to text*.
+Hugging Face when you ask for it, and checks it before it is used.
+*How:* Android: *Use this phone* in setup, or *Get another model* as above.
+Windows: *Settings → Functions → Speech to text*.
 
 **Cloud only if you ask** (Both). Cloud speech-to-text and cleanup
 (OpenRouter, or your own OpenAI-compatible server such as LiteLLM) are
 off until you add a key and agree, for each provider.
-*How:* Windows: *Settings → OpenRouter*. Android: *Settings → Engines → OpenRouter*.
+*How:* Windows: *Settings → Engines*. Android: *Settings → Speech to text* or *AI
+cleanup*, then tap the place.
 Details: [cloud-stt.md](cloud-stt.md).
 
-**Back up and restore** (Both). Notes, History, Dictionary, Insights,
+**Back up and restore** (Both). Notes, dictations, Dictionary, Insights,
 settings and, on Windows, meetings in one JSON file, for a new phone or PC or
-a reinstall. Keys, models and audio are not included. A phone's file is for
+a reinstall. Keys, models, recordings and call transcripts are not included. A phone's file is for
 phones, a PC's for PCs.
 *How:* Windows: *Settings → Data and privacy → Back up & restore*. Android:
-*Settings → Back up & restore → Export all data / Restore from a backup*.
+*Settings → Privacy & backup → Back up* and *Restore*, or *Restore a backup* on
+setup's first page.
 Format: [backup-format.md](backup-format.md).
 
 **Insights stay on the device** (Both). Words dictated, speaking speed,
 streaks, time saved and your top apps are counted on the device from word
 counts only, with no text.
-*How:* sidebar **Insights** (Windows) or **Insights** in the drawer
+*How:* sidebar **Insights** (Windows) or *Settings → About Murmur → Insights*
 (Android).
 
 ## Power user
 
-**Which engine did that?** (Both). A small **L**, **S** or **C** after
-each dictation shows whether this device, your server or the cloud did
-it.
-*How:* Windows: *Settings → System → Show which engine was used*.
-Android: *Developer settings → Engine badge*.
+**Which engine did that?** (Android). A dictation's page says where it was
+transcribed and cleaned up, and how long that took.
+*How:* Home, the arrow beside a dictation, *Details*.
 
 **Paste that works everywhere** (Windows). For apps that ignore Ctrl+V,
 switch to Shift+Insert or typing. Your clipboard is put back after each
 paste.
-*How:* *Settings → System → Paste with* and *Restore clipboard after
+*How:* *Settings → Dictation → Paste with* and *Restore clipboard after
 pasting*.
 
-**Hidden developer settings** (Android). Tap the version line under
-*Settings → About* seven times. You get the server status, a debug log
-and the engine badge.
+**When something doesn't work** (Android). *About Murmur* says whether speech,
+AI cleanup and the bubble work, and copies a report for whoever helps you; it
+holds none of your text. The debug log is there too: it does contain your text,
+is off until you turn it on, and never leaves the phone by itself.
+*How:* *Settings → About Murmur*.
 
 **Run setup again** (Windows). Go through setup again and keep your
 current choices; before Finish it tells you what will change.

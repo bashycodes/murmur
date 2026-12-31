@@ -38,8 +38,8 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
   provisioned at `~/.gradle/jdks/`; on other machines the foojay resolver provisions it.
 - `local.properties` (git-ignored) holds `sdk.dir=~/Android/Sdk`.
 - Without `app/src/main/jniLibs/arm64-v8a/libmurmur_ffi.so` the APK still builds and runs. The
-  Permissions page then says the native engine is unavailable, and dictation shows an
-  "engine unavailable" bubble error instead of crashing. **Settings → Server & diagnostics → Mock engine** swaps in
+  report on About Murmur then says the library is unavailable, and dictation shows an error on the
+  bubble instead of crashing. **Settings → Advanced → Mock engine** (debug builds) swaps in
   `FakeMurmurCore`, which inserts a fixed sentence, so the shell can be tested on a device
   without the .so or a model.
 
@@ -69,17 +69,17 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
 |---|---|---|
 | `core/` | `MurmurCore` (mirror of the Rust core API), `CoreJson` (wire format), `RouterJson` + `DevText` (router JSON, D17), `NativeMurmurCore` (JNI, core + router handles), `FakeMurmurCore` | yes, plus the stub link test and `RouterJsonTest` on `crates/murmur-router/fixtures` |
 | `insert/` | `V3Inserter`, `InsertionCoordinator` (mutex, 3500 ms budget, sensitive clipboard), `ImeKeepAlive`, `TextMatching`, `Ports` (injectable editor abstraction) | yes |
-| `policy/` | `EditorInputType`, `BubbleVisibilityPolicy` (sensitive + restricted (banking) apps + user denylist + extra hiding rules), `AppCategorizer`, `OwnAppGate` (our own screens: no bubble except the Scratchpad), `PolicyLists` (app groups and naming rules) | yes |
+| `policy/` | `EditorInputType`, `BubbleVisibilityPolicy` (sensitive + restricted (banking) apps + user denylist + extra hiding rules), `AppCategorizer`, `OwnAppGate` (our own screens: no bubble except the note editor), `PolicyLists` (app groups and naming rules) | yes |
 | `session/` | `DictationController` (state machine, debounce, cap 239/299 s, 20 s timeout), `LevelMeter`, `AudioBatcher`, `SessionCap` | yes |
-| `bubble/` | `BubbleGesture` (tap / hold / drag), `BubblePositioner` (anchors + persistence), `Waveform`, `BubblePresence` (minimise 5 s, snooze 10 min, shake reveal), `ShakeDetector`, `SnoozeTarget`, `PreviewContent`/`PreviewPlacement` (live preview line); `BubbleView`/`BubbleOverlay` (Android: bubble + preview + snooze-target windows) | logic yes |
+| `bubble/` | `BubbleGesture` (tap / hold / drag), `BubblePositioner` (anchors + persistence), `Waveform`, `BubblePresence` (minimise 5 s, hide 15 min, shake reveal), `ShakeDetector`, `SnoozeTarget`, `PreviewContent`/`PreviewPlacement` (live preview line); `BubbleView`/`BubbleOverlay` (Android: bubble + preview + snooze-target windows) | logic yes |
 | `data/` | `Retention`, `DictionaryMerge`, `Settings`, `FieldContextBuilder`, `EnginePlan` (ASR + optional LLM, ASR-only fallback), `ModelFiles` (ggml/GGUF sniffing, LLM recommendations), `DictionaryEdit`, `HistoryView`; `Stores` (SharedPreferences, JSON dictionary file, SQLite history v2); D17: `DevSettings` (+ `HostRules`, `DevSettingsForm`), `DevStore` + `SecretVault` (Keystore AES-GCM: server token, cloud keys), `EngineRoute` (local engine → router), `ParakeetFiles`; D18: `CloudSettings` (`CloudProvider`, presets, consent, `CloudRules`, `CloudText`, `CloudUsage`), `CloudKeyStore` | logic yes |
-| `notes/` | Scratchpad: `DocumentStore` (load / save by id; `FileDocumentStore` = `files/notes/<id>.txt`, atomic replace), `Autosaver` (debounced, flush on pause), `TextStats` (word count) | yes |
+| `notes/` | Notes: `DocumentStore` (load / save by id; `FileDocumentStore` = `files/notes/<id>.txt`, atomic replace), `Autosaver` (debounced, flush on pause) | yes |
 | `learn/` | Learn from my edits: `EditWatch` (anchor region, end reasons, stabilise, `boundEdit`), `Suggestions` (pending / dismissed, add / accept / dismiss, JSON), `EditLearning` | yes |
 | `health/` | `A11ySetting` (enabled-services parse), `AccessibilityHealth` (ghost binding), `ServiceWatchdog` (≥ 5 s respawn), `OemGuidance` (autostart steps + deep links) | yes |
 | `service/` | `MurmurAccessibilityService` (+ 15 s heartbeat / MurmurService watchdog), `ShellInputMethod`/node adapters, `MurmurService` (FGS, shake sensor, health tick, unlock re-check) | device only |
 | `receiver/` | `BootReceiver` (BOOT_COMPLETED, MY_PACKAGE_REPLACED, USER_UNLOCKED → start FGS or "re-enable" notification) | device only |
 | `audio/` | `MicRecorder` (MIC 16 k mono PCM16, 100 ms frames → `push_audio`) | device only |
-| `ui/` | Main/onboarding (mic → overlay → a11y + ghost fix → battery → notifications → OEM), model import (SAF; speech ggml, Parakeet folder, LLM GGUF), settings, Developer settings (D17 §5; D18 cloud section + `CloudProviderActivity`), dictionary editor (search, tabs, edit, shared JSON import/export), history (search, copy, delete, raw vs formatted), Scratchpad (`NoteEditorActivity`: one document to dictate into, Copy all / Share / Clear) | device only |
+| `ui/` | The four tabs (`ui/tabs`: Home, Dictionary, Plugins, Settings), setup and "Finish setup" (`FirstRunActivity`), the pages of the jobs, the places and the models, Settings' own pages (`ui/settings`), notes, Insights, call recordings; shared pieces in `DevUi` and `PageParts` | Robolectric (`ScreensTest` opens every screen) |
 
 `policy/PolicyLists.kt` reads its app groups from `crates/murmur-core/data/app-groups.json`
 (packed as a Java resource), the file murmur-core and the Windows app use too (D81; the JSON and
@@ -94,21 +94,20 @@ the PolicyLists header document the method and sources).
   Minimise and shake are settings (default on). The accelerometer is only registered while
   the screen is on. Start, stop and error sounds are the "Pop soft" cues, synthesised in-app
   (`CueSound`) and played on the notification stream (`CuePlayer`); no bundled samples.
-- The bubble position is persisted; a snooze puts it back on its saved anchor.
-- Live preview (off by default, `Settings.DEFAULT_LIVE_PREVIEW`): a click-through window above the bubble shows the core's partial
+- The bubble position is persisted; after hiding it is back on its saved anchor.
+- Words as you speak (off by default, `Settings.DEFAULT_LIVE_PREVIEW`): a click-through window above the bubble shows the core's partial
   (`partial_interval_ms` 1500, polled every 250 ms) plus "can't hear you" after 3 s of
   leading silence and "no speech detected" on EMPTY.
 - LLM cleanup is opt-in (default off), with a 3 s budget on Android (desktop 1.5 s). If the
-  plugin or GGUF fails to load, dictation keeps working ASR-only and the Permissions page says why.
+  plugin or GGUF fails to load, dictation keeps working ASR-only and About Murmur says so.
 - Snippet expansions may be up to 2000 characters (long enough for signatures).
 - The cap is configurable (1–20 min, default 5) and warns 61 s / stops 1 s before the cap.
 - A blank transcript is treated as empty. Browser+GO never un-hides a password field.
   `isAccessibilityDataSensitive` hides the bubble. A user app denylist sits next to the
   137 banking packages.
-- History stores text only, never audio.
-- Command Mode is a second bubble button (✎, shown while the focused field has a selection;
-  *Settings → Bubble → Command mode*), not a gesture on the mic: tap / hold / drag keep their
-  meaning. The instruction is transcribed raw and rewritten by the shared Rust Command Mode
+- The dictation list (`HistoryStore`) holds text only. The recordings of the newest dictations are files of their
+  own, for "Try again" (`RetryAudioStore`, D35; 20 unless the user says otherwise, or Off).
+- Command Mode is picked by holding the bubble (D154; ✎ shows in a text field). The instruction is transcribed raw and rewritten by the shared Rust Command Mode
   (`nativeCommand` → `murmur_core::command`, same prompt, sanitiser and privacy gate as Windows).
   Only the captured selection is replaced (`command/SelectionSplice`: `ACTION_SET_TEXT` with the
   text around it kept, read back; else `commitText` while the same text is still selected).
