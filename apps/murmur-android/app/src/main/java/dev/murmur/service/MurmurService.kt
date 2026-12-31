@@ -98,6 +98,8 @@ class MurmurService : Service() {
     companion object {
         const val ACTION_SHOW = "dev.murmur.action.SHOW"
         const val ACTION_RELOAD_ENGINE = "dev.murmur.action.RELOAD_ENGINE"
+        /** Settings → Bubble: "Hide for 15 minutes". */
+        const val ACTION_SNOOZE = "dev.murmur.action.SNOOZE"
         const val ACTION_UNSNOOZE = "dev.murmur.action.UNSNOOZE"
         const val ACTION_STOP = "dev.murmur.action.STOP"
         /** Tap on the "Dictation not inserted" notification: copy that text. */
@@ -170,7 +172,7 @@ class MurmurService : Service() {
         const val EXTRA_ASSISTANT = "assistant"
 
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
-        private const val SHOW_NOW = "Show now"
+        const val SHOW_NOW = "Show now"
         /** Dictations before someone who never held the bubble is told what a hold does. */
         private const val HOLD_HINT_AFTER = 3
         /** A second tap this soon after the one that starts a recording belongs to it. */
@@ -244,7 +246,7 @@ class MurmurService : Service() {
                 if (!hidden) { app.bubbleStatus.update { it.copy(snoozedUntilMs = null) }; cancelSnoozeNotification() }
             }
         }
-        overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
+        overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, { snooze(card = true) }, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
         scope.launch { app.keyboardTop.collect { overlay.setKeyboardTop(it) } }
@@ -373,6 +375,7 @@ class MurmurService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_RELOAD_ENGINE -> { controller.cap = app.settings.load().sessionCap(); app.engine.reload(); updateShakeListener() }
+            ACTION_SNOOZE -> snooze(card = false)
             ACTION_UNSNOOZE -> showNow()
             ACTION_COPY_UNSENT -> {
                 unsentText?.let { copySensitive(it); toast(R.string.toast_copied) }
@@ -630,7 +633,8 @@ class MurmurService : Service() {
         }
     }
 
-    private fun snoozeDrop(): Boolean {
+    /** [card]: say so where the bubble was; the page that asked says it itself. */
+    private fun snooze(card: Boolean): Boolean {
         if (!presence.snooze()) return false
         val until = System.currentTimeMillis() + BubblePresence.SNOOZE_MS
         app.bubbleStatus.update { it.copy(snoozedUntilMs = until) }
@@ -652,6 +656,7 @@ class MurmurService : Service() {
             .addAction(Notification.Action.Builder(null, SHOW_NOW, show).build())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_SNOOZE_ID, n) }
+        if (!card) return true
         val front = FrontApp.now.value
         val pkg = front.pkg?.takeIf { dev.murmur.policy.BubbleVisibilityPolicy.canHideIn(it, front.home, packageName, app.settings.load().userDenylist) }
         val name = pkg?.let(::appName)

@@ -245,6 +245,16 @@ class HideBubbleTest : LiveBubble() {
         assertNull(card(s))
     }
 
+    @Test fun theSettingsPageHidesItWithoutACard() {
+        val s = start()
+        send(MurmurService.ACTION_SNOOZE)
+        assertFalse(s.shown)
+        assertNotNull(app.bubbleStatus.value.snoozedUntilMs); assertNotNull(notes.getNotification(SNOOZE_ID))
+        assertNull("the page says it", card(s))
+        send(MurmurService.ACTION_UNSNOOZE)
+        assertBack(s, "the page")
+    }
+
     @Test fun talkBackHidesItWithoutADrag() {
         val s = start()
         val v = s.overlay.view

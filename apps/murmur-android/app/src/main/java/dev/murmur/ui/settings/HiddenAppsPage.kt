@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import dev.murmur.R
 import dev.murmur.data.AppStyles
 import dev.murmur.data.SettingsPages
-import dev.murmur.data.SettingsPages.Page
 import dev.murmur.policy.PolicyLists
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.InstalledApps
@@ -25,7 +24,7 @@ import dev.murmur.ui.TypeScale
  * checkbox each, the saved ones first ([SettingsPages.excludedRows]); a saved package not on this phone is a row too.
  */
 internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
-    override val title = SettingsPages.TITLES.getValue(Page.APPS)
+    override val title = TITLE
 
     override fun build(col: LinearLayout): Unit = with(ui) {
         // The order is fixed while the page is open: a tick never moves a row from under the finger.
@@ -41,7 +40,7 @@ internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(
             for (a in rows) list.addView(excludedRow(a, apps.icon(a.pkg)))
         }
         apps.onLoaded = { fill() }
-        col.note("The bubble stays hidden in these apps.")
+        col.note("No bubble and no dictation in these apps.")
         col.sectionLabel("ALWAYS HIDDEN")
         col.card { navRow(null, "Banking and payment apps", "Built in", chevron = false) {}.view.apply { isClickable = false; isFocusable = false; background = null } }
         col.sectionLabel("YOUR APPS")
@@ -85,4 +84,6 @@ internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(
             }
         }
     }
+
+    internal companion object { const val TITLE = "Hidden in apps" }
 }
