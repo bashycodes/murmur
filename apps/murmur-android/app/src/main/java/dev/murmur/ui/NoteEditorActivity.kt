@@ -39,7 +39,7 @@ import kotlinx.coroutines.SupervisorJob
  *
  * Saving: [Autosaver] writes [DocumentStore] (per note) shortly after edits pause and at once on pause.
  *
- * Look: the design's top bar with back and the note's name, Copy all / Share / Delete pills,
+ * Look: the design's top bar with back, the note's name and Copy all / Share / Delete,
  * and the text on a white 24 dp card (no artboard of its own; Android*.dc.html parts).
  */
 class NoteEditorActivity : Activity(), DictationScreen {
@@ -102,7 +102,7 @@ class NoteEditorActivity : Activity(), DictationScreen {
         edit.setText(text)
         edit.setSelection(text.length)
         loading = false
-        bar?.title?.text = title
+        bar?.let { it.title.text = title; DevUi(this).placeTitle(it, DevUi(this).dp(48) * 3 + DevUi(this).dp(8)) }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -131,18 +131,15 @@ class NoteEditorActivity : Activity(), DictationScreen {
             setText(initial)
             setSelection(initial.length)
         }
-        val topBar = ui.buildTopBar(title.toString(), DevUi.TopNav.BACK, { finish() }).also { bar = it }
+        val topBar = ui.buildTopBar(title.toString(), DevUi.TopNav.BACK, { finish() }, listOf(
+            DevUi.TopAction(R.drawable.ic_lw_copy, "Copy all") { copyAll() },
+            DevUi.TopAction(R.drawable.ic_pi_share, "Share") { share() },
+            DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { delete() },
+        )).also { bar = it; ui.placeTitle(it, dp(48) * 3 + dp(8)) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            addView(topBar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
-            with(ui) {
-                chipRow(
-                    chip("Copy all") { copyAll() },
-                    chip("Share") { share() },
-                    chip("Delete") { delete() },
-                )
-            }
+            addView(topBar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(edit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(8)
             })

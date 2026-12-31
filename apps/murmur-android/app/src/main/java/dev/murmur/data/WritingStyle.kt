@@ -111,8 +111,6 @@ object LlmOutcome {
         return if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
     }
 
-    fun isNormal(code: String?): Boolean = code == null || code == FORMATTED || code == SKIPPED_CLEAN
-
     /** [offReason]: no cleanup engine is switched on (phone AI off, no OpenRouter or server cleanup). */
     const val OFF_ALL = "ai_cleanup_off"
     /** [offReason]: the phone AI is on but no model is imported. */

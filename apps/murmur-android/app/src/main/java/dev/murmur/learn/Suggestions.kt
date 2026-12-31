@@ -52,13 +52,10 @@ data class Suggestions(val pending: List<Suggestion> = emptyList(), val dismisse
         return Added(copy(pending = list.take(MAX_PENDING)), added)
     }
 
-    /**
-     * Remove [word] from pending and return the entry to add: the word itself (biases speech
-     * recognition and cleanup), or `heard → word` when [asReplacement].
-     */
-    fun accept(word: String, asReplacement: Boolean = false): Pair<Suggestions, DictEntry?> {
+    /** Remove [word] from pending and return the entry to add. */
+    fun accept(word: String): Pair<Suggestions, DictEntry?> {
         val s = pending.firstOrNull { key(it.word) == key(word) } ?: return this to null
-        val entry = if (asReplacement && s.heard.isNotBlank()) DictEntry(s.heard, s.word) else DictEntry(s.word)
+        val entry = DictEntry(s.word)
         return copy(pending = pending - s) to entry
     }
 
@@ -68,9 +65,6 @@ data class Suggestions(val pending: List<Suggestion> = emptyList(), val dismisse
         val d = if (k.isEmpty() || k in dismissed) dismissed else (dismissed + k).takeLast(MAX_DISMISSED)
         return Suggestions(pending.filterNot { key(it.word) == k }, d)
     }
-
-    /** Dismiss every pending word. */
-    fun dismissAll(): Suggestions = pending.fold(this) { acc, s -> acc.dismiss(s.word) }
 
     /** The order the Dictionary lists them: most often fixed first, then the most recent. */
     fun ranked(): List<Suggestion> = pending.sortedWith(compareByDescending<Suggestion> { it.count }.thenByDescending { it.ts })

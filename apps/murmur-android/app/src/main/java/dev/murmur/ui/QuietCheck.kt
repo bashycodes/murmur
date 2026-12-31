@@ -14,7 +14,7 @@ import dev.murmur.ui.EnginesActivity.Companion.SERVER
 import kotlin.concurrent.thread
 
 /**
- * D207: Engines checks each set-up engine quietly when it opens, with the manual Tests' own calls
+ * D207: a place's page checks each set-up place quietly when it opens, with the manual Tests' own calls
  * ([Probes]): the server's health probe, the AI server's model list and OpenRouter's free key info
  * (never a completion). None needs the speech engine (D265). A result younger than its max age is reused; one check
  * per engine at a time.

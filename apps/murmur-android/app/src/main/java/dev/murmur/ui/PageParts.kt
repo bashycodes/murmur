@@ -1,6 +1,6 @@
 package dev.murmur.ui
 
-import android.view.Gravity
+import android.app.AlertDialog
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -8,15 +8,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ScrollView
-import dev.murmur.R
 import dev.murmur.data.ShellPages
 
 /**
  * Parts the secondary screens (History, Notes, Insights, note editor) share on top of [DevUi]:
- * the page with a floating action button, the card action row (Copy pill + ⋮ menu) of
- * AndroidHome.dc.html's dictation cards, and TalkBack custom actions on a card.
+ * the page with a floating action button, the question before typed text is lost, and TalkBack
+ * custom actions on a card.
  */
 
 /** Route tag for a dictation's [ShellPages.RouteKind]; null = unknown (no tag). */
@@ -55,11 +53,23 @@ internal fun DevUi.fabPage(fabIcon: Int, fabDescription: String, onFab: () -> Un
     return FabPage(col, scroll, fab)
 }
 
+/** Before what was typed is lost: Discard closes the page. */
+internal fun DevUi.confirmDiscard() {
+    AlertDialog.Builder(activity)
+        .setTitle(HistoryActivity.DISCARD)
+        .setNegativeButton("Keep editing", null)
+        .setPositiveButton("Discard") { _, _ -> activity.finish() }
+        .show()
+}
+
+/** Not View.generateViewId(): its small numbers can be one of Android's own actions (16 is the click). */
+internal fun actionIds(n: Int) = List(n) { 0x7e000001 + it }
+
 /** Offers [actions] to TalkBack as custom actions on [v]; long-press runs the first one. */
 internal fun customActions(v: View, actions: List<Pair<String, () -> Unit>>) {
     if (actions.isEmpty()) return
     v.setOnLongClickListener { actions.first().second(); true }
-    val ids = actions.map { View.generateViewId() }
+    val ids = actionIds(actions.size)
     v.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
@@ -70,45 +80,6 @@ internal fun customActions(v: View, actions: List<Pair<String, () -> Unit>>) {
             if (i >= 0) { actions[i].second(); return true }
             return super.performAccessibilityAction(host, action, args)
         }
-    }
-}
-
-/** The design's in-card "Copy" pill: copy icon + label, 48 dp tall. */
-internal fun DevUi.copyPill(description: String, onClick: () -> Unit): LinearLayout = LinearLayout(ctx).apply {
-    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-    minimumHeight = dp(48)
-    setPadding(dp(12), 0, dp(12), 0)
-    background = ripple(null, 24)
-    isClickable = true; isFocusable = true
-    contentDescription = description
-    addView(icon(R.drawable.ic_lw_copy, p.text, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-    addView(tv("Copy", 15f, p.text, TypeScale.W_MEDIUM))
-    setOnClickListener { onClick() }
-}
-
-/** ⋮ button that opens a popup with [items]. */
-internal fun DevUi.moreButton(description: String, items: List<Pair<String, () -> Unit>>): ImageButton {
-    lateinit var b: ImageButton
-    b = iconButton(R.drawable.ic_lw_more, description) {
-        PopupMenu(ctx, b).apply {
-            items.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
-            setOnMenuItemClickListener { items[it.itemId].second(); true }
-        }.show()
-    }
-    return b
-}
-
-/**
- * The bottom row of a card: [start] (usually [copyPill]) on the left, [end] (usually
- * [moreButton]) on the right; pulled 8 dp into the card's side padding like the design.
- */
-internal fun DevUi.cardActions(start: View?, end: View?): LinearLayout = LinearLayout(ctx).apply {
-    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-    if (start != null) addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-    if (end != null) addView(end)
-    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        topMargin = dp(6); marginStart = -dp(8); marginEnd = -dp(8)
     }
 }
 

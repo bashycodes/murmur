@@ -53,7 +53,7 @@ class AppStylesUiTest {
     @After fun reset() { app.settings.save(app.settings.load().copy(appBuckets = emptyMap())) }
 
     private fun launch(): Activity =
-        Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.APP_STYLES)).setup().visible().get().also { idle() }
+        Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.STYLE)).setup().visible().get().also { idle() }
 
     /** The page loads the launchable apps on a thread and posts back (an open picker refills): wait for [ready]. */
     private fun settle(ready: () -> Boolean) {

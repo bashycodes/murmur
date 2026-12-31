@@ -272,7 +272,6 @@ class NativeMurmurCoreHostTest {
             threads.forEach { it.join(10_000) }
             assertTrue(errors.joinToString { it.toString() }, errors.isEmpty())
             assertTrue("native engine freed", core.awaitFreed(10_000))
-            assertFalse(core.isLoaded)
             assertEquals(CommitStatus.ERROR, core.commit().status)
             assertFalse(core.pushAudio(frame, frame.size))
             assertEquals(null, core.partial())

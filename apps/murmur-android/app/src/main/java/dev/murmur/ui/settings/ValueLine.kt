@@ -13,7 +13,7 @@ import dev.murmur.data.Functions.Fn
 import dev.murmur.ui.DevUi
 import java.util.Date
 
-/** A row's value: at its end, or under the title at a large font, where a value beside it breaks the title inside a word. */
+/** A row's value. */
 internal class ValueLine(val view: View, val value: TextView, private val put: (String) -> Unit) {
     private var shown: String? = null
 
@@ -23,20 +23,22 @@ internal class ValueLine(val view: View, val value: TextView, private val put: (
 
 /** [onClick] null = not tappable. */
 internal fun DevUi.valueLine(col: LinearLayout, title: String, value: String = "", sub: String = "", onClick: (() -> Unit)?): ValueLine = with(col) {
-    if (ctx.resources.configuration.fontScale <= 1.3f) return valueRow(null, title, value, sub, onClick).let { r -> ValueLine(r.view, r.value, r::set).also { it.show(value) } }
-    val r = navRow(null, title, chevron = onClick != null) { onClick?.invoke() }
-    if (onClick == null) { r.view.isClickable = false; r.view.background = null }
-    return ValueLine(r.view, r.subtitle) { v -> r.setSubtitle(listOf(v, sub).filter(String::isNotEmpty).joinToString("\n")) }.also { it.show(value) }
+    val r = valueRow(null, title, value, sub, onClick)
+    ValueLine(r.view, r.value, r::set).also { it.show(value) }
 }
 
 /** What [cantStart] says of the place itself: short, so that it fits beside a title. */
 internal const val NEEDS = "Needs "
+private const val NEEDS_OK = "${NEEDS}your OK"
+
+/** Where [f] runs, or that it waits there for OpenRouter's OK. */
+internal fun placeOrOk(d: DevSettings, f: Fn): String = if (f in Functions.waiting(d, f)) NEEDS_OK else (Functions.engine(d, f) ?: Engine.OFF).label
 
 /** Why [f] doesn't even start at the place chosen for it; null = it is tried there. */
 internal fun cantStart(d: DevSettings, setup: Functions.Setup, f: Fn): String? {
     val e = Functions.engine(d, f) ?: Engine.OFF
     return Functions.missing(d, setup, f, e) ?: when {
-        f in Functions.unconsented(d.functions, d.openRouterConsent) -> "${NEEDS}your OK"
+        f in Functions.unconsented(d.functions, d.openRouterConsent) -> NEEDS_OK
         e == Engine.OWN_AI && CloudPage.keyElsewhere(d, setup.ownAiKey) != null -> "${NEEDS}its key"
         else -> null
     }

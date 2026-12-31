@@ -40,7 +40,7 @@ import dev.murmur.data.Functions.Fn
 
 /**
  * Settings → Engines (D193): a list of the four engines with their status, each opening its page
- * with its badge: the server form (formerly Server & diagnostics → Server), the own AI server and
+ * with its badge: the server form, the own AI server and
  * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -49,10 +49,10 @@ class EnginesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    /** The Murmur server's page unless [e] says otherwise; null = the list. */
-    private fun controller(e: Engine? = Engine.SERVER) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, e)).setup().visible()
+    /** The Murmur server's page unless [e] says otherwise. */
+    private fun controller(e: Engine = Engine.SERVER) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, e)).setup().visible()
 
-    private fun launch(e: Engine? = Engine.SERVER) = controller(e).get()
+    private fun launch(e: Engine = Engine.SERVER) = controller(e).get()
 
     /** The input a field label ([TextView.getLabelFor]) points at. */
     private fun field(a: android.app.Activity, label: String): EditText {
@@ -61,20 +61,6 @@ class EnginesUiTest {
     }
 
     private fun buttons(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<ImageButton>()
-
-    @Test fun aCompactListOfFourEnginesEachWithAStatus() {
-        val a = launch(null)
-        assertEquals(EnginesActivity.TITLE, a.title.toString())
-        val t = texts(a)
-        for (gone in listOf("Address", "API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
-        // Nothing saved yet: every connection engine says so.
-        for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$engine, Not set up", rowTitled(a, engine).contentDescription)
-        assertFalse("no cloud provider switch (D200)", "CLOUD PROVIDER" in t)
-        rowTitled(a, EnginesActivity.SERVER).performClick()
-        assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(a).nextStartedActivity))
-        assertEquals("Back", buttons(a).first().contentDescription)
-        UiTestKit.assertTouchTargets(a, "engines")
-    }
 
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
@@ -478,36 +464,6 @@ class EnginesUiTest {
         } finally { dev.murmur.data.FakeAndroidKeystore.remove() }
     }
 
-    /** D207: the list shows the quiet checks' results; "Checking…" only while nothing is known yet. */
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @Test fun theListShowsQuietCheckResults() {
-        val prev = LiteLLM.check
-        dev.murmur.data.FakeCustomAddress.install()
-        try { quietCheckResults() } finally { LiteLLM.check = prev; app.engineTests.forget(OpenRouter.NAME); app.engineTests.forget(EnginesActivity.OWN_AI) }
-    }
-
-    private fun quietCheckResults() {
-        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
-        app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m")))
-        // A stored OpenRouter key without the Keystore Robolectric lacks: only has() needs to see it.
-        ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit()
-            .putString(dev.murmur.data.CloudKeyStore.PREFIX + OpenRouter.ID, "sealed").commit()
-        val running = java.util.concurrent.CountDownLatch(1)
-        val release = java.util.concurrent.CountDownLatch(1)
-        val check = Thread { app.engineTests.quietly(OpenRouter.NAME) { running.countDown(); release.await() } }.apply { start() }
-        running.await()
-        val c = controller(null)
-        assertEquals("${OpenRouter.NAME}, Checking…", rowTitled(c.get(), OpenRouter.NAME).contentDescription)
-        UiTestKit.shot(c.get(), "engines-check", "checking.png")
-        app.engineTests.record(OpenRouter.NAME, app.cloudKeys.masked(OpenRouter.ID), true)
-        release.countDown(); check.join()
-        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
-        app.engineTests.record(EnginesActivity.OWN_AI, "http://10.0.0.5:4000|" + app.cloudKeys.masked(LiteLLM.ID), true)
-        c.pause().resume()
-        for (e in listOf(EnginesActivity.SERVER, EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$e, Connected", rowTitled(c.get(), e).contentDescription)
-        UiTestKit.shot(c.get(), "engines-check", "connected.png")
-    }
-
     @Test fun typedKeysNeverReachTheA11yTree() {
         assertFalse("The key not in saved state", field(launch(), "Key").isSaveEnabled)
         val own = launch(Engine.OWN_AI)
@@ -534,22 +490,13 @@ class EnginesUiTest {
 
     @Test fun everyOldWayInLandsHere() {
         fun opens(a: android.app.Activity) = assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
-        // Settings → Engines.
-        val s = UiTestKit.settingsTab()
-        rowTitled(s, EnginesActivity.TITLE).performClick(); opens(s)
-        // The list's own AI server row (the provider switch above it no longer hides it, D193).
-        val c = launch(null)
-        rowTitled(c, EnginesActivity.OWN_AI).performClick()
-        assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(c).nextStartedActivity))
-        // The cloud settings are on OpenRouter's one page.
-        val o = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().get()
-        assertEquals(OpenRouter.NAME, o.title.toString())
+        // The list of engines is the Settings tab now.
+        val list = Robolectric.buildActivity(EnginesActivity::class.java, Intent(ctx, EnginesActivity::class.java)).create().get()
+        assertEquals(MainActivity::class.java.name, shadowOf(list).nextStartedActivity.component?.className)
+        assertTrue(list.isFinishing)
         // A job's page with a place that isn't set up.
         val f = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
         rowTitled(f, EnginesActivity.SERVER).performClick(); opens(f)
-        // Server & diagnostics → Server (an old link).
-        DeveloperActivity.open(s, DevPages.Page.SERVER)
-        assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(s).nextStartedActivity))
     }
 
     private fun withKeys(test: () -> Unit) {

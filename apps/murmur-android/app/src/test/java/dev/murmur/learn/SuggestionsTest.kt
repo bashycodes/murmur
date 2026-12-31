@@ -39,21 +39,15 @@ class SuggestionsTest {
         assertTrue(r.added.isEmpty())
     }
 
-    @Test fun acceptReturnsAWordOrAReplacementAndRemovesIt() {
+    @Test fun acceptReturnsTheWordAndRemovesIt() {
         val s = Suggestions().add(listOf(cand("mer mur", "Murmur"), cand("get hub", "GitHub")), "a", 1, emptyList()).next
         val (s1, e1) = s.accept("murmur")
         assertEquals(DictEntry("Murmur"), e1)
-        val (s2, e2) = s1.accept("GitHub", asReplacement = true)
-        assertEquals(DictEntry("get hub", "GitHub"), e2)
+        val (s2, e2) = s1.accept("GitHub")
+        assertEquals(DictEntry("GitHub"), e2)
         assertTrue(s2.pending.isEmpty())
         assertNull("already accepted", s2.accept("GitHub").second)
         assertFalse("accepting is not dismissing", "github" in s2.dismissed)
-    }
-
-    @Test fun dismissAllEmptiesPendingAndRemembersEveryWord() {
-        val s = Suggestions().add(listOf(cand("cora", "Korra"), cand("get hub", "GitHub")), "a", 1, emptyList()).next.dismissAll()
-        assertTrue(s.pending.isEmpty())
-        assertEquals(listOf("github", "korra"), s.dismissed)
     }
 
     @Test fun pendingIsCappedNewestFirstAndPruned() {

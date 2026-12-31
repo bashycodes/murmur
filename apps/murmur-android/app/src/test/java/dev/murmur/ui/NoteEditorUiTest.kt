@@ -39,7 +39,7 @@ class NoteEditorUiTest {
     private fun editor(a: NoteEditorActivity) = walk(a.window.decorView).filterIsInstance<EditText>().single()
 
     private fun button(a: NoteEditorActivity, text: String) =
-        walk(a.window.decorView).first { it is TextView && it.text.toString() == text }
+        walk(a.window.decorView).first { it.contentDescription == text }
 
     /** Saves run on an IO thread: wait for the file to say [want]. */
     private fun awaitSaved(want: String) {

@@ -49,12 +49,12 @@ class SettingsUiTest {
         "Speech to text", "AI cleanup", "Read aloud", "Language", "Style", "Bubble", "Call recordings", "Theme", "Privacy & backup", "Advanced", "About Murmur",
     )
 
-    @Test fun theTabHasElevenRowsInThreeCardsAndTheTwoOldLists() {
+    @Test fun theTabHasElevenRowsInThreeCards() {
         val t = texts(UiTestKit.settingsTab())
-        val at = (rows + "Functions" + EnginesActivity.TITLE).map { t.indexOf(it) }
+        val at = rows.map { t.indexOf(it) }
         assertTrue(t.toString(), at.none { it < 0 } && at == at.sorted())
         // Omitted on purpose: no opacity setting, no screen reading; the rest is one tap away, on its page.
-        for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size", "Mock engine", "Style per app", "Light", "Learn from my edits")) assertFalse(gone, gone in t)
+        for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size", "Mock engine", "Style per app", "Light", "Learn from my edits", "Functions", "Engines")) assertFalse(gone, gone in t)
         assertTrue(t.none { "auto-format" in it.lowercase() })
     }
 
@@ -79,10 +79,9 @@ class SettingsUiTest {
             assertEquals(row, fn, FunctionsPage.fnOf(opens(row)))
         for ((row, page) in listOf(
             "Language" to Page.LANGUAGE, "Style" to Page.STYLE, "Bubble" to Page.BUBBLE, "Privacy & backup" to Page.PRIVACY,
-            "Advanced" to Page.ADVANCED, "About Murmur" to Page.ABOUT, "Functions" to Page.FUNCTIONS,
+            "Advanced" to Page.ADVANCED, "About Murmur" to Page.ABOUT,
         )) assertEquals(row, page.name, opens(row).getStringExtra(SettingsActivity.EXTRA_PAGE))
         assertEquals(CallsActivity::class.java.name, opens("Call recordings").component?.className)
-        assertEquals(EnginesActivity::class.java.name, opens(EnginesActivity.TITLE).component?.className)
     }
 
     /** The setup's rows are read when the tab shows, not every two seconds: that opens the Keystore and the model files. */
@@ -191,7 +190,7 @@ class SettingsUiTest {
     @Test fun aboutHoldsTheVersionTheStatusAndTheRest() {
         val a = launch(Page.ABOUT)
         UiTestKit.assertShows(a, "Murmur ${AppVersion.current.version}", "Speech to text", "AI cleanup", "Bubble", "Copy report", "Insights", "Help", "Debug log", "Reset places and keys")
-        for (gone in listOf("Server & diagnostics", ShellPages.SOURCE_TITLE, "Test session", "Reset circuit")) assertFalse(gone, gone in texts(a))
+        for (gone in listOf("Server & diagnostics", "Source on GitHub", "Test session", "Reset circuit")) assertFalse(gone, gone in texts(a))
         rowTitled(a, "Murmur ${AppVersion.current.version}").performClick()
         val clip = a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
         assertEquals(AppVersion.current.label(), clip.getItemAt(0).text.toString())

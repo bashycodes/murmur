@@ -85,7 +85,7 @@ sealed interface DictationHint {
     data object TranslatedOnDevice : DictationHint
     /** Once ever: a hold offers more than a tap. */
     data object HoldForMore : DictationHint
-    /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */
+    /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up on AI cleanup after" can help. */
     data object CleanupTimedOut : DictationHint
     /** D167: AI cleanup's one engine failed ([engine] = `local` | `server` | `cloud`); the rules' text was inserted. */
     data class CleanupFailed(val engine: String) : DictationHint

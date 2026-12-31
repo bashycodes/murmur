@@ -6,7 +6,7 @@ import dev.murmur.data.DevSettings.Route
 import org.json.JSONObject
 
 /**
- * Settings → Functions (D178): each function's one engine (D167), chosen on that page only. Stored
+ * Each function's one engine (D167, D178), chosen on its own page. Stored
  * in the `dev` prefs as [DevSettings.functions] and sent to the router as `RouterConfig.functions`,
  * where it wins over the old ranked lists and switches (D171, D173). Read aloud's choice is the
  * phone's ([dev.murmur.service.ReadAloud]); Calls always run on this phone (D46) and store nothing.
@@ -200,16 +200,22 @@ object Functions {
         return he != engine(d, Fn.SPEECH) && (he != Engine.DEVICE || inUse)
     }
 
+    /** The jobs reached through [f]'s page: Settings has no row for them. */
+    fun under(f: Fn): List<Fn> = when (f) {
+        Fn.CLEANUP -> listOf(Fn.TRANSLATE, Fn.COMMANDS)
+        Fn.SPEECH -> listOf(Fn.HEBREW_SPEECH)
+        else -> emptyList()
+    }
+
+    /** [f] and the jobs [under] it that are on OpenRouter without its OK: one question covers them all. */
+    fun waiting(d: DevSettings, f: Fn): List<Fn> = (listOf(f) + under(f)).filter { it in unconsented(d.functions, d.openRouterConsent) }
+
     /**
      * The jobs still on [from] after [f] moved to [to] that can follow it there: the text jobs AI cleanup leads,
      * and Hebrew speech after Speech to text (only when it has a row of its own, [hebrewInUse]).
      */
     fun stillOn(d: DevSettings, setup: Setup, f: Fn, from: Engine, to: Engine, hebrewInUse: Boolean): List<Fn> {
-        val group = when (f) {
-            Fn.CLEANUP -> listOf(Fn.TRANSLATE, Fn.COMMANDS)
-            Fn.SPEECH -> listOf(Fn.HEBREW_SPEECH).filter { hebrewShown(d, hebrewInUse) }
-            else -> emptyList()
-        }
+        val group = under(f).filter { it != Fn.HEBREW_SPEECH || hebrewShown(d, hebrewInUse) }
         return if (from == Engine.OFF) emptyList() else group.filter { engine(d, it) == from && to in offered(it) && missing(d, setup, it, to) == null }
     }
 

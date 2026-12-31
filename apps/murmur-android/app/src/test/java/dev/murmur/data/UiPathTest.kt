@@ -58,7 +58,7 @@ class UiPathTest {
         val now = "Speech to text is off. Choose where it runs in Settings."
         assertEquals(now, RouterErrors.userMessage(RouterErrors.SERVER_UNAVAILABLE, "server_unavailable: $router"))
         assertEquals(now, RouterErrors.userMessage(null, router))
-        fun card(reason: String) = ShellPages.cardText(HistoryRow(1, 0, null, "ERROR", "", "", false, 0, fallbackReason = reason))
+        fun card(reason: String) = HistoryPages.shown(HistoryRow(1, 0, null, "ERROR", "", "", false, 0, fallbackReason = reason))
         assertEquals("Not transcribed. $now", card(router))
         assertEquals("Not transcribed. No server configured — set it up in Settings.", card("No server configured — set it up in Settings → Engines."))
         assertEquals("our own sentence is kept as a reason too", now, FailReason.of(null, now))

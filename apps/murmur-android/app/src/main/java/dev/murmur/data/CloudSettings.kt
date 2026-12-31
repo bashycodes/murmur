@@ -18,7 +18,6 @@ object OpenRouter {
     const val DEFAULT_CLEANUP_MODEL = "meta-llama/llama-3.3-70b-instruct"
     const val CLEANUP_TIMEOUT_MIN = 800L
     const val CLEANUP_TIMEOUT_MAX = 8_000L
-    const val KEY_HINT = "sk-or-…"
 
     private val MODEL_ID = Regex("^[a-z0-9._~/-]+(:[a-z]+)*$")
 
@@ -181,14 +180,13 @@ fun interface CustomAddressCheck {
 object LiteLLM {
     /** Secure-storage id of its optional key (`SecretVault("murmur_cloud_custom")`, `set_cloud_key("custom")`). */
     const val ID = "custom"
-    /** D96/D198: its name on Engines, Functions and in summaries (as on Windows). */
+    /** D96/D198: its name on its page and in summaries (as on Windows). */
     const val NAME = "AI server"
     const val TIMEOUT_MIN = 800L
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
     /** The own server selected but its address or model is unusable: the router gets no cleanup consent. */
     const val NOT_SET_UP = "The AI server isn't set up yet"
-    const val URL_HINT = "/v1 is added if no path is given"
 
     /** The router's reader; replaced in JVM tests. A library without D52 reads every address as unusable. */
     @Volatile var check: CustomAddressCheck = CustomAddressCheck { u, m -> dev.murmur.core.NativeMurmurCore.customCleanupAddress(u, m) }
@@ -276,7 +274,7 @@ data class CloudSettings(
     val monthlyBudgetUsd: Double? = null,
     /**
      * D52 `cleanup_provider`: AI cleanup's cloud engine, OpenRouter (default) or [customCleanup].
-     * D200: written only by a pick on Functions › AI cleanup; every other function has its own engine.
+     * D200: written only by a pick on AI cleanup's page; every other function has its own engine.
      */
     val cleanupProvider: CleanupProvider = CleanupProvider.OPENROUTER,
     val customCleanup: CustomCleanupSettings = CustomCleanupSettings(),
@@ -288,19 +286,9 @@ data class CloudSettings(
     val cleanupConsentOk: Boolean get() = if (customProvider) customCleanup.consentOk else cleanup.consentOk
     val cleanupModel: String get() = if (customProvider) customCleanup.model else cleanup.model
     val cleanupTimeoutMs: Long get() = if (customProvider) customCleanup.timeoutMs else cleanup.timeoutMs
-    /** The cleanup key's [CloudKeyStore] id: the custom key is optional, OpenRouter's is required. */
-    val cleanupKeyId: String get() = if (customProvider) LiteLLM.ID else OpenRouter.ID
 
     /** Custom server selected but not usable: shown as [LiteLLM.NOT_SET_UP], never as OpenRouter. */
     val customNotSetUp: Boolean get() = customProvider && !customCleanup.ready
-
-    /** "OpenRouter" / "LiteLLM (10.0.0.5)" / [LiteLLM.NOT_SET_UP]: the cloud cleanup engine's name. */
-    val cleanupProviderName: String
-        get() = when {
-            !customProvider -> OpenRouter.NAME
-            customNotSetUp -> LiteLLM.NOT_SET_UP
-            else -> customCleanup.host.let { if (it.isEmpty()) LiteLLM.NAME else "${LiteLLM.NAME} ($it)" } // D96
-        }
 
     /** The `OpenRouterConfig` JSON (`nativeProbeCloud`, `nativeSetCloudKeyFor`). */
     fun openRouterJson(): JSONObject = JSONObject().apply {
@@ -368,12 +356,8 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
         val isCustom: Boolean get() = providerId == LiteLLM.ID
     }
 
-    /** `CloudUsage::total_cost`: every provider, the custom server included (never shown as OpenRouter's). */
-    val totalCostUsd: Double get() = providers.sumOf { it.costUsd }
     /** D52 `CloudUsage::budget_cost`: what the monthly budget counts (OpenRouter only, never the custom server). */
     val budgetCostUsd: Double get() = providers.filterNot { it.isCustom }.sumOf { it.costUsd }
-    /** D52 `CloudUsage::custom_cost`: what the custom server reported (its cost header), shown apart. */
-    val customCostUsd: Double get() = providers.filter { it.isCustom }.sumOf { it.costUsd }
 
     /**
      * D52: one use's OpenRouter part (what the budget counts), the custom server left out; counters
@@ -381,9 +365,6 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
      */
     fun openRouterCostFor(purpose: String): Double = openRouterUsage(purpose).sumOf { it.costUsd }
     fun openRouterEstimated(purpose: String): Boolean = openRouterUsage(purpose).any { it.costEstimated }
-    fun openRouterRequests(purpose: String): Long = openRouterUsage(purpose).sumOf { it.requests }
-    /** D52: cleanup requests sent to the custom server this month (counted even when it reports no cost). */
-    val customRequests: Long get() = providers.filter { it.isCustom }.sumOf { it.requests }
     private fun openRouterUsage(purpose: String) = providers.filter { it.purpose == purpose && !it.isCustom }
     fun billedAudioMs(): Long = providers.filter { it.purpose == PURPOSE_STT }.sumOf { it.billedAudioMs }
 
@@ -422,7 +403,7 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
     }
 }
 
-/** Cloud wording for the cloud settings (Engines), the Developer hub and the bubble; pure for the JVM tests. */
+/** Cloud wording for the cloud settings (OpenRouter's page), About Murmur and the bubble; pure for the JVM tests. */
 object CloudText {
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."

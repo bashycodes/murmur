@@ -4,12 +4,11 @@ import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.SetupChecklist.Need
 import dev.murmur.health.AccessibilityHealth.Status
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Main screen SETUP card: one row per permission in onboarding order, the problem banner on top. */
+/** Main screen SETUP card: one row per permission in onboarding order. */
 class SetupChecklistTest {
     private val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
 
@@ -25,9 +24,7 @@ class SetupChecklistTest {
         val r = SetupChecklist.rows(allOk)
         assertEquals(listOf("Granted", "Allowed", "On", "Unrestricted", "Allowed"), r.map { it.state })
         assertTrue(r.all { it.ok && it.action == null })
-        assertNull(SetupChecklist.banner(allOk))
-        assertEquals("All 5 done", SetupChecklist.progress(allOk))
-        assertFalse(SetupChecklist.setupFirst(allOk))
+        assertNull(ShellPages.featured(r))
     }
 
     @Test fun missingRowsOfferTheirAction() {
@@ -41,7 +38,6 @@ class SetupChecklistTest {
         assertEquals(Need.REQUIRED, r.getValue(Item.MIC).need)
         assertEquals(Need.RECOMMENDED, r.getValue(Item.BATTERY).need)
         assertEquals(Need.OPTIONAL, r.getValue(Item.NOTIFICATIONS).need)
-        assertEquals("0 of 5 done", SetupChecklist.progress(s))
     }
 
     /** The prominent disclosure (Play policy wording) must stay on the main screen while a11y is off. */
@@ -59,39 +55,12 @@ class SetupChecklistTest {
         assertTrue("off and on again" in ghost.subtitle)
         val starting = SetupChecklist.rows(allOk.copy(a11y = Status.STARTING)).first { it.item == Item.ACCESSIBILITY }
         assertEquals("Connecting…", starting.state); assertNull(starting.action)
-        // Connecting is transient: no banner, no reordering.
-        assertNull(SetupChecklist.banner(allOk.copy(a11y = Status.STARTING)))
+        // Connecting is transient: nothing to do about it.
+        assertNull(ShellPages.featured(listOf(starting)))
     }
 
     @Test fun micSubtitleIsTheStateText() {
         assertEquals("Murmur keeps the newest 20 recordings on this phone.", SetupChecklist.rows(allOk).first().subtitle)
         assertEquals("X", SetupChecklist.rows(allOk.copy(audio = "X")).first().subtitle)
-    }
-
-    @Test fun bannerNamesRequiredStepsFirstThenRecommended() {
-        val s = allOk.copy(mic = false, a11y = Status.DISABLED, batteryExempt = false, notifications = false)
-        val b = SetupChecklist.banner(s)!!
-        assertTrue(b.blocking)
-        assertEquals("Dictation can't start yet: allow Microphone and Accessibility service below.", b.text)
-        assertTrue(SetupChecklist.setupFirst(s))
-        val onlyBattery = SetupChecklist.banner(allOk.copy(batteryExempt = false))!!
-        assertFalse(onlyBattery.blocking)
-        assertTrue(onlyBattery.text, onlyBattery.text.startsWith("Recommended: Battery optimisation"))
-        assertFalse(SetupChecklist.setupFirst(allOk.copy(batteryExempt = false)))
-        // Notifications are optional: no banner for them alone.
-        assertNull(SetupChecklist.banner(allOk.copy(notifications = false)))
-    }
-
-    @Test fun ghostBannerSaysItStopped() {
-        val b = SetupChecklist.banner(allOk.copy(a11y = Status.GHOST))!!
-        assertTrue(b.blocking)
-        assertTrue(b.text, "isn't responding" in b.text)
-    }
-
-    @Test fun announcementsOnlyForNewlyGrantedItems() {
-        val before = allOk.copy(mic = false, overlay = false)
-        assertEquals(listOf("Microphone granted"), SetupChecklist.newlyDone(before, before.copy(mic = true)))
-        assertEquals(emptyList<String>(), SetupChecklist.newlyDone(null, allOk))
-        assertEquals(emptyList<String>(), SetupChecklist.newlyDone(allOk, before))
     }
 }

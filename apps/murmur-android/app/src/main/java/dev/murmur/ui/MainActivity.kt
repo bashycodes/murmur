@@ -131,8 +131,7 @@ class MainActivity : Activity() {
 
         /** The shell on [tab]. */
         fun intent(ctx: Context, tab: Tab): Intent = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab.name)
-        /** D225 Home card (lead, text). */
+        /** D225: the setup's last page, while the organization's speech model isn't here. */
         const val FINISH_ORG = "Your speech model is missing."
-        const val FINISH_ORG_TEXT = "Finish your organization's setup."
     }
 }

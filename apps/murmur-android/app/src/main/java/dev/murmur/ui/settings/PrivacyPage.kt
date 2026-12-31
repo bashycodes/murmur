@@ -15,8 +15,11 @@ import dev.murmur.data.RetryLogic
 import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
+import dev.murmur.data.ShellPages
 import dev.murmur.ui.BackupRestore
 import dev.murmur.ui.DevUi
+import dev.murmur.ui.FunctionsPage
+import dev.murmur.ui.MainActivity
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.TypeScale
 import kotlin.concurrent.thread
@@ -26,7 +29,8 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
     override val title = SettingsPages.TITLES.getValue(Page.PRIVACY)
     private lateinit var leaves: LinearLayout
     private lateinit var kept: LinearLayout
-    /** What [kept] is drawn from. */
+    /** What [leaves] and [kept] are drawn from: drawn again only when that changed, so TalkBack keeps its place. */
+    private var said: Any? = null
     private var drawn: Any? = null
     /** The kept recordings' size, once it is read. */
     private var bytes = 0L
@@ -34,8 +38,8 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
 
     override fun build(col: LinearLayout): Unit = with(ui) {
         col.sectionLabel("WHAT LEAVES THIS PHONE")
-        col.card { leaves = item { setPadding(dp(20), dp(10), dp(20), dp(10)) } }
-        drawn = null
+        leaves = col.card { }
+        drawn = null; said = null
         kept = col.item { }
         col.card {
             navRow(null, BACK_UP) { export() }
@@ -51,9 +55,12 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
     private fun update() = with(ui) {
         val s = app.settings.load()
         val web = FunctionStatus.webPlugins(runCatching { Plugins.rows(app.settings.voiceActions).getOrNull() }.getOrNull().orEmpty())
-        leaves.removeAllViews()
-        for (line in FunctionStatus.leaves(app.dev.load(), web).split("\n") + FunctionStatus.recordingsKept(s, app.debugAudioKept()))
-            leaves.addView(tv(line, TypeScale.SUB, p.text).apply { setPadding(0, dp(5), 0, dp(5)) })
+        val lines = FunctionStatus.leaves(app.dev.load(), web) + FunctionStatus.Leaves(FunctionStatus.recordingsKept(s, app.debugAudioKept()))
+        if (lines != said) {
+            said = lines
+            leaves.removeAllViews()
+            for (l in lines) leaves.line(l)
+        }
         // Nothing is kept without the dictations themselves, whatever the stored number says.
         val keep = if (s.retention.stores) RetryLogic.keepOf(s.retryAudioKeep) else 0
         val size = if (bytes >= 1_000_000) ModelPages.size(bytes) else ""
@@ -65,6 +72,13 @@ internal class PrivacyPage(host: SettingsActivity, ui: DevUi) : SettingsPage(hos
             valueLine(this, KEEP_DICTATIONS, RETENTIONS.first { it.value == s.retention }.title) { pickRetention() }
             valueLine(this, KEEP_RECORDINGS, keepName(keep), size, onClick = if (s.retention.stores) ({ pickKeep() }) else null)
         }
+    }
+
+    /** What a job or the plugins send opens where that is chosen. */
+    private fun LinearLayout.line(l: FunctionStatus.Leaves) = with(ui) {
+        val open = l.job?.let { FunctionsPage.intent(host, it) } ?: if (l.plugins) MainActivity.intent(host, ShellPages.Tab.PLUGINS) else null
+        if (open != null) navRow(null, l.text) { host.startActivity(open) }.title.textSize = TypeScale.SUB
+        else addView(tv(l.text, TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(14), dp(20), dp(14)) })
     }
 
     private fun keepName(n: Int) = if (n == 0) "Off" else "Newest $n"

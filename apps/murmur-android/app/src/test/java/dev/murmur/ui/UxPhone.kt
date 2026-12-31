@@ -25,12 +25,12 @@ import dev.murmur.admin.UsersKeys
 import dev.murmur.admin.WhoAmI
 import dev.murmur.automation.AutomationRunActivity
 import dev.murmur.automation.AutomationStore
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.DictEntry
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Carousel
-import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DictionaryPages.Kind
 import dev.murmur.data.FakeAndroidKeystore
@@ -91,7 +91,8 @@ internal class UxPhone {
     fun screens(): Map<String, Intent> = buildMap {
         for (c in activities()) {
             val name = c.simpleName.removeSuffix("Activity")
-            put(name, Intent(ctx, c))
+            // Its bare link goes on to the Settings tab.
+            if (c != EnginesActivity::class.java) put(name, Intent(ctx, c))
             for ((page, i) in pages(c)) put("$name $page", i)
         }
     }
@@ -104,12 +105,9 @@ internal class UxPhone {
     /** The pages an activity shows besides the one it opens on. */
     private fun pages(c: Class<*>): Map<String, Intent> = when (c) {
         MainActivity::class.java -> ShellPages.Tab.entries.associate { it.name to MainActivity.intent(ctx, it) }
-        SettingsActivity::class.java -> SettingsPages.Page.entries.associate { it.name to SettingsActivity.intent(ctx, it).putExtra(SettingsActivity.EXTRA_LANG, "en") } +
+        SettingsActivity::class.java -> (SettingsPages.Page.entries - SettingsPages.Page.FUNCTIONS).associate { it.name to SettingsActivity.intent(ctx, it).putExtra(SettingsActivity.EXTRA_LANG, "en") } +
             Fn.entries.filter { it != Fn.CALLS }.associate { "function ${it.name}" to FunctionsPage.intent(ctx, it) }
-        EnginesActivity::class.java -> Engine.entries.filter { it != Engine.OFF }.associate { it.name to EnginesActivity.intent(ctx, it) } +
-            ("models and limits" to EnginesActivity.modelsAndLimits(ctx))
-        DeveloperActivity::class.java -> DevPages.Page.entries.filter { it != DevPages.Page.SERVER }
-            .associate { it.name to Intent(ctx, c).putExtra(DeveloperActivity.EXTRA_PAGE, it.name) }
+        EnginesActivity::class.java -> Engine.entries.filter { it != Engine.OFF }.associate { it.name to EnginesActivity.intent(ctx, it) }
         DictionaryActivity::class.java -> mapOf(
             "word" to DictionaryActivity.editIntent(ctx, Kind.WORDS, "Quillford"), "snippet" to DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "my address"),
         )
@@ -136,7 +134,7 @@ internal class UxPhone {
     }
 
     /** Pages load on threads of their own and post back: until none of those works. */
-    private fun settle() {
+    fun settle() {
         val end = System.nanoTime() + 5_000_000_000
         var quiet = 0
         while (quiet < 3 && System.nanoTime() < end) {
@@ -187,6 +185,7 @@ internal class UxPhone {
         app.settings.save(app.settings.load()); app.dev.save(app.dev.load())
         // Today's look for an update is done: Home notes when it looked last.
         app.dev.load().let { app.dev.updateServer = "${it.host}:${it.port}" }; app.dev.updateCheckedAt = System.currentTimeMillis()
+        app.bubbleStatus.value = BubbleStatus(running = true)
         idle()
         before = Thread.getAllStackTraces().keys.toSet()
     }
@@ -236,7 +235,7 @@ internal class UxPhone {
     private fun content() {
         val now = System.currentTimeMillis()
         app.dictionary.replaceAll(listOf(
-            DictEntry("Quillford", uses = 14), DictEntry("Postgres", uses = 3), DictEntry("Anouk", "a nook"), DictEntry("my address", "12 Example Street, Quillford", isSnippet = true, uses = 5),
+            DictEntry("Quillford", uses = 14), DictEntry("Postgres", uses = 3), DictEntry("a nook", "Anouk"), DictEntry("my address", "12 Example Street, Quillford", isSnippet = true, uses = 5),
         ))
         app.suggestions.update { Suggestions(listOf(Suggestion("Brindle", "brindel", "com.example.mail", now, 2))) }
         app.documents.save("scratchpad", "Ask about the parking permit")
@@ -245,7 +244,7 @@ internal class UxPhone {
             HistoryRow(0, now - ago * 60_000, "com.example.mail", status, text.lowercase(), text, true, 4_200, route = "local", insertOutcome = "inserted", language = "en"), Retention.KEEP,
         )
         said(3_000, "FORMATTED", "The print shop wants the files as PDF, with the fonts embedded.")
-        said(90, "ERROR", "")
+        said(90, "ERROR", "").let { app.history.audio.save(it!!, ShortArray(16_000) { 3_000 }) }
         said(5, "FORMATTED", "Let's move the workshop to Thursday at ten.")
         app.insights.record(now, "a few words to count", 4_200, "com.example.mail")
     }

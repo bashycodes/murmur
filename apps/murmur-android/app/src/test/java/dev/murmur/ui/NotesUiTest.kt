@@ -159,6 +159,20 @@ class NotesUiTest {
         assertTrue("Plumber Tuesday" in texts(a))
     }
 
+    @Test fun aFailedDeleteIsSaid() {
+        seed()
+        val a = launch().await("Groceries")
+        optionsFor(a, "Groceries")
+        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(2)
+        // A folder with something in it can't be deleted.
+        File(dir, "b2.txt").delete()
+        File(dir, "b2.txt/x").mkdirs()
+        org.robolectric.shadows.ShadowToast.reset()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        repeat(300) { idle(); if (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null) Thread.sleep(10) }
+        assertEquals("Couldn't delete this note", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
     @Test fun cardReadsAsOneStopWithItsActions() {
         seed()
         val a = launch().await("Groceries")

@@ -41,42 +41,21 @@ class ShellPagesTest {
         assertEquals(listOf("0" to "words", "0" to "wpm", "0" to "day streak"), ShellPages.stats(summary(0, null, 0)))
     }
 
-    private val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
-
-    @Test fun permissionsProgressAndFeaturedStep() {
-        val rows = SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED, batteryExempt = false))
-        assertEquals(0.6f, ShellPages.doneFraction(rows), 0.001f)
-        assertEquals(SetupChecklist.Item.ACCESSIBILITY, ShellPages.featured(rows)?.item)
-        // Only a recommended step missing: no featured card.
+    /** What "Dictation isn't ready" follows: a required step only. */
+    @Test fun theFirstMissingRequiredStepIsFeatured() {
+        val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
+        assertEquals(SetupChecklist.Item.ACCESSIBILITY, ShellPages.featured(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED, batteryExempt = false)))?.item)
         assertNull(ShellPages.featured(SetupChecklist.rows(allOk.copy(batteryExempt = false))))
-        assertEquals(1f, ShellPages.doneFraction(SetupChecklist.rows(allOk)), 0f)
-    }
-
-    @Test fun calloutSplitsTheBannerIntoLeadAndText() {
-        assertEquals(
-            "Dictation can't start yet." to "Allow Accessibility service below.",
-            ShellPages.callout("Dictation can't start yet: allow Accessibility service below."),
-        )
-        assertEquals("" to "Plain text", ShellPages.callout("Plain text"))
-    }
-
-    @Test fun permissionsRowNamesWhatIsMissing() {
-        assertEquals("", ShellPages.missing(SetupChecklist.rows(allOk)))
-        assertEquals("Accessibility service", ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED))))
-        assertEquals("Microphone, Display over other apps", ShellPages.missing(SetupChecklist.rows(allOk.copy(mic = false, overlay = false))))
         // Connecting has no action: nothing to fix (yet).
-        assertEquals("", ShellPages.missing(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))))
+        assertNull(ShellPages.featured(SetupChecklist.rows(allOk.copy(a11y = Status.STARTING))))
     }
 
-    /** Settings → About: version + commit, then the source row (no byline). */
-    @Test fun aboutNamesTheBuildAndLinksTheSource() {
+    /** Settings › About: version and commit, no byline; Help opens the project page. */
+    @Test fun aboutNamesTheBuildAndTheProject() {
         val build = AppBuild(version = "1.3.0", code = 10300, build = "abc1234", full = "1.3.0+abc1234")
         assertEquals("Version 1.3.0 · abc1234", build.label())
         assertEquals("Version 1.3.0 · abc1234-dirty", build.copy(build = "abc1234-dirty").label())
-        assertEquals("Source on GitHub", ShellPages.SOURCE_TITLE)
-        assertEquals("Source on GitHub, opens in your browser", ShellPages.SOURCE_DESCRIPTION)
         assertEquals("https://github.com/bashycodes/murmur", ShellPages.PROJECT_URL)
-        assertEquals(false, listOf(build.label(), ShellPages.SOURCE_TITLE, ShellPages.SOURCE_DESCRIPTION).any { " by " in it })
     }
 
     private fun row(route: String?, final: String = "Hi", asr: String = "hi") =
@@ -87,9 +66,9 @@ class ShellPagesTest {
         assertEquals(RouteKind.SERVER, ShellPages.route(row("remote")))
         assertEquals(RouteKind.CLOUD, ShellPages.route(row("cloud")))
         assertNull(ShellPages.route(row(null)))
-        assertEquals("Hi", ShellPages.cardText(row(null)))
-        assertEquals("hi", ShellPages.cardText(row(null, final = "")))
-        assertEquals("(no speech)", ShellPages.cardText(row(null, final = "  ", asr = "")))
+        assertEquals("Hi", HistoryPages.shown(row(null)))
+        assertEquals("hi", HistoryPages.shown(row(null, final = "")))
+        assertEquals("(no speech)", HistoryPages.shown(row(null, final = "  ", asr = "")))
     }
 
     @Test fun homeCardTimeIsTheClockTodayAndTheDateBefore() {

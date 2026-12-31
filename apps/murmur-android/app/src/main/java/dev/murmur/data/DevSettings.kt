@@ -47,7 +47,7 @@ data class DevSettings(
     val cleanupOff: Set<CleanupRoute> = emptySet(),
     /** D126: who runs Command Mode and transforms (router `command_route`). */
     val commandRoute: CommandRoute = CommandRoute.CLEANUP,
-    /** D178: each function's one engine, chosen on Settings → Functions (router `functions`; wins over the lists above). */
+    /** D178: each function's one engine, chosen on its own page (router `functions`; wins over the lists above). */
     val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
     /**
      * D178: the functions whose OpenRouter use was consented to, each on its own (Hebrew's yes never
@@ -269,9 +269,6 @@ data class DevSettings(
             )
         }
 
-        /** §3.1 step 4: enabling the cloud puts it first, keeping the previous server / client order. */
-        fun withCloudFirst(order: List<Route>) = listOf(Route.CLOUD) + (order - Route.CLOUD)
-
         /** §5 defaults: server and client on. */
         fun defaults() = DevSettings(allowServer = true, allowClient = true)
 
@@ -444,7 +441,7 @@ object DevSettingsForm {
         val connectTimeoutMs: String,
         val commitTimeoutBaseMs: String,
         val keepLocalWarm: Boolean,
-        /** The cloud part is edited on Engines (applies at once); the form passes it through. */
+        /** The cloud part is edited on the places' pages (applies at once); the form passes it through. */
         val allowCloud: Boolean = false,
         val cloud: CloudSettings = CloudSettings(),
         val allowCloudCleanup: Boolean = false,

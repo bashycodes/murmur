@@ -105,14 +105,9 @@ class MurmurService : Service() {
         const val ACTION_STOP = "dev.murmur.action.STOP"
         /** Tap on the "Dictation not inserted" notification: copy that text. */
         const val ACTION_COPY_UNSENT = "dev.murmur.action.COPY_UNSENT"
-        /**
-         * History → "Insert with the bubble": arm the bubble's ✓ insert with history row
-         * [EXTRA_HISTORY_ID] (the text is read here from the store, never carried in the intent).
-         */
-        const val ACTION_OFFER_INSERT = "dev.murmur.action.OFFER_INSERT"
         const val EXTRA_HISTORY_ID = "history_id"
         /**
-         * D35 History → "Retry with current settings": transcribe row [EXTRA_HISTORY_ID]'s kept
+         * D35 Retry on Home or a dictation's page: transcribe row [EXTRA_HISTORY_ID]'s kept
          * recording again with the settings active now. The result becomes the row's newest
          * version; nothing is inserted.
          */
@@ -384,18 +379,6 @@ class MurmurService : Service() {
                 unsentText?.let { copySensitive(it); toast(R.string.toast_copied) }
                 unsentText = null
                 runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_UNSENT_ID) }
-                return START_STICKY
-            }
-            ACTION_OFFER_INSERT -> {
-                val id = intent?.getLongExtra(EXTRA_HISTORY_ID, -1) ?: -1
-                scope.launch {
-                    val text = withContext(Dispatchers.IO) {
-                        runCatching { app.history.recent().firstOrNull { it.id == id } }.getOrNull()
-                    }?.let(dev.murmur.data.HistoryPages::copyText)
-                    val armed = text != null && controller.offerInsert(text)
-                    if (armed) offeredRow = CompletableDeferred(id)
-                    toast(if (armed) R.string.toast_offer_insert else R.string.toast_offer_insert_busy)
-                }
                 return START_STICKY
             }
             ACTION_PLUGIN_RETRY -> {
@@ -841,7 +824,7 @@ class MurmurService : Service() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "retry: ${e.message}")
-                "Retry failed: ${e.message}"
+                "Retry failed"
             } finally {
                 if (load != null) app.retryLoad = null // before a change that waited for this one loads
                 app.retrying.value = app.retrying.value - id

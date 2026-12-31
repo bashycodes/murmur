@@ -488,18 +488,6 @@ class UseBubbleTest : LiveBubble() {
         until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
     }
 
-    /** History › "Insert with the bubble" for an older one. */
-    @Test fun aLaterInsertFromHistoryMarksItsOwnRow() = withField { s ->
-        notTyped(s, "Oat milk"); s.state(DictationState.Ready)
-        notTyped(s, "Rye bread"); s.state(DictationState.Ready)
-        val id = app.history.recent().single { it.finalText == "Oat milk" }.id
-        s.onStartCommand(android.content.Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_OFFER_INSERT).putExtra(MurmurService.EXTRA_HISTORY_ID, id), 0, 3)
-        until("offered") { s.now is DictationState.Error }
-        tap(s, BubbleButton.PASTE)
-        until("marked") { outcomes()["Oat milk"] == InsertOutcome.INSERTED }
-        assertEquals(InsertOutcome.PASTE_FAILED, outcomes()["Rye bread"])
-    }
-
     @Test fun theTextOfARetryIsMarkedToo() = withField { s ->
         fail(s); tapBubble(s); pick(s, "Use this phone")
         until("the text") { offered(s) != null }

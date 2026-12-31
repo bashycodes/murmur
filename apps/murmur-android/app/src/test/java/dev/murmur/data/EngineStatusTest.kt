@@ -1,6 +1,5 @@
 package dev.murmur.data
 
-import dev.murmur.data.EngineStatus.Badge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,15 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineStatusTest {
-    @Test fun notSetUpWinsThenTheLastTest() {
-        assertEquals(Badge.NOT_SET_UP, EngineStatus.of(false, true))
-        assertEquals(Badge.NOT_TESTED, EngineStatus.of(true, null))
-        assertEquals(Badge.CONNECTED, EngineStatus.of(true, true))
-        assertEquals(Badge.ERROR, EngineStatus.of(true, false))
-        assertEquals(Badge.READY, EngineStatus.phone(true))
-        assertEquals(Badge.NOT_SET_UP, EngineStatus.phone(false))
-    }
-
     @Test fun onlyAPlaceThatDidNotAnswerCantBeReached() {
         fun said(error: String, e: Functions.Engine = Functions.Engine.SERVER) = EngineStatus.sentence(e, error)
         assertEquals("Can't reach the Murmur server.", said("connect_failed"))
@@ -43,18 +33,18 @@ class EngineStatusTest {
         assertNull(t.result("own", "http://a|no key"))
     }
 
-    /** D207: opening Engines checks quietly; the result shows without a Test and is reused for a while. */
+    /** D207: opening a place's page checks it quietly; the result shows without a Test and is reused for a while. */
     @Test fun aQuietCheckShowsConnectedWithoutATest() {
         val t = EngineStatus.Tests()
         val setup = "sk-or-…1234"
         assertTrue(t.stale("or", setup, 1_000))
-        var seen: Badge? = null
         assertTrue(t.quietly("or") {
-            seen = EngineStatus.of(true, t.result("or", setup), t.checking("or"))
+            assertNull("nothing known yet while it runs", t.result("or", setup))
+            assertTrue(t.checking("or"))
             t.record("or", setup, true, atMs = 1_000)
         })
-        assertEquals("nothing known yet while it runs", Badge.CHECKING, seen)
-        assertEquals(Badge.CONNECTED, EngineStatus.of(true, t.result("or", setup), t.checking("or")))
+        assertEquals(true, t.result("or", setup))
+        assertFalse(t.checking("or"))
         assertFalse("reopening soon reuses it", t.stale("or", setup, 1_000 + EngineStatus.CHECK_MAX_AGE_MS))
         assertTrue("then it asks again", t.stale("or", setup, 1_001 + EngineStatus.CHECK_MAX_AGE_MS))
         assertTrue("another key is not known", t.stale("or", "sk-or-…9999", 1_000))
@@ -63,12 +53,11 @@ class EngineStatusTest {
     @Test fun anUnreachableEngineShowsTheRealReason() {
         val t = EngineStatus.Tests()
         t.quietly("own") { t.record("own", "http://a|no key", false, "Failed: server not reachable") }
-        assertEquals(Badge.ERROR, EngineStatus.of(true, t.result("own", "http://a|no key")))
+        assertEquals(false, t.result("own", "http://a|no key"))
         assertEquals("Failed: server not reachable", t.cause("own", "http://a|no key"))
-        assertEquals("a known result wins over Checking", Badge.ERROR, EngineStatus.of(true, false, checking = true))
     }
 
-    /** D235: Settings' Engines row, which checks only the Murmur server itself. */
+    /** D235: the Settings tab and Home say it. */
     @Test fun aFailuresCodeCountsWhileItIsRecent() {
         val t = EngineStatus.Tests()
         assertNull("never checked", t.error("own", "a", 1_000))
