@@ -523,7 +523,7 @@ Keystore. Neither puts it in exported settings.
 
 Off by default. When a dictation that went through the server comes out
 wrong, the server can keep what it received so the session can be replayed
-on the PC (murmur-cli), like the Android app's "Keep last audio".
+on the PC (murmur-cli), like the Android app's "Debug audio".
 
 ```toml
 [debug]
