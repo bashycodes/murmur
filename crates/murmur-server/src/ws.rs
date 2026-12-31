@@ -1009,6 +1009,7 @@ fn log_result(sid: u64, peer: SocketAddr, key: Option<&str>, r: &CommitResult, s
         language = r.language.as_deref(),
         empty_reason = r.empty_reason.as_deref().unwrap_or(""),
         fallback_reason = r.fallback_reason.as_deref().unwrap_or(""),
+        error = r.error.as_deref().unwrap_or(""),
         ctx_screen_words = s.ctx_screen_words,
         hotwords = t.hotwords,
         dict_terms_in_prompt = t.prompt_counts.dict_terms,
@@ -1162,7 +1163,13 @@ pub(crate) mod tests {
         assert!(line.contains("key=\"k-0123456789abcdef\""), "{line}");
         assert!(!line.contains("Some("), "{line}");
         r.language = Some("he".into());
-        assert!(captured(&r).contains("language=\"he\""));
+        r.error = Some("internal error at x.rs:1:2".into());
+        let line = captured(&r);
+        assert!(line.contains("language=\"he\""), "{line}");
+        assert!(
+            line.contains("error=\"internal error at x.rs:1:2\""),
+            "{line}"
+        );
     }
 
     #[test]
