@@ -281,9 +281,7 @@ class DictionaryUiTest {
 
     @Test fun importExportActionOpensTheFilePicker() {
         val (a, _) = tab(Tab.DICTIONARY)
-        byDescription(a, "Import or export").performClick()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        shadowOf(d).clickOnItem(1)
+        assertEquals(listOf("Import", "Export"), UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = DictionaryTab.EXPORT))
         val i = shadowOf(a).nextStartedActivity
         assertEquals(DictionaryActivity.PAGE_EXPORT, i.getStringExtra(DictionaryActivity.EXTRA_PAGE))
         val t = launch(i)

@@ -162,7 +162,8 @@ class UsersKeysUiTest {
         assertTrue(f.revoked.isEmpty())
         button(a, "Revoke").performClick(); idle()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        waitFor("revoked") { "Revoked" in texts(a) }
+        waitFor("revoked") { texts(a).count { it.startsWith("Revoked ") } == 2 }
+        assertFalse("said once on a row", "Revoked" in texts(a))
         assertEquals(listOf("k-2"), f.revoked.toList())
     }
 

@@ -1,7 +1,6 @@
 package dev.murmur.ui.tabs
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -9,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -20,6 +20,8 @@ import dev.murmur.learn.Suggestion
 import dev.murmur.learn.Suggestions
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.DictionaryActivity
+import dev.murmur.ui.MainActivity
+import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.ShellTab
 import dev.murmur.ui.SuggestionDialog
@@ -48,7 +50,7 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
     /** A team refresh landed: redraw while the tab shows. */
     private val teamChanged: () -> Unit = { activity.runOnUiThread { if (!activity.isDestroyed) fill() } }
 
-    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_lw_order, "Import or export") { transfer() })
+    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_lw_more, PluginEditorActivity.MORE) { menu() })
 
     override fun createView(): View = view ?: build().also { view = it }
 
@@ -215,15 +217,16 @@ internal class DictionaryTab(private val activity: Activity, private val ui: Dev
     }
 
     /** Import / export the shared `[{word, replacement, isSnippet}]` file (the Windows app reads the same one). */
-    private fun transfer() {
-        AlertDialog.Builder(activity)
-            .setTitle("Dictionary file")
-            .setItems(arrayOf("Import JSON", "Export JSON")) { _, which -> DictionaryActivity.transfer(activity, import = which == 0) }
-            .setNegativeButton("Cancel", null)
-            .show()
+    private fun menu() {
+        PopupMenu(activity, (activity as MainActivity).frame.topBar!!.actions.single()).apply {
+            for (label in listOf(IMPORT, EXPORT)) menu.add(label)
+            setOnMenuItemClickListener { DictionaryActivity.transfer(activity, import = it.title == IMPORT); true }
+        }.show()
     }
 
     companion object {
+        const val IMPORT = "Import"
+        const val EXPORT = "Export"
         const val SUGGESTED = "Suggested"
         const val YOURS = "Yours"
         const val TEAM = "From your team"

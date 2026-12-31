@@ -149,16 +149,12 @@ class UsersKeysActivity : Activity() {
             val revoke = if (can) rowChip("Revoke") { confirmRevoke(k) }.apply { contentDescription = "Revoke ${k.name}" } else null
             listCard.listRow(
                 title = k.name, meta = UsersKeys.meta(k), badge = UsersKeys.badge(k),
-                flag = when {
-                    !k.active -> "Revoked"
-                    k.admin && !can -> "Last admin key: create another admin key to revoke it"
-                    else -> null
-                },
-                flagTone = if (k.active) Tone.WARN else Tone.BAD,
+                flag = if (k.active && k.admin && !can) "Last admin key: create another admin key to revoke it" else null,
                 trailing = revoke,
                 actions = if (can) listOf("Revoke ${k.name}" to { confirmRevoke(k) }) else emptyList(),
             ) { if (can) confirmRevoke(k) }.run {
-                // The row shows two lines; TalkBack reads them all.
+                // The row shows the first two; TalkBack reads them all. At a large font each takes more than one line.
+                meta.maxLines = Int.MAX_VALUE
                 if (k.active) meta.text = UsersKeys.meta(k).lines().take(2).joinToString("\n")
             }
         }

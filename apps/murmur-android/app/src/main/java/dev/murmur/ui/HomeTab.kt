@@ -83,7 +83,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     val problems = HomeNotices(activity, ui, ::setNotices)
 
-    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_scr_snippet, "Notes") { activity.startActivity(Intent(activity, NotesActivity::class.java)) })
+    override fun actions() = listOf(DevUi.TopAction(R.drawable.ic_pi_sticky_note_2, "Notes") { activity.startActivity(Intent(activity, NotesActivity::class.java)) })
 
     override fun onShow() { load(); problems.start() }
 

@@ -93,6 +93,9 @@ object HistoryPages {
     /** Why it was not inserted ([HistoryRow.insertOutcome]); null when inserted or unknown. */
     fun reason(r: HistoryRow): String? = if (wasInserted(r)) null else reasonOf(r.insertOutcome)
 
+    /** The line under the text of a dictation that was not typed in, with the reason when it is known; null = it was. */
+    fun notTyped(r: HistoryRow): String? = if (notInserted(r)) listOfNotNull("Not typed in", reason(r)).joinToString(". ", postfix = ".") else null
+
     /** Why a dictation with [outcome] was not inserted; null when unknown. */
     fun reasonOf(outcome: String?): String? = when (outcome) {
         dev.murmur.debug.InsertOutcome.TARGET_CHANGED -> "You switched apps"
@@ -151,7 +154,7 @@ object HistoryPages {
     /**
      * A15: the detail page's one-line summary: what happened and how long it took
      * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s"). A dictation that was not
-     * typed in gets no word for it here: the row "Inserted" says so.
+     * typed in gets no word for it here: [notTyped] says so.
      */
     fun summary(r: HistoryRow, t: PluginTrace?): String {
         val noPick = if (t?.auto != null && t.auto.picked == null) "Auto found no plugin" else null

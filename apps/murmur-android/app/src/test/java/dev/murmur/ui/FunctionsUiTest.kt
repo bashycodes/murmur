@@ -331,11 +331,11 @@ class FunctionsUiTest {
         restored(Fn.HEBREW_SPEECH, Fn.TRANSLATE)
         assertEquals("Hebrew, Needs your OK", value(detail(Fn.SPEECH), "Hebrew"))
         val a = detail(Fn.CLEANUP)
-        assertEquals("Translate, Needs your OK", value(a, "Translate"))
+        assertEquals("Translate runs on, Needs your OK", value(a, "Translate runs on"))
         assertEquals("Commands & plugins, Murmur server", value(a, "Commands & plugins"))
         assertFalse(FunctionsPage.GIVE_OK in texts(a))
         rowTitled(detail(Fn.TRANSLATE), FunctionsPage.GIVE_OK).performClick(); idle(); yes()
-        assertEquals("Translate, OpenRouter", value(detail(Fn.CLEANUP), "Translate"))
+        assertEquals("Translate runs on, OpenRouter", value(detail(Fn.CLEANUP), "Translate runs on"))
     }
 
     @Test fun oneOkBringsBackTheThreeTextJobsAfterARestore() {
@@ -345,7 +345,7 @@ class FunctionsUiTest {
         assertTrue(said(), said().startsWith("For AI cleanup, Translate and Commands & plugins: "))
         yes()
         assertEquals(setOf(Fn.CLEANUP, Fn.TRANSLATE, Fn.COMMANDS), app.dev.load().openRouterConsent)
-        assertEquals("Translate, OpenRouter", value(a, "Translate"))
+        assertEquals("Translate runs on, OpenRouter", value(a, "Translate runs on"))
     }
 
     /** Else its row, the only way to its OK, would go away when Speech to text joins it. */
