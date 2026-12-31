@@ -182,9 +182,9 @@ class HomeNoticesUiTest {
         permissions(false); noModel()
         val a = home().get()
         one(a, HomeNotices.NOT_READY, "Finish setup")
-        assertEquals(PermissionsActivity::class.java.name, opens(a).component?.className)
+        assertEquals(FirstRunActivity::class.java.name, opens(a).component?.className)
         button(a, "Finish setup")!!.performClick()
-        assertEquals(PermissionsActivity::class.java.name, started(a).component?.className)
+        assertEquals(FirstRunActivity::class.java.name, started(a).component?.className)
         // Someone who has dictated had finished it once.
         app.insights.record(System.currentTimeMillis(), "a few words", 2_000, null)
         later(a)

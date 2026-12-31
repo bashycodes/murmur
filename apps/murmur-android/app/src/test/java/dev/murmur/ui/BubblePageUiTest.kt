@@ -67,7 +67,7 @@ class BubblePageUiTest {
         val row = rowTitled(a, "Show the bubble")
         assertEquals(Switch::class.java.name, row.createAccessibilityNodeInfo().className)
         row.performClick()
-        assertEquals(PermissionsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        assertEquals(FirstRunActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
         assertFalse("no overlay permission: stays off", row.createAccessibilityNodeInfo().isChecked)
         ShadowSettings.setCanDrawOverlays(true)
         row.performClick()
