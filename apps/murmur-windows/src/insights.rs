@@ -19,6 +19,7 @@ use murmur_core::insights::{Aggregates, LocalDate, Summary, DEFAULT_TYPING_WPM};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Weeks in [`View::heatmap`].
 pub const HEATMAP_WEEKS: usize = 18;
@@ -183,7 +184,7 @@ fn utc_offset_min(ts_ms: i64) -> i32 {
     (mins(&local) - mins(&utc)) as i32
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct InsightsStore {
     path: Option<PathBuf>,
     pub data: Aggregates,
@@ -223,6 +224,16 @@ impl InsightsStore {
         })
         .map_err(std::io::Error::other)?;
         write_atomic(path, &json)
+    }
+
+    /// [`Self::save`] what is in `store` now, without its lock while the disk
+    /// works: the next dictation and the Insights page take that.
+    pub fn save_shared(store: &Mutex<Self>) -> std::io::Result<()> {
+        // One at a time, so an older count never lands after a newer one.
+        static SAVING: Mutex<()> = Mutex::new(());
+        let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        let now = store.lock().unwrap().clone();
+        now.save()
     }
 
     /// What [`Self::save`] writes.
