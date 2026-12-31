@@ -1,13 +1,7 @@
 package dev.murmur.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.ui.UiTestKit.texts
-import dev.murmur.ui.UiTestKit.walk
-import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,15 +23,6 @@ class SpeechShotUiTest {
         val ctx = RuntimeEnvironment.getApplication()
         val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.DEVICE)).setup().visible().get()
         assertTrue("Speech model" in texts(a))
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = File("build/reports/screens/speech").apply { mkdirs() }
-        File(out, "settings-speech.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.drawPage(a, "speech", "settings-speech")
     }
 }

@@ -6,6 +6,7 @@
 //! into an error: errors carry the HTTP status and a sanitised provider
 //! error code only (invariant C3; URLs can hold dictionary terms).
 
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use murmur_router::Failure;
@@ -14,6 +15,9 @@ pub use reqwest::blocking::{Client, RequestBuilder, Response};
 
 /// Cap on any JSON body we read (catalogue pages are ~1 MB).
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
+
+/// How much of an error body is read: it only names a code.
+const MAX_ERROR_BODY: u64 = 64 * 1024;
 
 /// TCP + TLS connect budget (§3.3).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -206,7 +210,9 @@ pub fn send(rb: RequestBuilder, deadline: Instant) -> Result<Response, CloudErro
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.trim().parse::<f64>().ok())
         .map(|s| (s * 1000.0) as u64);
-    let body = resp.bytes().map(|b| b.to_vec()).unwrap_or_default();
+    let mut body = Vec::new();
+    // The status alone maps too, so a body that breaks off is no error.
+    let _ = resp.take(MAX_ERROR_BODY).read_to_end(&mut body);
     Err(map_status(status, retry_after_ms, &body))
 }
 
@@ -315,7 +321,6 @@ pub fn json(resp: Response) -> Result<serde_json::Value, CloudError> {
 
 /// Read a 2xx JSON body of at most `cap` bytes; larger is `Malformed`.
 pub fn json_capped(resp: Response, cap: usize) -> Result<serde_json::Value, CloudError> {
-    use std::io::Read;
     if resp.content_length().is_some_and(|n| n as usize > cap) {
         return Err(CloudError::Malformed);
     }
@@ -392,6 +397,32 @@ pub fn error_code(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_huge_error_body_is_not_downloaded() {
+        use std::io::Write;
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", srv.local_addr().unwrap());
+        // Far more than the sockets buffer between the two.
+        let len = 64 * 1024 * 1024;
+        let sent_all = std::thread::spawn(move || {
+            let (mut s, _) = srv.accept().unwrap();
+            let _ = s.read(&mut [0; 4096]).unwrap();
+            let head =
+                format!("HTTP/1.1 429 Busy\r\nretry-after: 7\r\ncontent-length: {len}\r\n\r\n");
+            s.write_all(head.as_bytes()).unwrap();
+            s.write_all(&vec![b' '; len]).is_ok()
+        });
+        let client = client_with(false, CONNECT_TIMEOUT);
+        let r = send(client.get(url), Instant::now() + Duration::from_secs(30));
+        assert_eq!(
+            r.err(),
+            Some(CloudError::RateLimited {
+                retry_after_ms: Some(7000)
+            })
+        );
+        assert!(!sent_all.join().unwrap(), "the whole body was read");
+    }
 
     #[test]
     fn error_code_is_sanitised() {

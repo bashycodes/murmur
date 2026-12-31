@@ -134,9 +134,9 @@ class HistoryPagesTest {
     }
 
     @Test fun summaryAndRetention() {
-        assertEquals("No dictations saved · audio is never stored", HistoryPages.summary(0))
-        assertEquals("1 dictation · audio is never stored", HistoryPages.summary(1))
-        assertEquals("12 dictations · audio is never stored", HistoryPages.summary(12))
+        assertEquals("No dictations saved. KEPT", HistoryPages.summary(0, "KEPT"))
+        assertEquals("1 dictation. KEPT", HistoryPages.summary(1, "KEPT"))
+        assertEquals("12 dictations. KEPT", HistoryPages.summary(12, "KEPT"))
     }
 
     @Test fun emptyStates() {

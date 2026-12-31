@@ -492,7 +492,7 @@ handle (Android). A probe runs after each save; its result fills "Server info".
 | **W: Windows** | `apps/murmur-windows/**` (Cargo features, `src/router_adapter.rs` new: `CoreApi` on `murmur_router::Router`, local backend wrapper over `MurmurCoreAdapter`'s slot, `prefs.rs` `developer`, `app.rs` commands, `ui/src/settings.ts` Developer tab, `tests/router_integration.rs`, README section) | `crates/**` |
 | **A: Android + FFI** | `apps/murmur-android/**` (flavours, gates, `DevSettings`, `TokenVault`, `DeveloperActivity`, `NativeMurmurCore` additions, `CoreJson` new fields incl. core-p1 `segments`/`plain_text`/`empty_reason`/`route`, `RouterJsonTest`, `build-native.sh --flavor`, JNI_CONTRACT.md, INSTALL.md), `crates/murmur-ffi/**` (router handle, `remote` feature, C + JNI additions, header) | other `crates/**` |
 
-Changes outside one's area go through `docs/core-change-requests.md` (append a CR), not direct edits.
+Changes outside one's area were requested from its owner, not edited directly.
 
 ### 6.2 FFI / JNI additions (all additive; owner A)
 

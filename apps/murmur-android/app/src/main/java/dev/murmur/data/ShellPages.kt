@@ -38,6 +38,17 @@ object ShellPages {
         else -> Tab.entries.firstOrNull { it.name == name } ?: Tab.HOME
     }
 
+    /** The router's sentences (Windows shows them too) and this app's before its Functions and Engines pages went: old text to new. */
+    private val OLD_PATHS = listOf(
+        Regex(""" has no engine chosen\. Pick one in Settings [›→] Functions""") to " is off. Choose where it runs in Settings",
+        Regex(""" — pick OpenRouter again in Settings [›→] Functions""") to ". Pick it again in Settings",
+        Regex("""set up an engine in Settings [›→] Engines and choose it in Settings [›→] Functions""") to "choose where it runs in Settings",
+        Regex("""Settings [›→] (?:Functions|Engines)(?: [›→] (?:This phone|Murmur server|AI server|OpenRouter))?""") to "Settings",
+    )
+
+    /** [text] with today's pages in it: a sentence from the router, or a reason an older version saved. */
+    fun uiPath(text: String): String = OLD_PATHS.fold(text) { t, (old, new) -> t.replace(old, new) }
+
     // ---- numbers ----
 
     /** Insights' numbers: 950, 1K, 9.4K, 12K, 1.3M (one decimal below 10, none above). */

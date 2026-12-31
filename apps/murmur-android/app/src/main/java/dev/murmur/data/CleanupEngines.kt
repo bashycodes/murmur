@@ -40,7 +40,7 @@ object CleanupEngines {
 
     /**
      * [planned] for these settings: the phone's AI counts only when it is on.
-     * The one plan every cleanup summary (Settings row, drawer line) is formatted from.
+     * The one plan every cleanup summary (Settings, Developer) is formatted from.
      */
     fun plannedFor(s: Settings, d: DevSettings, serverLlm: Boolean? = null): List<CleanupRoute> =
         planned(d, s.llmEnabled, serverLlm)

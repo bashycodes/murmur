@@ -576,7 +576,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
    - Rust (`rustup`, MSVC toolchain).
    - Visual Studio 2022 Build Tools with "Desktop development with C++" (this gives MSVC, the Windows SDK and `rc.exe`).
    - CMake (whisper.cpp; bundled with the VS C++ workload) and LLVM/clang (`bindgen` in whisper-rs-sys; `winget install LLVM.LLVM`, set `LIBCLANG_PATH`).
-   - Node.js 18+.
+   - Node.js 24+.
    - WebView2 Runtime (preinstalled on Windows 11).
 2. Build the front-end:
    ```powershell
@@ -726,6 +726,3 @@ stays a standalone workspace (Tauri/Win32 deps stay out of the core lockfile).
 * `SessionConfig`: the ordered `[{word, replacement, isSnippet}]` list, languages, styles (strings → `Style`), cleanup level, raw mode, `max_samples` from the 20-min policy, `platform: windows`, `partial_interval_ms` from the live-preview pref.
 * `FieldContext`: exe stem as `app_id`, URL host, `AppKind`/`StyleBucket` → `AppCategory`, before/selected/after.
 * `CommitResult`: `FORMATTED`/`RAW_TRANSCRIPT` paste the core's `segments` plan (text runs, Tab/Break, trailing Enter for spoken "press enter"; `press_enter` itself is not read), history keeps `plain_text`; `EMPTY` pastes nothing (`empty_reason: no_speech` shows "No speech heard"), `ERROR` shows the error pill; `route` (router) says which engine ran.
-
-Requests for core changes go to `docs/core-change-requests.md` (the core is
-developed on another branch).

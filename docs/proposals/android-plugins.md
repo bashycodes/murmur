@@ -74,7 +74,7 @@ Platform facts that decide this:
 **Removing hold-to-talk:**
 - A one-time notice on the first hold after the update: "Holding now opens modes. Tap to dictate."
 - CHANGELOG entry under *Changed*: "Holding the bubble opens the mode wheel; hold-to-talk is gone."
-- LIVE-TESTING and INSTALL wording updated.
+- INSTALL wording updated.
 - There is no setting to bring it back (owner decision). The debug log's `mode` loses `hold` for new rows; old rows keep it.
 - Windows is unaffected, since its plugins keep their hold chords (D124).
 
@@ -256,7 +256,7 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 - **Rust (murmur-cloud, murmur-ffi):** the golden envelope fixture (`{text, raw, app, time}` and the same with `fields`) is shared by the Windows and FFI tests, byte-equal. `time` is `clock::iso8601_ms`. A mock server covers 2xx, 500 → "Webhook failed (HTTP 500)", 10 s timeout, no redirect follow, http and https. `check_url` cases move with the code. `redact` never leaks a query. `nativePluginRun` covers interpret failure (no sink runs), the popup text, paste passthrough, and a script plugin returning "not on this device".
 - **Kotlin JVM:** the chooser (0/1/n plugins), the `startPlugin` state machine (removed meanwhile, cancel, second tap), the trampoline intent, the tile state, the import merge preview, and the debug log line carrying no URL query.
 - **Kotlin JVM, wheel:** slice layout for each docked side and near the top and bottom edges; 1, 3, 4 and 8 plugins (More, dwell paging, Back); release on centre or outside cancels; a drag before the timeout still moves the bubble; slice choice by most-used.
-- **Device (LIVE-TESTING.md):** tap still dictates; hold opens the wheel, release on a slice starts that mode, release outside cancels; the wheel at each edge; TalkBack actions and the double-tap-and-hold list; a webhook to a local listener over `http://` on the LAN and `https://`; the pop-up card; paste into a field and from a tile with no field; tile on the lock screen asks to unlock; a pinned shortcut after a reboot (mic not promoted → app opens); a Windows file imports and its script plugin shows "Windows only".
+- **Device:** tap still dictates; hold opens the wheel, release on a slice starts that mode, release outside cancels; the wheel at each edge; TalkBack actions and the double-tap-and-hold list; a webhook to a local listener over `http://` on the LAN and `https://`; the pop-up card; paste into a field and from a tile with no field; tile on the lock screen asks to unlock; a pinned shortcut after a reboot (mic not promoted → app opens); a Windows file imports and its script plugin shows "Windows only".
 - CHANGELOG and a DECISIONS row per slice.
 
 ## Slices

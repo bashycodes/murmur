@@ -198,7 +198,10 @@ async fn handler(
     };
     let req: SpeechRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,
-        Err(e) => return error(StatusCode::BAD_REQUEST, "bad_json", &e.to_string()),
+        Err(e) => {
+            let e = crate::ws::clip(&e.to_string());
+            return error(StatusCode::BAD_REQUEST, "bad_json", &e);
+        }
     };
     let text = req.input.trim().to_string();
     if text.is_empty() {

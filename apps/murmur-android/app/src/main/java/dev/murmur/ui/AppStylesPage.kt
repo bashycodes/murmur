@@ -2,8 +2,6 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
@@ -20,7 +18,6 @@ import dev.murmur.R
 import dev.murmur.data.AppStyles
 import dev.murmur.data.Settings
 import dev.murmur.policy.AppCategorizer.Category
-import kotlin.concurrent.thread
 
 /**
  * Style tab → Style per app ([dev.murmur.data.SettingsPages.Page.APP_STYLES]):
@@ -30,9 +27,6 @@ import kotlin.concurrent.thread
  *
  * The Style page ([dev.murmur.ui.tabs.StyleTab]) uses it without [render]: [apps] / [icon] for
  * its icon row ([onLoaded] when they arrive) and [openPicker] for its "+".
- *
- * App visibility: the manifest's `<queries>` launcher intent (not QUERY_ALL_PACKAGES), so an
- * override for an app without a launcher icon reads like an uninstalled one (package name only).
  */
 internal class AppStylesPage(
     private val activity: Activity,
@@ -40,21 +34,17 @@ internal class AppStylesPage(
     private val update: (Settings.() -> Settings) -> Unit,
 ) {
     private val app get() = MurmurApp.of(activity)
-    private val pm: PackageManager get() = activity.packageManager
     private lateinit var list: LinearLayout
 
-    /** Launchable apps + icons and recent target apps, loaded off the main thread; null until then. */
-    private var installed: List<AppStyles.App>? = null
-    private val icons = HashMap<String, Drawable?>()
-    private var recent: List<String> = emptyList()
     private var picker: (() -> Unit)? = null
-    private var loading = false
 
     /** Called on the main thread once the launchable apps (and icons) are loaded. */
     var onLoaded: (() -> Unit)? = null
 
     /** Launchable apps, null until loaded ([load]). */
-    val apps: List<AppStyles.App>? get() = installed
+    val apps: List<AppStyles.App>? get() = source.apps
+    private val source: InstalledApps = InstalledApps(activity).also { it.onLoaded = { fill(force = true); picker?.invoke(); onLoaded?.invoke() } }
+
     /** The overrides the rows show now: a refresh rebuilds only when the stored map differs (a dropdown change does not). */
     private var shown: Map<String, Category>? = null
 
@@ -72,45 +62,9 @@ internal class AppStylesPage(
     fun refresh() { if (::list.isInitialized) fill() }
 
     /** Loads the launchable apps and recent target apps off the main thread ([force]: again, e.g. apps were installed). */
-    fun load(force: Boolean = false) {
-        if (loading || (installed != null && !force)) return
-        loading = true
-        thread(name = "app-styles-load") {
-            val apps = runCatching { launchable() }.getOrDefault(emptyList())
-            // Cheap: the last 500 history rows, newest first; empty when history is off (Never save).
-            val r = runCatching { app.history.recent().mapNotNull { it.appId?.takeIf(String::isNotBlank) } }.getOrDefault(emptyList())
-            activity.runOnUiThread {
-                loading = false
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                recent = r
-                installed = apps.map { it.first }
-                for ((a, icon) in apps) icons[a.pkg] = icon
-                fill(force = true)
-                picker?.invoke()
-                onLoaded?.invoke()
-            }
-        }
-    }
+    fun load(force: Boolean = false) = source.load(force)
 
-    private fun launchable(): List<Pair<AppStyles.App, Drawable?>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-            .mapNotNull { ri ->
-                val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-                if (pkg == activity.packageName) return@mapNotNull null
-                AppStyles.App(pkg, ri.loadLabel(pm).toString().ifBlank { pkg }) to runCatching { ri.loadIcon(pm) }.getOrNull()
-            }
-            .distinctBy { it.first.pkg }
-    }
-
-    /** Label of an override's app, looked up directly so rows don't wait for the launcher list; null = not on this phone. */
-    private fun labelOf(pkg: String): String? = installed?.firstOrNull { it.pkg == pkg }?.label ?: runCatching {
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))).toString()
-    }.getOrNull()
-
-    fun icon(pkg: String): Drawable? = iconOf(pkg)
-
-    private fun iconOf(pkg: String): Drawable? = icons.getOrPut(pkg) { runCatching { pm.getApplicationIcon(pkg) }.getOrNull() }
+    fun icon(pkg: String): Drawable? = source.icon(pkg)
 
     private fun fill(force: Boolean = false) = with(ui) {
         if (!::list.isInitialized) return@with
@@ -118,14 +72,14 @@ internal class AppStylesPage(
         if (!force && overrides == shown) return@with
         shown = overrides
         list.removeAllViews()
-        val known = overrides.keys.mapNotNull { pkg -> labelOf(pkg)?.let { AppStyles.App(pkg, it) } }
+        val known = overrides.keys.mapNotNull { pkg -> source.label(pkg)?.let { AppStyles.App(pkg, it) } }
         val rows = AppStyles.rows(overrides, known)
         if (rows.isEmpty()) list.emptyState("No apps moved", "Every app uses the built-in list. Add one below.")
         for (r in rows) list.addView(overrideRow(r))
     }
 
     private fun appIcon(pkg: String, installed: Boolean): ImageView = ImageView(activity).apply {
-        val d = if (installed) iconOf(pkg) else null
+        val d = if (installed) icon(pkg) else null
         if (d != null) setImageDrawable(d) else {
             setImageResource(R.drawable.ic_set_style); imageTintList = android.content.res.ColorStateList.valueOf(ui.p.muted)
         }
@@ -189,12 +143,12 @@ internal class AppStylesPage(
         lateinit var dialog: AlertDialog
         fun show() {
             results.removeAllViews()
-            val all = installed
+            val all = source.apps
             if (all == null) { results.note("Loading apps…"); return }
             val overrides = app.settings.load().appBuckets
-            val c = AppStyles.candidates(all, overrides, recent, query)
+            val c = AppStyles.candidates(all, overrides, source.recent, query)
             if (c.isEmpty()) { results.note(if (query.isBlank()) "No other apps to add." else "No app matches “$query”."); return }
-            val recentSet = recent.toSet()
+            val recentSet = source.recent.toSet()
             var header: Boolean? = null
             for (a in c) {
                 val isRecent = query.isBlank() && a.pkg in recentSet

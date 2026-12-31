@@ -14,6 +14,7 @@ import android.widget.Toast
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.data.FunctionStatus
 import dev.murmur.data.HistoryPages
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.HistoryVersion
@@ -130,7 +131,7 @@ class HistoryActivity : Activity() {
                 navRow(R.drawable.ic_set_history, "Keep dictations", SettingsSummary.history(retention)) {
                     SettingsActivity.open(this@HistoryActivity, SettingsPages.Page.PRIVACY)
                 }
-                infoRow("Saved", HistoryPages.summary(rows.size))
+                infoRow("Saved", HistoryPages.summary(rows.size, FunctionStatus.recordingsKept(app.settings.load(), app.debugAudioKept())))
             }
             card {
                 toggleRow("Show the raw transcript", "What the speech engine heard, before cleanup and formatting", raw).onChange { on -> raw = on; fillGroups(retention) }

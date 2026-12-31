@@ -3,18 +3,27 @@
 //! defaults, so a SKIP fails the gate.
 
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The gate on the clean tree, run once for all the tests that read it.
+fn gate() -> &'static Output {
+    static GATE: OnceLock<Output> = OnceLock::new();
+    GATE.get_or_init(|| {
+        Command::new("bash")
+            .arg(root().join("tools/check-build-matrix.sh"))
+            .output()
+            .expect("run check-build-matrix.sh")
+    })
+}
+
 #[test]
 fn build_matrix_gate_passes() {
-    let out = Command::new("bash")
-        .arg(root().join("tools/check-build-matrix.sh"))
-        .output()
-        .expect("run check-build-matrix.sh");
+    let out = gate();
     let text = String::from_utf8_lossy(&out.stdout);
     eprintln!("{text}{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "build matrix gate failed:\n{text}");
@@ -72,11 +81,7 @@ fn gate_detects_the_cloud_client_and_checks_client_only_builds() {
     for c in ["reqwest v", "rustls v", "hyper v"] {
         assert!(text.lines().any(|l| l.starts_with(c)), "{c}: {text}");
     }
-    let out = Command::new("bash")
-        .arg(root().join("tools/check-build-matrix.sh"))
-        .output()
-        .unwrap();
-    let gate = String::from_utf8_lossy(&out.stdout);
+    let gate = String::from_utf8_lossy(&gate().stdout);
     for line in [
         "ok    murmur-ffi jni,whisper,llm,parakeet (client-only features) has no cloud client",
         "ok    murmur-windows local,app has no cloud client",
@@ -87,19 +92,11 @@ fn gate_detects_the_cloud_client_and_checks_client_only_builds() {
     }
 }
 
-fn gate() -> String {
-    let out = Command::new("bash")
-        .arg(root().join("tools/check-build-matrix.sh"))
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
 /// D28: the cloud build talks to OpenRouter only. The host-string checks
 /// ran and passed.
 #[test]
 fn gate_checks_provider_host_strings() {
-    let g = gate();
+    let g = String::from_utf8_lossy(&gate().stdout);
     for line in [
         "ok    cloud-build Rust sources name no provider host but openrouter.ai",
         "ok    murmur-cloud/src URL literals are https://openrouter.ai only",
@@ -112,8 +109,8 @@ fn gate_checks_provider_host_strings() {
     }
 }
 
-/// The host scan would fail on a planted provider host in a shipped
-/// artefact (MURMUR_CLOUD_ARTIFACTS), and pass on a clean one.
+/// The host scan fails on a planted provider host in a shipped artefact
+/// (MURMUR_CLOUD_ARTIFACTS), and passes a clean one in the same run.
 #[test]
 fn gate_detects_a_provider_host_in_an_artefact() {
     let dir = std::env::temp_dir().join(format!("murmur-hostscan-{}", std::process::id()));
@@ -122,24 +119,30 @@ fn gate_detects_a_provider_host_in_an_artefact() {
     let good = dir.join("libgood.so");
     std::fs::write(&bad, b"\x7fELF....https://api.deepgram.com/v1/listen\0").unwrap();
     std::fs::write(&good, b"\x7fELF....https://openrouter.ai/api/v1\0").unwrap();
-    let run = |p: &std::path::Path| {
-        Command::new("bash")
-            .arg(root().join("tools/check-build-matrix.sh"))
-            .env("MURMUR_CLOUD_ARTIFACTS", p)
-            .env("CHECK_BUILD_MATRIX_NO_BUILD", "1")
-            .output()
-            .unwrap()
-    };
-    let b = run(&bad);
-    let bt = String::from_utf8_lossy(&b.stdout);
-    assert!(!b.status.success(), "{bt}");
-    assert!(
-        bt.contains("FAIL  libbad.so contains a non-OpenRouter provider host"),
-        "{bt}"
+    let out = Command::new("bash")
+        .arg(root().join("tools/check-build-matrix.sh"))
+        .env(
+            "MURMUR_CLOUD_ARTIFACTS",
+            format!("{} {}", bad.display(), good.display()),
+        )
+        .env("CHECK_BUILD_MATRIX_NO_BUILD", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{text}");
+    // The planted host is the only failure, so the clean file alone passes.
+    let failures: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("FAIL") || l.starts_with("ERROR"))
+        .collect();
+    assert_eq!(
+        failures,
+        ["FAIL  libbad.so contains a non-OpenRouter provider host"],
+        "{text}"
     );
-    let g = run(&good);
-    let gt = String::from_utf8_lossy(&g.stdout);
-    assert!(g.status.success(), "{gt}");
-    assert!(gt.contains("ok    libgood.so contains no provider host but openrouter.ai"));
+    assert!(
+        text.contains("ok    libgood.so contains no provider host but openrouter.ai"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -460,4 +460,13 @@ class EnginesUiTest {
         assertFalse(t.any { it.contains("gen-token") })
     }
 
+
+    @Suppress("DEPRECATION")
+    @Test fun systemBackAsksBeforeTypedTextIsLost() {
+        val a = launch()
+        field(a, "Port").setText("99999")
+        a.onBackPressed(); idle()
+        assertFalse(a.isFinishing)
+        assertTrue(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing)
+    }
 }

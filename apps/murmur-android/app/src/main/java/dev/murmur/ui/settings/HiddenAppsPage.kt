@@ -15,8 +15,8 @@ import dev.murmur.data.AppStyles
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.policy.PolicyLists
-import dev.murmur.ui.AppStylesPage
 import dev.murmur.ui.DevUi
+import dev.murmur.ui.InstalledApps
 import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.TypeScale
 
@@ -30,7 +30,7 @@ internal class HiddenAppsPage(host: SettingsActivity, ui: DevUi) : SettingsPage(
     override fun build(col: LinearLayout): Unit = with(ui) {
         // The order is fixed while the page is open: a tick never moves a row from under the finger.
         val savedAtOpen = app.settings.load().userDenylist
-        val apps = AppStylesPage(host, ui) { f -> host.applyNow(f) }
+        val apps = InstalledApps(host)
         var query = ""
         lateinit var list: LinearLayout
         fun fill() {

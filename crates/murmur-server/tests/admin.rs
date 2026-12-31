@@ -208,6 +208,20 @@ async fn non_admin_keys_get_403_and_bad_requests_400() {
     let big = format!(r#"{{"name":"{}"}}"#, "a".repeat(8000));
     let (st, _) = http(a, "POST", "/v1/admin/keys", t, Some(&big)).await;
     assert_eq!(st, 413);
+    // An error repeats only the start of what was sent.
+    let long = "a".repeat(3000);
+    let name = format!(r#"{{"name":"{long}"}}"#);
+    let not_an_object = format!("\"{long}\"");
+    let one = format!("/v1/admin/keys/{long}");
+    for (method, path, body) in [
+        ("POST", "/v1/admin/keys", Some(name.as_str())),
+        ("POST", "/v1/admin/keys", Some(not_an_object.as_str())),
+        ("DELETE", one.as_str(), None),
+    ] {
+        let (st, body) = http(a, method, path, t, body).await;
+        assert!(st == 400 || st == 404, "{method}: {st}");
+        assert!(body.len() < 400, "{method}: {} bytes", body.len());
+    }
     s.kill();
 }
 

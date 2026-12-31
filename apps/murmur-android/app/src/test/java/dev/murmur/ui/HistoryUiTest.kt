@@ -53,7 +53,7 @@ class HistoryUiTest {
     @Test fun emptyHistoryShowsStatusAndEmptyState() {
         val a = settle(launchList()) { "No dictations yet" in texts(it) }
         val t = texts(a)
-        for (want in listOf("STATUS", "Keep dictations", "Keep everything", "No dictations saved · audio is never stored", "Show the raw transcript", "No dictations yet")) assertTrue(want, want in t)
+        for (want in listOf("STATUS", "Keep dictations", "Keep everything", "No dictations saved. Murmur keeps the newest 20 recordings on this phone.", "Show the raw transcript", "No dictations yet")) assertTrue(want, want in t)
         rowTitled(a, "Keep dictations").performClick()
         val i: Intent = shadowOf(a).nextStartedActivity
         assertEquals(SettingsPages.Page.PRIVACY.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
@@ -67,7 +67,7 @@ class HistoryUiTest {
         assertTrue(t.toString(), "Today" in t)
         assertTrue("Yesterday" in t)
         assertTrue("AI cleaned" in t)
-        assertTrue("2 dictations · audio is never stored" in t)
+        assertTrue("2 dictations. Murmur keeps the newest 20 recordings on this phone." in t)
         val row = rowTitled(a, "Dear Sam,\nthe slides are attached.")
         // One TalkBack stop: the text, then when / where / how.
         assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Dear Sam,\nthe slides are attached. ") && "com.example.chat" in row.contentDescription && row.contentDescription.endsWith("AI cleaned"))

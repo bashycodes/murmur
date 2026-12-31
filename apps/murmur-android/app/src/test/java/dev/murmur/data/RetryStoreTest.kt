@@ -58,6 +58,30 @@ class RetryStoreTest {
         s.close()
     }
 
+    /** D90: the translation was of the old text. It stays among the versions, between the dictation and its correction. */
+    @Test fun correctingATranslatedRowKeepsTheTranslation() {
+        val s = HistoryStore(ctx)
+        val a = s.add(row(1, "Ask Gina.").copy(transform = "Translate to French", transformed = "Demande à Gina."), Retention.KEEP)!!
+        assertNull(s.applyCorrection(a, "Ask Gina.", now = 3))
+        assertTrue("nothing was changed", s.versions(a).isEmpty())
+        assertEquals("Demande à Gina.", s.row(a)!!.transformed)
+        s.applyCorrection(a, "Ask Jenna.", now = 4)
+        assertEquals(listOf(0 to "Ask Gina.", 1 to "Demande à Gina.", 2 to "Ask Jenna."), s.versions(a).map { it.n to it.finalText })
+        assertEquals("Ask Jenna." to null, s.row(a)!!.run { finalText to transformed })
+        s.applyCorrection(a, "Ask Jenna now.", now = 5)
+        assertEquals("kept once", listOf("Ask Gina.", "Demande à Gina.", "Ask Jenna.", "Ask Jenna now."), s.versions(a).map { it.finalText })
+        s.close()
+    }
+
+    @Test fun retryingATranslatedRowKeepsTheTranslation() {
+        val s = HistoryStore(ctx)
+        val a = s.add(row(1, "Ask Gina.").copy(transform = "Translate to French", transformed = "Demande à Gina."), Retention.KEEP)!!
+        assertEquals(2, s.applyRetry(a, CommitResult(CommitStatus.FORMATTED, asrText = "ask jenna", finalText = "Ask Jenna."), now = 4)!!.second)
+        assertEquals(listOf(0 to "Ask Gina.", 1 to "Demande à Gina.", 2 to "Ask Jenna."), s.versions(a).map { it.n to it.finalText })
+        assertNull(s.row(a)!!.transformed)
+        s.close()
+    }
+
     @Test fun recordingsAndVersionsGoWithTheirRow() {
         val s = HistoryStore(ctx)
         val a = s.add(row(1), Retention.KEEP)!!

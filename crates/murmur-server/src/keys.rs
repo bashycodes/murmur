@@ -34,6 +34,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::ws::clip;
+
 pub const KEYS_FILE: &str = "keys.json";
 pub const USAGE_FILE: &str = "key-usage.json";
 /// Lock file serialising writers of `keys.json` (CLI and server, D39) and the
@@ -559,7 +561,9 @@ impl KeyStore {
     /// [`KeyStore::revoke`] by id only (the admin API).
     pub fn revoke_id(&self, id: &str, force: bool) -> Result<KeyRef, KeyError> {
         let find = |keys: &[Key]| keys.iter().position(|k| k.revocable() && k.id == id);
-        self.revoke_where(force, find, || format!("no active key with id {id:?}"))
+        self.revoke_where(force, find, || {
+            format!("no active key with id {:?}", clip(id))
+        })
     }
 
     /// Add the keys of another system's list (D236), never as admin keys.
@@ -927,7 +931,8 @@ fn check_name(name: &str) -> Result<(), KeyError> {
         Ok(())
     } else {
         Err(KeyError::BadName(format!(
-            "key name {name:?}: 1-64 characters of A-Z a-z 0-9 . _ -"
+            "key name {:?}: 1-64 characters of A-Z a-z 0-9 . _ -",
+            clip(name)
         )))
     }
 }

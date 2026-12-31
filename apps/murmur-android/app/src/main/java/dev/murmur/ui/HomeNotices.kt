@@ -32,12 +32,12 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
     fun stop() = main.removeCallbacks(poll)
 
     private fun signature() = listOf(
-        PermissionsActivity.setupState(activity), app.engine.state.value, app.engine.libraryState()::class.simpleName,
+        SetupEntry.state(activity), app.engine.state.value, app.engine.libraryState()::class.simpleName,
     ).joinToString("|") { if (it is EngineHolder.State.Ready) "ready" else it.toString() }
 
     fun update() {
         val out = ArrayList<HomeTab.Notice>()
-        ShellPages.permissionsCallout(PermissionsActivity.setupState(activity))?.let { (lead, text) ->
+        ShellPages.permissionsCallout(SetupEntry.state(activity))?.let { (lead, text) ->
             out += HomeTab.Notice(lead, text) { activity.startActivity(PermissionsActivity.intent(activity)) }
         }
         when (val lib = app.engine.libraryState()) {

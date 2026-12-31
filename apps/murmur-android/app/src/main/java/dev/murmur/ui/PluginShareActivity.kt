@@ -26,6 +26,7 @@ import dev.murmur.debug.InsertOutcome
 import dev.murmur.service.MurmurService
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -238,6 +239,7 @@ class PluginShareActivity : Activity() {
         PluginShortcuts.sync(this)
         val row = HistoryRow(0, send.nowMs, null, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome, pluginTrace = trace.toJson())
         historyId = app.history.add(row, app.settings.load().retention)
+        app.historyRevision.update { it + 1 }
     }
 
     private fun record(outcome: String) {

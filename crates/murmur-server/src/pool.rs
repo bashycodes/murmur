@@ -44,6 +44,15 @@ impl Drop for Lease {
     }
 }
 
+/// A place in the queue ([`Pool::enqueue`]), given back when dropped.
+pub struct QueueSlot(Arc<Pool>);
+
+impl Drop for QueueSlot {
+    fn drop(&mut self) {
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Synthetic dictation [`Pool::warm_llm`] cleans once per worker.
 const WARM_TEXT: &str = "so um the meeting moved to thursday can you tell the team";
 /// Budget of that warm-up call (a cold CPU box can take seconds).
@@ -250,18 +259,19 @@ impl Pool {
         Some(self.take(p))
     }
 
-    /// Reserve a queue slot (false = queue full).
-    pub fn enqueue(&self) -> bool {
+    /// Reserve a queue slot (`None` = queue full). Keep it until the wait
+    /// is over.
+    pub fn enqueue(self: &Arc<Self>) -> Option<QueueSlot> {
         let mut cur = self.waiting.load(Ordering::SeqCst);
         loop {
             if cur >= self.max_queue {
-                return false;
+                return None;
             }
             match self
                 .waiting
                 .compare_exchange(cur, cur + 1, Ordering::SeqCst, Ordering::SeqCst)
             {
-                Ok(_) => return true,
+                Ok(_) => return Some(QueueSlot(self.clone())),
                 Err(c) => cur = c,
             }
         }
@@ -269,16 +279,8 @@ impl Pool {
 
     /// Wait for a worker after a successful `enqueue`.
     pub async fn wait_lease(self: &Arc<Self>, timeout: Duration) -> Result<Lease, LeaseError> {
-        // Releases the queue slot even when the waiting task is aborted.
-        struct Slot<'a>(&'a AtomicUsize);
-        impl Drop for Slot<'_> {
-            fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::SeqCst);
-            }
-        }
-        let _slot = Slot(&self.waiting);
         let deadline = tokio::time::Instant::now() + timeout;
-        let r = loop {
+        loop {
             let acquire = self.sem.clone().acquire_owned();
             match tokio::time::timeout_at(deadline, acquire).await {
                 Err(_) => break Err(LeaseError::Timeout),
@@ -297,8 +299,7 @@ impl Pool {
                 }
                 Ok(Ok(p)) => break Ok(self.take(p)),
             }
-        };
-        r
+        }
     }
 }
 

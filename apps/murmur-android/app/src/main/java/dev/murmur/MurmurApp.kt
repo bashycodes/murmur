@@ -7,6 +7,7 @@ import dev.murmur.admin.TeamDictionary
 import dev.murmur.admin.TeamDictionaryStore
 import dev.murmur.core.DictEntry
 import dev.murmur.core.RouterErrors
+import dev.murmur.bubble.BubbleStatus
 import dev.murmur.bubble.DictationScreen
 import dev.murmur.bubble.OwnScreens
 import dev.murmur.debug.DebugAudioStore
@@ -38,6 +39,7 @@ import dev.murmur.data.RouterOpener
 import dev.murmur.data.LoadSet
 import dev.murmur.data.LoadTimingsLog
 import dev.murmur.data.ParakeetFiles
+import dev.murmur.data.PlaceFailures
 import dev.murmur.data.EngineRoute
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
@@ -119,6 +121,8 @@ class MurmurApp : Application() {
     lateinit var debugLog: DebugLogger; private set
     /** Developer "Keep last dictation audio (debug)" (default off): WAVs in files/debug/audio/. */
     lateinit var debugAudio: DebugAudioStore; private set
+    /** Debug audio is on this phone, or will be: files stay up to 72 h after the switch goes off. */
+    fun debugAudioKept(): Boolean = dev.keepDebugAudio || debugAudio.list().isNotEmpty()
     /** One low-priority writer for [debugAudio]; dictation never waits on it. */
     val debugAudioWriter: java.util.concurrent.ExecutorService by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-debug-audio").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
@@ -147,10 +151,16 @@ class MurmurApp : Application() {
     /** Settings → Engines: the own AI server's and OpenRouter's last Test; in-memory only. */
     val engineTests = EngineStatus.Tests()
 
+    /** The places off the phone that failed the last dictation. */
+    val failures = PlaceFailures()
+
+    /** The bubble's service, as it is now (MurmurService sets it). */
+    val bubbleStatus = MutableStateFlow(BubbleStatus())
+
     /** D35: History rows being retried now (their Retry shows busy). */
     val retrying = MutableStateFlow<Set<Long>>(emptySet())
 
-    /** D35: bumped when a retry changed a History row, so open History screens reload. */
+    /** D35: bumped when a History row was added or changed, so open History screens reload. */
     val historyRevision = MutableStateFlow(0L)
 
     /** Which of our screens are in front (activity lifecycle): no bubble over them, except a note editor. */
@@ -416,7 +426,7 @@ class MurmurApp : Application() {
     /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
     /**
      * D98: the Murmur server's models from [serverReport] (in memory, no network call) and
-     * the router's hello (cleanup_status); none when no server is set up or it is down. The drawer, Settings and
+     * the router's hello (cleanup_status); none when no server is set up or it is down. Settings and
      * Server & diagnostics name the same models.
      */
     fun serverModels(d: DevSettings = dev.load()): ServerModelNames {
@@ -616,7 +626,7 @@ class EngineHolder(
     /**
      * The phone can transcribe the next dictation: what [wantedSet] loads for the current language
      * is installed ([SpeechEngines.phoneReady]; a Hebrew model alone counts when the language is Hebrew).
-     * The one input every speech summary (drawer, Settings, Developer) takes for the phone.
+     * The one input every speech summary (Settings, Developer) takes for the phone.
      */
     fun phoneSpeechReady(s: Settings = app.settings.load()): Boolean =
         SpeechEngines.phoneReady(s, wantedSet(s)) { defaultModelInstalled(s) }

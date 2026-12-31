@@ -1,13 +1,12 @@
 package dev.murmur.data
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import dev.murmur.MurmurApp
 import dev.murmur.ui.PluginEditorActivity
+import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
@@ -25,7 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -136,11 +134,7 @@ class SystemOutputTest {
         val t = texts(a)
         assertTrue("Open a phone app" in t && "Calendar event" in t && "Text message draft" in t)
         assertTrue(t.any { "Fields: title, start, end, duration, location, description" in it })
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val dir = File("build/reports/screens/system-outputs").apply { mkdirs() }
-        File(dir, "01-editor-calendar.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "system-outputs", "01-editor-calendar")
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
         val e = fake.edits.last()
         assertEquals("system" to "calendar", e.getString("sink") to e.getString("system"))
@@ -220,11 +214,7 @@ class SystemOutputTest {
         val t = texts(a)
         assertTrue(PluginEditorActivity.QUIET in t && "Wake-up alarm" in t)
         assertTrue(t.any { "without opening the clock app" in it })
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val dir = File("build/reports/screens/system-outputs").apply { mkdirs() }
-        File(dir, "02-editor-wake-alarm.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.window.decorView, "system-outputs", "02-editor-wake-alarm")
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
         val e = fake.edits.last()
         assertEquals(listOf("system", "alarm", true, tpl.useWhen), listOf(e.getString("sink"), e.getString("system"), e.getBoolean("skip_ui"), e.getString("use_when")))

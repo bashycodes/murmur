@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.bubble.ModeWheel
 import dev.murmur.bubble.ModeWheelView
@@ -59,17 +58,7 @@ class CarouselUiTest {
     private fun launch(): Activity =
         Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HOLD)).setup().visible().get()
 
-    private fun shot(a: Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: Activity, name: String) = UiTestKit.drawPage(a, "carousel", name)
 
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())

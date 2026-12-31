@@ -3,10 +3,6 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import android.widget.Spinner
 import dev.murmur.MurmurApp
 import dev.murmur.data.CloudPage
@@ -234,19 +230,5 @@ class FunctionsUiTest {
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.DEVICE)), "engines-this-phone")
     }
 
-    /** The whole screen: the top bar over the full (unscrolled) column. */
-    private fun draw(a: Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val top = IntArray(2).also(scroll::getLocationInWindow)[1]
-        val bmp = Bitmap.createBitmap(col.measuredWidth, top + col.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        a.window.decorView.draw(c)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, top, bmp.width, bmp.height); it.draw(c) }
-        c.translate(0f, top.toFloat()); col.draw(c)
-        val out = File("build/reports/screens/functions").apply { mkdirs() }
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun draw(a: Activity, name: String) = UiTestKit.drawPage(a, "functions", name)
 }

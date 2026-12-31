@@ -305,20 +305,6 @@ pub(super) fn dev_or_set_cleanup_timeouts(
 /// D36: the cleanup order on the AI cleanup page (order + this PC / your
 /// server switches; OpenRouter's switch is `dev_or_set_cleanup`'s). In
 /// every build: the answer's `cleanup.engines` is what the page shows.
-/// D47: the meeting transcription order and its switches. Dictation's
-/// router is not touched; the next meeting job builds its engine from it.
-#[tauri::command]
-pub(super) fn dev_meeting_routes_set(
-    state: tauri::State<'_, AppState>,
-    routes: Vec<crate::dev_settings::MeetingRoute>,
-) -> Result<DevView, String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.developer.set_meeting_order(&routes)?;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    put_prefs(&state, prefs);
-    Ok(dev_view(&state))
-}
-
 #[tauri::command]
 pub(super) fn dev_cleanup_set_engines(
     app: AppHandle,

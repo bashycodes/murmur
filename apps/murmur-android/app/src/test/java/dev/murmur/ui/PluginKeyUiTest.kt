@@ -193,7 +193,7 @@ class PluginKeyUiTest {
         assertFalse("no header, no key", JSONObject(fake.runs.last().last() as String).has("key"))
     }
 
-    /** On the real library (tools/host_native): what a local server gets, and the sends that never start. */
+    /** On the real library (tools/host_cloud): what a local server gets, and the sends that never start. */
     @Test fun theRealLibrarySendsTheFiveFieldsAndNothingWithoutTheKey() {
         assumeTrue("host murmur-ffi not built", System.getProperty("murmur.jniReal") == "1")
         Plugins.native = before

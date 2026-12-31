@@ -2,8 +2,6 @@ package dev.murmur.ui
 
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,7 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /** App shell: bottom navigation, Back, which tab opens, and what a recreation keeps. What is on a tab is its own test's. */
 @RunWith(RobolectricTestRunner::class)
@@ -59,11 +56,7 @@ class ShellUiTest {
         RuntimeEnvironment.setQualifiers(qualifiers)
         RuntimeEnvironment.setFontScale(scale)
         val a = launch()
-        val root = a.frame.nav
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val out = File("build/reports/screens/shell").apply { mkdirs() }
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.draw(a.frame.nav, "shell", name)
         return a
     }
 

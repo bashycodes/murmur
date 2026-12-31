@@ -15,6 +15,7 @@ import dev.murmur.service.MurmurService
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.PermissionsActivity
 import dev.murmur.ui.SettingsActivity
+import dev.murmur.ui.SetupEntry
 
 /** The bubble: on or off, where and how big it shows, when it stops by itself, and the pages about it. */
 internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, ui) {
@@ -77,7 +78,7 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
         bubble.isChecked = MurmurService.running
         assistant.setSubtitle(if (Assistant.held(host)) Assistant.ON else Assistant.OFF)
         apps.setSubtitle(SettingsSummary.apps(app.settings.load()))
-        permissions.setSubtitle(ShellPages.missing(SetupChecklist.rows(PermissionsActivity.setupState(host))))
+        permissions.setSubtitle(ShellPages.missing(SetupChecklist.rows(SetupEntry.state(host))))
     }
 
     private fun show(on: Boolean) {

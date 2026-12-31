@@ -3,10 +3,6 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ScrollView
 import dev.murmur.MurmurApp
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
@@ -19,7 +15,6 @@ import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import dev.murmur.ui.settings.PrivacyPage
-import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,8 +38,6 @@ import org.robolectric.shadows.ShadowAlertDialog
 class PrivacyShotUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val dev get() = MurmurApp.of(ctx).dev
-    private val out = File("build/reports/screens/privacy").apply { mkdirs() }
-
     @After fun reset() = dev.save(DevSettings.defaults())
 
     private fun mixed() = dev.save(dev.load().copy(host = "203.0.113.5", functions = mapOf(
@@ -52,18 +45,7 @@ class PrivacyShotUiTest {
         Fn.TRANSLATE to Engine.OFF, Fn.READ_ALOUD to Engine.SERVER,
     )))
 
-    private fun shot(a: Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().firstOrNull { it.isShown }
-        val v = scroll?.getChildAt(0) ?: a.window.decorView
-        val w = scroll?.width ?: a.window.decorView.width
-        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), if (scroll != null) View.MeasureSpec.UNSPECIFIED else View.MeasureSpec.makeMeasureSpec(v.height, View.MeasureSpec.EXACTLY))
-        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-        val bmp = Bitmap.createBitmap(v.measuredWidth, v.measuredHeight, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        (scroll?.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        v.draw(c)
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun shot(a: Activity, name: String) = UiTestKit.drawPage(a, "privacy", name)
 
     @Test fun thePrivacyPageSaysWhatLeavesAndAsksBeforeItDeletesEveryDictation() {
         mixed()

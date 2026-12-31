@@ -413,16 +413,7 @@ class PluginsUiTest {
         assertTrue("Use when…" in texts(a))
         val field = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.text.toString() == "I ask about my notes" }
         // Drawn for the owner (app/build/reports/screens/plugins/).
-        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
-        java.io.File(out, "plugin-editor-use-when.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.drawPage(a, "plugins", "plugin-editor-use-when")
         field.setText(" when I ask a question about my notes ")
         button(a, "Save").performClick(); idle()
         assertEquals("when I ask a question about my notes", fake.edits.last().getString("use_when"))
@@ -440,16 +431,7 @@ class PluginsUiTest {
         assertTrue(Plugins.EXAMPLES.getValue("selection_grammar").second in texts(a))
         assertTrue(PluginEditorActivity.NO_USE_WHEN in texts(a))
         // Drawn for the owner (app/build/reports/screens/plugins/).
-        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
-        java.io.File(out, "plugin-editor-examples.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.drawPage(a, "plugins", "plugin-editor-examples")
         useWhenEdit(a).setText("I ask to fix my spelling")
         assertFalse(PluginEditorActivity.NO_USE_WHEN in texts(a))
         assertTrue(PluginEditorActivity.USE_WHEN_HELP in texts(a))
@@ -480,16 +462,7 @@ class PluginsUiTest {
         assertTrue(PluginEditorActivity.AI_PASTE_NOTE in t)
         assertTrue("Auto may pick it: Use when… shows", "Use when…" in t)
         // Drawn for the owner (app/build/reports/screens/plugins/).
-        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
-        val col = scroll.getChildAt(0)
-        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
-        java.io.File(out, "plugin-editor-no-runs-on.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        UiTestKit.drawPage(a, "plugins", "plugin-editor-no-runs-on")
         button(a, "Save").performClick(); idle()
         assertFalse(fake.edits.last().has("runs_on"))
         button(a, "Test run").performClick(); idle()

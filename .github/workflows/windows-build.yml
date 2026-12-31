@@ -2,7 +2,8 @@
 # Tauri installers (MSI + NSIS) for the one shipped build, hybrid = default
 # features (this PC + your murmur-server + opt-in cloud STT) + Parakeet, i.e.
 # `--features app,parakeet`. The client-only feature set (`local,app`) is
-# still tested and gated below but gets no installer (D158).
+# still tested (on Linux, job `linux-tests (client-only)`) and gated below but
+# gets no installer (D158).
 # They bundle whisper.cpp and Parakeet (sherpa-onnx + onnxruntime DLLs next
 # to the exe) and the AI cleanup engine (llama.cpp plugin, D10) twice:
 # murmur_llm_vulkan.dll (GPU through Vulkan; built with the LunarG Vulkan SDK)
@@ -31,6 +32,10 @@ on:
     tags: ["v*"]
     paths:
       - "apps/murmur-windows/**"
+      # Not in the build; windows-ui-checks runs the mock. The same two are in
+      # tools/colleague-bundle.sh (find_run windows-build).
+      - "!apps/murmur-windows/tools/settings_mock/**"
+      - "!apps/murmur-windows/README.md"
       - "crates/**"
       - "Cargo.lock"
       - "VERSION"
@@ -107,19 +112,26 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          # The last one is D:/fw, the short target dir of the Vulkan whisper
+          # build ("AI cleanup engine"), seen from the checkout.
           workspaces: |
             apps/murmur-windows -> target
             . -> target
+            . -> ../../../fw
           cache-on-failure: true
-          # Bump when apps/murmur-windows/.cargo/config.toml's GGML_* env or
-          # the CMAKE_*_FLAGS_RELEASE env above changes: whisper-rs-sys'
+          # Bump when apps/murmur-windows/.cargo/config.toml's GGML_* env, the
+          # GGML_NATIVE of the step "AI cleanup engine" below or the
+          # CMAKE_*_FLAGS_RELEASE env above changes: whisper-rs-sys'
           # build script does not track them, so a restored cache would keep
           # the old whisper.cpp objects.
           key: ggml-native-off-o2
+          # Added to the action's own list (CARGO, CMAKE, RUST...): the Vulkan
+          # DLLs are built with this SDK.
+          env-vars: VULKAN_VERSION
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
 
       # sherpa-onnx-sys would download this itself into target/, but the
       # rust-cache restore keeps its build-script output and drops that
@@ -182,9 +194,6 @@ jobs:
       - name: cargo test (default features = hybrid + cloud, whisper)
         run: cargo test --locked
 
-      - name: cargo test (client only)
-        run: cargo test --locked --no-default-features --features local
-
       - name: clippy (app, hybrid + Parakeet)
         run: cargo clippy --locked --all-targets --features app,parakeet -- -D warnings
 
@@ -240,7 +249,7 @@ jobs:
           # vulkan-shaders-gen project whose MSBuild tracker logs exceed
           # MAX_PATH under target/release/build/whisper-rs-sys-<hash>/
           # (FTK1011 "could not create the new file tracking log file").
-          # Not covered by rust-cache, so this build is always cold.
+          # rust-cache's third workspace above is this dir: move them together.
           export CARGO_TARGET_DIR=D:/fw
           retry_once cargo build --locked --release -p murmur-whisper --features vulkan
           cp "$CARGO_TARGET_DIR/release/murmur_whisper.dll" "$out/murmur_whisper_vulkan.dll"
@@ -248,9 +257,12 @@ jobs:
           ls -la "$out"/murmur_whisper_vulkan.dll
           apps/murmur-windows/tools/ci/check-ggml-opt.sh "$CARGO_TARGET_DIR/release"
 
+      # `tauri build` adds the feature tauri/custom-protocol, so this is the exe
+      # that ships: the checks here and the host scan below look at that one,
+      # and the installer step only packs it. The exact CLI, as there.
       - name: Release build (hybrid + Parakeet) and the DLL bundle overlay
         run: |
-          cargo build --locked --release --features app,parakeet
+          npx --yes @tauri-apps/cli@2.13.1 build --ci --no-bundle --features app,parakeet -- --locked
           # The exe's built-in (CPU) whisper.cpp must be optimised too.
           tools/ci/check-ggml-opt.sh target/release
           # sherpa-onnx-sys copies its DLLs into target/release only when its
@@ -346,10 +358,11 @@ jobs:
 
       # The exact CLI: its NSIS template decides what the flags of an update do
       # (src/updates.rs start_installer); "An update over a running Murmur"
-      # below checks them.
+      # below checks them. `bundle` compiles nothing: it packs the exe of
+      # "Release build", changing only its installer-type marker (MSI or NSIS).
       - name: Installers (hybrid + cloud, whisper + Parakeet)
         run: |
-          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles msi,nsis \
+          npx --yes @tauri-apps/cli@2.13.1 bundle --ci --bundles msi,nsis \
             --features app,parakeet --config tauri.parakeet.conf.json
           tools/ci/collect-bundle.sh hybrid
 
@@ -366,17 +379,17 @@ jobs:
           MURMUR_TEST_SETUP="$(cygpath -wa dist-ci/hybrid/*-setup_hybrid.exe)" \
             cargo test --locked --test updates -- --ignored --nocapture
 
-      # The installers run `tauri build`, which may rewrite Cargo.toml (it
-      # added `features = []` to tauri-build, so 1.0.0's CI exes said
-      # "-dirty"), and rebuild the exe after the check above. Same check
-      # again, after the last build.
+      # `tauri build` ("Release build") and `tauri bundle` may rewrite
+      # Cargo.toml: it added `features = []` to tauri-build before it compiled,
+      # so 1.0.0's CI exes said "-dirty". Both run after the check above, so
+      # the same check again, after the last of them.
       - name: Clean tree after the installers (fails on tags)
         run: |
           if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
             git --no-pager diff --stat
             git --no-pager diff | head -c 4000 | cat -A | head -60
             if [ "$GITHUB_REF_TYPE" = tag ]; then exit 1; fi
-            echo "::warning::the installer build modified tracked files; the exe says -dirty"
+            echo "::warning::the release build or the installers modified tracked files; the exe may say -dirty"
           fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -423,7 +436,8 @@ jobs:
   # here or by android-build, whichever finishes first). Unsigned, as above.
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    # linux-tests: the only job that tests the client-only feature set.
+    needs: [build, linux-tests]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

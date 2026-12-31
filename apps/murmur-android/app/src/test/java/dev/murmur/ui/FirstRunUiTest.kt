@@ -9,8 +9,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
@@ -43,6 +41,7 @@ import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerDownloads
 import dev.murmur.server.mobileData
 import dev.murmur.service.MurmurAccessibilityService
+import dev.murmur.ui.UiTestKit.Look
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.visible
@@ -768,21 +767,9 @@ class FirstRunUiTest {
 
     // ---- pictures ----
 
-    private fun draw(look: String) = eachPage { name, a ->
-        val v = a.window.decorView
-        // A page taller than the phone is drawn to its end, as scrolling shows it.
-        val s = walk(v).filterIsInstance<ScrollView>().first()
-        val more = (s.getChildAt(0).height + s.paddingTop + s.paddingBottom - s.height).coerceAtLeast(0)
-        if (more > 0) {
-            v.measure(View.MeasureSpec.makeMeasureSpec(v.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(v.height + more, View.MeasureSpec.EXACTLY))
-            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-        }
-        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(bmp))
-        File("build/reports/screens/first-run").apply { mkdirs() }.resolve("$name-$look.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
+    private fun draw(look: Look) = look.use { eachPage { name, a -> UiTestKit.drawPage(a, "first-run", "$name-${look.file}") } }
 
-    @Test fun drawLight() = draw("light")
-    @Config(qualifiers = "w360dp-h640dp-night-xxhdpi") @Test fun drawDark() = draw("dark")
-    @Config(qualifiers = "w360dp-h640dp-night-xxhdpi") @Test fun drawDarkLargest() = withFont(2f) { draw("dark-largest") }
+    @Test fun drawLight() = draw(Look.LIGHT)
+    @Test fun drawDark() = draw(Look.DARK)
+    @Test fun drawDarkLargest() = draw(Look.DARK_LARGEST)
 }
