@@ -70,8 +70,19 @@ class KeyAddressHostTest {
             if (System.currentTimeMillis() > end) throw AssertionError("not loaded: ${h.state.value}")
             Thread.sleep(10)
         }
-        assertEquals(null, h.customCleanupModels(old, null).error)
-        assertEquals(null, h.customCleanupModels(new, null).error)
+        assertEquals(null, h.router()!!.customCleanupModels(old, null).error)
+        assertEquals(null, h.router()!!.customCleanupModels(new, null).error)
         assertEquals("the old server, then the key's own", listOf("", "Bearer sk-LEAKCHECK-new"), got.toList())
+    }
+
+    /** D265: Connect and the quiet check with a saved key load no engine, and no other server gets the key. */
+    @Test fun aSavedKeyIsCheckedWithoutTheEngine() {
+        val (other, own) = listOf("http://localhost", "http://127.0.0.1").map { "$it:${ai.localPort}/v1" }
+        useAiServer(own, "sk-LEAKCHECK-own")
+        val h = EngineHolder(app)
+        for (url in listOf(own, other)) assertEquals(null, h.customCleanupModels(url, null).error)
+        assertEquals(null, h.customCleanupModels(other, "sk-LEAKCHECK-typed").error)
+        assertEquals(listOf("Bearer sk-LEAKCHECK-own", "", "Bearer sk-LEAKCHECK-typed"), got.toList())
+        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
     }
 }

@@ -62,6 +62,7 @@ import dev.murmur.session.LoadWait
 import dev.murmur.session.LoadedEngine
 import dev.murmur.ui.PluginShortcuts
 import dev.murmur.ui.ThemeMode
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.CustomModels
@@ -95,7 +96,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /** Process-wide singletons. Single process: the a11y service and MurmurService share these. */
-class MurmurApp : Application() {
+open class MurmurApp : Application() {
     lateinit var settings: SettingsStore; private set
     lateinit var dictionary: DictionaryStore; private set
     /** The server's team dictionary, merged under [dictionary] for dictation ([dictationDictionary]). */
@@ -672,18 +673,21 @@ class EngineHolder(
     }
 
     /**
-     * D68: the dictionary was saved, so the wanted Parakeet search may have changed. The switch
+     * D68: the dictionary (or the language setting) was saved, so another engine may be wanted. The switch
      * frees the loaded core, so it never runs on the caller's (UI) thread nor while a dictation
-     * records or processes: it waits until [MurmurApp.dictationBusy] is false, then [ensureLanguage]
+     * records or processes, nor under a retry: it waits for them ([untilFree]), then [ensureLanguage]
      * (a no-op when the search did not change). A dictation started first applies it itself at
      * its start (MurmurService.beforeStart → [ensureLanguage]), before it records.
      */
     fun dictionaryChanged() {
         scope.launch {
-            app.dictationBusy.first { !it }
+            untilFree()
             ensureLanguage()
         }
     }
+
+    /** Waits until no dictation and no retry (also one of History's, which [MurmurApp.dictationBusy] doesn't show) uses the engine. */
+    private suspend fun untilFree() { combine(app.dictationBusy, app.retrying) { busy, ids -> !busy && ids.isEmpty() }.first { it } }
 
     /** The next dictation needs a different engine than the loaded (or loading) one. */
     private fun stale(want: LoadSet = wantedSet()): Boolean = want != loadedSet || wantedDecoding(set = want) != loadedDecoding
@@ -746,8 +750,14 @@ class EngineHolder(
     /** Native library status, for the UI. */
     fun libraryState(): NativeMurmurCore.LibraryState = NativeMurmurCore.loadLibrary()
 
+    /** D265: [reload] was called while a load or a dictation ran: the engine may have the old settings. */
+    @Volatile private var outdated = false
+    /** D265: [unload] was called while a load ran, and nothing has needed the engine since. Guarded by this. */
+    private var unwanted = false
+
     @Synchronized
     fun ensureLoaded() {
+        unwanted = false
         when (_state.value) {
             is State.Ready, State.Loading -> return
             else -> Unit
@@ -755,20 +765,20 @@ class EngineHolder(
         _state.value = State.Loading
         scope.launch {
             var next = load()
-            // D37: the keyboard language changed while this load ran (it can't be interrupted):
-            // never make that model the active one; free it, then load the one needed now
-            // (one model in RAM: [load] waits for the free). Stays Loading throughout.
+            // D37, D265: the keyboard language or a setting changed while this load ran (it can't be
+            // interrupted): never make that engine the active one; free it, then load the one needed
+            // now (one model in RAM: [load] waits for the free). Stays Loading throughout.
             while (true) {
-                val stale = synchronized(this@EngineHolder) {
-                    if (!stale()) {
-                        _state.value = next
-                        loadingLabel = null
-                        null
-                    } else next
-                } ?: break
-                Log.i("MurmurEngine", "language or dictionary changed during the load: dropping the $loadedSet model")
-                synchronized(this@EngineHolder) { keepLlmForSwitch((stale as? State.Ready)?.core) }
-                drop(stale)
+                val again = synchronized(this@EngineHolder) {
+                    if (unwanted) end((next as? State.Ready)?.core)
+                    else if (outdated) releaseKeptLlm()
+                    else if (stale()) keepLlmForSwitch((next as? State.Ready)?.core)
+                    else _state.value = next
+                    (_state.value == State.Loading).also { if (!it) loadingLabel = null }
+                }
+                if (!again) break
+                Log.i("MurmurEngine", "language, dictionary or settings changed during the load: dropping the $loadedSet model")
+                drop(next)
                 next = load()
             }
             // The language resolution changed with the loaded engine: load the right model now.
@@ -784,10 +794,26 @@ class EngineHolder(
         (core as? NativeMurmurCore)?.let { unloading = it }
     }
 
+    /**
+     * Settings changed. D265: never under a running dictation or retry, which would lose its engine: at its end,
+     * once for all changes. With the bubble turned off it only frees: the next need loads the new settings.
+     */
     @Synchronized
     fun reload() {
-        unload()
-        ensureLoaded()
+        val off = app.settings.serviceStoppedByUser
+        when {
+            _state.value == State.Loading -> outdated = true
+            _state.value is State.Ready && (app.dictationBusy.value || app.retrying.value.isNotEmpty()) -> {
+                outdated = true
+                scope.launch {
+                    untilFree()
+                    synchronized(this@EngineHolder) { if (outdated && _state.value is State.Ready) reload() }
+                }
+                return
+            }
+            else -> unload()
+        }
+        if (!off) ensureLoaded()
     }
 
     /** The engine [unload] let go of; [load] waits until its native memory is really freed. */
@@ -796,13 +822,30 @@ class EngineHolder(
     /**
      * Never blocks: a push/commit/poll still running keeps the native engine alive,
      * and it is freed off Main when that call returns. The next [load] waits for the free, so
-     * two models are never resident at once.
+     * two models are never resident at once. D265: while a load runs, its engine is freed when it
+     * ends, unless something needs it by then.
      */
     @Synchronized
     fun unload() {
-        freeEngine()
-        // Low-memory unload or a settings reload: no load is coming for a kept LLM. Freed off this
-        // thread (it may be Main); a load that starts first takes it out of the native slot anyway.
+        if (_state.value == State.Loading) unwanted = true else end((_state.value as? State.Ready)?.core)
+    }
+
+    /** Called under this lock. */
+    private fun end(core: MurmurCore?) {
+        freeEngine(core)
+        releaseKeptLlm()
+    }
+
+    /** D265: a page or the service that needed the engine closed: with the bubble turned off nothing keeps it. */
+    @Synchronized
+    fun letGo() { if (app.settings.serviceStoppedByUser && !app.dictationBusy.value) unload() }
+
+    /**
+     * Low-memory unload or a settings reload: no load is coming for a kept LLM. Freed off this
+     * thread (it may be Main); a load that starts first takes it out of the native slot anyway.
+     * Called under this lock.
+     */
+    private fun releaseKeptLlm() {
         if (llmKept) {
             llmKept = false
             scope.launch { runCatching { loader.releaseKeptLlm() } }
@@ -811,9 +854,8 @@ class EngineHolder(
 
     /** [unload] for a language switch: the LLM [keepLlmForSwitch] kept stays for the next load. */
     @Synchronized
-    private fun freeEngine() {
+    private fun freeEngine(core: MurmurCore? = (_state.value as? State.Ready)?.core) {
         runCatching { persistCloudUsage() }
-        val core = (_state.value as? State.Ready)?.core
         core?.unload()
         (core as? NativeMurmurCore)?.let { unloading = it }
         _state.value = State.NotLoaded
@@ -823,7 +865,7 @@ class EngineHolder(
     /** For DictationController: the warm core, or why there isn't one. */
     fun current(): MurmurCore = when (val s = _state.value) {
         is State.Ready -> s.core
-        State.Loading -> throw CoreException(loadingLabel ?: "Speech model is still loading…", CoreException.KIND_LOADING)
+        State.Loading -> { ensureLoaded(); throw CoreException(loadingLabel ?: "Speech model is still loading…", CoreException.KIND_LOADING) }
         is State.Failed -> throw CoreException(s.message, s.kind)
         State.NotLoaded -> { ensureLoaded(); throw CoreException("Speech model is loading, try again in a moment.", CoreException.KIND_LOADING) }
     }
@@ -893,8 +935,8 @@ class EngineHolder(
     fun modelDirs() = ModelDirs(modelsDir(), parakeetDir(), hebrewDir(), llmDir())
 
     /**
-     * Points [slot] at the installed model [target], and loads it if the next dictation would: after a
-     * running one, which would lose its engine (a download ends whenever it does; D68).
+     * Points [slot] at the installed model [target], and loads it if the next dictation would
+     * ([reload]: after a running one; a download ends whenever it does, D68).
      */
     fun use(slot: Slot, target: File) {
         val path = target.absolutePath
@@ -913,11 +955,7 @@ class EngineHolder(
                 if (!HebrewModels.isHebrew(app.loadLanguage()) && lidPath() == null) return
             }
         }
-        if (!app.dictationBusy.value) return reload()
-        scope.launch {
-            app.dictationBusy.first { !it }
-            reload()
-        }
+        reload()
     }
 
     /** [use] for a model that was downloaded to dictate with: whisper is then the engine too, as Parakeet always is. */
@@ -949,12 +987,15 @@ class EngineHolder(
 
     /**
      * D52 blocking (≤ 8 s, off the main thread): the custom server's model list with the typed [key].
-     * Without one, the router lends the stored key only to the server it was saved for (D228);
+     * Without one, a router lends the stored key only to the server it was saved for (D228);
      * the shell never sends the stored key itself, so a URL typed into the page cannot receive it.
+     * A router of its own (D265): the one that dictates may be loading, or not loaded at all.
      */
     fun customCleanupModels(baseUrl: String, key: String?): CustomModels {
         val typed = CustomModelsKey.typedOnly(key)
-        return router()?.customCleanupModels(baseUrl, typed) ?: NativeMurmurCore.customCleanupModels(baseUrl, typed)
+        if (typed != null || !app.cloudKeys.has(LiteLLM.ID)) return NativeMurmurCore.customCleanupModels(baseUrl, typed)
+        val r = NativeMurmurCore.routerOpener.open(DevSettings.defaults().routerConfig(), null) as NativeMurmurCore
+        return try { giveKey(r, LiteLLM.ID); r.customCleanupModels(baseUrl, null) } finally { r.unload() }
     }
 
     /** Read aloud blocking (off the main thread): the own AI server's MP3 of [text], or null (none, or it failed). */
@@ -995,6 +1036,7 @@ class EngineHolder(
         unloading?.let { if (!it.awaitFreed(UNLOAD_WAIT_MS)) Log.w("MurmurEngine", "previous engine still busy after ${UNLOAD_WAIT_MS} ms; loading anyway") }
         unloading = null
         val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+        outdated = false // before anything is read: what is saved from here on comes with a [reload]
         val s = app.settings.load()
         // Parakeet derives bpe.vocab for hotwords into TMPDIR (core-architecture "Android: Parakeet" 4).
         runCatching { android.system.Os.setenv("TMPDIR", app.cacheDir.path, true) }
