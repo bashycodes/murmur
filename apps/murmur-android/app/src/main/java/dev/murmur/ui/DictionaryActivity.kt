@@ -95,8 +95,8 @@ class DictionaryActivity : Activity() {
             existing?.let { e -> DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { confirmDelete(e) { delete(e) } } },
         ))) { onSave() } }) {
             card {
-                textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Tailscale") { validate() }
-                sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "tail scale") { validate() }
+                textRow = fieldRow("Word or text", f.text, PLAIN, hint = "Anouk") { validate() }
+                sayRow = fieldRow("When I say (optional)", f.say, PLAIN, hint = "a nook") { validate() }
                 imeChain(textRow!!, sayRow!!)
                 for (r in listOf(textRow!!, sayRow!!)) {
                     // The fields' ids are new in every process: Android would restore a text into the wrong one.

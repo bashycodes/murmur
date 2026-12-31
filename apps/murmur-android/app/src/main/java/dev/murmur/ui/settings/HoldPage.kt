@@ -43,7 +43,7 @@ internal class HoldPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host, 
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
             val (title, desc) = when (key) {
                 Carousel.READ_ALOUD -> "Read aloud" to "With selected text: reads it to you"
-                Carousel.COMMAND -> "Command Mode" to "Say what to write or change"
+                Carousel.COMMAND -> "Command mode" to "Say what to write or change"
                 Carousel.TRANSLATE -> "Translate" to "Types what you say, translated"
                 Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
                 Carousel.AUTO -> "Auto" to "Picks the plugin that fits what you say"
