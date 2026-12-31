@@ -4,12 +4,11 @@ import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.SetupChecklist.Need
 import dev.murmur.health.AccessibilityHealth.Status
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Main screen SETUP card: one row per permission in onboarding order, the problem banner on top. */
+/** Main screen SETUP card: one row per permission in onboarding order. */
 class SetupChecklistTest {
     private val allOk = SetupChecklist.State(mic = true, overlay = true, a11y = Status.OK, batteryExempt = true, notifications = true)
 
@@ -25,9 +24,7 @@ class SetupChecklistTest {
         val r = SetupChecklist.rows(allOk)
         assertEquals(listOf("Granted", "Allowed", "On", "Unrestricted", "Allowed"), r.map { it.state })
         assertTrue(r.all { it.ok && it.action == null })
-        assertNull(SetupChecklist.banner(allOk))
-        assertEquals("All 5 done", SetupChecklist.progress(allOk))
-        assertFalse(SetupChecklist.setupFirst(allOk))
+        assertNull(ShellPages.featured(r))
     }
 
     @Test fun missingRowsOfferTheirAction() {
@@ -41,7 +38,6 @@ class SetupChecklistTest {
         assertEquals(Need.REQUIRED, r.getValue(Item.MIC).need)
         assertEquals(Need.RECOMMENDED, r.getValue(Item.BATTERY).need)
         assertEquals(Need.OPTIONAL, r.getValue(Item.NOTIFICATIONS).need)
-        assertEquals("0 of 5 done", SetupChecklist.progress(s))
     }
 
     /** The prominent disclosure (Play policy wording) must stay on the main screen while a11y is off. */
@@ -59,8 +55,8 @@ class SetupChecklistTest {
         assertTrue("off and on again" in ghost.subtitle)
         val starting = SetupChecklist.rows(allOk.copy(a11y = Status.STARTING)).first { it.item == Item.ACCESSIBILITY }
         assertEquals("Connecting…", starting.state); assertNull(starting.action)
-        // Connecting is transient: no banner, no reordering.
-        assertNull(SetupChecklist.banner(allOk.copy(a11y = Status.STARTING)))
+        // Connecting is transient: nothing to do about it.
+        assertNull(ShellPages.featured(listOf(starting)))
     }
 
     @Test fun micSubtitleIsTheStateText() {

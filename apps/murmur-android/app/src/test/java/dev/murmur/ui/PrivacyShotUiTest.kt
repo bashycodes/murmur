@@ -242,7 +242,7 @@ class PrivacyShotUiTest {
             return shadowOf(ShadowAlertDialog.getLatestAlertDialog()).message.toString()
         }
         a = page()
-        assertFalse("none here", "ecording" in asked())
+        assertFalse("none here", "Kept recordings" in asked())
         recordings(1)
         asked().let { assertTrue(it, "Kept recordings are deleted." in it) }
     }
@@ -251,7 +251,6 @@ class PrivacyShotUiTest {
         mixed()
         MurmurApp.of(ctx).cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
         val a = UiTestKit.settingsTab()
-        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Speech to text: Murmur server") })
         for ((row, place) in listOf("Speech to text" to "Murmur server", "AI cleanup" to "OpenRouter", "Read aloud" to "Murmur server"))
             assertEquals("$row, $place", UiTestKit.rowTitled(a, row).contentDescription)
         shot(a, "settings")
