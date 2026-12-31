@@ -95,6 +95,22 @@ class CloudSettingsTest {
         assertTrue(cl, cl.contains("the text around the cursor") && cl.contains("words on your screen") && !cl.contains("app's name"))
     }
 
+    @Test fun aConsentListsOnlyWhatItsJobsSend() {
+        val translate = "Sent: the dictated words, the two languages and your dictionary words."
+        assertTrue(CloudText.cleanupConsent(Functions.Fn.TRANSLATE).second.endsWith(translate))
+        assertTrue(CloudText.moveConsent(listOf(Functions.Fn.TRANSLATE), false, SttSettings()).second.endsWith(translate))
+        assertTrue(CloudText.moveConsent(listOf(Functions.Fn.TRANSLATE, Functions.Fn.COMMANDS), false, SttSettings()).second.endsWith(
+            "Sent: the dictated words, the two languages, your dictionary words, what you ask for, the text you selected and your plugins' text."))
+        assertTrue(CloudText.cleanupConsent().second.endsWith("the text around the cursor and words on your screen."))
+    }
+
+    @Test fun theBudgetIsReachedOnlyByThisMonthsCost() {
+        val u = CloudUsage("2026-11", listOf(
+            CloudUsage.ProviderUsage(OpenRouter.ID, costUsd = 1.0), CloudUsage.ProviderUsage(LiteLLM.ID, costUsd = 9.0)))
+        fun reached(budget: Double?, month: String = "2026-11") = CloudText.budgetReached(u, CloudSettings(monthlyBudgetUsd = budget), month)
+        assertTrue(reached(1.0)); assertFalse("the AI server's cost isn't in it", reached(1.01)); assertFalse(reached(null)); assertFalse(reached(1.0, "2026-12"))
+    }
+
     @Test fun usageIsSplitByPurpose() {
         val u = CloudUsage.decode(javaClass.classLoader!!.getResource("cloud_usage.json")!!.readText())
         assertEquals(0.0234, u.openRouterCostFor(CloudUsage.PURPOSE_STT), 1e-9)

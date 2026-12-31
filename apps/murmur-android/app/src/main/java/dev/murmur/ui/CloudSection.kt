@@ -15,6 +15,7 @@ import dev.murmur.data.CloudPage
 import dev.murmur.data.CloudText
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevSettings
+import dev.murmur.data.Functions
 import dev.murmur.data.OpenRouter
 import kotlin.concurrent.thread
 
@@ -23,12 +24,17 @@ import kotlin.concurrent.thread
  * used or not), which providers may serve, and the rest under More. Every change applies at once. Which job
  * uses OpenRouter is chosen on the job's page, which asks its consent.
  */
-internal class CloudSection(private val a: Activity, private val ui: DevUi) {
+internal class CloudSection(private val a: Activity, private val ui: DevUi, private val changed: () -> Unit) {
     private val app get() = MurmurApp.of(a)
     /** Redraws, each given the one settings value [refresh] loaded (one custom-address lookup per refresh, D52). */
     private val refreshers = ArrayList<(DevSettings) -> Unit>()
     /** Set while a switch is flipped back in code (a cancelled dialog), so its listener ignores it. */
     private var quiet = false
+
+    companion object {
+        /** This month's cost: the router's counters, before it has loaded the last ones stored. */
+        fun usage(app: MurmurApp) = CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
+    }
 
     /** Adds the section to [col]. */
     fun render(col: LinearLayout) {
@@ -45,8 +51,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         noticeBanner()
         val month = note("")
         refreshers += { s ->
-            val u = CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
-            month.text = CloudText.usageStats(u, s.cloud).first().let { (n, unit) -> "$n $unit" }
+            month.text = CloudText.usageStats(usage(app), s.cloud).first().let { (n, unit) -> "$n $unit" }
         }
         card {
             value("Monthly budget", { it.cloud.monthlyBudgetUsd?.let(CloudText::usd) ?: "None" }) { editBudget() }
@@ -64,7 +69,11 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
                 val dict = toggleRow("Send dictionary words", "Helps spell names (Whisper on Groq only)", s0.cloud.stt.sendDictionary)
                 dict.onChange { v -> if (!quiet) change { CloudPage.withStt(it) { copy(sendDictionary = v) } } }
                 refreshers += { s -> quietly { dict.isChecked = s.cloud.stt.sendDictionary } }
-                infoRow("What is sent").text = "Speech: your voice. AI: ${CloudText.cleanupSends()}."
+                val sent = infoRow("What is sent")
+                refreshers += { s ->
+                    val voice = "your voice" + if (s.cloud.stt.sendDictionary) " and your dictionary words" else ""
+                    sent.text = "Speech: $voice. AI: ${CloudText.sends(Functions.Fn.entries)}."
+                }
             }
         }
     }
@@ -110,7 +119,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
 
     private fun quietly(f: () -> Unit) { quiet = true; try { f() } finally { quiet = false } }
 
-    /** Store + live router, then redraw. */
+    /** Store + live router, then the page redraws ([changed]), this section with it. */
     private fun change(f: (DevSettings) -> DevSettings) {
         val s = f(app.dev.load())
         app.dev.saveCloud(
@@ -118,7 +127,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
             allowCloudCleanup = s.allowCloudCleanup, cleanupOrder = s.cleanupOrder, cleanupOff = s.cleanupOff,
         )
         app.engine.applyDevSettings(app.dev.load())
-        refresh()
+        changed()
     }
 
     /** Turning a privacy guard off asks first; turning it on never does. */

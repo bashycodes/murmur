@@ -47,7 +47,7 @@ class CloudUiTest {
         for (want in listOf("$0 this month", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More",
             "Provider choice", "Language", "Send dictionary words", "What is sent",
             OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), OpenRouter.DEFAULT_CLEANUP_MODEL.substringAfter('/'))) assertTrue("$want in $t", want in t)
-        assertTrue(t.any { it.startsWith("Speech: your voice. AI: ") && it.contains("words on your screen") })
+        assertTrue(t.any { it.startsWith("Speech: your voice and your dictionary words. AI: ") && it.contains("words on your screen") && it.contains("your plugins' text") })
         for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", dev.murmur.data.SettingsSummary.ENGINE_ROW, "CLOUD PROVIDER")) assertFalse(gone, gone in t)
         assertFalse(t.any { "Consent" in it })
         UiTestKit.assertTouchTargets(a, "openrouter")
@@ -55,6 +55,15 @@ class CloudUiTest {
             rowTitled(a, row).performClick()
             assertEquals(use.wire, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.getStringExtra(ModelPickerActivity.EXTRA_USE))
         }
+    }
+
+    @Test fun whatIsSentFollowsTheDictionarySwitch() {
+        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withStt(app.dev.load()) { copy(sendDictionary = false) }.cloud)
+        val a = launch()
+        rowTitled(a, "More").performClick(); idle()
+        assertTrue(texts(a).any { it.startsWith("Speech: your voice. AI: ") })
+        rowTitled(a, "Send dictionary words").performClick(); idle()
+        assertTrue(texts(a).any { it.startsWith("Speech: your voice and your dictionary words. AI: ") })
     }
 
     private val both = "Only providers that keep nothing"

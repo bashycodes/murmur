@@ -435,28 +435,28 @@ object CloudText {
             (if (s.sendDictionary) ", with your dictionary words" else "") + ". Zero-retention providers only, by default."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 
-    /** Spec §2.5 wording + exactly what the PromptScope sends ([cleanupSends]). */
+    /** Spec §2.5 wording + exactly what is sent for [f] ([sends]). */
     const val CLEANUP_CONSENT_TITLE = "Send dictated text to OpenRouter?"
-    fun cleanupConsentBody(): String =
-        "Each dictation's text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
-            "unless cloud speech is on. Zero-retention providers only, by default.\n\nSent: " + cleanupSends() + "."
+    fun cleanupConsentBody(f: Functions.Fn = Functions.Fn.CLEANUP): String =
+        (if (f == Functions.Fn.CLEANUP) "Each dictation's" else "The") + " text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
+            "unless cloud speech is on. Zero-retention providers only, by default.\n\nSent: " + sends(listOf(f)) + "."
     const val CLEANUP_CONSENT_BUTTON = "Send text to OpenRouter"
 
     /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "http:// sends the key and text unencrypted."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
-    fun cleanupConsent(): Triple<String, String, String> =
-        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(), CLEANUP_CONSENT_BUTTON)
+    fun cleanupConsent(f: Functions.Fn = Functions.Fn.CLEANUP): Triple<String, String, String> =
+        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(f), CLEANUP_CONSENT_BUTTON)
 
     /** One OpenRouter consent for [jobs] that move there together, named; [audio]: they send your voice, not text. */
-    fun moveConsent(jobs: List<String>, audio: Boolean, stt: SttSettings): Triple<String, String, String> {
-        val who = "For " + Prose.list(jobs) + ": "
+    fun moveConsent(jobs: List<Functions.Fn>, audio: Boolean, stt: SttSettings): Triple<String, String, String> {
+        val who = "For " + Prose.list(jobs.map { it.title }) + ": "
         if (audio) return Triple(STT_CONSENT_TITLE, who + sttConsentBody(stt).replaceFirstChar(Char::lowercase), STT_CONSENT_BUTTON)
         return Triple("Send this text to OpenRouter?",
             who + "the text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
                 "unless cloud speech is on. Zero-retention providers only, by default.\n\n" +
-                "Sent: translations, commands, plugin text, " + cleanupSends() + ".",
+                "Sent: " + sends(jobs) + ".",
             CLEANUP_CONSENT_BUTTON)
     }
 
@@ -469,13 +469,34 @@ object CloudText {
             (m.message?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
     }
 
-    /** The fixed PromptScope in words (the router's `scope()`: text around the cursor and screen words, never the app's name). */
-    fun cleanupSends(): String = Prose.list(
-        listOf(
-            "the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words",
-            "the text around the cursor", "words on your screen",
-        ),
-    )
+    /**
+     * What the text [jobs] send, in words. AI cleanup: the fixed PromptScope (the router's `scope()`, never the app's
+     * name). Translate: `translate_prompt` with the minimal scope. Commands & plugins: `command::build_prompt`.
+     */
+    fun sends(jobs: Collection<Functions.Fn>): String = Prose.list(jobs.flatMap { f ->
+        when (f) {
+            Functions.Fn.CLEANUP -> listOf(
+                "the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words",
+                "the text around the cursor", "words on your screen",
+            )
+            Functions.Fn.TRANSLATE -> listOf("the dictated words", "the two languages", "your dictionary words")
+            Functions.Fn.COMMANDS -> listOf("what you ask for", "the text you selected", "your plugins' text")
+            else -> emptyList()
+        }
+    }.distinct())
+
+    const val BUDGET_REACHED = "Budget reached. OpenRouter is paused until next month."
+
+    /** The router's own check before each call (`CloudUsage::budget_cost`): counters of another [month] are over. */
+    fun budgetReached(u: CloudUsage, s: CloudSettings, month: String = java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString()): Boolean =
+        s.monthlyBudgetUsd?.let { (if (u.month == month) u.budgetCostUsd else 0.0) >= it } == true
+
+    /** A working key with [left] dollars; null while there is enough. */
+    fun credit(left: Double): String? = when {
+        left <= 0 -> "This key has no credit left."
+        left < 1 -> "Connected · ${usd(left)} credit left"
+        else -> null
+    }
 
     /** `••••abcd` for a stored key; never more than the last 4 characters. */
     fun mask(key: String?): String = when {

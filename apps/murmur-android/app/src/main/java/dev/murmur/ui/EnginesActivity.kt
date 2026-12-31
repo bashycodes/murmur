@@ -29,7 +29,9 @@ import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.EngineStatus
 import dev.murmur.data.EngineStatus.Badge
+import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HostRules
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
@@ -62,7 +64,8 @@ class EnginesActivity : Activity() {
     /** null: the list; else this engine's page. */
     private var engine: Engine? = null
     private var phone: PhonePage? = null
-    private val forPlace get() = intent.getBooleanExtra(EXTRA_FOR_PLACE, false)
+    /** The job whose "Runs on" opened this page. */
+    private val job get() = intent.getStringExtra(EXTRA_FOR_JOB)?.let { w -> Fn.entries.firstOrNull { it.wire == w } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,7 +79,7 @@ class EnginesActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
         // Only over the server they were typed for: the key in the form is the stored one's.
-        savedInstanceState?.takeIf { engine == Engine.SERVER && it.getString(STATE_SERVER) == savedServer() }?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
+        savedInstanceState?.takeIf { engine == Engine.SERVER && it.getString(STATE_SERVER) == savedServer() }?.let { restoreDraft(it) }
         validate()
     }
 
@@ -98,20 +101,37 @@ class EnginesActivity : Activity() {
         if (engine == Engine.OWN_AI) main.postDelayed(prefillPoll, 2_000)
     }
 
-    /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
+    /** Backgrounding (home, recents, another app to copy a token from) saves valid server edits, unless [held]. */
     override fun onPause() {
         phone?.pause()
         main.removeCallbacks(prefillPoll)
         main.removeCallbacks(quietPoll)
         super.onPause()
         validate()
-        if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
+        if (!held && draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
     }
 
-    /** Server edits that do not validate yet outlive a process death too (never the token: it is a secret). */
+    /** Server edits that aren't saved outlive a process death too (never the token: it is a secret). */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (draft.dirty) { outState.putStringArray(STATE_DRAFT, readFields()); outState.putString(STATE_SERVER, savedServer()) }
+        if (!draft.dirty) return
+        outState.putStringArray(STATE_DRAFT, readFields()); outState.putString(STATE_SERVER, savedServer())
+        outState.putBoolean(STATE_KEY_TYPED, draft.draft.token != draft.saved.token)
+        unanswered?.let { outState.putStringArray(STATE_UNANSWERED, arrayOf(it.host, it.port)) }
+    }
+
+    /** A typed key outlives a rotation, in memory only. */
+    @Deprecated("Deprecated in Java")
+    override fun onRetainNonConfigurationInstance(): Any? = if (draft.dirty) draft.draft.token else null
+
+    private fun restoreDraft(b: Bundle) {
+        restoreFields(b.getStringArray(STATE_DRAFT) ?: return)
+        unanswered = b.getStringArray(STATE_UNANSWERED)?.let { (host, port) -> ServerAddress.Parts(host, port) }
+        @Suppress("DEPRECATION")
+        val key = lastNonConfigurationInstance as? String
+        val moved = ServerAddress.parse(address.text, draft.saved.address) != draft.saved.address
+        // The key typed for another address is gone: the saved server's must not go there in its place.
+        if (key != null) token.text = key else if (moved && b.getBoolean(STATE_KEY_TYPED)) token.text = ""
     }
 
     private fun savedServer() = draft.saved.run { "$host:$port" }
@@ -170,7 +190,7 @@ class EnginesActivity : Activity() {
         override fun ownKeyStored() = app.cloudKeys.has(LiteLLM.ID)
         override fun ownModels(url: String) = this@EnginesActivity.ownModels(url, null)
         override fun openRouterSetup() = if (app.cloudKeys.has(OpenRouter.ID)) this@EnginesActivity.openRouterSetup() else null
-        override fun keyInfo() = app.engine.router()?.let(::keyCheck) ?: dev.murmur.core.CloudKeyInfo(error = "cloud_not_configured")
+        override fun keyInfo() = keyCheck(null)
     }
     private val checks by lazy { QuietCheck(app.engineTests, app.serverHealth, probes) }
 
@@ -184,12 +204,16 @@ class EnginesActivity : Activity() {
         if (checks.start(again) { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
     }
 
-    /** Back: valid server edits are saved on the way out; ones that cannot be saved yet are asked about. */
+    /** Back: valid server edits are saved on the way out; [held] ones and ones that cannot be saved yet are asked about. */
     private fun confirmLeave() {
         validate()
         when (draft.onLeave()) {
             DevDraft.Leave.CLOSE -> finish()
-            DevDraft.Leave.SAVE -> { onSave(); finish() }
+            DevDraft.Leave.SAVE -> if (!held) { onSave(); finish() } else AlertDialog.Builder(this)
+                .setTitle("Not connected. Save anyway?")
+                .setNegativeButton("Discard") { _, _ -> finish() }
+                .setPositiveButton("Save anyway") { _, _ -> onSave(); finish() }
+                .show()
             DevDraft.Leave.ASK -> showErrors().also { AlertDialog.Builder(this)
                 .setTitle("Discard changes?")
                 .setMessage("Some server values are not valid yet, so your changes can't be saved.")
@@ -230,7 +254,7 @@ class EnginesActivity : Activity() {
             ok == true -> say(CONNECTED, Tone.OK)
             ok == null || error == KEY_REFUSED -> say("", Tone.NEUTRAL)
             // The cause names what a short sentence can't (a certificate, no credits).
-            else -> say(if (error != null && EngineStatus.short(error) != "error") EngineStatus.sentence(e, error) else tests.cause(name, setup).orEmpty(), Tone.BAD)
+            else -> say(error?.takeIf { EngineStatus.short(it) != "error" }?.let { EngineStatus.sentence(e, it) } ?: tests.cause(name, setup).orEmpty(), Tone.BAD)
         }
     }
 
@@ -239,14 +263,20 @@ class EnginesActivity : Activity() {
             .setNegativeButton("Keep editing", null).setPositiveButton("Save") { _, _ -> save() }.show()
     }
 
-    /** Opened from a job's "Runs on": it moves there now. */
-    private fun placed() { if (forPlace) { setResult(RESULT_OK); finish() } }
+    /** Opened from a job's "Runs on": it moves there now, unless something it needs is still missing. */
+    private fun placed() {
+        if (Functions.missing(app.dev.load(), app.functionsSetup(), job ?: return, engine ?: return) == null) { setResult(RESULT_OK); finish() }
+    }
 
     // =====================================================================================
     // Murmur server (murmur-server): the form formerly on Server & diagnostics → Server
     // =====================================================================================
 
     private lateinit var draft: DevDraft
+    /** The address Connect asked last, until that server took it. */
+    private var unanswered: ServerAddress.Parts? = null
+    /** Edits that point at [unanswered]: only "Save anyway" saves them. */
+    private val held get() = draft.draft.let { d -> d.address == unanswered && draft.saved.let { listOf(it.host, it.port, it.pin, it.token) } != listOf(d.host, d.port, d.pin, d.token) }
     private lateinit var address: DevUi.FieldRow
     private lateinit var plaintext: TextView
     private lateinit var pin: DevUi.FieldRow
@@ -345,7 +375,14 @@ class EnginesActivity : Activity() {
         // The page's own copy: loading the stored key again for each letter typed is slow.
         val h = typed?.takeIf { it.serverConfigured }?.let { app.serverReport(it, DevSettingsForm.validate(draft.saved).settings) }
         say(h?.let(::words).orEmpty(), if (h?.ok == true) Tone.OK else Tone.BAD)
-        if (typed != null) token.setError(if (connecting || h?.error != KEY_REFUSED) null else if (typed.token.isEmpty()) "This server asks for a key." else KEY_NOT_ACCEPTED)
+        val needsKey = if (typed != null && typed.token.isEmpty() && h?.ok == true) job?.takeIf { Functions.missing(typed, app.functionsSetup(), it, Engine.SERVER) != null } else null
+        if (typed != null) token.setError(when {
+            connecting -> null
+            needsKey != null -> "${needsKey.title} needs a key on the Murmur server."
+            h?.error != KEY_REFUSED -> null
+            typed.token.isEmpty() -> "This server asks for a key."
+            else -> KEY_NOT_ACCEPTED
+        })
         for ((row, text) in listOf(speechInUse to h.speechInUse(), cleanupInUse to h.cleanupInUse())) {
             row.text = text.orEmpty()
             (row.parent as View).visibility = if (text == null) View.GONE else View.VISIBLE
@@ -355,11 +392,9 @@ class EnginesActivity : Activity() {
     /** A test of the server in words; a refused key says so under its own field. */
     private fun words(h: HealthReport): String = when {
         h.ok -> CONNECTED
-        h.error in NO_ANSWER -> "Can't reach the Murmur server."
         h.error == KEY_REFUSED -> ""
-        h.error == "cert_untrusted" -> "This phone doesn't trust the server's certificate." + h.message?.let { "\n$it" }.orEmpty()
-        h.error == "proto_mismatch" -> "The app and the server don't match: update the older one."
-        h.error == "busy" -> "The server is busy. Try again."
+        h.error == "cert_untrusted" -> EngineStatus.sentence(Engine.SERVER, "cert_untrusted") + h.message?.let { "\n$it" }.orEmpty()
+        h.error in NO_ANSWER || h.error == "proto_mismatch" || h.error == "busy" -> EngineStatus.sentence(Engine.SERVER, h.error!!).orEmpty()
         else -> DevText.probe(h)
     }
 
@@ -404,6 +439,7 @@ class EnginesActivity : Activity() {
         val s = validate().settings ?: run { showErrors(); return }
         if (!s.serverConfigured) { address.setError("Type the server's address."); return }
         connecting = true
+        unanswered = draft.draft.address
         probe(s) { h -> connecting = false; connected(s, h) }
         validate()
     }
@@ -413,16 +449,14 @@ class EnginesActivity : Activity() {
         val now = validate().settings
         // Typed on meanwhile: this answer is about another server or key.
         if (now == null || !ServerHealth.sameServer(now, s)) return
+        unanswered = if (h.ok) null else draft.draft.address
         when {
             h.ok -> {
                 if (draft.dirty) onSave(null)
                 placed()
             }
-            // The saved key may be this server's (D228): only a save brings it back.
-            h.error == KEY_REFUSED && s.token.isEmpty() && draft.saved.token.isEmpty() && draft.dirty -> {
-                onSave(null)
-                if (draft.saved.token.isNotEmpty()) connect()
-            }
+            // The phone may still have this server's key from before another one was set (D228).
+            h.error == KEY_REFUSED && s.token.isEmpty() -> app.dev.hiddenToken(s.host, s.port).takeIf { it.isNotEmpty() }?.let { token.text = it; connect() }
             h.error in NO_ANSWER && draft.dirty -> askSaveAnyway { if (draft.dirty) onSave(null) }
         }
     }
@@ -596,14 +630,14 @@ class EnginesActivity : Activity() {
     }
 
     /**
-     * The server at [url] answered with [m]. Only while the field still holds that address, the address and model
+     * The server at [url] answered with [m]. Only while the fields still hold that address and key, the address and model
      * are saved, after a typed key: when the phone can't store that one, the old address and its key stay as they
      * were. Without an answer it asks first. The saved address's own state is counted only for itself.
      */
     internal fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
         customSaid = null
         customKeyField.setError(null)
-        val changed = CloudInput.baseUrl(customUrlField.text).value != url
+        val changed = CloudInput.baseUrl(customUrlField.text).value != url || dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text) != typed
         if (m.error != null) {
             val saved = typed == null && LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl) == url
             if (saved) tests.record(OWN_AI, ownSetup(), false, CloudText.customModelsLine(m), m.error)
@@ -612,19 +646,20 @@ class EnginesActivity : Activity() {
                 saved || changed -> Unit
                 m.error == KEY_REFUSED -> customKeyField.setError(if (typed == null) "This server asks for a key." else KEY_NOT_ACCEPTED)
                 else -> {
-                    sayCustom(if (EngineStatus.short(m.error) == "error") CloudText.customModelsLine(m) else EngineStatus.sentence(Engine.OWN_AI, m.error), Tone.BAD)
+                    sayCustom(if (EngineStatus.short(m.error) == "error") CloudText.customModelsLine(m) else EngineStatus.sentence(Engine.OWN_AI, m.error).orEmpty(), Tone.BAD)
                     if (m.error in NO_ANSWER) askSaveAnyway { saveCustom(url, typed, emptyList()) }
                 }
             }
             return
         }
-        // The address was typed on: this answer is about another one.
+        // Typed on meanwhile: this answer is about another address or key.
         if (changed) return refresh()
         if (!saveCustom(url, typed, m.models)) return
         proxyModels = m.models
         tests.record(OWN_AI, ownSetup(), true)
         refresh()
-        if (CloudPage.customMissing(app.dev.load().cloud.customCleanup) != null) pickCustomModel() else placed()
+        placed()
+        if (!isFinishing && CloudPage.customMissing(app.dev.load().cloud.customCleanup) != null) pickCustomModel()
     }
 
     /** False: nothing was saved. */
@@ -656,28 +691,33 @@ class EnginesActivity : Activity() {
         refreshers += {
             savedKey(keyField, OpenRouter.ID, OPENROUTER_KEY_HELP)
             sayTested(Engine.OPENROUTER, OpenRouter.NAME, openRouterSetup(), keyField)
+            val ok = tests.result(OpenRouter.NAME, openRouterSetup())
+            val credit = tests.credit(OpenRouter.NAME, openRouterSetup())
+            when {
+                ok == false -> Unit
+                CloudText.budgetReached(CloudSection.usage(app), app.dev.load().cloud) -> say(CloudText.BUDGET_REACHED, Tone.BAD)
+                credit != null -> CloudText.credit(credit)?.let { say(it, if (credit > 0) Tone.OK else Tone.BAD) }
+            }
         }
-        CloudSection(this@EnginesActivity, ui).also { c -> c.render(this@openRouterCard); refreshers += c::refresh }
+        CloudSection(this@EnginesActivity, ui, ::refresh).also { c -> c.render(this@openRouterCard); refreshers += c::refresh }
     }
 
     /** Asks OpenRouter about the typed key, else the saved one; a typed key is saved only by what it says ([openRouterAnswered]). */
     private fun connectOpenRouter() {
         val typed = keyField.text.trim().ifEmpty { null }
         if (typed == null && !app.cloudKeys.has(OpenRouter.ID)) return keyField.setError("Paste the key first.")
-        val r = app.engine.router() ?: return openRouterAnswered(typed, dev.murmur.core.CloudKeyInfo(error = "timeout"))
         keyField.setError(null)
         connecting = true
         say("", Tone.NEUTRAL)
         thread(name = "or-key-info") {
-            if (typed != null) r.setCloudKey(OpenRouter.ID, typed)
-            val k = try { keyCheck(r) } finally { if (typed != null) app.engine.keyChanged(OpenRouter.ID) }
+            val k = keyCheck(typed)
             runOnUiThread { if (alive()) { connecting = false; openRouterAnswered(typed, k) } }
         }
     }
 
     /** [k]: what OpenRouter said of the key [typed] (null: the saved one). */
     internal fun openRouterAnswered(typed: String?, k: dev.murmur.core.CloudKeyInfo) {
-        fun record() = tests.record(OpenRouter.NAME, openRouterSetup(), k.error == null, DevText.keyInfo(k), k.error)
+        fun record() = tests.record(OpenRouter.NAME, openRouterSetup(), k.error == null, DevText.keyInfo(k), k.error, credit = k.limitRemaining)
         val answered = k.error == null || k.error == "quota_exceeded" || k.error == "busy"
         when {
             typed == null -> record()
@@ -716,9 +756,9 @@ class EnginesActivity : Activity() {
         })
     }
 
-    /** OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking; Connect and the quiet check (D207) share it. */
-    private fun keyCheck(r: NativeMurmurCore): dev.murmur.core.CloudKeyInfo {
-        val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
+    /** What OpenRouter says of the key [typed] (null: the saved one), blocking; Connect and the quiet check (D207) share it. */
+    private fun keyCheck(typed: String?): dev.murmur.core.CloudKeyInfo {
+        val k = runCatching { askOpenRouter(typed ?: app.cloudKeys.get(OpenRouter.ID).orEmpty()) }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
         k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
         return k
     }
@@ -745,12 +785,24 @@ class EnginesActivity : Activity() {
         private const val OTHER_SERVER = "Not saved: another server was set up meanwhile."
         private const val STATE_DRAFT = "server_draft"
         private const val STATE_SERVER = "server_draft_of"
+        private const val STATE_KEY_TYPED = "server_draft_key_typed"
+        private const val STATE_UNANSWERED = "server_draft_unanswered"
         private const val URL_EXAMPLE = "http://ai.example.lan:4000"
         private const val TYPE_MODEL = "Type a model id…"
 
         /** The engine ([Engine.wire]) a page opens on; none = the list. */
         const val EXTRA_ENGINE = "engine"
-        private const val EXTRA_FOR_PLACE = "for_place"
+        private const val EXTRA_FOR_JOB = "for_job"
+
+        /**
+         * `GET /api/v1/key` (free, never a completion) with this key, on a router of its own: the one that
+         * dictates may be busy, still loading, or in need of its own key. Replaced in JVM tests.
+         */
+        @Volatile internal var askOpenRouter: (String) -> dev.murmur.core.CloudKeyInfo = { key ->
+            val r = NativeMurmurCore.routerOpener.open(DevSettings.defaults().routerConfig(), null) as NativeMurmurCore
+            try { r.setCloudKey(OpenRouter.ID, key); r.cloudKeyInfo() } finally { r.unload() }
+        }
+
         private val ICONS = listOf(
             Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
             Engine.OWN_AI to R.drawable.ic_set_sparkle, Engine.OPENROUTER to R.drawable.ic_dev_cloud,
@@ -768,8 +820,8 @@ class EnginesActivity : Activity() {
 
         fun intent(ctx: Context, e: Engine? = null): Intent = Intent(ctx, EnginesActivity::class.java).apply { e?.let { putExtra(EXTRA_ENGINE, it.wire) } }
 
-        /** [e]'s page for a job that will run there: it closes with RESULT_OK once Connect worked. */
-        fun forPlace(ctx: Context, e: Engine): Intent = intent(ctx, e).putExtra(EXTRA_FOR_PLACE, true)
+        /** [e]'s page for the job [f], which will run there: it closes with RESULT_OK once Connect worked and [f] has all it needs. */
+        fun forPlace(ctx: Context, e: Engine, f: Fn): Intent = intent(ctx, e).putExtra(EXTRA_FOR_JOB, f.wire)
 
         fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
 

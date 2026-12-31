@@ -313,10 +313,10 @@ object Functions {
         return Change(n, s.copy(llmEnabled = phoneAiUsed(n.functions)))
     }
 
-    /** The one dialog before a pick whose [Plan.ask] is true: title, body, button. */
-    fun confirmText(pl: Plan, stt: SttSettings): Triple<String, String, String> =
+    /** The one dialog before a pick of [f] whose [Plan.ask] is true: title, body, button. */
+    fun confirmText(pl: Plan, stt: SttSettings, f: Fn = Fn.CLEANUP): Triple<String, String, String> =
         if (pl.audio) Triple(CloudText.STT_CONSENT_TITLE, CloudText.sttConsentBody(stt), CloudText.STT_CONSENT_BUTTON)
-        else CloudText.cleanupConsent()
+        else CloudText.cleanupConsent(f)
 
     private fun on(d: DevSettings, r: Route) = when (r) {
         Route.SERVER -> d.copy(allowServer = true)

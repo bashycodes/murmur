@@ -234,7 +234,7 @@ internal class FunctionsPage(
 
     /** The place [e] was tapped. */
     private fun tap(f: Fn, e: Engine, d: DevSettings, setup: Functions.Setup) = when {
-        Functions.missing(d, setup, f, e) != null -> activity.startActivityForResult(EnginesActivity.forPlace(activity, e), REQUEST + e.ordinal)
+        Functions.missing(d, setup, f, e) != null -> activity.startActivityForResult(EnginesActivity.forPlace(activity, e, f), REQUEST + e.ordinal)
         e != Functions.engine(d, f) -> pick(f, e)
         else -> Unit
     }
@@ -272,7 +272,7 @@ internal class FunctionsPage(
         for (f in fs) when (val o = Functions.set(d, s, setup, f, e, confirmed, System.currentTimeMillis())) {
             is Functions.Outcome.Refused -> { Toast.makeText(activity, o.message, Toast.LENGTH_LONG).show(); return redraw() }
             is Functions.Outcome.Confirm -> {
-                val (title, body, button) = if (named) CloudText.moveConsent(fs.map { it.title }, o.plan.audio, d.cloud.stt) else Functions.confirmText(o.plan, d.cloud.stt)
+                val (title, body, button) = if (named) CloudText.moveConsent(fs, o.plan.audio, d.cloud.stt) else Functions.confirmText(o.plan, d.cloud.stt, f)
                 ui.confirm(title, body, button, onYes = { move(fs, e, confirmed = true, named = named) })
                 return
             }

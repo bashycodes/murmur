@@ -36,6 +36,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 
 /**
  * Settings → Engines (D193): a list of the four engines with their status, each opening its page
@@ -219,7 +220,7 @@ class EnginesUiTest {
         assertEquals("https://murmur.example" to 8443, app.dev.load().run { host to port })
         assertFalse("opened by itself: it stays", a.isFinishing)
         // Opened for a job: closes, and the job's page picks it.
-        val place = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, Engine.SERVER)).setup().visible().get()
+        val place = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, Engine.SERVER, Fn.CLEANUP)).setup().visible().get()
         val (b, t) = typed("other.example", place)
         b.connected(t, HealthReport(ok = true))
         assertTrue(b.isFinishing)
@@ -242,6 +243,86 @@ class EnginesUiTest {
         field(a, "Address").setText("other.example")
         a.connected(s, HealthReport(ok = true))
         assertEquals("murmur.example", app.dev.load().host)
+    }
+
+    /** An address Connect got no answer from is saved only by "Save anyway". */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-notnight-xxhdpi") @Test fun anAddressWithoutAnAnswerIsNeverSavedByLeaving() {
+        app.dev.save(app.dev.load().copy(host = "old.example"))
+        val c = controller()
+        fun dialog() = ShadowAlertDialog.getLatestAlertDialog() as AlertDialog
+        val (_, s) = typed("murmur.example", c.get())
+        c.get().connected(s, HealthReport(ok = false, error = "connect_failed"))
+        dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
+        c.pause().resume()
+        assertEquals("another app", "old.example", app.dev.load().host)
+        c.recreate()
+        val a = c.get()
+        assertEquals("a rotation", "old.example" to "murmur.example", app.dev.load().host to field(a, "Address").text.toString())
+        fun back() { buttons(a).first { it.contentDescription == "Back" }.performClick(); idle() }
+        back()
+        assertEquals("Not connected. Save anyway?", shadowOf(dialog()).title.toString())
+        UiTestKit.draw(dialog().window!!.decorView, "engines-review", "not-connected")
+        dialog().cancel(); idle()
+        assertFalse("still editing", a.isFinishing)
+        back(); dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
+        assertTrue(a.isFinishing)
+        c.pause()
+        assertEquals("discarded", "old.example", app.dev.load().host)
+        // The same, saved; and an address never asked about, which leaving saves.
+        val b = controller()
+        val (_, t) = typed("murmur.example", b.get())
+        b.get().connected(t, HealthReport(ok = false, error = "timeout"))
+        dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
+        buttons(b.get()).first { it.contentDescription == "Back" }.performClick(); idle()
+        dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle()
+        assertEquals("murmur.example" to true, app.dev.load().host to b.get().isFinishing)
+        val d = controller()
+        val (_, u) = typed("murmur2.example", d.get())
+        d.get().connected(u, HealthReport(ok = false, error = "timeout"))
+        dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); idle()
+        field(d.get(), "Address").setText("third.example")
+        d.pause()
+        assertEquals("third.example", app.dev.load().host)
+    }
+
+    /** The key typed for another address is in memory only: without it the saved server's doesn't take its place. */
+    @Test fun aRotationKeepsATypedKeyAndARestartNeverSwapsItForTheSavedOne() = withKeys {
+        app.dev.save(app.dev.load().copy(host = "old.example", token = "mk-OLD-LEAKCHECK"))
+        val c = controller()
+        field(c.get(), "Key").setText("mk-NEW-LEAKCHECK")
+        val (_, s) = typed("murmur.example", c.get())
+        c.get().connected(s.copy(token = "mk-NEW-LEAKCHECK"), HealthReport(ok = false, error = "auth_failed"))
+        c.recreate()
+        assertEquals("mk-NEW-LEAKCHECK", field(c.get(), "Key").text.toString())
+        val state = android.os.Bundle()
+        c.pause().stop().saveInstanceState(state)
+        assertFalse(state.toString(), "LEAKCHECK" in state.toString())
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(state).get()
+        assertEquals("murmur.example" to "", field(a, "Address").text.toString() to field(a, "Key").text.toString())
+        assertEquals("old.example" to "mk-OLD-LEAKCHECK", app.dev.load().run { host to token })
+    }
+
+    @Test fun aRefusalNeverReplacesTheSavedServer() {
+        app.dev.save(app.dev.load().copy(host = "old.example"))
+        val (a, s) = typed("murmur.example")
+        a.connected(s, HealthReport(ok = false, error = "auth_failed")); idle()
+        assertEquals("old.example", app.dev.load().host)
+        assertEquals(null, ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    /** D228: the phone still has the typed server's key, from before the saved one: it is tried, and saved once it works. */
+    @Test fun aRefusalWithoutAKeyTriesTheOneKeptForThatServer() = withKeys {
+        val prefs = ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE)
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", port = 8765, token = "mk-KEPT-LEAKCHECK"))
+        prefs.edit().putString("server.host", "old.example.com").commit()
+        assertEquals("another server's is never handed out", "", app.dev.hiddenToken("other.example.com", 8765))
+        val (a, s) = typed("murmur.example.com:8765")
+        a.connected(s, HealthReport(ok = false, error = "auth_failed"))
+        assertEquals("mk-KEPT-LEAKCHECK", field(a, "Key").text.toString())
+        assertEquals("old.example.com" to "", app.dev.load().run { host to token })
+        a.connected(s.copy(token = "mk-KEPT-LEAKCHECK"), HealthReport(ok = true))
+        assertEquals("murmur.example.com" to "mk-KEPT-LEAKCHECK", app.dev.load().run { host to token })
     }
 
     @Test fun aRefusedKeySaysSoUnderTheKeyAndIsNotSaved() {
@@ -468,7 +549,7 @@ class EnginesUiTest {
     }
 
     @Test fun connectClosesAPageOpenedForAJob() = withKeys {
-        fun page(e: Engine) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, e)).setup().visible().get()
+        fun page(e: Engine, f: Fn = Fn.CLEANUP) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, e, f)).setup().visible().get()
         val a = page(Engine.OPENROUTER)
         field(a, "API key").setText("sk-or-new-1111")
         a.openRouterAnswered("sk-or-new-1111", CloudKeyInfo()); idle()
@@ -479,6 +560,75 @@ class EnginesUiTest {
         b.ownServerTested("http://10.0.0.5:4000/v1", null, CustomModels(models = listOf("example-chat"))); idle()
         assertTrue(b.isFinishing)
         assertEquals("example-chat", app.dev.load().cloud.customCleanup.model)
+        // Read aloud asks for its own model: an address is all it needs here.
+        val c = page(Engine.OWN_AI, Fn.READ_ALOUD)
+        c.ownServerTested("http://10.0.0.5:4000/v1", null, CustomModels()); idle()
+        assertTrue(c.isFinishing)
+    }
+
+    /** The server answered, but it reads aloud only for a key. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-notnight-xxhdpi") @Test fun aJobThatStillNeedsAKeyKeepsThePageOpenAndSaysSo() {
+        val place = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.forPlace(ctx, Engine.SERVER, Fn.READ_ALOUD)).setup().visible().get()
+        val (a, s) = typed("murmur.example", place)
+        app.serverHealth.record(s.effective(), HealthReport(ok = true), System.currentTimeMillis())
+        a.connected(s, HealthReport(ok = true)); idle()
+        assertFalse(a.isFinishing)
+        assertEquals("murmur.example", app.dev.load().host)
+        assertEquals("Read aloud needs a key on the Murmur server.", error(a, "Key"))
+        UiTestKit.shot(a, "engines-review", "needs-key.png")
+    }
+
+    /** Each check has a router of its own: Connect works while the engine still loads, and never lends it a key that isn't saved. */
+    @Test fun connectAsksOpenRouterWithTheTypedKeyElseTheSavedOne() = withKeys {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val ask = EnginesActivity.askOpenRouter
+        EnginesActivity.askOpenRouter = { asked += it; CloudKeyInfo(error = "auth_failed".takeIf { _ -> it != "sk-or-old-1111" }) }
+        try {
+            app.cloudKeys.set(OpenRouter.ID, "sk-or-old-1111")
+            val a = launch(Engine.OPENROUTER)
+            fun connect() {
+                press(a, "Connect")
+                val until = System.currentTimeMillis() + 10_000
+                while (status(a) == "Connecting…" && System.currentTimeMillis() < until) { Thread.sleep(10); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            }
+            connect()
+            assertEquals("Connected", status(a))
+            field(a, "API key").setText("sk-or-bad-2222")
+            connect()
+            assertEquals(listOf("sk-or-old-1111", "sk-or-bad-2222"), asked.toList())
+            assertEquals("This key isn't accepted.", error(a, "API key"))
+            assertEquals("sk-or-old-1111", app.cloudKeys.get(OpenRouter.ID))
+        } finally { EnginesActivity.askOpenRouter = ask }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h891dp-notnight-xxhdpi") @Test fun openRouterSaysWhenItsBudgetOrCreditIsUsedUp() = withKeys {
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-old-1111")
+        val a = launch(Engine.OPENROUTER)
+        fun left(usd: Double?): String? { a.openRouterAnswered(null, CloudKeyInfo(limitRemaining = usd)); idle(); return status(a) }
+        assertEquals("Connected", left(null)); assertEquals("Connected", left(20.0))
+        assertEquals("Connected · $0.40 credit left", left(0.4))
+        assertEquals("This key has no credit left.", left(0.0))
+        val usage = app.dev.cloudUsageJson
+        try {
+            app.dev.cloudUsageJson = dev.murmur.data.CloudUsage(java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString(),
+                listOf(dev.murmur.data.CloudUsage.ProviderUsage(OpenRouter.ID, costUsd = 5.0))).toJson().toString()
+            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(monthlyBudgetUsd = 5.0))
+            assertEquals("Budget reached. OpenRouter is paused until next month.", left(20.0))
+            UiTestKit.shot(a, "engines-review", "budget-reached.png")
+            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(monthlyBudgetUsd = 6.0))
+            assertEquals("Connected", left(20.0))
+        } finally { app.dev.cloudUsageJson = usage }
+    }
+
+    @Test fun aKeyCorrectedDuringTheCheckIsNotReplacedByTheEarlierOne() = withKeys {
+        val a = launch(Engine.OWN_AI)
+        field(a, "Address").setText("http://10.0.0.5:4000"); field(a, "Key").setText("sk-own-right")
+        a.ownServerTested("http://10.0.0.5:4000/v1", "sk-own-wrong", CustomModels(models = listOf("m"))); idle()
+        assertEquals("", app.dev.load().cloud.customCleanup.baseUrl)
+        assertFalse(app.cloudKeys.has(LiteLLM.ID))
+        assertEquals("sk-own-right", field(a, "Key").text.toString())
     }
 
     @Test fun theAiServerPageKeepsWhatWorked() = withKeys {
@@ -498,6 +648,7 @@ class EnginesUiTest {
         answer(DialogInterface.BUTTON_POSITIVE)
         assertEquals("https://ai.example.com/v1" to "sk-own-2222", saved())
         assertEquals("the model stays", "m", app.dev.load().cloud.customCleanup.model)
+        field(a, "Key").setText("sk-own-3333")
         a.ownServerTested("https://ai.example.com/v1", "sk-own-3333", CustomModels(error = "auth_failed")); idle()
         assertEquals("This key isn't accepted.", error(a, "Key"))
         assertEquals("sk-own-2222", saved().second)
