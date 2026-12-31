@@ -2,6 +2,7 @@ package dev.murmur.service
 
 import android.app.Notification
 import android.content.Intent
+import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
@@ -26,8 +27,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
-import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
@@ -136,7 +137,6 @@ class HideBubbleTest : LiveBubble() {
         app.keyboardTop.value = null
     }
 
-    @Test fun theDotIsTheWholeBubbleWhileDragged() {
     @Test fun theTargetFollowsAKeyboardAndARotation() {
         val s = start()
         val d = Drag(s)
@@ -168,6 +168,7 @@ class HideBubbleTest : LiveBubble() {
         }
     }
 
+    @Test fun theDotIsTheWholeBubbleWhileDragged() {
         val s = start()
         val dot = centre(s.overlay.view)
         assertTrue(s.overlay.view.ui.minimized)
@@ -392,7 +393,11 @@ class HideBubbleTest : LiveBubble() {
         RuntimeEnvironment.setFontScale(font)
         try {
             val s = start()
-            shot(s, "hide-1-resting-dot-$look", dark)
+            val dot = shot(s, "hide-1-resting-dot-$look", dark)
+            val (x, y) = centre(s.overlay.view)
+            val page = dot.getPixel(1, dot.height - 1)
+            val best = (-24..24).maxOf { (Color.luminance(dot.getPixel(x.toInt() + it, y.toInt())) + 0.05f).let { a -> val b = Color.luminance(page) + 0.05f; maxOf(a, b) / minOf(a, b) } }
+            assertTrue("the resting dot shows: $best", best >= 3f)
             val d = Drag(s)
             shot(s, "hide-2-target-far-$look", dark)
             d.overTarget()

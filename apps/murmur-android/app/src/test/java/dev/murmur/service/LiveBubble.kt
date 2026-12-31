@@ -118,7 +118,7 @@ abstract class LiveBubble {
     }
 
     /** Everything the service has on screen over a made-up video app, where Android would put it. */
-    protected fun shot(s: MurmurService, name: String, dark: Boolean) {
+    protected fun shot(s: MurmurService, name: String, dark: Boolean): Bitmap {
         val m = ctx.resources.displayMetrics; val d = m.density
         val bmp = Bitmap.createBitmap(m.widthPixels, m.heightPixels, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -142,6 +142,7 @@ abstract class LiveBubble {
             c.restoreToCount(layer)
         }
         File("build/reports/screens/ux-bubble").apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return bmp
     }
 
     protected companion object { const val VIDEO = "com.example.video" }

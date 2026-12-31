@@ -170,7 +170,7 @@ class BubbleOverlay(
     fun attach() {
         if (window.attached) return
         refit()
-        applyVisibility(false)
+        applyVisibility(visible) // drawn before the window was up: nothing else may come to show it
         window.attach()
         startWatchdog()
     }
