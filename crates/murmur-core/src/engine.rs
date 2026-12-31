@@ -1518,9 +1518,9 @@ impl Worker {
                     }
                     other => {
                         self.session = other;
-                        match self.failed.take() {
-                            Some((f, why)) if f == id => CommitResult::error(why),
-                            _ => CommitResult::error("session superseded"),
+                        match self.failed.take_if(|f| f.0 == id) {
+                            Some((_, why)) => CommitResult::error(why),
+                            None => CommitResult::error("session superseded"),
                         }
                     }
                 };
@@ -2021,6 +2021,46 @@ impl Worker {
             r,
             evidence,
         )
+    }
+}
+
+#[cfg(test)]
+mod failed_session_tests {
+    use super::*;
+
+    struct FailsAtStart;
+    impl AsrEngine for FailsAtStart {
+        fn transcribe(&self, _: &[f32], _: &AsrRequest) -> Result<AsrOutput, AsrError> {
+            unreachable!("nothing is decoded")
+        }
+        fn segmentable(&self) -> bool {
+            panic!("at the start")
+        }
+    }
+
+    /// The commit of a replaced session can reach the worker after the new
+    /// session failed: the new one still learns why.
+    #[test]
+    fn a_late_commit_of_another_session_leaves_the_reason() {
+        let core = MurmurCore::from_engines(Arc::new(FailsAtStart), None);
+        core.start_session(SessionConfig {
+            segment_pause_ms: Some(800),
+            ..Default::default()
+        })
+        .unwrap();
+        let (reply, late) = mpsc::channel();
+        let sent = core.ctrl.send(Ctrl::Commit {
+            id: 0,
+            ctx: Box::default(),
+            reply,
+            abort: Arc::default(),
+            sent: Instant::now(),
+        });
+        assert!(sent.is_ok());
+        let error = late.recv().unwrap().error;
+        assert_eq!(error.as_deref(), Some("session superseded"));
+        let error = core.commit().error.unwrap();
+        assert!(error.starts_with(crate::INTERNAL_ERROR), "{error}");
     }
 }
 
