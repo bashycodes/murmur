@@ -591,6 +591,12 @@ pub fn run() {
         Ok(r) => r,
         Err(e) => return say_half_restored(&e),
     };
+    // What a crash left of a save, notes and meetings in it: before the first save.
+    let ad = appdata.as_deref();
+    let (notes_at, meetings_at) = (notes::default_dir(ad), meetings::store::default_dir(ad));
+    for dir in [notes::app_dir(ad), notes_at, meetings_at] {
+        murmur_core::files::remove_leftovers(&dir);
+    }
     let (mut prefs, outcome) = Prefs::load(&path);
     if let LoadOutcome::Corrupt(bak) = &outcome {
         eprintln!("[prefs] corrupt prefs moved to {}", bak.display());
