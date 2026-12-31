@@ -1181,26 +1181,6 @@ impl Session {
     }
 }
 
-/// How pieces are joined at commit. `Bridge` (the product); the others
-/// exist only so `tests/segment_bench.rs` can compare candidates
-/// (`MURMUR_SEGMENT_JOIN=plain|smooth`, undocumented, bench use only).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum JoinMode {
-    Bridge,
-    Plain,
-    Smooth,
-}
-
-impl JoinMode {
-    fn from_env() -> Self {
-        match std::env::var("MURMUR_SEGMENT_JOIN").as_deref() {
-            Ok("plain") => Self::Plain,
-            Ok("smooth") => Self::Smooth,
-            _ => Self::Bridge,
-        }
-    }
-}
-
 /// One piece of a segmented dictation (D22).
 #[derive(Clone)]
 struct SegOut {
@@ -1953,16 +1933,8 @@ impl Worker {
         // the two at the cut when the wider splice is refused (it also
         // starts every piece with a capital: "familiar with Things", D70).
         let bridges = std::mem::take(&mut s.bridges);
-        let join = JoinMode::from_env();
         for k in 0..n.saturating_sub(1) {
-            if texts[k].is_empty() || texts[k + 1].is_empty() || join == JoinMode::Plain {
-                continue;
-            }
-            if join == JoinMode::Smooth {
-                if let Some((l, rt)) = segment::smooth_join(&texts[k], &texts[k + 1]) {
-                    texts[k] = l;
-                    texts[k + 1] = rt;
-                }
+            if texts[k].is_empty() || texts[k + 1].is_empty() {
                 continue;
             }
             let range = segment::bridge_range(bounds[k + 1], bounds[k], bounds[k + 2]);
@@ -1997,7 +1969,7 @@ impl Worker {
             }
         }
         // Sentence-case repair across cuts is an English rule (D33).
-        if join != JoinMode::Plain && english_rules(r.language.as_deref()) {
+        if english_rules(r.language.as_deref()) {
             segment::capitalize_joins(&mut texts);
         }
         r.timings.asr_ms = t.elapsed().as_millis() as u64;

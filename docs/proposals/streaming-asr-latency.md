@@ -468,7 +468,7 @@ decoded at commit on a loaded box. Still flat in length.
   punctuated-token error against the whole-clip output, with exact case
   and punctuation, for three joins. "plain" = before the fix; "smooth" =
   a text-only heuristic (drop the period and lowercase the next word);
-  "bridge" = shipped.
+  "bridge" = shipped (the other two are no longer in the code).
 
   | engine | set | plain | smooth | **bridge** |
   |---|---|---|---|---|
