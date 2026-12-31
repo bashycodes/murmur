@@ -2,8 +2,9 @@
 
 Murmur is a dictation app: you press a shortcut, speak, and the text
 is typed into whatever app you are in. Speech is turned into text on your
-own PC or phone, or on a small server you run yourself. Nothing goes to
-the internet unless you turn on the optional cloud settings.
+own PC or phone, or on a small server you run yourself. What you say goes
+to the internet only if you connect an online service and choose it for a job,
+or add a plugin that sends to a web address.
 
 This bundle: version {{VERSION}}, build `{{COMMIT}}`, variant `{{VARIANT}}`.
 
@@ -53,11 +54,11 @@ the apps.
    isn't in the folder can be downloaded there or skipped. Models are
    recognised by their files, so renamed folders, or all the files in one
    folder, work too; files the app doesn't know are listed, not ignored.
-   After setup the same checklist is in Settings → Speech to text →
-   Advanced → **Import from folder…**, and **Import from file…** next to
-   a model imports just that one.
+   After setup the same checklist is in Settings → Functions →
+   Speech to text → Advanced → **Import from folder…**, and **Import from
+   file…** next to a model imports just that one.
 4. Hold **Right Alt** (the default push-to-talk key; change it in
-   Settings → General → Shortcuts), speak, let go.
+   Settings → Shortcuts), speak, let go.
 
 Windows 10 PCs without WebView2 download it during install; Windows 11
 always has it.
@@ -72,8 +73,8 @@ models). Left unticked, everything stays for the next install.
 This build records and transcribes meetings in any call app (it records
 your microphone and what the PC plays): Meetings page → *Start meeting
 recording*. To tell the other people on a call apart (*Speaker 1*,
-*Speaker 2*, …), import the speaker model: Settings → Speech to text →
-Advanced → *Speaker labels* → **Import from file…** → the
+*Speaker 2*, …), import the speaker model: Settings → Functions →
+Speech to text → Advanced → *Speaker labels* → **Import from file…** → the
 `nemotron-3-diarization-q8_0` folder in `library/`. It runs on this PC after
 the call; up to 8 voices. Without it, and in meetings transcribed before
 you got it, the transcript only says "Me" and "Others". Recording a call may
@@ -183,7 +184,7 @@ each app (below): this machine's address (`hostname -I` shows it), port 7313, th
 key. Keys, one per person or device (shown once):
 
 ```sh
-docker exec murmur-server murmur-server keys add alice-laptop --admin   # admin keys can manage keys from the Windows app
+docker exec murmur-server murmur-server keys add alice-laptop --admin   # admin keys can manage keys from the apps
 docker exec murmur-server murmur-server keys add alice-phone
 docker exec murmur-server murmur-server keys list
 docker exec murmur-server murmur-server keys revoke alice-phone
@@ -400,8 +401,8 @@ model* (Android: the gear beside *This phone*).
 * The apps never download models from the internet by themselves, only when
   you press Download (Windows: in Settings; Android: while no server is
   set); import them or use the server.
-* The server has no web page; manage it with the commands above or from
-  the Windows app (Settings → Users & keys, admin keys only).
+* The server has no web page; manage it with the commands above or, with an
+  admin key, from either app: *Users & keys* on the Murmur server's page.
 * Plain `ws://` is unencrypted: use it on a VPN or a trusted LAN only.
   For a shared LAN, see the TLS section of the project's server docs.
 * Speech models are English, Hebrew and whisper's languages; accuracy

@@ -227,15 +227,16 @@ running server picks changes up without a restart.
 
 ```sh
 sudo murmur-server keys add phone            # prints the secret once (stdout)
-sudo murmur-server keys add laptop --admin   # admin keys can manage keys from the Windows app
+sudo murmur-server keys add laptop --admin   # admin keys can manage keys from the apps
 sudo murmur-server keys list                 # name, id, admin, created, last used, last connected, client, dictations, audio minutes, downloads
 sudo murmur-server keys revoke phone         # by name or id
 sudo murmur-server keys revoke owner --force # --force: even the last admin key
 sudo murmur-server keys import keys.csv      # keys people already have, see below
 ```
 
-With an admin key saved in the Windows app, Settings → **Users & keys** does
-the same from the app (D39): the key list with usage, **Create key** (the
+With an admin key saved in an app, **Users & keys** on its Murmur server page
+(Windows: Settings → Engines → Murmur server → **Manage keys**) does the same
+from the app (D39): the key list with usage, **Create key** (the
 secret is shown once, in a copy box) and **Revoke**. The server refuses to
 revoke its last admin key (the app and the CLI both; only `--force` on the
 CLI overrides), so you cannot lock yourself out from the app.
@@ -676,7 +677,7 @@ The wire format (`GET /v1/models`, downloads with `Range`) is in
 ### What the apps do with it (D41)
 
 With this server set, the Windows app downloads models from the library
-by default (setup's model steps and Settings → Speech to text → Advanced →
+by default (setup's model steps and Settings → Functions → Speech to text → Advanced →
 Download from: **Murmur server**, D79): it then never contacts Hugging Face,
 even for a model the library lacks (that one shows *Not on your server*;
 pick Hugging Face there to get it from the internet). Built-in models

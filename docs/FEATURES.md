@@ -43,11 +43,13 @@ Settings sidebar and pick a match: its page opens at that setting.
 *How:* **Ctrl+F** while Settings is open, then the arrow keys and Enter.
 
 **Hold the bubble** (Android). Tapping the bubble starts a dictation.
-Holding it opens a half circle: Read aloud, Command Mode, Translate, Copy
-last and your plugins. Slide to one and let go to start listening in that
-mode; let go in the middle to cancel. What doesn't fit is behind More. You
-choose what it shows and in what order. With TalkBack, the bubble's actions
-menu lists the same.
+Holding it opens a half circle: Command Mode and Translate in a text field,
+Read aloud when text is selected, and your plugins. Slide to one and let go to
+start listening in that mode, or, with text selected, to read it aloud or run
+the plugin on it at once; let go in the middle to cancel. What
+doesn't fit is behind More. You choose what it shows (*Copy last* is off at
+first) and in what order. With TalkBack, the bubble's actions menu lists the
+same.
 *How:* long-press the bubble, slide, let go. *Settings → Bubble → Hold the
 bubble* to choose.
 
@@ -70,7 +72,7 @@ seconds the bubble shrinks, down to a small dot if you like.
 *Settings → Bubble*.
 
 **Launcher shortcuts for notes** (Android). Long-press the Murmur icon to
-dictate straight into a **New note** or the **Quick note**.
+dictate straight into a **New note** or, with **Note**, the Quick note.
 
 ## Smarter text
 
@@ -201,8 +203,8 @@ on the screen, so that names come out right. Never from password, banking or
 other sensitive fields. The app asks before a job moves to OpenRouter,
 and lists what is sent.
 *How:* nothing is sent until you choose it for a job. Android lists what
-leaves the phone under *Settings → Privacy & backup*, and each line opens the page
-where you change it.
+leaves the phone under *Settings → Privacy & backup*, plugins that send to a web
+address included, and each line opens the page where you change it.
 
 **No bubble in some apps** (Android). The bubble stays away from banking and
 payment apps. You can add more apps.
@@ -294,8 +296,9 @@ device do it.
 Murmur server*. Android: *Settings → Speech to text → Murmur server*.
 
 **A place for each job** (Both). Speech to text, AI cleanup, translating,
-plugins and reading aloud can each run on this device, your Murmur server, your
-AI server or OpenRouter. A job runs only where you put it, never somewhere else
+plugins and reading aloud each have one place to run: this device, your Murmur
+server, your AI server or OpenRouter. Not every place can do every job; each
+job lists the ones that can. A job runs only where you put it, never somewhere else
 by itself.
 *How:* Windows: *Settings → Functions*. Android: *Settings → Speech to text*,
 *AI cleanup* and *Read aloud*, under *Runs on*.
@@ -360,7 +363,8 @@ Windows: *Settings → Functions → Speech to text*.
 
 **Cloud only if you ask** (Both). Cloud speech-to-text and cleanup
 (OpenRouter, or your own OpenAI-compatible server such as LiteLLM) are
-off until you add a key and agree, for each provider.
+off until you connect one and choose it for a job. Before a job moves to
+OpenRouter, the app asks.
 *How:* Windows: *Settings → Engines*. Android: *Settings → Speech to text* or *AI
 cleanup*, then tap the place.
 Details: [cloud-stt.md](cloud-stt.md).

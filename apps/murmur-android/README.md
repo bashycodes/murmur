@@ -104,7 +104,7 @@ the PolicyLists header document the method and sources).
 - The cap is configurable (1–20 min, default 5) and warns 61 s / stops 1 s before the cap.
 - A blank transcript is treated as empty. Browser+GO never un-hides a password field.
   `isAccessibilityDataSensitive` hides the bubble. A user app denylist sits next to the
-  137 banking packages.
+  built-in list of banking and payment apps.
 - The dictation list (`HistoryStore`) holds text only. The recordings of the newest dictations are files of their
   own, for "Try again" (`RetryAudioStore`, D35; 20 unless the user says otherwise, or Off).
 - Command Mode is picked by holding the bubble (D154; ✎ shows in a text field). The instruction is transcribed raw and rewritten by the shared Rust Command Mode

@@ -45,8 +45,9 @@ tools/fetch-models.sh --llm 0.5b      # Qwen2.5-Instruct Q4_K_M GGUF for LLM cle
 tools/fetch-models.sh --parakeet      # Parakeet-TDT-0.6B-v2 int8 (sherpa-onnx)
 ```
 
-The apps download a model only when you press Download, and with a server
-set only from that server's model library.
+The apps download a model only when you ask for it. With a server set it
+comes from that server's model library; on Windows you can pick Hugging Face
+instead.
 
 ## Your own server
 
@@ -82,11 +83,13 @@ Owner guide: [`docs/air-gapped.md`](docs/air-gapped.md).
 
 * Audio and text stay on your devices and on a server you run yourself. They
   go to an online service only if you connect one and choose it for a job
-  (OpenRouter, or an AI server that isn't yours). The app asks before
+  (OpenRouter, or an AI server that isn't yours), or if you add a plugin that
+  sends what you say to a web address or another app. The app asks before
   anything goes to OpenRouter. No telemetry, no Murmur account.
 * The Android app may use the internet, for the user's own server, an opt-in
-  cloud provider and, on a phone without a server, the models the user taps
-  to download (from huggingface.co). It may see whether it is on mobile data, to
+  cloud provider, plugins the user adds that send to a web address and, on a
+  phone without a server, the models the user taps to download (from
+  huggingface.co). It may see whether it is on mobile data, to
   ask before a download uses it. A build gate enforces that no other network
   permission sneaks in.
 * The optional hybrid mode (`docs/hybrid-architecture.md`) streams to a

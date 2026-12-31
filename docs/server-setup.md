@@ -101,7 +101,7 @@ the same `docker run` with the new version. With Compose:
 
 If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
 example), the server can name it to the apps: Windows' setup and Settings →
-Engines then fill its address into "AI server" for you. Only
+Engines, and the AI server's page on Android, then fill in its address for you. Only
 the address travels; each user still types their own key in the app, and
 the app calls the AI server directly, never through murmur-server (D121).
 One key can do for both: import your AI server's keys with `--ai`

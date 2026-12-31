@@ -85,7 +85,7 @@ exits with an error. Run it again to resume a cut download; files
 already checked are skipped.
 
 Each folder's name is the id the apps know the model by. "PC" is the
-Windows app, "phone" the Android hybrid app; both get their models from
+Windows app, "phone" the Android app; both get their models from
 the server. Sizes in MB.
 
 | Purpose | Folder | Size | Used by | |
@@ -114,7 +114,7 @@ Not on the list, and not needed:
   code): only if you set `vad_model_path` on the server; the built-in
   speech detection needs no model.
   `https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin`
-* The links on the Android model screens and in `tools/fetch-models.sh`
+* Some links in `tools/fetch-models.sh`
   point at the newest upstream version, not a fixed one; the list above
   has the same files, fixed. `fetch-models.sh`'s default
   `ggml-tiny.en.bin` and `jfk.wav` are only for tests.
@@ -128,8 +128,8 @@ Not on the list, and not needed:
 * **WebView2 offline installer** (215 MB), only for a Windows 10 PC that
   lacks WebView2 (Windows 11 always has it): without it the installer
   tries to download it. `https://go.microsoft.com/fwlink/?linkid=2124701`
-* **Android APK:** `murmur-android-<version>-debug.apk` (uses
-  the server, falls back to the phone's own model). The release APKs are
+* **Android APK:** `murmur-android-<version>-debug.apk` (speech
+  runs on the server or on the phone, wherever you set it). The release APKs are
   signed with the project's fixed debug key, not with your machine's own
   debug key: switching between a release APK and one you built yourself
   means uninstalling first, which wipes the app's settings and models.
@@ -316,7 +316,8 @@ library. Press Download (it asks first), and the model is checked,
 installed and selected; **Use** switches to one you already have. AI
 cleanup and Hebrew models come the same way. With a server set, downloads
 come from it (Download models from: **Murmur server**, the default; setup's
-model steps offer it too, D79) and the app never contacts Hugging Face.
+model steps offer it too, D79) and the app contacts Hugging Face only if you
+pick **Hugging Face** there.
 
 **Android.** Settings → Speech to text, the gear beside *This phone*, **Get
 a model** lists the server's models that fit the phone, for speech and AI cleanup. Tap *Get*. A
@@ -344,12 +345,16 @@ If a device can't reach the server, copy the model files to it yourself:
 ## 6a. Bigger AI cleanup from a LiteLLM server
 
 If the closed network has a LiteLLM proxy (or any OpenAI-compatible server)
-in front of a larger model, the apps can use it for AI cleanup: Windows and
-the Android hybrid APK, on the cleanup settings page, set the cloud entry's
-provider to **Custom server**, enter its address (e.g. `http://10.0.0.5:4000`),
-the key if it needs one, and pick a model from **Load models**. Put that entry
-first in the cleanup order. Speech-to-text is not affected (D52). Over plain
-`http://` the key and dictated text are not encrypted on the network.
+in front of a larger model, the apps can use it for AI cleanup. Its address
+looks like `http://10.0.0.5:4000`; the key is only for a server that needs one.
+
+* **Windows:** Settings → Engines → AI server: the address, the key and a
+  model. Then Settings → Functions → AI cleanup: pick the AI server.
+* **Android:** Settings → AI cleanup → AI server: **Address**, **Key**,
+  **Connect**, then **Model**.
+
+Speech to text stays where it is. Over plain `http://` the key and dictated
+text are not encrypted on the network.
 
 ## Checking it
 

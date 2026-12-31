@@ -3,8 +3,10 @@
 Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
 model on the phone, with your own `murmur-server` (your LAN or a VPN), or, opt-in, with a cloud
 provider. It uses the internet only for the server address you
-enter, a cloud provider you turn on yourself and, without a server, the models you tap to
-download (from huggingface.co). It can also see whether the phone is on mobile data, to ask before
+enter, a cloud provider you turn on yourself, a plugin you add that sends to a web address and,
+without a server, the models you tap to download (from huggingface.co). A plugin can also hand your
+text to another app, such as Tasker or your email app. *Settings → Privacy & backup* lists what
+leaves the phone. It can also see whether the phone is on mobile data, to ask before
 an app update or a model uses it.
 
 Older releases also had `local` (no network) and `remote` (server only) APKs; they are retired.
@@ -15,8 +17,9 @@ No internet at all (a home network with only your own server): see `docs/air-gap
 The app then downloads its models from the server's library (*Get a model*, §2), and an admin key
 manages the other devices' keys (*Users & keys* on the Murmur server's page, §5b).
 
-Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free
-(APK about 14 MB, model 30–150 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
+Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free with
+a small speech model (30–190 MB) or 1 GB with the one the app recommends for English on a phone with
+4 GB of memory or more (661 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
 and roughly as much free RAM. Android 15 phones with 16 KB pages are supported: every
 `.so` is 16 KB aligned (checked by `tools/check_native_so.sh`).
 
@@ -81,8 +84,8 @@ text runs there. Plain `ws://` works to any address. To dictate on the phone ins
 - [ ] Start the server again and tap the failed dictation on Home: its text appears.
 - [ ] Start dictating in Notes, tap the bubble to stop, and switch to another app's text field before
       the text appears: nothing is inserted there; a toast says you switched fields and the bubble
-      offers *Paste* (S12). In a banking app or a password field the bubble stays hidden and Paste
-      refuses.
+      shows ✓ (tap a text field, then ✓ puts the text in), copy and ✕ (S12). In a banking app or a
+      password field the bubble is hidden.
 - [ ] Force a paste failure (e.g. dictate, then close the keyboard and leave the app): the toast
       says the text is on the clipboard **for 1 minute**; after a minute the clipboard holds your
       previous clip again, or is empty (S16; note the result, Android may refuse background
@@ -247,7 +250,7 @@ one in a browser from the whisper.cpp model repository on Hugging Face,
 
 | File | Size | Use |
 |---|---|---|
-| `ggml-base.en-q5_1.bin` | ~57 MB | **Recommended.** English only, good accuracy |
+| `ggml-base.en-q5_1.bin` | ~57 MB | **Recommended** of these. English only, good accuracy |
 | `ggml-tiny.en-q5_1.bin` | ~31 MB | English only, fastest. Try this first on slow phones |
 | `ggml-base-q5_1.bin` | ~57 MB | Many languages. The app calls it "Whisper base, smaller" |
 | `ggml-tiny.en.bin` / `ggml-base.en.bin` | 75 / 142 MB | Unquantised. The host tests use these, so they are the proven builds |
@@ -333,8 +336,8 @@ English-only, more accurate engine (D12), 661 MB. *Get a model* offers it on pho
 memory. By hand: on the PC, get the folder `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`
 (`tools/fetch-models.sh --parakeet`: `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`,
 `tokens.txt`), copy the whole folder to the phone, and pick it with *Import a file → A folder*. If
-Parakeet fails to load, the app uses the whisper model. On the phone Parakeet decodes **greedy** (saves
-≈ 0.6 GB of memory; dictionary words are not used as hints).
+Parakeet fails to load, the app uses the whisper model. On the phone Parakeet uses your dictionary's
+words as hints (beam search) once there is one, and decodes greedily while there is none (D68).
 
 ### Hebrew model (optional)
 
@@ -371,7 +374,8 @@ was. By hand:
 3. *Settings → Speech to text → Murmur server* opens its page: *Address* (`100.x.y.z` or the VPN DNS
    name; port 7313 unless you type another), *Key*, *Connect*. Both are saved once the server
    answered. If it didn't, *Save anyway* keeps them, but the job stays where it was. Later
-   the button says *Check connection*, until you change something.
+   the button says *Check connection*, until you change something. Changes you never sent with *Connect*
+   are saved when you leave the page, if they are valid.
 4. AI cleanup and Read aloud each have their own page under *Settings* and can run there too. After
    AI cleanup moved, *Move them too* takes Translate along.
 5. Under *More* on the server's page: the speech and AI model in use, the certificate pin (a server
@@ -414,8 +418,8 @@ Advanced → Give up on AI cleanup after*.
 
 ## Where things are
 
-Four tabs: *Home*, *Dictionary*, *Plugins*, *Settings*. Every change in Settings applies at once; only
-an address or a key waits for *Connect*.
+Four tabs: *Home*, *Dictionary*, *Plugins*, *Settings*. Every change in Settings applies at once; an
+address or a key is checked with *Connect* first.
 
 | Settings row | What is there |
 |---|---|
@@ -475,7 +479,8 @@ model's memory):
 - after a **failure** a tap lists what helps: try again, use this phone, or open the settings;
 - **Command Mode** (hold, slide to ✎): with text selected, say what to do with it ("make it shorter",
   "translate to Spanish") and the selection is replaced; without a selection it writes what you
-  describe at the cursor. It stops on a pause or a tap; ✕ cancels. It needs AI for *Commands & plugins*
+  describe at the cursor. It stops on a tap, or on a pause with *Settings → Bubble → Stop when
+  I go quiet* on; ✕ cancels. It needs AI for *Commands & plugins*
   (*Settings → AI cleanup*). Refused in password / number / phone / URL fields, banking and hidden apps.
 
 With *Settings → Bubble → Show words as I speak* on (off by default), the line above the bubble shows
@@ -635,11 +640,13 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
       *Finish setup* says *Murmur stopped responding*. Toggle Accessibility off/on → it is gone.
 - [ ] Reboot the phone: the bubble comes back without opening the app (accessibility on), or a "Turn
       Murmur back on" notification appears (accessibility off).
+- [ ] *Settings → Bubble → Show the bubble* off, then reboot: the bubble stays off.
 - [ ] Update in place (reinstall with `-r`): the service restarts (MY_PACKAGE_REPLACED).
 
 **Places**
-- [ ] Murmur server: an address like `http://x`, `256.1.1.1` or `a_b.com` shows an error under the field;
-      Back with typed text asks first. *Connect* with a wrong key says so and saves nothing.
+- [ ] Murmur server: an address like `http://x/y`, `256.1.1.1` or `a_b.com` shows an error under the field,
+      and Back asks *Discard changes?*. *Connect* with a wrong key says so and saves nothing; Back then asks
+      *Not connected. Save anyway?*. A valid address typed without *Connect* is saved on Back.
 - [ ] Server up (VPN): *Connect* works, the page says so, and *Speech to text* runs there. Server off:
       Settings says *Can't reach it* on the row, and a dictation fails with the reason and is kept.
 - [ ] Kill the server mid-dictation (long session): the recording is complete and *Try again* gives the
@@ -695,6 +702,8 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
       half circle opens away from the edge, every slice fully on screen. Let go on Translate / a plugin:
       listening starts in that mode, a tap stops it. TalkBack on: the bubble's actions menu lists the same,
       each works with no drag.
+- [ ] Six or more plugins on: *More* is on the half circle; stay on it for the next ones, on *Back* for the
+      first ones, or let go on *More* for a list of all.
 - [ ] In a password field and a banking app the bubble is hidden and nothing is inserted.
 - [ ] Insertion fallbacks: commitText vs ACTION_SET_TEXT vs clipboard. `MurmurA11y` prints which step was
       taken.
@@ -708,6 +717,7 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
 - [ ] Command Mode: select the middle one of three sentences, hold the bubble, slide to ✎, say "make it
       shorter": only that sentence changes. Without a selection, "write a two-line thank-you note" writes at
       the cursor. Change the selection while it rewrites → error, text unchanged.
+- [ ] Command Mode in Chrome's address bar: "Command Mode is off in password, sensitive and banking fields".
 
 **Dictionary, dictations, notes**
 - [ ] *Dictionary* → **+**: "jason" → "JSON", dictate "jason file" → "JSON file". Edit it, delete it.
@@ -722,7 +732,7 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
 - [ ] Quick note (long-press the app icon → *Note*): the keyboard opens and the bubble shows; dictate twice
       → each text appears **once**; swipe the app away from Recents and reopen → the text is still there.
 - [ ] Notes (the icon on Home): make three, swipe the app away, reopen → all there. Search finds a word from
-      the middle of a note. *Delete* asks, then the note is gone. Back out of an untouched new note → no empty
+      the middle of a note. ⋮ → *Pin* moves one under *Pinned*, at the top. *Delete* asks, then the note is gone. Back out of an untouched new note → no empty
       note listed.
 - [ ] Insights: a 10-word dictation counts +10 words; *Delete all dictations* leaves the numbers; its own
       reset asks first.
