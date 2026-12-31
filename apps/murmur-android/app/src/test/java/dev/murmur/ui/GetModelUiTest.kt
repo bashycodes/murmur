@@ -3,6 +3,8 @@ package dev.murmur.ui
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import dev.murmur.MurmurApp
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.CommitStatus
@@ -17,6 +19,7 @@ import dev.murmur.server.Hub
 import dev.murmur.server.LibraryJson
 import dev.murmur.server.PhoneModels
 import dev.murmur.server.ServerDownloads
+import dev.murmur.server.ServerSlots
 import dev.murmur.server.mobileData
 import dev.murmur.ui.UiTestKit.idle
 import org.junit.After
@@ -34,6 +37,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowToast
 import java.io.File
 
 /** Which languages this phone's speech models run, the "Get" buttons, and "Use this phone" after a failure elsewhere. */
@@ -184,6 +188,22 @@ class GetModelUiTest {
         assertEquals(0, started)
     }
 
+    @Test fun anotherDownloadStartedWhileItAskedIsSaid() {
+        app.settings.parakeetPath = null
+        mobileData(app, true)
+        start(null)
+        val ask = dialog()!!
+        // Another page starts one, and it is still running at the answer.
+        val go = java.util.concurrent.CountDownLatch(1)
+        hub.first = { go.await() }
+        val m = PhoneModels.recommended(app, "he")!!
+        assertTrue(ServerDownloads.start(app, m, ServerSlots.plan(m, app.engine.modelDirs()).getOrThrow(), dev.murmur.data.ModelPages.Screen.HEBREW, serverJson = null))
+        try {
+            ask.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); idle()
+            assertEquals("Another model is downloading." to 0, ShadowToast.getTextOfLatestToast() to started)
+        } finally { go.countDown() }
+    }
+
     /** A download from elsewhere would stop by itself. */
     @Test fun withAServerItsLibraryIsOpened() {
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
@@ -214,6 +234,26 @@ class GetModelUiTest {
         assertTrue(PhoneFallback.offered(app))
         fail(hebrew = false)
         for ((l, want) in listOf("auto" to true, "en" to true, "fr" to false)) { language(l); assertEquals(l, want, PhoneFallback.offered(app)) }
+    }
+
+    /** Speech alone would move, and the next Hebrew dictation would still go to the server that failed. */
+    @Test fun notOfferedForHebrewWhileHebrewSpeechStaysElsewhere() {
+        hebrew()
+        app.dev.save(app.dev.load().copy(host = "murmur.example.com", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        fail(hebrew = false)
+        fun keyboard(tag: String) = shadowOf(ctx.getSystemService(InputMethodManager::class.java)).setCurrentInputMethodSubtype(
+            InputMethodSubtype.InputMethodSubtypeBuilder().setLanguageTag(tag).build(),
+        )
+        keyboard("he")
+        assertEquals("he", app.keyboardLanguage())
+        assertFalse(PhoneFallback.offered(app))
+        assertNull(PhoneFallback.use(app))
+        assertEquals(Engine.SERVER, app.dev.load().functions[Fn.SPEECH])
+        keyboard("en-US")
+        assertTrue(PhoneFallback.offered(app))
+        keyboard("he")
+        app.dev.save(app.dev.load().copy(functions = app.dev.load().functions + (Fn.HEBREW_SPEECH to Engine.DEVICE)))
+        assertTrue("Hebrew is on this phone already", PhoneFallback.offered(app))
     }
 
     @Test fun itMovesTheFailedJobAloneAndUndoBringsPlaceAndConsentBack() {

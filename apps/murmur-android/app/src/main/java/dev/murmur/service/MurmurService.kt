@@ -745,12 +745,12 @@ class MurmurService : Service() {
                     val ctx = s.withAppBucket(FieldContext(appId = row.appId.orEmpty(), appCategory = bucket))
                     when (val out = controller.retry(pcm, ctx.takeIf { row.appId != null })) {
                         is dev.murmur.session.RetryOutcome.Failed -> {
-                            out.reason?.let { noteFailures(row.copy(status = CommitStatus.ERROR.name, fallbackReason = it), sessionHebrew) }
+                            out.reason?.let { noteFailures(row.copy(status = CommitStatus.ERROR.name, fallbackReason = it), out.language) }
                             out.message
                         }
                         is dev.murmur.session.RetryOutcome.Done -> withContext(Dispatchers.IO) {
                             val r = out.result
-                            noteFailures(dev.murmur.data.RetryLogic.retried(row, r), sessionHebrew)
+                            noteFailures(dev.murmur.data.RetryLogic.retried(row, r), out.language)
                             val applied = runCatching { app.history.applyRetry(id, r, level = out.level, style = out.style) }.getOrNull()
                             if (applied == null) dev.murmur.data.RetryLogic.GONE
                             else {
@@ -777,7 +777,9 @@ class MurmurService : Service() {
         }
     }
 
-    private fun noteFailures(row: HistoryRow, hebrew: Boolean) = app.failures.after(app.dev.load(), row, hebrew, System.currentTimeMillis())
+    /** [language]: what the speech was sent as (null = Automatic). */
+    private fun noteFailures(row: HistoryRow, language: String?) =
+        app.failures.after(app.dev.load(), row, dev.murmur.data.HebrewModels.isHebrew(language), System.currentTimeMillis())
 
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -935,9 +937,9 @@ class MurmurService : Service() {
                 )
             }
             Log.i(TAG, dev.murmur.debug.CommitLine.of(result))
-            val hebrew = sessionHebrew
+            val language = sessionLanguage
             scope.launch(Dispatchers.IO) {
-                noteFailures(row, hebrew)
+                noteFailures(row, language)
                 // Insights first, in the same coroutine: its one-time backfill from History must
                 // not already see this row, or it would be counted twice. Kept whatever the retention.
                 if (result.status != dev.murmur.core.CommitStatus.ERROR) {
@@ -1050,7 +1052,7 @@ class MurmurService : Service() {
             sessionOffPhone = offPhone
             val lang = app.resolveLanguage(it, offPhone)
             languageSource = lang.source.wire
-            sessionHebrew = dev.murmur.data.HebrewModels.isHebrew(lang.language)
+            sessionLanguage = lang.language
             it.toSessionConfig(app.dictationDictionary(), language = lang.language, cloudCleanup = cloudCleanup)
         }
 
@@ -1071,7 +1073,7 @@ class MurmurService : Service() {
             val lang = app.resolveLanguage(s, sessionOffPhone)
             // D119: the phone's language ID decides (the controller re-runs in what it heard), not the keyboard.
             if (lang.source == dev.murmur.data.LanguageDefault.Source.LID) return null
-            sessionHebrew = dev.murmur.data.HebrewModels.isHebrew(lang.language)
+            sessionLanguage = lang.language
             return DictationController.StopLanguage(lang.sessionLanguages, lang.source.wire)
         }
 
@@ -1081,6 +1083,7 @@ class MurmurService : Service() {
         // D119: the next dictations start on the heard language's model; its load starts now.
         override fun languageDetected(language: String) {
             app.lidHeard = language
+            sessionLanguage = language
             app.engine.ensureLanguage()
         }
 
@@ -1172,8 +1175,8 @@ class MurmurService : Service() {
     @Volatile private var languageSource: String? = null
     /** D113: [MurmurApp.dictationGoesOffPhone] at the current dictation's start. */
     @Volatile private var sessionOffPhone: Boolean = false
-    /** The dictation (or retry) that runs was sent as Hebrew ([Functions.Fn.HEBREW_SPEECH]). */
-    @Volatile private var sessionHebrew = false
+    /** What the dictation that runs is sent as; Hebrew has a place of its own ([Functions.Fn.HEBREW_SPEECH]). */
+    @Volatile private var sessionLanguage: String? = null
 
     private var hiddenWhy: BubblePresence.Hidden? = null
     /** The bubble is not on screen now (for the plugin "Sent" toast). */

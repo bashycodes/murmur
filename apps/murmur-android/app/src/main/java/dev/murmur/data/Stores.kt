@@ -612,8 +612,8 @@ class HistoryStore(
 
     /**
      * D35: row [id] was retried and got [r]. Version 0 keeps the text as it was (first retry
-     * only), the new text becomes the next version and the row's text. Returns the row as it
-     * was and the new version's number, or null when the row is gone.
+     * only), the new text becomes the next version and the row's text. A translation is kept as in
+     * [applyCorrection]. Returns the row as it was and the new version's number, or null when the row is gone.
      */
     fun applyRetry(
         id: Long, r: dev.murmur.core.CommitResult, now: Long = System.currentTimeMillis(), level: String? = null, style: String? = null,
@@ -626,12 +626,12 @@ class HistoryStore(
      * Returns the row as it was, or null when the row is gone or [text] is no change.
      */
     fun applyCorrection(id: Long, text: String, now: Long = System.currentTimeMillis()): HistoryRow? =
-        addVersion(id, now, first = { it.transformed?.ifBlank { null } }) { old ->
+        addVersion(id, now) { old ->
             old.copy(finalText = text, transform = null, transformed = null).takeIf { text.isNotBlank() && text != old.finalText }
         }?.first
 
-    /** [applyRetry] / [applyCorrection]: [next] turns the row into its new version (null = no change); [first]: a text kept as the version before it. */
-    private fun addVersion(id: Long, now: Long, first: (HistoryRow) -> String? = { null }, next: (HistoryRow) -> HistoryRow?): Pair<HistoryRow, Int>? {
+    /** [applyRetry] / [applyCorrection]: [next] turns the row into its new version (null = no change); the old text's translation is kept as the version before it. */
+    private fun addVersion(id: Long, now: Long, next: (HistoryRow) -> HistoryRow?): Pair<HistoryRow, Int>? {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -640,7 +640,7 @@ class HistoryStore(
             val vs = versions(id)
             if (vs.isEmpty()) db.insertOrThrow("history_versions", null, versionValues(id, RetryLogic.original(old)))
             var n = (vs.maxOfOrNull { it.n } ?: 0) + 1
-            first(old)?.let { db.insertOrThrow("history_versions", null, versionValues(id, RetryLogic.original(old).copy(n = n++, finalText = it))) }
+            old.transformed?.ifBlank { null }?.let { db.insertOrThrow("history_versions", null, versionValues(id, RetryLogic.original(old).copy(n = n++, finalText = it))) }
             db.insertOrThrow("history_versions", null, versionValues(id, HistoryVersion(n, now, new.status, new.asrText, new.finalText, new.route)))
             db.update("history", values(new), "id = ?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
@@ -657,23 +657,20 @@ class HistoryStore(
 
     fun recent(limit: Int = 500): List<HistoryRow> = rows("created_at DESC", limit.toString())
 
-    /** The [limit] rows before row [beforeId] (null = the newest), newest first. */
-    fun page(beforeId: Long?, limit: Int = 100): List<HistoryRow> {
-        val order = "created_at DESC, id DESC"
-        if (beforeId == null) return rows(order, limit.toString())
+    /** The [limit] rows before [before] (the last row shown, which may be deleted since; null = the newest), newest first. */
+    fun page(before: HistoryRow?, limit: Int = 100): List<HistoryRow> =
         // By time first: a restored backup's ids don't follow it.
-        return rows(order, limit.toString(), "(created_at, id) < (SELECT created_at, id FROM history WHERE id = ?)", arrayOf(beforeId.toString()))
-    }
+        rows("created_at DESC, id DESC", limit.toString(), before?.let { "(created_at, id) < (${it.createdAt}, ${it.id})" })
 
     /** [page] of the rows with [query] in one of their texts, among all rows. Read here: SQLite's LIKE knows upper and lower case only in English. */
-    fun search(query: String, beforeId: Long?, limit: Int = 100): List<HistoryRow> {
+    fun search(query: String, before: HistoryRow?, limit: Int = 100): List<HistoryRow> {
         val q = query.trim()
         val out = ArrayList<HistoryRow>()
-        var before = beforeId
+        var last = before
         while (out.size < limit) {
-            val p = page(before, 500)
+            val p = page(last, 500)
             out += p.filter { HistoryView.matches(it, q) }
-            before = p.lastOrNull()?.id ?: break
+            last = p.lastOrNull() ?: break
         }
         return out.take(limit)
     }

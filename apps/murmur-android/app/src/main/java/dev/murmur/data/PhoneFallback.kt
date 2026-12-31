@@ -31,9 +31,14 @@ object PhoneFallback {
         val s = app.settings.load()
         // Another place was chosen since.
         if (Functions.engine(d, f.fn) != f.engine) return null
-        if (language(app, s, f.fn)?.let { PhoneLanguages.runs(app, it) } == false) return null
+        val l = language(app, s, f.fn)
+        if (l?.let { PhoneLanguages.runs(app, it) } == false) return null
         val o = Functions.set(d, s, app.functionsSetup(s), f.fn, Engine.DEVICE, confirmed = true, System.currentTimeMillis())
-        return (o as? Functions.Outcome.Done)?.let { f to it.change }
+        val change = (o as? Functions.Outcome.Done)?.change ?: return null
+        // Moving Speech leaves Hebrew speech where it is: the next Hebrew dictation would still go there.
+        val hebrew = Functions.engine(change.dev, Fn.HEBREW_SPEECH)
+        if (HebrewModels.isHebrew(l) && hebrew != null && hebrew != Engine.DEVICE) return null
+        return f to change
     }
 
     /** The next dictation's language; the keyboard's is the best guess under Automatic. Null = no way to tell. */

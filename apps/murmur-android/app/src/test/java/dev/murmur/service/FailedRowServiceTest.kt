@@ -91,8 +91,22 @@ class FailedRowServiceTest {
         val c = Robolectric.buildService(MurmurService::class.java).create()
         c.get().record(CommitResult(CommitStatus.ERROR, error = "x", fallbackReason = FailReason.OTHER))
         assertEquals(Engine.SERVER to FailReason.OTHER, app.failures.speech.value?.let { it.engine to it.reason })
-        c.get().record(CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = "hello", finalText = "hello"))
+        c.get().record(CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = "hello", finalText = "hello", route = RouteInfo("remote")))
         assertNull(app.failures.speech.value)
+        c.destroy()
+    }
+
+    /** The phone's language ID heard Hebrew, and the re-run in it failed on Hebrew's own place. */
+    @Test fun aFailedRerunAsHebrewIsHebrewSpeechs() {
+        app.dev.save(DevSettings.defaults().copy(host = "murmur.example.com", functions = mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER)))
+        val c = Robolectric.buildService(MurmurService::class.java).create()
+        val host = field<DictationController.Host>(field(c.get(), "controller"), "host")
+        host.sessionConfig()
+        host.languageDetected("he")
+        c.get().record(CommitResult(CommitStatus.ERROR, error = "x", fallbackReason = FailReason.OTHER))
+        assertEquals(Fn.HEBREW_SPEECH to Engine.SERVER, app.failures.speech.value?.let { it.fn to it.engine })
+        app.failures.clear(Engine.SERVER)
+        app.lidHeard = null
         c.destroy()
     }
 

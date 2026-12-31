@@ -73,6 +73,15 @@ class RetryStoreTest {
         s.close()
     }
 
+    @Test fun retryingATranslatedRowKeepsTheTranslation() {
+        val s = HistoryStore(ctx)
+        val a = s.add(row(1, "Ask Gina.").copy(transform = "Translate to French", transformed = "Demande à Gina."), Retention.KEEP)!!
+        assertEquals(2, s.applyRetry(a, CommitResult(CommitStatus.FORMATTED, asrText = "ask jenna", finalText = "Ask Jenna."), now = 4)!!.second)
+        assertEquals(listOf(0 to "Ask Gina.", 1 to "Demande à Gina.", 2 to "Ask Jenna."), s.versions(a).map { it.n to it.finalText })
+        assertNull(s.row(a)!!.transformed)
+        s.close()
+    }
+
     @Test fun recordingsAndVersionsGoWithTheirRow() {
         val s = HistoryStore(ctx)
         val a = s.add(row(1), Retention.KEEP)!!

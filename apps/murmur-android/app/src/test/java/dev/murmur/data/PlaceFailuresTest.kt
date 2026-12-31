@@ -12,7 +12,7 @@ class PlaceFailuresTest {
     private val phone = DevSettings.defaults().copy(functions = mapOf(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.DEVICE))
 
     private fun row(status: String, reason: String? = null) =
-        HistoryRow(0, 1, "com.example.notes", status, "hello", if (status == "ERROR") "" else "Hello.", false, 1_000, fallbackReason = reason)
+        HistoryRow(0, 1, "com.example.notes", status, "hello", if (status == "ERROR") "" else "Hello.", false, 1_000, fallbackReason = reason, route = "remote")
 
     @Test fun anErrorSetsSpeechAndTheNextGoodOneThereClearsIt() {
         f.after(away, row("ERROR", "The speech engine stopped."), hebrew = false, 7)
@@ -23,6 +23,13 @@ class PlaceFailuresTest {
         assertNull(f.speech.value)
         f.after(away, row("ERROR"), hebrew = true, 10)
         assertEquals(PlaceFailure(Fn.HEBREW_SPEECH, Engine.OPENROUTER, FailReason.OTHER, 10), f.speech.value)
+    }
+
+    /** Text an automation app sent to a plugin is saved as a transcript, but nothing was transcribed. */
+    @Test fun textThatWasNeverSpokenClearsNothing() {
+        f.after(away, row("ERROR", "x"), hebrew = false, 1)
+        f.after(away, row("RAW_TRANSCRIPT").copy(route = null), hebrew = false, 2)
+        assertEquals(1L, f.speech.value?.atMs)
     }
 
     @Test fun anAiErrorSetsCleanupAndFormattedTextClearsIt() {

@@ -37,9 +37,9 @@ class HistoryStoreTest {
         assertEquals(listOf(old), s.search("escalera", null).map { it.id })
         assertEquals("not only English letters", listOf(old), s.search(" école ", null).map { it.id })
         // Page by page, newest first, each row once.
-        val seen = ArrayList<Long>()
-        while (true) seen += s.search("note", seen.lastOrNull(), 250).ifEmpty { break }.map { it.id }
-        assertEquals((602L downTo 2L).toList(), seen.map { s.row(it)!!.createdAt })
+        val seen = ArrayList<HistoryRow>()
+        while (true) seen += s.search("note", seen.lastOrNull(), 250).ifEmpty { break }
+        assertEquals((602L downTo 2L).toList(), seen.map { it.createdAt })
         s.close()
     }
 
@@ -47,9 +47,20 @@ class HistoryStoreTest {
     @Test fun pagesFollowTheTimeAndMissNoneOfTheSameTime() {
         val s = HistoryStore(ctx)
         for (at in listOf(5L, 9L, 5L, 5L, 2L)) s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", "x", "x", true, 10), Retention.KEEP)
-        val ids = ArrayList<Long>()
-        while (true) ids += s.page(ids.lastOrNull(), 2).ifEmpty { break }.map { it.id }
-        assertEquals(listOf(2L, 4L, 3L, 1L, 5L), ids)
+        val seen = ArrayList<HistoryRow>()
+        while (true) seen += s.page(seen.lastOrNull(), 2).ifEmpty { break }
+        assertEquals(listOf(2L, 4L, 3L, 1L, 5L), seen.map { it.id })
+        s.close()
+    }
+
+    /** The last row shown can go (Delete, or its time is up) before the next page is asked for. */
+    @Test fun theNextPageComesAfterADeletedRow() {
+        val s = HistoryStore(ctx)
+        for (at in listOf(5L, 9L, 5L, 5L, 2L)) s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", "x", "x", true, 10), Retention.KEEP)
+        val last = s.page(null, 2).last()
+        s.delete(last.id)
+        assertEquals(listOf(3L, 1L, 5L), s.page(last).map { it.id })
+        assertEquals(listOf(3L, 1L, 5L), s.search("x", last).map { it.id })
         s.close()
     }
 

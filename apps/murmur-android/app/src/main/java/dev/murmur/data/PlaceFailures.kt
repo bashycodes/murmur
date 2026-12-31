@@ -26,7 +26,7 @@ class PlaceFailures {
         place(d, fn)?.let { e ->
             if (row.status == CommitStatus.ERROR.name) {
                 if (row.fallbackReason != FailReason.TIMEOUT) _speech.value = PlaceFailure(fn, e, row.fallbackReason ?: FailReason.OTHER, nowMs)
-            } else if (row.finalText.isNotBlank()) _speech.clear(e)
+            } else if (row.route != null && row.finalText.isNotBlank()) _speech.clear(e) // no route: typed text an app sent to a plugin
         }
         place(d, Fn.CLEANUP)?.let { e ->
             if (row.status == CommitStatus.FORMATTED.name) _cleanup.clear(e)
