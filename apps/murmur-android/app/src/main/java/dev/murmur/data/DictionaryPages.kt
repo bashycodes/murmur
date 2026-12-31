@@ -15,7 +15,7 @@ object DictionaryPages {
     const val SEARCH_FROM = 8
 
     /** Words, fixes and snippets together, sorted by word, filtered by [query] (word or what it becomes). */
-    fun entries(all: List<DictEntry>, query: String) = DictionaryEdit.filter(all, query, DictionaryEdit.Tab.ALL)
+    fun entries(all: List<DictEntry>, query: String) = DictionaryEdit.filter(all, query)
 
     /**
      * A tab row. "[heard] becomes [word]" when the entry replaces what the engine hears

@@ -9,22 +9,25 @@ object DictionaryEdit {
     /** Limit for snippet expansions: long enough for a signature or an address block. */
     const val MAX_EXPANSION = 2_000
 
-    enum class Tab { ALL, WORDS, SNIPPETS }
+    private val SPACES = Regex("\\s+")
+
+    /** An imported entry may hold double spaces: words are compared as this one is saved. */
+    private fun oneSpaced(s: String) = s.trim().replace(SPACES, " ")
 
     fun normalize(word: String, replacement: String, snippet: Boolean): DictEntry {
-        val w = word.trim().replace(Regex("\\s+"), " ")
+        val w = oneSpaced(word)
         val r = replacement.takeIf { it.isNotBlank() }?.let { if (snippet) it.trimEnd() else it.trim() }
         return DictEntry(w, r, snippet && r != null)
     }
 
     /** Null when [e] may be saved (as a new entry, or replacing [original]). */
     fun validate(all: List<DictEntry>, original: String?, e: DictEntry, wantSnippet: Boolean = e.isSnippet): String? {
-        val w = e.word.trim()
+        val w = oneSpaced(e.word)
         if (w.isEmpty()) return "Enter a word or trigger phrase."
         if (w.length > MAX_WORD) return "Keep it to $MAX_WORD characters or fewer."
         if (wantSnippet && e.replacement.isNullOrBlank()) return "A snippet needs the text it expands to."
         if ((e.replacement?.length ?: 0) > MAX_EXPANSION) return "Expansion is limited to $MAX_EXPANSION characters."
-        val clash = all.any { it.word.equals(w, ignoreCase = true) && !it.word.equals(original, ignoreCase = true) }
+        val clash = all.any { oneSpaced(it.word).equals(w, ignoreCase = true) && !it.word.equals(original, ignoreCase = true) }
         if (clash) return "\"$w\" is already in the dictionary."
         return null
     }
@@ -36,12 +39,10 @@ object DictionaryEdit {
         return all.toMutableList().also { it[i] = e.copy(uses = it[i].uses) }
     }
 
-    fun filter(all: List<DictEntry>, query: String, tab: Tab): List<DictEntry> {
-        val q = query.trim()
-        return all.asSequence()
-            .filter { when (tab) { Tab.ALL -> true; Tab.WORDS -> !it.isSnippet; Tab.SNIPPETS -> it.isSnippet } }
-            .filter { q.isEmpty() || it.word.contains(q, true) || it.replacement?.contains(q, true) == true }
-            .sortedWith(compareBy<DictEntry, String>(Collator.getInstance()) { it.word })
-            .toList()
+    fun filter(all: List<DictEntry>, query: String): List<DictEntry> {
+        val q = oneSpaced(query)
+        return all
+            .filter { q.isEmpty() || oneSpaced(it.word).contains(q, true) || oneSpaced(it.replacement.orEmpty()).contains(q, true) }
+            .sortedWith(compareBy(Collator.getInstance()) { it.word })
     }
 }
