@@ -12,6 +12,7 @@ import dev.murmur.MurmurApp
 import dev.murmur.data.Functions
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
+import kotlin.concurrent.thread
 
 /** Commands & plugins, the job a plugin's AI step runs on, has a place that can run it. */
 internal fun pluginsAiReady(app: MurmurApp): Boolean {
@@ -31,6 +32,11 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
     private val app get() = MurmurApp.of(activity)
     val view = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private var pcOnly: DevUi.Expander? = null
+    /** The plugins without their key when last checked: said at once, so a row seldom changes after it shows. */
+    private var keyless = emptySet<String>()
+    /** Each row's line saying what it needs, written again. */
+    private val says = HashMap<String, () -> Unit>()
+    private var loads = 0
 
     /** For the host, whenever it shows: the plugins as stored now. */
     fun load(): Unit = with(ui) {
@@ -38,6 +44,7 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
         val open = pcOnly?.expanded == true
         pcOnly = null
         box.removeAllViews()
+        says.clear()
         val rows = Plugins.rows(app.settings.voiceActions).getOrElse { e ->
             box.banner().show(e.message.orEmpty(), Tone.BAD)
             return@with
@@ -48,12 +55,28 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
         val (here, pc) = rows.partition { it.runnable || it.editable }
         if (here.isNotEmpty()) box.card { here.forEach { addView(row(it, aiReady)) } }
         if (pc.isNotEmpty()) box.card { pcOnly = expandRow(null, PluginsActivity.PC_ONLY, "", open) { pc.forEach { addView(row(it, aiReady)) } } }
+        findKeyless(rows.filter { it.keyHeader.isNotEmpty() })
+    }
+
+    /** Which of [rows] miss their key: each is a decryption, so off the main thread. */
+    private fun findKeyless(rows: List<PluginRow>) {
+        val load = ++loads
+        if (rows.isEmpty()) { keyless = emptySet(); return }
+        thread(name = "plugin-keys") {
+            val now = rows.filter { Plugins.needsKey(app.cloudKeys, it) }.map { it.id }.toSet()
+            activity.runOnUiThread {
+                if (load != loads) return@runOnUiThread
+                val changed = (now - keyless) + (keyless - now)
+                keyless = now
+                for (id in changed) says[id]?.invoke()
+            }
+        }
     }
 
     /** What [r] still needs before it can run, in a word or two; "" = nothing. */
     private fun problem(r: PluginRow, aiReady: Boolean) = when {
         r.problem.isNotEmpty() -> r.problem
-        Plugins.needsKey(app.cloudKeys, r) -> PluginsActivity.NEEDS_KEY
+        r.id in keyless -> PluginsActivity.NEEDS_KEY
         r.hasAi && !aiReady -> PluginsActivity.NEEDS_AI
         else -> ""
     }
@@ -61,17 +84,11 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
     /** One plugin: icon, name (two lines, no preview), what it needs, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow, aiReady: Boolean): View = with(ui) {
         val glyph = PluginsActivity.glyph(ui, r)
-        val problem = problem(r, aiReady)
         val name = tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
             maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         }
-        val texts = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(name)
-            if (problem.isNotEmpty()) addView(badge(problem, if (problem == PluginsActivity.WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
-        }
+        val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; addView(name) }
         val sw: Switch = designSwitch(r.enabled && r.runnable).apply {
             isEnabled = r.runnable
             minHeight = dp(48); minimumHeight = dp(48)
@@ -88,7 +105,13 @@ internal class PluginsList(private val activity: Activity, private val ui: DevUi
             addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
             addView(sw)
-            contentDescription = listOf(r.name, problem).filter { it.isNotEmpty() }.joinToString(", ")
+            says[r.id] = {
+                val problem = problem(r, aiReady)
+                if (texts.childCount > 1) texts.removeViewAt(1)
+                if (problem.isNotEmpty()) texts.addView(badge(problem, if (problem == PluginsActivity.WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+                contentDescription = listOf(r.name, problem).filter { it.isNotEmpty() }.joinToString(", ")
+            }.also { it() }
             for (i in 0 until childCount) if (getChildAt(i) !== sw) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {

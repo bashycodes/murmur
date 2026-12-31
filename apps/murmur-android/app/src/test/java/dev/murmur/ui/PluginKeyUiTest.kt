@@ -165,8 +165,20 @@ class PluginKeyUiTest {
     }
 
     @Test fun theListSaysWhichPluginNeedsItsKey() {
-        fun list() = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        // A thread of its own opens the keys: each is a decryption.
+        fun list() = Robolectric.buildActivity(PluginsActivity::class.java).setup().get().also {
+            Thread.getAllStackTraces().keys.filter { t -> t.name == "plugin-keys" }.forEach { t -> t.join(10_000) }
+            idle()
+        }
+        val readers = CopyOnWriteArrayList<String>()
+        val prefs = dev.murmur.data.PrefsKeyValue(ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE))
+        val spied = object : dev.murmur.data.KeyValue by prefs {
+            override fun getString(k: String): String? { readers += Thread.currentThread().name; return prefs.getString(k) }
+        }
+        org.robolectric.util.ReflectionHelpers.setField(app, "cloudKeys",
+            dev.murmur.data.CloudKeyStore(spied) { dev.murmur.data.SecretVault(dev.murmur.data.SecretVault.cloudAlias(it)) })
         assertTrue(PluginsActivity.NEEDS_KEY in texts(list()))
+        assertEquals(listOf("plugin-keys"), readers.toList())
         app.cloudKeys.set(id, key, hook.url)
         assertFalse(PluginsActivity.NEEDS_KEY in texts(list()))
         app.cloudKeys.set(id, key, "https://hooks.example.com/other")
@@ -185,18 +197,6 @@ class PluginKeyUiTest {
         assertEquals(key, c.get().key!!.text)
     }
 
-    /** The bubble's wheel, the tile and the share sheet start it by its id; each send gets the key next to the plugin. */
-    @Test fun theSavedPluginStillRunsFromTheWheelTheTileAndTheShareSheet() {
-        app.cloudKeys.set(id, key, hook.url)
-        save(editor())
-        val wheel = app.settings.load().carousel.wheel(Plugins.rows(app.settings.voiceActions).getOrThrow().filter { it.offered }.map { it.id })
-        assertTrue(wheel.toString(), dev.murmur.data.Carousel.plugin(hook.id) in wheel)
-        assertEquals(hook.id, PluginTileService.look(Plugins.rows("").getOrThrow(), null, emptyMap(), busy = false, recording = false).plugin)
-        val io = PluginShareActivity.io
-        PluginShareActivity.io = { it() }
-        try {
-            val share = android.content.Intent(ctx, PluginShareActivity::class.java).setAction(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Two maps, one tent.")
-            val s = Robolectric.buildActivity(PluginShareActivity::class.java, share).setup().get()
     /** A new process counts view ids from the start again, so a saved state can name another field. */
     @Test fun noOtherFieldsTextComesBackAsTheKey() {
         val next = org.robolectric.util.ReflectionHelpers.getStaticField<java.util.concurrent.atomic.AtomicInteger>(android.view.View::class.java, "sNextGeneratedId")
@@ -213,6 +213,18 @@ class PluginKeyUiTest {
         assertEquals(hook.name, a.name.text)
     }
 
+    /** The bubble's wheel, the tile and the share sheet start it by its id; each send gets the key next to the plugin. */
+    @Test fun theSavedPluginStillRunsFromTheWheelTheTileAndTheShareSheet() {
+        app.cloudKeys.set(id, key, hook.url)
+        save(editor())
+        val wheel = app.settings.load().carousel.wheel(Plugins.rows(app.settings.voiceActions).getOrThrow().filter { it.offered }.map { it.id })
+        assertTrue(wheel.toString(), dev.murmur.data.Carousel.plugin(hook.id) in wheel)
+        assertEquals(hook.id, PluginTileService.look(Plugins.rows("").getOrThrow(), null, emptyMap(), busy = false, recording = false).plugin)
+        val io = PluginShareActivity.io
+        PluginShareActivity.io = { it() }
+        try {
+            val share = android.content.Intent(ctx, PluginShareActivity::class.java).setAction(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Two maps, one tent.")
+            val s = Robolectric.buildActivity(PluginShareActivity::class.java, share).setup().get()
             UiTestKit.rowsTitled(s, hook.name).last().performClick(); idle()
             val run = fake.runs.single()
             assertEquals(hook.json to "Two maps, one tent.", run[0] to run[1])
