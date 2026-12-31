@@ -86,22 +86,21 @@ need the other participants' consent where you are; ask them.
 2. Open Murmur. **Were you given a server address?** On the first page of
    the setup, tap **Set up with my organization**, type the address and the
    Murmur key you were given, and press **Connect**, then **Download** for
-   the speech model. Step 4 is not needed. Later it is under Settings →
-   Engines → Murmur server → *Organization*. No address? **Use this phone
-   only** downloads a model; to import one of the files below instead, tap
-   *Skip* there.
+   the speech model. Step 4 is not needed. Later it is on the Murmur
+   server's page (Settings → Speech to text → Murmur server). No address?
+   **Use this phone** downloads a model; to import one of the files below
+   instead, tap *Later* there.
 3. The setup then asks for one permission at a time: microphone, display
-   over other apps (the bubble), accessibility service, battery
-   optimisation, notifications. If a switch is greyed out ("restricted
+   over other apps (the bubble), accessibility service. Android itself asks
+   about notifications and battery; say *Allow* to both. If a switch is greyed out ("restricted
    setting"): tap it once, go back to Murmur, tap **Open App info**, then
    ⋮ → *Allow restricted settings*, and turn it on. What you skipped is
-   under menu ☰ → **Permissions**.
-4. Import a speech model: Murmur → **Speech model** → *Import
-   model folder…* (Parakeet) or *Import model file…* (whisper),
-   and pick the files from the unzipped models. For Hebrew: Settings →
-   Speech to text → **Hebrew model** → *Import model folder…*. With a
-   server set (below) you can instead tap *From your server* on those
-   pages and download from it.
+   behind **Finish setup** on Home.
+4. Import a speech model: Settings → **Speech to text**, the gear beside
+   *This phone*, **Get another model**, and at the end of the list
+   **Import a file**: *A folder* (Parakeet, Hebrew) or *A file* (whisper),
+   from the unzipped models. With a server set (below) that list has the
+   server's models instead: tap *Get*.
 
 Updates: every Murmur APK is signed with the same key, so a newer APK
 installs over this one and keeps your settings, dictionary and models.
@@ -179,8 +178,8 @@ The server uses the bundle's `library/` folder as it is: it picks
 Parakeet, Hebrew, language detection and (with the cleanup zip) AI cleanup
 from it, and offers every model in it to the apps. The last command shows
 the admin key (treat it like a password); about a minute later
-`docker logs murmur-server` says `ready`. In each app, Settings → Your
-server: this machine's address (`hostname -I` shows it), port 7313, the
+`docker logs murmur-server` says `ready`. On the Murmur server's page of
+each app (below): this machine's address (`hostname -I` shows it), port 7313, the
 key. Keys, one per person or device (shown once):
 
 ```sh
@@ -381,15 +380,15 @@ Allow TCP port 7313 from your LAN/VPN in the server's firewall.
 
 ## Connect the apps to the server
 
-In each app: Settings → **Engines** → *Murmur server*. Enter the server's address
-(`hostname -I` on the server shows it; no `http://`, no port) in
-**Address** (Windows) or **Host or IP** (Android), port `7313`, and the
-key in **Murmur key**. Press **Test
-connection**: Windows says `Connected.` Dictation then runs on the server, and falls back to
-the device's own model when the server is unreachable (if one is
-imported). The server's library is in Settings → Murmur server → *Models on
-your server* (Windows) and under *From your server* on the model pages
-(Android).
+Windows: Settings → **Engines** → *Murmur server*. Android: Settings →
+**Speech to text** → *Murmur server*. Enter the server's address (`hostname -I`
+on the server shows it; no `http://`), port `7313` (Android uses it by itself)
+and the key. Press **Test connection** (Windows) or **Connect** (Android).
+Where each job runs is chosen under Settings → Functions (Windows) or on the
+job's page (Android). When the server can't be reached, the app says so and
+keeps the recording; nothing else takes over by itself. The server's library
+is in *Models on your server* on the same page (Windows) or in *Get another
+model* (Android).
 
 * `auth_failed`: wrong or revoked key.
 * `connect_failed`: server not running, wrong address, or the firewall.
