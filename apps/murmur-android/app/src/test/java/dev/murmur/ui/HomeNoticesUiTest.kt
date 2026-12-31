@@ -132,9 +132,10 @@ class HomeNoticesUiTest {
     private fun home(): ActivityController<MainActivity> {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val home = c.get().tab(Tab.HOME) as HomeTab
-        repeat(200) { idle(); if (home.loaded) return c; Thread.sleep(10) }
+        repeat(200) { idle(); if (home.loaded && !home.problems.checking) return c; Thread.sleep(10) }
         return c
     }
+    private fun problems(a: MainActivity) = (a.tab(Tab.HOME) as HomeTab).problems
 
     /** The peach boxes: each one's text and its button. */
     private fun shown(a: Activity) = walk(a.window.decorView).filterIsInstance<TextView>()
@@ -144,7 +145,9 @@ class HomeNoticesUiTest {
     private fun buttons(a: Activity) = walk(a.window.decorView).filterIsInstance<Button>().filter(::visible).map { it.text.toString() }
     private fun started(a: Activity) = shadowOf(a).nextStartedActivity
     /** Home looks again every two seconds. */
-    private fun later(s: Long = 3) = shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(s))
+    private fun later(a: MainActivity, s: Long = 3) { shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(s)); checked(a) }
+    /** The check a tap or the clock started has answered. */
+    private fun checked(a: MainActivity) = repeat(200) { idle(); if (!problems(a).checking) return; Thread.sleep(10) }
 
     private fun one(a: Activity, text: String, button: String?) {
         assertEquals(listOf(text), lines(a))
@@ -162,7 +165,7 @@ class HomeNoticesUiTest {
 
     @Test fun aPhoneWithoutProblemsSaysNothing() {
         val a = home().get()
-        later()
+        later(a)
         assertEquals(emptyList<String>(), lines(a))
     }
 
@@ -184,7 +187,7 @@ class HomeNoticesUiTest {
         assertEquals(PermissionsActivity::class.java.name, started(a).component?.className)
         // Someone who has dictated had finished it once.
         app.insights.record(System.currentTimeMillis(), "a few words", 2_000, null)
-        later()
+        later(a)
         one(a, HomeNotices.NOT_READY, "Fix")
     }
 
@@ -213,10 +216,10 @@ class HomeNoticesUiTest {
         assertEquals(ModelImportActivity::class.java.name, started(a).component?.className)
 
         job(ServerDownloads.Job("m", "A model", ModelPages.Screen.PARAKEET, own = true).apply { done = 42; total = 100 })
-        later()
+        later(a)
         one(a, "Getting the speech model: 42%", null)
         job(null); parakeet()
-        later()
+        later(a)
         one(a, HomeNotices.NOT_LOADED, null)
         assertEquals(Engine.DEVICE, EnginesActivity.engineOf(opens(a)))
     }
@@ -227,21 +230,58 @@ class HomeNoticesUiTest {
         val c = home(); val a = c.get()
         one(a, HomeNotices.NO_SERVER, "Use this phone")
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(opens(a)))
-        button(a, "Use this phone")!!.performClick(); idle()
+        button(a, "Use this phone")!!.performClick(); checked(a)
         assertEquals(Engine.DEVICE, Functions.engine(app.dev.load(), Fn.SPEECH))
         one(a, HomeNotices.MOVED, "Undo")
-        later()
+        later(a)
         one(a, HomeNotices.MOVED, "Undo")
-        button(a, "Undo")!!.performClick(); idle()
+        button(a, "Undo")!!.performClick(); checked(a)
         assertEquals(Engine.SERVER, Functions.engine(app.dev.load(), Fn.SPEECH))
         assertEquals(emptyList<String>(), lines(a))
 
         failed(Fn.SPEECH, Engine.SERVER, unreachable)
-        later()
-        button(a, "Use this phone")!!.performClick(); idle()
-        c.pause().resume(); idle()
+        later(a)
+        button(a, "Use this phone")!!.performClick(); checked(a)
+        c.pause().resume(); checked(a)
         assertEquals("until Home is left", emptyList<String>(), lines(a))
         assertEquals(Engine.DEVICE, Functions.engine(app.dev.load(), Fn.SPEECH))
+    }
+
+    /** Undo is an offer: it hides no problem, and is back when that is gone. */
+    @Test fun aProblemComesBeforeTheUndo() {
+        place(Engine.SERVER)
+        failed(Fn.SPEECH, Engine.SERVER, unreachable)
+        val a = home().get()
+        val use = button(a, "Use this phone")!!
+        use.performClick(); use.performClick(); checked(a)
+        one(a, HomeNotices.MOVED, "Undo")
+        restore += { engine(EngineHolder.State.NotLoaded) }
+        engine(EngineHolder.State.Failed("bad model", "load"))
+        later(a)
+        one(a, HomeNotices.NOT_LOADED, null)
+        engine(EngineHolder.State.NotLoaded)
+        later(a)
+        one(a, HomeNotices.MOVED, "Undo")
+        button(a, "Undo")!!.performClick(); checked(a)
+        assertEquals(Engine.SERVER, Functions.engine(app.dev.load(), Fn.SPEECH))
+    }
+
+    /** The settings with their saved keys are read elsewhere, and an answer after Home was left is dropped. */
+    @Test fun theMainThreadDoesNotLookForProblems() {
+        noModel()
+        val list = PhoneModels.source
+        val threads = java.util.Collections.synchronizedSet(HashSet<Thread>())
+        val go = java.util.concurrent.CountDownLatch(1)
+        PhoneModels.source = { if (threads.add(Thread.currentThread())) go.await(); list() }
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible(); val a = c.get()
+        repeat(200) { if (threads.isEmpty()) Thread.sleep(10) }
+        assertEquals(listOf("home-notices"), threads.map { it.name })
+        c.pause()
+        go.countDown()
+        repeat(20) { idle(); Thread.sleep(10) }
+        assertEquals(emptyList<String>(), lines(a))
+        c.resume(); checked(a)
+        assertEquals(listOf(HomeNotices.NO_MODEL), lines(a))
     }
 
     @Test fun withoutAModelHereThePhoneIsNotOffered() {
@@ -251,7 +291,7 @@ class HomeNoticesUiTest {
         one(a, HomeNotices.NO_SERVER, null)
         // Moved by hand since: what the server did no longer matters.
         parakeet(); app.dev.save(app.dev.load().let { it.copy(functions = it.functions + (Fn.SPEECH to Engine.DEVICE)) })
-        later()
+        later(a)
         assertEquals(emptyList<String>(), lines(a))
     }
 
@@ -269,7 +309,7 @@ class HomeNoticesUiTest {
         one(a, "French needs a speech model.", "Get ${ModelPages.size(GetModel.size(app, "fr"))}")
         assertEquals(Page.LANGUAGE.name, opens(a).getStringExtra(SettingsActivity.EXTRA_PAGE))
         File(app.engine.modelsDir().apply { mkdirs() }, "ggml-small-q5_1.bin").writeText("x")
-        later()
+        later(a)
         one(a, "French needs a speech model.", "Use Whisper small")
         assertTrue(File(app.engine.modelsDir(), "ggml-small-q5_1.bin").delete())
     }
@@ -281,22 +321,22 @@ class HomeNoticesUiTest {
         app.dev.cloudNotice = "Your OpenRouter key moved."
         app.bubbleStatus.value = BubbleStatus(running = false)
         val a = home().get()
-        later()
+        later(a)
         val cleanup = lines(a).single()
         assertTrue(cleanup, cleanup.startsWith("AI cleanup didn't work. "))
         assertEquals(Fn.CLEANUP.wire, opens(a).getStringExtra(FunctionsPage.EXTRA_FN))
         app.failures.clear(Engine.SERVER)
-        later()
+        later(a)
         one(a, "Your OpenRouter key moved.", "Dismiss")
         assertEquals(Engine.OPENROUTER, EnginesActivity.engineOf(opens(a)))
-        button(a, "Dismiss")!!.performClick(); idle()
+        button(a, "Dismiss")!!.performClick(); checked(a)
         assertNull(app.dev.cloudNotice)
         one(a, HomeNotices.BUBBLE_OFF, "Turn on")
         assertEquals(Page.BUBBLE.name, opens(a).getStringExtra(SettingsActivity.EXTRA_PAGE))
         button(a, "Turn on")!!.performClick()
         assertEquals(MurmurService.ACTION_SHOW, shadowOf(ctx).nextStartedService.action)
         app.bubbleStatus.value = BubbleStatus(running = true)
-        later(1)
+        later(a, 1)
         assertEquals(emptyList<String>(), lines(a))
     }
 
@@ -314,8 +354,11 @@ class HomeNoticesUiTest {
         app.bubbleStatus.value = BubbleStatus(running = false)
         val a = home().get()
         assertEquals(emptyList<String>(), lines(a))
+        // An update's progress is no second look.
+        repeat(3) { problems(a).update(); checked(a) }
+        assertEquals(emptyList<String>(), lines(a))
         app.bubbleStatus.value = BubbleStatus(running = true)
-        later()
+        later(a)
         assertEquals(emptyList<String>(), lines(a))
     }
 
@@ -346,7 +389,7 @@ class HomeNoticesUiTest {
         for (look in UiTestKit.Look.entries) look.use {
             fun picture(name: String, act: (MainActivity) -> Unit = {}) {
                 val a = home().get()
-                later(); act(a); idle()
+                later(a); act(a); idle()
                 UiTestKit.assertTouchTargets(a, "$name, ${look.file}")
                 UiTestKit.bars(a); UiTestKit.drawPage(a, "ux-home", "$name-${look.file}")
             }
@@ -354,7 +397,7 @@ class HomeNoticesUiTest {
             picture("home")
             failed(Fn.SPEECH, Engine.SERVER, unreachable)
             picture("home-server-down")
-            picture("home-moved") { button(it, "Use this phone")!!.performClick() }
+            picture("home-moved") { button(it, "Use this phone")!!.performClick(); checked(it) }
             noModel(); offerUpdate()
             picture("home-no-model-and-update") { assertEquals(2, lines(it).size) }
             offerUpdate(null); parakeet()

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.format.DateFormat
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
@@ -24,6 +25,7 @@ import dev.murmur.server.AppUpdates
 import dev.murmur.server.ServerDownloads
 import dev.murmur.service.MurmurService
 import java.util.Date
+import kotlin.concurrent.thread
 
 /**
  * What Home says above its cards: the first problem of [problem]'s list, then the update line, which no lasting
@@ -33,34 +35,52 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
     private val app get() = MurmurApp.of(activity)
     private val main = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
-        override fun run() { update(); main.postDelayed(this, POLL_MS) }
+        override fun run() { if (!checking) check(); main.postDelayed(this, POLL_MS) }
     }
 
     /** Takes "Use this phone" back; null = it was not tapped since Home came up. */
     private var undo: (() -> Unit)? = null
-    /** The bubble was off at the last check too: right after a start its service is still on its way. */
-    private var wasOff = false
+    /** Since when the bubble is off (uptime): right after a start its service is still on its way. */
+    private var offSince: Long? = null
+    private var problem: HomeTab.Notice? = null
+
+    /** The newest [check], and the last one that is over. */
+    private var asked = 0
+    private var answered = 0
+    /** One is under way (tests wait for it). */
+    val checking get() = asked != answered
 
     fun start() { stop(); poll.run() }
 
-    fun stop() { main.removeCallbacks(poll); undo = null }
+    /** The answer of a check under way is dropped. */
+    fun stop() { main.removeCallbacks(poll); answered = ++asked; undo = null }
 
     /** A button started something that shows a moment later. */
     private fun soon() { main.removeCallbacks(poll); main.postDelayed(poll, SOON_MS) }
 
-    fun update() = show(listOfNotNull(problem(), updateLine()))
+    /** The update line changed, or [problem]. */
+    fun update() = show(listOfNotNull(problem, updateLine()))
+
+    /** Looks for the first problem, not on the main thread: reading the settings decrypts the saved keys in the Keystore. */
+    private fun check() {
+        val mine = ++asked
+        val now = SystemClock.uptimeMillis()
+        offSince = if (app.bubbleStatus.value.running) null else offSince ?: now
+        val off = offSince?.let { now - it >= POLL_MS } == true
+        val back = undo
+        thread(name = "home-notices") {
+            val found = problem(back, off)
+            main.post { if (mine == asked) { answered = mine; problem = found; update() } }
+        }
+    }
 
     private fun open(i: Intent) = activity.startActivity(i)
 
-    /** The first of Home's problems, the ones that stop every dictation before the others. */
-    private fun problem(): HomeTab.Notice? {
-        undo?.let { back -> return HomeTab.Notice(MOVED, button = "Undo", undo = true, onButton = { back(); undo = null; update() }) }
+    /** The first of Home's problems, the ones that stop every dictation before the others. [back]: [undo]; [off]: the bubble is. */
+    private fun problem(back: (() -> Unit)?, off: Boolean): HomeTab.Notice? {
         val d = app.dev.load()
-        val off = !app.bubbleStatus.value.running
-        val stillOff = off && wasOff
-        wasOff = off
-        return damaged() ?: notReady() ?: noModel(d) ?: speechFailed(d) ?: notLoaded(d) ?: noLanguage() ?: cleanupFailed(d) ?: cloud() ?: hidden()
-            ?: if (stillOff) HomeTab.Notice(BUBBLE_OFF, button = "Turn on", onButton = { bubble(MurmurService.ACTION_SHOW) }) { SettingsActivity.open(activity, Page.BUBBLE) } else null
+        return damaged() ?: notReady() ?: noModel(d) ?: speechFailed(d) ?: notLoaded(d) ?: noLanguage() ?: cleanupFailed(d) ?: moved(back) ?: cloud() ?: hidden()
+            ?: if (off) HomeTab.Notice(BUBBLE_OFF, button = "Turn on", onButton = { bubble(MurmurService.ACTION_SHOW) }) { SettingsActivity.open(activity, Page.BUBBLE) } else null
     }
 
     /** The app needs the phone engine and the server route (D123); tools/build-native.sh builds both. */
@@ -114,11 +134,14 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
         val page = if (unreachable && f.engine != Engine.OPENROUTER) EnginesActivity.intent(activity, f.engine) else FunctionsPage.intent(activity, f.fn)
         val button = if (PhoneFallback.offered(app)) "Use this phone" else null
         return HomeTab.Notice(text, button = button, onButton = {
-            undo = PhoneFallback.use(app)
-            if (undo != null) ui.announce(MOVED)
-            update()
+            // Null for a second tap, before the notice is another one.
+            PhoneFallback.use(app)?.let { undo = it; ui.announce(MOVED) }
+            check()
         }) { open(page) }
     }
+
+    private fun moved(back: (() -> Unit)?): HomeTab.Notice? =
+        back?.let { HomeTab.Notice(MOVED, button = "Undo", undo = true, onButton = { it(); undo = null; check() }) }
 
     private fun notLoaded(d: DevSettings): HomeTab.Notice? {
         val s = app.engine.state.value
@@ -138,7 +161,7 @@ internal class HomeNotices(private val activity: Activity, private val ui: DevUi
     }
 
     private fun cloud(): HomeTab.Notice? = app.dev.cloudNotice?.ifBlank { null }?.let { text ->
-        HomeTab.Notice(text, button = "Dismiss", onButton = { app.dev.cloudNotice = null; update() }) { open(EnginesActivity.intent(activity, Engine.OPENROUTER)) }
+        HomeTab.Notice(text, button = "Dismiss", onButton = { app.dev.cloudNotice = null; check() }) { open(EnginesActivity.intent(activity, Engine.OPENROUTER)) }
     }
 
     private fun hidden(): HomeTab.Notice? {
