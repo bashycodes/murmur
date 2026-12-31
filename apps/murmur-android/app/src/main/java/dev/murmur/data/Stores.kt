@@ -242,11 +242,6 @@ class SettingsStore(context: Context) {
         get() = FirstRun.load(kv)
         set(v) = FirstRun.save(kv, v)
 
-    /** "What's new in Murmur 2.0" is still to show ([WhatsNew.mark]); set false once shown. */
-    var whatsNewPending: Boolean
-        get() = WhatsNew.pending(kv)
-        set(v) { if (v) kv.edit { putBoolean(WhatsNew.PENDING, true) } else WhatsNew.seen(kv) }
-
     /** The user pressed "Stop" on the service; the watchdog and boot receiver leave it stopped. */
     var serviceStoppedByUser: Boolean
         get() = sp.getBoolean("service_stopped_by_user", false)

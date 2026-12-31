@@ -55,7 +55,6 @@ class MainActivity : Activity() {
         resumed = true
         tab(current).onShow()
         app.updates.opened(updateScreen)
-        if (app.settings.whatsNewPending) app.settings.whatsNewPending = false
         // D239: over Home until it is done; also after a tap on the icon, which closed it (singleTask).
         if (app.settings.firstRun.isNotEmpty()) startActivity(FirstRunActivity.intent(this))
     }

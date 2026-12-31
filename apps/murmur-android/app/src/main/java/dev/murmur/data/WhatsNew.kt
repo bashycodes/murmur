@@ -1,8 +1,8 @@
 package dev.murmur.data
 
-/** The mark an upgrade from 1.x leaves until the app is opened (D181). Nothing is shown for it. */
+/** The mark an upgrade from 1.x leaves (D181). Nothing is shown for it any more; phones have it stored, so its name stays taken. */
 object WhatsNew {
-    /** `murmur_settings` flag: true = the app was not opened since the upgrade. Device-local ([Backup.DEVICE_LOCAL]): a restore never brings it back. */
+    /** `murmur_settings` flag: true = upgraded from 1.x. Device-local ([Backup.DEVICE_LOCAL]): a restore never brings it back. */
     const val PENDING = "whats_new_2"
 
     /**

@@ -58,22 +58,6 @@ object WritingStyle {
 
     fun name(s: Style): String = (CHOICES + EXCITED + CODE).first { it.style == s }.name
 
-    /** Hub row subtitle: "Chats casual · Email formal" (+ Other when it differs from Email, + overrides). */
-    fun summary(s: Settings): String {
-        val st = s.styles
-        fun n(x: Style) = name(x).lowercase()
-        val parts = if (st.personal == st.work) mutableListOf("Chats ${n(st.personal)}")
-        else mutableListOf("Personal ${n(st.personal)}", "Work ${n(st.work)}")
-        parts += "Email ${n(st.email)}"
-        if (st.other != st.email) parts += "Other ${n(st.other)}"
-        when (val k = s.appBuckets.size) {
-            0 -> Unit
-            1 -> parts += "1 app override"
-            else -> parts += "$k app overrides"
-        }
-        return parts.joinToString(" · ")
-    }
-
     // ---- per-app overrides: "com.example.app = personal|work|email|code|other", one per line ----
 
     private val PACKAGE = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")

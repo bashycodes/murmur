@@ -4,7 +4,7 @@
     <item name="note_editor" type="id" />
     <!-- FirstRunActivity's "Try it" field, for the same reason. -->
     <item name="first_run_try" type="id" />
-    <!-- DevUi.screen's scroll view, found by DevUi.currentScroll (rebuild keeps its position). -->
+    <!-- The scroll view of a DevUi page or tab, found by DevUi.currentScroll; its position survives a rebuild and a recreation. -->
     <item name="screen_scroll" type="id" />
     <!-- Bubble mode wheel: TalkBack custom actions, one per first-page slice (ModeWheel.accessibilityActions). -->
     <item name="wheel_action_0" type="id" />
