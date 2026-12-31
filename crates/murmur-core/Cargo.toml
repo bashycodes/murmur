@@ -21,7 +21,6 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 regex = "1"
-fancy-regex = "0.14"
 unicode-normalization = "0.1"
 rtrb = "0.3"
 # raw-api: whisper.cpp calls in the D91 no-speech probe (whisper.rs).
