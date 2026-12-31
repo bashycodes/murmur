@@ -5,6 +5,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
+import dev.murmur.data.CloudPage
+import dev.murmur.data.DevSettings
+import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
 import dev.murmur.ui.DevUi
 import java.util.Date
 
@@ -22,6 +27,16 @@ internal fun DevUi.valueLine(col: LinearLayout, title: String, value: String = "
     val r = navRow(null, title, chevron = onClick != null) { onClick?.invoke() }
     if (onClick == null) { r.view.isClickable = false; r.view.background = null }
     return ValueLine(r.view, r.subtitle) { v -> r.setSubtitle(listOf(v, sub).filter(String::isNotEmpty).joinToString("\n")) }.also { it.show(value) }
+}
+
+/** Why [f] doesn't even start at the place chosen for it; null = it is tried there. */
+internal fun cantStart(d: DevSettings, setup: Functions.Setup, f: Fn): String? {
+    val e = Functions.engine(d, f) ?: Engine.OFF
+    return Functions.missing(d, setup, f, e) ?: when {
+        f in Functions.unconsented(d.functions, d.openRouterConsent) -> "OpenRouter needs your OK"
+        e == Engine.OWN_AI && CloudPage.keyElsewhere(d, setup.ownAiKey) != null -> "The AI server needs its key"
+        else -> null
+    }
 }
 
 /** "On", "Off" or "Hidden until 14:35", in the phone's own 12 or 24 h. */

@@ -6,6 +6,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.widget.Button
 import dev.murmur.MurmurApp
+import dev.murmur.admin.OrgNative
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.HealthReport
@@ -14,11 +15,13 @@ import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
 import dev.murmur.data.FakeAndroidKeystore
+import dev.murmur.data.FakeCustomAddress
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.LastDictation
+import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.Plugins
 import dev.murmur.data.Retention
@@ -29,6 +32,7 @@ import dev.murmur.ui.UiTestKit.rowsTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import dev.murmur.ui.settings.AboutPage
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,12 +55,15 @@ class DeveloperUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
     private val native = Plugins.native
+    private val org = OrgNative.linked to OrgNative.call
+    private val address = LiteLLM.check
 
     @Before fun keystore() { FakeAndroidKeystore.install() }
 
     @After fun tearDown() {
         worked()
         Plugins.native = native; FakeAndroidKeystore.remove()
+        OrgNative.linked = org.first; OrgNative.call = org.second; LiteLLM.check = address
         app.debugFile.clear(); app.debugAudio.clear(); app.history.clear()
     }
 
@@ -100,10 +107,51 @@ class DeveloperUiTest {
         }
         assertEquals("Not set up", value(about(), "AI cleanup"))
         app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
+        assertEquals("OpenRouter needs your OK", value(about(), "AI cleanup"))
+        app.dev.save(app.dev.load().copy(openRouterConsent = setOf(Fn.CLEANUP)))
         assertEquals("Works", value(about(), "AI cleanup"))
         app.failures.after(app.dev.load(), HistoryRow(0, 1, null, CommitStatus.RAW_TRANSCRIPT.name, "a", "a", false, 1, fallbackReason = "llm_error: http_500"), false, 1)
         assertTrue(value(about(), "AI cleanup"), value(about(), "AI cleanup").startsWith("OpenRouter"))
         assertTrue(value(about(), "Bubble"), value(about(), "Bubble").startsWith("Needs: Microphone"))
+    }
+
+    /** The router never sends such a job: the Settings tab says so too. */
+    @Test fun aJobWithoutItsConsentOrItsServersKeyNeverReadsWorks() {
+        FakeCustomAddress.install()
+        fun tab(title: String) = rowTitled(UiTestKit.settingsTab(), title).contentDescription.toString()
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
+        app.dev.save(DevSettings.defaults().copy(functions = mapOf(Fn.SPEECH to Engine.OPENROUTER, Fn.CLEANUP to Engine.OPENROUTER), openRouterConsent = setOf(Fn.SPEECH, Fn.CLEANUP)))
+        assertEquals("Works" to "Works", about().let { value(it, "Speech to text") to value(it, "AI cleanup") })
+        assertEquals("Speech to text, OpenRouter", tab("Speech to text"))
+        app.dev.clearOpenRouterConsents() // what a restore does
+        assertEquals("OpenRouter needs your OK" to "OpenRouter needs your OK", about().let { value(it, "Speech to text") to value(it, "AI cleanup") })
+        assertEquals("Speech to text, OpenRouter needs your OK", tab("Speech to text"))
+
+        fun own(url: String) = app.dev.save(app.dev.load().let { d -> d.copy(functions = mapOf(Fn.CLEANUP to Engine.OWN_AI), cloud = d.cloud.copy(customCleanup = CustomCleanupSettings(url, "example-chat"))) })
+        app.cloudKeys.set(LiteLLM.ID, "example-key", "https://ai.example.com/v1")
+        own("https://ai.example.com/v1")
+        assertEquals("Works", value(about(), "AI cleanup"))
+        own("https://other.example.com/v1")
+        assertEquals("The AI server needs its key", value(about(), "AI cleanup"))
+        assertEquals("AI cleanup, The AI server needs its key", tab("AI cleanup"))
+    }
+
+    @Test fun speechNamesHebrewsPlaceWhenThatOneFails() {
+        app.cloudKeys.set(OpenRouter.ID, "sk-or-v1-example")
+        fun hebrewOn(e: Engine) = app.dev.save(DevSettings.defaults().copy(
+            host = "murmur.example.com", functions = mapOf(Fn.SPEECH to Engine.OPENROUTER, Fn.HEBREW_SPEECH to e), openRouterConsent = setOf(Fn.SPEECH),
+        ))
+        hebrewOn(Engine.SERVER)
+        val at = System.currentTimeMillis()
+        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = false, error = "connect_failed", checkedAtMs = at), at)
+        assertEquals("Hebrew speech: The Murmur server isn't answering", value(about(), "Speech to text"))
+        // On the phone without a model, which only someone who dictates Hebrew needs.
+        hebrewOn(Engine.OFF)
+        assertEquals("Works", value(about(), "Speech to text"))
+        hebrewOn(Engine.DEVICE)
+        assertEquals("Works", value(about(), "Speech to text"))
+        app.settings.save(app.settings.load().copy(language = "he"))
+        assertEquals("Hebrew speech: No Hebrew model", value(about(), "Speech to text"))
     }
 
     // ---- the report ----

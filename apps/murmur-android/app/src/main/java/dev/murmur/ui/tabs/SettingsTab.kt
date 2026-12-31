@@ -25,6 +25,7 @@ import dev.murmur.ui.ShellTab
 import dev.murmur.ui.settings.ServerCheck
 import dev.murmur.ui.settings.ValueLine
 import dev.murmur.ui.settings.bubbleValue
+import dev.murmur.ui.settings.cantStart
 import dev.murmur.ui.settings.valueLine
 
 /** Settings tab: one row per page with its current value. */
@@ -36,6 +37,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
     /** The rows that show a value, each with how to read it. */
     private val values = ArrayList<(Settings, DevSettings) -> Unit>()
     private lateinit var bubble: ValueLine
+    private var setup = Functions.Setup()
     private val main = Handler(Looper.getMainLooper())
     /** The bubble starts, stops and comes back while the tab is open. The other rows change on their pages only. */
     private val poll = object : Runnable {
@@ -64,22 +66,23 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
             val engines = navRow(null, EnginesActivity.TITLE) { EnginesActivity.open(activity) }
             values += { s, d ->
                 functions.update(SettingsSummary.functions(d, app.serverModels(d)))
-                engines.update(SettingsSummary.engines(d, app.functionsSetup(s), check.engineErrors(d)))
+                engines.update(SettingsSummary.engines(d, setup, check.engineErrors(d)))
             }
         }
     }
 
     private fun DevUi.NavRow.update(text: String) { if (subtitle.text.toString() != text) setSubtitle(text) }
 
-    /** Where [f] runs, or that this place can't be reached. */
+    /** Where [f] runs, or why it doesn't (About Murmur names the cause). */
     private fun LinearLayout.place(f: Fn) {
         val r = ui.valueLine(this, f.title) { activity.startActivity(FunctionsPage.intent(activity, f)) }
         values += { _, d ->
             val e = Functions.engine(d, f) ?: Engine.OFF
-            val failed = e in check.engineErrors(d)
-            r.show(if (failed) CANT_REACH else e.label)
-            r.value.setTextColor(if (failed) ui.p.danger else ui.p.muted)
-            if (failed) r.view.contentDescription = "${f.title}, ${e.label}, ${CANT_REACH.replaceFirstChar(Char::lowercase)}"
+            val problem = cantStart(d, setup, f) ?: CANT_REACH.takeIf { e in check.engineErrors(d) }
+            r.show(problem ?: e.label)
+            r.value.setTextColor(if (problem != null) ui.p.danger else ui.p.muted)
+            if (problem != null) r.view.contentDescription =
+                "${f.title}, " + if (e.label in problem) problem else "${e.label}, ${problem.replaceFirstChar(Char::lowercase)}"
         }
     }
 
@@ -106,6 +109,7 @@ internal class SettingsTab(private val activity: Activity, private val ui: DevUi
     private fun refresh() {
         val s = app.settings.load()
         val d = app.dev.load()
+        setup = app.functionsSetup(s)
         for (v in values) v(s, d)
     }
 

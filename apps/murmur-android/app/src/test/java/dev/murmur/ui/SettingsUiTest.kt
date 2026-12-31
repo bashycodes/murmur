@@ -124,7 +124,7 @@ class SettingsUiTest {
         assertEquals("Can't reach it", value().text.toString())
         assertEquals(DevPalette.of(c.get()).danger, value().currentTextColor)
         assertEquals("Speech to text, Murmur server, can't reach it", speech().contentDescription)
-        assertEquals("AI cleanup, OpenRouter", rowTitled(c.get(), "AI cleanup").contentDescription)
+        assertEquals("AI cleanup, OpenRouter, not set up", rowTitled(c.get(), "AI cleanup").contentDescription)
         answered(true); c.pause().resume(); UiTestKit.idle()
         assertEquals("Speech to text, Murmur server", speech().contentDescription)
         assertEquals(DevPalette.of(c.get()).muted, value().currentTextColor)
@@ -208,7 +208,7 @@ class SettingsUiTest {
     @Test fun rowsShowTheirCurrentValue() {
         val a = UiTestKit.settingsTab()
         fun row(title: String) = rowTitled(a, title).contentDescription.toString()
-        assertEquals("Speech to text, This phone", row("Speech to text"))
+        assertEquals("Speech to text, This phone, no speech model", row("Speech to text"))
         assertEquals("AI cleanup, Off", row("AI cleanup"))
         assertEquals("Language, Automatic", row("Language"))
         assertEquals("Bubble, Off", row("Bubble"))

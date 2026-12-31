@@ -23,6 +23,7 @@ import dev.murmur.data.FunctionStatus
 import dev.murmur.data.Functions
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
+import dev.murmur.data.HebrewModels
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.PlaceFailure
@@ -113,10 +114,18 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
 
     private fun showStatus() {
         val d = app.dev.load()
-        show(speech, problem(d, Fn.SPEECH, app.failures.speech.value))
+        val last = app.failures.speech.value
+        show(speech, problem(d, Fn.SPEECH, last) ?: if (hebrewCounts(d)) problem(d, Fn.HEBREW_SPEECH, last)?.let { "${Fn.HEBREW_SPEECH.title}: $it" } else null)
         show(cleanup, problem(d, Fn.CLEANUP, app.failures.cleanup.value))
         val missing = SetupChecklist.rows(SetupEntry.state(host)).filter { !it.ok && it.action != null && it.need == SetupChecklist.Need.REQUIRED }
         show(bubble, if (missing.isNotEmpty()) "Needs: " + missing.joinToString(", ") { it.title } else bubbleValue(app).takeIf { it != "On" })
+    }
+
+    /** Hebrew speech has a place of its own; one that is off or on this phone matters only to who dictates Hebrew. */
+    private fun hebrewCounts(d: DevSettings): Boolean {
+        val inUse = (app.keyboardLanguages() + app.settings.load().language).any(HebrewModels::isHebrew)
+        val e = Functions.engine(d, Fn.HEBREW_SPEECH) ?: return false // it goes where Speech to text goes
+        return Functions.hebrewShown(d, inUse) && (inUse || e != Engine.OFF)
     }
 
     private fun show(v: TextView, problem: String?) { (problem ?: "Works").let { if (v.text.toString() != it) v.text = it } }
@@ -125,12 +134,12 @@ internal class AboutPage(host: SettingsActivity, ui: DevUi) : SettingsPage(host,
     private fun problem(d: DevSettings, f: Fn, last: PlaceFailure?): String? {
         val e = Functions.engine(d, f) ?: Engine.OFF
         if (e == Engine.OFF) return "Off"
-        Functions.missing(d, app.functionsSetup(), f, e)?.let { return it }
+        cantStart(d, app.functionsSetup(), f)?.let { return it }
         val report = if (e == Engine.SERVER) app.serverReport(d) else null
         val place = e.inSentence.replaceFirstChar(Char::uppercase)
         return when {
             e == Engine.DEVICE -> when (val st = app.engine.state.value) {
-                is EngineHolder.State.Failed -> st.message.takeIf { f == Fn.SPEECH }
+                is EngineHolder.State.Failed -> st.message.takeIf { f != Fn.CLEANUP }
                 is EngineHolder.State.Ready -> "The AI model didn't load".takeIf { f == Fn.CLEANUP && st.llm is EnginePlan.LlmStatus.Failed }
                 else -> null
             }
