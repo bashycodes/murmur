@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 import dev.murmur.R
 import dev.murmur.assistant.Assistant
@@ -29,8 +28,6 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
     private lateinit var notices: LinearLayout
     private var noticed = false to false
     private lateinit var bubble: DevUi.ToggleRow
-    private lateinit var hide: Button
-    private lateinit var hideBox: View
     private lateinit var anywhere: DevUi.ToggleRow
     private lateinit var assistant: DevUi.ValueRow
     private lateinit var apps: DevUi.ValueRow
@@ -42,17 +39,8 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
         notices = col.item {}
         noticed = false to false
         col.card {
-            item {
-                bubble = toggleRow("Show the bubble", "", app.bubbleStatus.value.running)
-                bubble.onChange(::show)
-                hideBox = item {
-                    setPadding(dp(16), 0, dp(16), dp(10))
-                    hide = action(HIDE) {
-                        val away = app.bubbleStatus.value.snoozedUntilMs != null
-                        tell(if (away) MurmurService.ACTION_UNSNOOZE else MurmurService.ACTION_SNOOZE)
-                    }
-                }
-            }
+            bubble = toggleRow("Show the bubble", "", app.bubbleStatus.value.running)
+            bubble.onChange(::show)
         }
         col.card {
             anywhere = toggleRow("Show without a text field", "", s.bubbleEverywhere)
@@ -125,9 +113,6 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
     private fun draw(b: BubbleStatus) {
         bubble.isChecked = b.running
         bubble.setDescription(b.snoozedUntilMs?.let { "Hidden until ${DateFormat.getTimeFormat(host).format(Date(it))}" }.orEmpty())
-        hide.text = if (b.snoozedUntilMs != null) MurmurService.SHOW_NOW else HIDE
-        // What asks for a repair has to stay on screen.
-        hideBox.visibility = if (b.running && (!b.repair || b.snoozedUntilMs != null)) View.VISIBLE else View.GONE
     }
 
     private fun tell(action: String) { runCatching { host.startService(Intent(host, MurmurService::class.java).setAction(action)) } }
@@ -154,7 +139,6 @@ internal class BubblePage(host: SettingsActivity, ui: DevUi) : SettingsPage(host
     }
 
     private companion object {
-        const val HIDE = "Hide for 15 minutes"
         const val CHECK_MS = 1_500L
         const val NOT_ASKED_MS = 1_000L
         /** The slider's range is 0.3 to 10 s ([Settings.ENDPOINT_RANGE_MS]). */

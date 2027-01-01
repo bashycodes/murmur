@@ -153,27 +153,19 @@ class BubblePageUiTest {
         assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened(0))
     }
 
-    @Test fun hideAndShowNowFollowTheBubble() {
+    @Test fun theSwitchSaysUntilWhenTheBubbleIsHidden() {
         val status = app.bubbleStatus.value
         try {
-            app.bubbleStatus.value = BubbleStatus()
+            app.bubbleStatus.value = BubbleStatus(running = true)
             val a = launch()
-            assertFalse("nothing to hide", "Hide for 15 minutes" in texts(a))
-            app.bubbleStatus.value = BubbleStatus(running = true); idle()
-            press(a, "Hide for 15 minutes")
-            assertEquals(MurmurService.ACTION_SNOOZE, shadowOf(a).nextStartedService.action)
+            assertTrue(texts(a).none { it.startsWith("Hidden until") })
             val until = System.currentTimeMillis() + 900_000
             app.bubbleStatus.value = BubbleStatus(running = true, snoozedUntilMs = until); idle()
             assertTrue(texts(a).toString(), "Hidden until ${DateFormat.getTimeFormat(ctx).format(Date(until))}" in texts(a))
             assertTrue("still on", rowTitled(a, "Show the bubble").createAccessibilityNodeInfo().isChecked)
-            press(a, "Show now")
-            assertEquals(MurmurService.ACTION_UNSNOOZE, shadowOf(a).nextStartedService.action)
             // A shake, or the time.
             app.bubbleStatus.value = BubbleStatus(running = true); idle()
-            assertTrue("Hide for 15 minutes" in texts(a))
             assertTrue(texts(a).none { it.startsWith("Hidden until") })
-            app.bubbleStatus.value = BubbleStatus(running = true, repair = true); idle()
-            assertFalse("it asks for a repair", "Hide for 15 minutes" in texts(a))
         } finally { app.bubbleStatus.value = status }
     }
 

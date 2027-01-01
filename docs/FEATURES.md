@@ -54,12 +54,12 @@ same.
 bubble* to choose.
 
 **Hide the bubble, then shake it back** (Android). Drag the bubble onto
-**Hide 15 min** at the bottom of the screen to hide it for 15 minutes. It
-works in every app. Shake the phone, or tap *Show now* on the notification,
+the small **zZ** circle at the bottom of the screen to hide it for 15
+minutes. It works in every app. Shake the phone, or tap *Show now* on the notification,
 to bring it back sooner. A shake also shows a hidden bubble for a few
 seconds.
-*How:* drag it down, or *Settings → Bubble → Hide for 15 minutes*. Shaking
-is on by default: *Settings → Advanced → Shake to bring it back*.
+*How:* drag it down. Shaking is on by default: *Settings → Advanced →
+Shake to bring it back*.
 
 **One tap out of a failed dictation** (Android). When a dictation fails,
 tap the bubble: try again, use this phone instead, or open the settings that

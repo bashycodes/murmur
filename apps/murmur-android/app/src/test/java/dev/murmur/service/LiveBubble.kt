@@ -60,21 +60,16 @@ abstract class LiveBubble {
 
     @After fun tidy() {
         service?.destroy()
-        FrontApp.now.value = FrontApp.Now(); FrontApp.recheck = {}
+        FrontApp.bubbleAllowed.value = false
         app.bubbleAnywhere.value = false
         keyguard.setKeyguardLocked(false)
         app.settings.save(app.settings.load().copy(userDenylist = emptySet(), shakeToReveal = true))
     }
 
-    /** What the accessibility service says of [pkg] in front, now and after the hidden apps changed. */
-    protected fun inFront(pkg: String?, home: Boolean = false) {
-        val see = {
-            val ok = pkg != null && pkg !in app.settings.load().userDenylist
-            FrontApp.now.value = FrontApp.Now(pkg, home, bubbleAllowed = ok)
-            app.bubbleAnywhere.value = ok
-        }
-        FrontApp.recheck = see
-        see()
+    /** What the accessibility service says of [pkg] in front. */
+    protected fun inFront(pkg: String?) {
+        FrontApp.bubbleAllowed.value = pkg != null
+        app.bubbleAnywhere.value = pkg != null
     }
 
     protected fun start(front: String? = VIDEO): MurmurService {
@@ -131,7 +126,7 @@ abstract class LiveBubble {
             c.drawRoundRect(16 * d, y, 156 * d, y + 78 * d, 8 * d, 8 * d, p)
             c.drawRoundRect(168 * d, y + 6 * d, m.widthPixels - 16 * d, y + 18 * d, 6 * d, 6 * d, p)
         }
-        for (v in listOfNotNull(s.overlay.view.rootView, s.said(), s.overlay.targetView, s.overlay.pickView?.rootView, s.overlay.hideCardView)) {
+        for (v in listOfNotNull(s.overlay.view.rootView, s.said(), s.overlay.targetView, s.overlay.pickView?.rootView)) {
             val lp = v.layoutParams as WindowManager.LayoutParams
             if (lp.alpha == 0f) continue
             fun spec(n: Int) = if (n > 0) View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY) else View.MeasureSpec.UNSPECIFIED

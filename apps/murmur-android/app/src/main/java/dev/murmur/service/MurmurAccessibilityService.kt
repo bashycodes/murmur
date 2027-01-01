@@ -90,7 +90,6 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         app.accessibility = this
         app.a11yConnectedAt = SystemClock.elapsedRealtime()
         app.a11yHeartbeatAt = null
-        FrontApp.recheck = { runCatching { evaluateCurrentState() }.onFailure { Log.w(TAG, "evaluate failed", it) } }
         startLoop()
         startHealthTick()
     }
@@ -198,8 +197,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         if (app.accessibility === this) { app.accessibility = null; app.a11yConnectedAt = null }
         app.fieldFocus.value = null
         app.bubbleAnywhere.value = false
-        FrontApp.now.value = FrontApp.Now()
-        FrontApp.recheck = {}
+        FrontApp.bubbleAllowed.value = false
         lastDecision = null // else the first field after a rebind matches it and is never published
         app.keyboardTop.value = null
     }
@@ -250,7 +248,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
                 BubbleVisibilityPolicy.recentsViewIds(pkg).any { r.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
             } == true,
         )
-        FrontApp.now.value = FrontApp.Now(pkg, home = pkg != null && pkg == homePackage, bubbleAllowed = allowed)
+        FrontApp.bubbleAllowed.value = allowed
         app.bubbleAnywhere.value = settings.bubbleEverywhere && allowed
     }
 

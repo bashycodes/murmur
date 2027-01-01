@@ -101,7 +101,7 @@ The half circle of modes that opens round the Android bubble while it is held (D
 _Avoid_: Carousel, mode wheel, weapon picker, radial menu (in the UI)
 
 **Hide for 15 minutes**:
-Taking the resting Android bubble off the screen for 15 minutes, in every app: dragged to "Hide 15 min", or from Settings › Bubble. A shake or "Show now" brings it back (D261). The code says snooze.
+Taking the resting Android bubble off the screen for 15 minutes, in every app: dragged to the small "zZ" circle. A shake or "Show now" in the notification brings it back (D261, D267). The code says snooze.
 _Avoid_: snooze (in the UI)
 
 **Command Mode**:
