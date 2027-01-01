@@ -1,6 +1,5 @@
 package dev.murmur.service
 
-import android.app.Activity
 import android.app.Notification
 import android.content.Intent
 import android.graphics.Color
@@ -8,17 +7,10 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.widget.Button
-import android.widget.TextView
 import dev.murmur.TestMurmurApp
 import dev.murmur.R
 import dev.murmur.bubble.HideTargetView
 import dev.murmur.session.DictationState
-import dev.murmur.data.SettingsPages.Page
-import dev.murmur.ui.SettingsActivity
-import dev.murmur.ui.UiTestKit
-import dev.murmur.ui.UiTestKit.texts
-import dev.murmur.ui.UiTestKit.walk
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +19,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -35,11 +26,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
 import org.robolectric.shadows.ShadowSystemClock
-import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
- * Hiding the bubble for 15 minutes, on the real service: the drag to the target, the card, the notification and
+ * Hiding the bubble for 15 minutes, on the real service: the drag to the small circle, the notification and
  * every way back. Draws each step to app/build/reports/screens/ux-bubble/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -71,11 +61,6 @@ class HideBubbleTest : LiveBubble() {
     }
 
     private companion object { const val SNOOZE_ID = 789 }
-
-    private fun card(s: MurmurService) = s.overlay.hideCardView?.let { walk(it).filterIsInstance<TextView>().map { t -> t.text.toString() } }
-    private fun tap(s: MurmurService, label: String) {
-        walk(s.overlay.hideCardView!!).first { it is TextView && it.text.toString() == label }.performClick(); looper.idle()
-    }
 
     private fun shake() {
         val sm = shadowOf(ctx.getSystemService(SensorManager::class.java))
@@ -157,22 +142,7 @@ class HideBubbleTest : LiveBubble() {
         val m = ctx.resources.displayMetrics
         assertEquals("the middle of the turned screen", m.widthPixels / 2f, centre(t).first, 2f)
         d.overTarget().drop()
-        assertFalse("near is where the pill is", s.shown)
-    }
-
-    @Test fun aKeyboardMovesTheCardUp() {
-        app.settings.bubblePosition.save(dev.murmur.bubble.BubblePositioner.Saved(dev.murmur.bubble.BubblePositioner.Side.RIGHT, 99))
-        try {
-            val s = start()
-            hide(s)
-            val before = lp(s.overlay.hideCardView!!).y
-            app.keyboardTop.value = 1000; looper.idle()
-            assertTrue(before + lp(s.overlay.hideCardView!!).height > 1000)
-            lp(s.overlay.hideCardView!!).let { assertTrue("${it.y} + ${it.height}", it.y >= 0 && it.y + it.height <= 1000) }
-        } finally {
-            app.keyboardTop.value = null
-            app.settings.bubblePosition.save(dev.murmur.bubble.BubblePositioner.Saved(dev.murmur.bubble.BubblePositioner.Side.RIGHT, dev.murmur.bubble.BubblePositioner.DEFAULT_Y_INDEX))
-        }
+        assertFalse("near is where the circle is", s.shown)
     }
 
     @Test fun theDotIsTheWholeBubbleWhileDragged() {
@@ -207,19 +177,14 @@ class HideBubbleTest : LiveBubble() {
             ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(minutes))
             ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON)); looper.idle()
         }
-        val am = shadowOf(ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
-        am.setTouchExplorationEnabled(true) // the card stays, so it has to go with the time
-        try {
-            val s = start()
-            hide(s)
-            looper.idleFor(Duration.ofMinutes(2)); sleep(8)
-            assertFalse("too early", s.shown); assertNotNull(card(s))
-            looper.idleFor(Duration.ofMinutes(5))
-            assertBack(s, "the time, asleep for some of it")
-            assertNull("the card says it is hidden", card(s))
-            hide(s); sleep(20)
-            assertBack(s, "waking up late"); assertNull(card(s))
-        } finally { am.setTouchExplorationEnabled(false) }
+        val s = start()
+        hide(s)
+        looper.idleFor(Duration.ofMinutes(2)); sleep(8)
+        assertFalse("too early", s.shown)
+        looper.idleFor(Duration.ofMinutes(5))
+        assertBack(s, "the time, asleep for some of it")
+        hide(s); sleep(20)
+        assertBack(s, "waking up late")
     }
 
     @Test fun aShakeBringsItBackButNotOnTheLockScreen() {
@@ -232,74 +197,19 @@ class HideBubbleTest : LiveBubble() {
         keyguard.setKeyguardLocked(false)
         shake()
         assertBack(s, "a shake")
-        assertNull("the card went too", card(s))
     }
 
-    @Test fun showNowOnTheCardAndOnTheNotification() {
+    @Test fun hidingSaysSoOnlyInASilentNotification() {
         val s = start()
         hide(s)
-        assertEquals(listOf("Hidden for 15 minutes.", "Shake to bring it back.", "Show now", "Never in Example Video"), card(s))
-        tap(s, "Show now")
-        assertBack(s, "the card")
-        assertNull(card(s))
-        hide(s)
         val n = notes.getNotification(SNOOZE_ID)
+        assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, ctx.getSystemService(android.app.NotificationManager::class.java).getNotificationChannel(n.channelId).importance)
         val time = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(app.bubbleStatus.value.snoozedUntilMs!!))
         assertEquals("The bubble is hidden until $time", n.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("Show now", n.actions.single().title.toString())
         send(shadowOf(n.actions.single().actionIntent).savedIntent.action!!)
         assertBack(s, "the notification")
-        assertNull(card(s))
     }
-
-    @Test fun theSettingsPageHidesItWithoutACard() {
-        val s = start()
-        send(MurmurService.ACTION_SNOOZE)
-        assertFalse(s.shown)
-        assertNotNull(app.bubbleStatus.value.snoozedUntilMs); assertNotNull(notes.getNotification(SNOOZE_ID))
-        assertNull("the page says it", card(s))
-        send(MurmurService.ACTION_UNSNOOZE)
-        assertBack(s, "the page")
-    }
-
-    /** The button of Settings › Bubble, pressed on the page while the bubble is busy: it says so at once, and the bubble goes when that ends. */
-    @Test fun theSettingsPageHidesABusyBubbleOnceItRests() {
-        val s = start()
-        for (busy in listOf(
-            DictationState.Recording(false, 0), DictationState.Processing(false, 0),
-            DictationState.Error(DictationState.ErrorKind.EngineUnavailable("Can't reach the Murmur server.")),
-        )) {
-            healthy(s); s.state(busy)
-            val page = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible()
-            val a = page.get(); looper.idle()
-            while (shadowOf(a).nextStartedService != null) Unit
-            press(a, "Hide for 15 minutes")
-            send(shadowOf(a).nextStartedService.action!!)
-            assertTrue("$busy: ${texts(a)}", texts(a).any { it.startsWith("Hidden until") } && "Show now" in texts(a))
-            page.pause().stop().destroy(); looper.idle()
-            healthy(s)
-            assertTrue("$busy stays", s.shown)
-            s.state(DictationState.Idle)
-            assertFalse("after $busy", s.shown)
-            send(MurmurService.ACTION_UNSNOOZE)
-            assertBack(s, "the page")
-        }
-    }
-
-    /** A bubble that asks for a repair stays: the page offers no button that would do nothing. */
-    @Test fun theSettingsPageOffersNoHidingDuringARepair() {
-        val s = start()
-        healthy(s)
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.BUBBLE)).setup().visible().get(); looper.idle()
-        fun repair(on: Boolean) { field<MutableStateFlow<Boolean>>(s, "repair").value = on; looper.idle() }
-        assertTrue("Hide for 15 minutes" in texts(a))
-        repair(true); assertFalse("Hide for 15 minutes" in texts(a))
-        repair(false); assertTrue("Hide for 15 minutes" in texts(a))
-        send(MurmurService.ACTION_SNOOZE); repair(true)
-        assertTrue("hidden before it broke: a way back", "Show now" in texts(a))
-    }
-
-    private fun press(a: Activity, label: String) { walk(a.window.decorView).first { it is Button && it.text.toString() == label && UiTestKit.visible(it) }.performClick(); looper.idle() }
 
     @Test fun talkBackHidesItWithoutADrag() {
         val s = start()
@@ -318,36 +228,6 @@ class HideBubbleTest : LiveBubble() {
         assertNull(notes.getNotification(SNOOZE_ID))
     }
 
-    // ---- 4: never in this app ----
-
-    @Test fun neverInThisAppAndUndo() {
-        app.settings.save(app.settings.load().copy(userDenylist = setOf("com.example.other")))
-        val s = start()
-        hide(s)
-        tap(s, "Never in Example Video")
-        assertEquals(setOf("com.example.other", VIDEO), app.settings.load().userDenylist)
-        assertEquals(listOf("No bubble and no dictation in Example Video.", "Undo"), card(s))
-        assertNull("the 15 minutes are over", app.bubbleStatus.value.snoozedUntilMs)
-        assertFalse("but not here", s.shown)
-        tap(s, "Undo")
-        assertEquals(setOf("com.example.other"), app.settings.load().userDenylist)
-        assertTrue(s.shown)
-        assertNull(card(s))
-        hide(s); tap(s, "Never in Example Video"); inFront("com.example.notes"); looper.idle()
-        assertTrue("elsewhere it is back", s.shown)
-    }
-
-    @Test fun neverIsNotOfferedWhereItMeansNothing() {
-        val s = start()
-        fun offered(): Boolean {
-            hide(s)
-            return card(s)!!.any { it.startsWith("Never") }.also { assertTrue(card(s)!!.none { r -> "off" in r.lowercase() }); send(MurmurService.ACTION_UNSNOOZE) }
-        }
-        assertTrue(offered())
-        inFront(VIDEO, home = true); assertFalse("launcher", offered())
-        for (pkg in listOf(ctx.packageName, "com.android.systemui", "com.example.notinstalled")) { inFront(pkg); assertFalse(pkg, offered()) }
-    }
-
     // ---- 5: shaking off ----
 
     @Test fun withShakingOffNothingSpeaksOfIt() {
@@ -355,12 +235,12 @@ class HideBubbleTest : LiveBubble() {
         val s = start()
         hide(s)
         val n = notes.getNotification(SNOOZE_ID)
-        val said = card(s)!! + n.extras.getString(Notification.EXTRA_TITLE)!! + n.extras.getString(Notification.EXTRA_TEXT)!!
+        val said = listOf(n.extras.getString(Notification.EXTRA_TITLE)!!, n.extras.getString(Notification.EXTRA_TEXT)!!)
         assertTrue(said.toString(), said.none { "shak" in it.lowercase() })
         shake()
         assertFalse(s.shown)
-        tap(s, "Show now")
-        assertBack(s, "the card")
+        send(MurmurService.ACTION_UNSNOOZE)
+        assertBack(s, "the notification")
     }
 
     // ---- 6: a dictation while hidden ----
@@ -371,7 +251,6 @@ class HideBubbleTest : LiveBubble() {
         val until = app.bubbleStatus.value.snoozedUntilMs
         s.state(DictationState.Recording(false, 0))
         assertTrue(s.shown)
-        assertNull("the card makes room", card(s))
         s.state(DictationState.Processing(false, 0))
         assertTrue(s.shown)
         s.state(DictationState.Idle)
@@ -383,64 +262,15 @@ class HideBubbleTest : LiveBubble() {
 
     @Test fun aShakeRevealsNothingInAHiddenApp() {
         val s = start()
-        FrontApp.now.value = FrontApp.Now(VIDEO, bubbleAllowed = true); app.bubbleAnywhere.value = false; looper.idle()
+        FrontApp.bubbleAllowed.value = true; app.bubbleAnywhere.value = false; looper.idle()
         assertFalse(s.shown)
         shake()
         assertTrue("text fields only: a shake shows it", s.shown)
-        FrontApp.now.value = FrontApp.Now(VIDEO, bubbleAllowed = false); looper.idle()
+        FrontApp.bubbleAllowed.value = false; looper.idle()
         assertFalse("a hidden app, a banking app or a refused field came up", s.shown)
         looper.idleFor(Duration.ofSeconds(11))
         shake()
         assertFalse(s.shown)
-    }
-
-    // ---- 13: how long the card stays ----
-
-    private fun phoneWantsMessagesFor(ms: Int) =
-        ReflectionHelpers.setField(ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java), "mInteractiveUiTimeout", ms)
-
-    @Test fun theCardAndUndoStayAsLongAsThePhoneSays() {
-        val s = start()
-        for ((phone, stays) in listOf(0 to 6_000L, 30_000 to 30_000L)) try {
-            phoneWantsMessagesFor(phone)
-            hide(s) // 400 ms of it pass
-            looper.idleFor(Duration.ofMillis(stays - 600)); assertNotNull("$stays", card(s))
-            looper.idleFor(Duration.ofMillis(400)); assertNull("$stays", card(s))
-            assertFalse("still hidden", s.shown)
-            send(MurmurService.ACTION_UNSNOOZE)
-            hide(s); tap(s, "Never in Example Video")
-            looper.idleFor(Duration.ofMillis(stays - 200)); assertNotNull("undo $stays", card(s))
-            looper.idleFor(Duration.ofMillis(400)); assertNull("undo $stays", card(s))
-            app.settings.save(app.settings.load().copy(userDenylist = emptySet())); inFront(VIDEO); looper.idle()
-        } finally { phoneWantsMessagesFor(0) }
-    }
-
-    @Test fun aFingerOnTheCardHoldsItAndATapOutsideClosesIt() {
-        val s = start()
-        hide(s)
-        val v = s.overlay.hideCardView!!
-        fun touch(a: Int) = MotionEvent.obtain(0, SystemClock.uptimeMillis(), a, 20f, 20f, 0).let { v.dispatchTouchEvent(it); it.recycle() }
-        touch(MotionEvent.ACTION_DOWN)
-        looper.idleFor(Duration.ofSeconds(20)); assertNotNull(card(s))
-        touch(MotionEvent.ACTION_CANCEL)
-        looper.idleFor(Duration.ofSeconds(7)); assertNull(card(s))
-        send(MurmurService.ACTION_UNSNOOZE); hide(s)
-        s.overlay.hideCardView!!.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0))
-        assertNull(card(s))
-        assertFalse(s.shown)
-    }
-
-    @Test fun withTalkBackTheCardWaitsToBeClosed() {
-        val am = shadowOf(ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
-        am.setTouchExplorationEnabled(true)
-        try {
-            val s = start()
-            hide(s)
-            looper.idleFor(Duration.ofMinutes(5)); assertNotNull(card(s))
-            tap(s, "Close")
-            assertNull(card(s))
-            assertFalse(s.shown)
-        } finally { am.setTouchExplorationEnabled(false) }
     }
 
     // ---- pictures ----
@@ -459,12 +289,7 @@ class HideBubbleTest : LiveBubble() {
             d.overTarget()
             shot(s, "hide-3-target-near-$look", dark)
             d.drop()
-            shot(s, "hide-4-card-$look", dark)
-            val screen = ctx.resources.displayMetrics
-            for (v in walk(s.overlay.hideCardView!!).filter { it.isClickable && it is TextView }) assertTrue(v.height >= 48 * screen.density)
-            lp(s.overlay.hideCardView!!).let { assertTrue("on screen", it.x >= 0 && it.x + it.width <= screen.widthPixels && it.y >= 0 && it.y + it.height <= screen.heightPixels) }
-            tap(s, "Never in Example Video")
-            shot(s, "hide-5-never-$look", dark)
+            shot(s, "hide-4-hidden-$look", dark)
         } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 

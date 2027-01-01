@@ -106,20 +106,18 @@ class BubblePresenceTest {
 
     /** Hidden at 12:00, asleep 12:02 to 12:10: back at 12:15. */
     @Test fun aSleepCountsForTheSnooze() = runTest {
-        var asleep = 0L; var ended = 0
+        var asleep = 0L
         val p = BubblePresence(backgroundScope, now = { testScheduler.currentTime + asleep }) { true }
-        p.onTimeUp = { ended++ }
         p.onState(DictationState.Ready); p.snooze()
         advanceTimeBy(120_000); runCurrent()
         asleep = 480_000; p.onWake()
         advanceTimeBy(299_000); runCurrent()
-        assertTrue(p.presence.value.snoozed); assertEquals(0, ended)
+        assertTrue(p.presence.value.snoozed)
         advanceTimeBy(1_000); runCurrent()
-        assertFalse(p.presence.value.snoozed); assertEquals(1, ended)
+        assertFalse(p.presence.value.snoozed)
         // Slept through the end.
         p.snooze(); asleep += 1_000_000; p.onWake(); runCurrent()
         assertFalse(p.presence.value.snoozed)
-        p.onWake(); runCurrent(); assertEquals("nothing to end", 2, ended)
     }
 
     @Test fun snoozeOnlyWhileResting() = runTest {
@@ -131,19 +129,6 @@ class BubblePresenceTest {
         p.onState(DictationState.Ready)
         p.repair = true
         assertFalse(p.snooze()) // refused in Repair
-    }
-
-    /** Asked for on a page: a run or an error stays until it ends, then the rest of the 15 minutes is hidden. */
-    @Test fun snoozeAskedForElsewhereHidesOnceItRests() = runTest {
-        for (busy in listOf(DictationState.Recording(false, 0), DictationState.Processing(false, 0), DictationState.Error(DictationState.ErrorKind.FailedToTranscribe))) {
-            val p = presence()
-            p.onState(busy)
-            assertTrue(p.snooze(asked = true))
-            assertTrue("$busy", p.visible(busy, ownScreenInFront = false, anywhere = true))
-            p.onState(DictationState.Ready)
-            for (s in listOf(DictationState.Ready, DictationState.Idle)) assertFalse("$busy, then $s", p.visible(s, ownScreenInFront = false, anywhere = true))
-            p.unsnooze()
-        }
     }
 
     @Test fun shakeWhileSnoozedUnsnoozes() = runTest {
@@ -276,7 +261,7 @@ class SnoozeTargetTest {
         assertFalse(t.isNear(cx + 301f, cy))
     }
 
-    /** A bubble docked at the height of the pill on the narrowest phone can be let go of there. */
+    /** A bubble docked at the height of the circle on the narrowest phone can be let go of there. */
     @Test fun movingAlongTheEdgeIsNotNear() {
         val t = SnoozeTarget(screenW = 360, bottom = 640, density = 1f)
         assertFalse(t.isNear(360f - BubblePositioner.EDGE_DP - 28f, t.center().second))

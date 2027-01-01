@@ -93,13 +93,6 @@ class SharedPiecesUiTest {
         assertTrue(b.minimumHeight >= a.dp(48))
     }
 
-    @Test fun messagesStaySixSecondsOrAsLongAsThePhoneSays() {
-        assertEquals(6_000, messageMs(ctx))
-        val am = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
-        fun phone(ms: Int) = ReflectionHelpers.setField(am, "mInteractiveUiTimeout", ms)
-        try { phone(30_000); assertEquals(30_000, messageMs(ctx)) } finally { phone(0) }
-    }
-
     /** Turning the switch off leaves the files for up to 72 h. */
     @Test fun debugAudioIsKeptWhileAFileIsLeft() {
         app.debugAudio.clear()

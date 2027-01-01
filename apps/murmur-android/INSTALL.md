@@ -429,7 +429,7 @@ address or a key is checked with *Connect* first.
 | Read aloud | *Runs on*, speed, a voice for each language you use |
 | Language | Automatic or one language, with a search. Offers the speech model a language needs |
 | Style | One row for each group of apps, and the apps you moved to another group |
-| Bubble | Show it, hide it for 15 minutes, its size, words as you speak, stop when you go quiet, *Hold the bubble*, *Start with the side button*, *Hidden in apps* |
+| Bubble | Show it, its size, words as you speak, stop when you go quiet, *Hold the bubble*, *Start with the side button*, *Hidden in apps* |
 | Call recordings | Transcripts of recorded calls, *Transcribe new calls* |
 | Theme | System (like the phone), light or dark |
 | Privacy & backup | What leaves this phone, each line opening the page where you change it; how long dictations and recordings are kept; back up, restore, delete |
@@ -474,8 +474,8 @@ model's memory):
 - **hold** opens a half circle: slide to Command Mode, Translate or a plugin and let go to start
   listening in that mode (tap to stop); let go in the middle or outside to cancel. What it shows and in
   which order: *Settings → Bubble → Hold the bubble*. What doesn't fit is behind *More*;
-- **drag** it to move it, or onto **Hide 15 min** at the bottom to hide it for 15 minutes. **Shake** the
-  phone or tap *Show now* to bring it back sooner. *Never in <app>* hides it in that app for good;
+- **drag** it to move it, or onto the small **zZ** circle at the bottom to hide it for 15 minutes.
+  **Shake** the phone, or tap *Show now* in the notification, to bring it back sooner;
 - after 5 s of no use it shrinks; a tap starts a dictation as always;
 - after a **failure** a tap lists what helps: try again, use this phone, or open the settings;
 - **Command Mode** (hold, slide to ✎): with text selected, say what to do with it ("make it shorter",
@@ -695,8 +695,9 @@ Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, 
 
 **Bubble**
 - [ ] Tap dictation into Notes, WhatsApp, the Chrome URL bar and a notification reply.
-- [ ] Drag the resting bubble in an app without a text field: *Hide 15 min* appears at the bottom and
-      grows when the bubble is near; drop → "Hidden for 15 minutes", and a notification with *Show now*.
+- [ ] Drag the resting bubble in an app without a text field: a small *zZ* circle appears at the bottom
+      and grows when the bubble is near; drop → the bubble is gone and nothing pops up, only a silent
+      notification with *Show now*.
       Shake → it is back. On the lock screen a shake does nothing.
 - [ ] With the bubble shown only in text fields and none focused, shake → it appears for 10 s.
 - [ ] Hold the bubble docked right, then left, high and low on the screen and just above the keyboard: the

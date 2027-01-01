@@ -73,8 +73,6 @@ class BubblePresence(
     private var minimiseJob: Job? = null
     private var snoozeJob: Job? = null
     private var snoozedUntil = 0L
-    /** The 15 minutes ended by themselves. */
-    var onTimeUp: () -> Unit = {}
     private var revealJob: Job? = null
 
     fun onState(s: DictationState) {
@@ -96,9 +94,9 @@ class BubblePresence(
         return wasMin
     }
 
-    /** The drag hides only a resting bubble. [asked] for elsewhere: any time, and [hidden] keeps a run or an error on screen until it ends. */
-    fun snooze(asked: Boolean = false): Boolean {
-        if (!asked && ((state != DictationState.Ready && state != DictationState.Idle) || repair)) return false
+    /** Hides only a resting bubble. */
+    fun snooze(): Boolean {
+        if ((state != DictationState.Ready && state != DictationState.Idle) || repair) return false
         revealJob?.cancel()
         update { it.copy(snoozed = true, minimized = false, revealed = false) }
         snoozedUntil = now() + SNOOZE_MS
@@ -108,7 +106,7 @@ class BubblePresence(
 
     private fun waitOutSnooze() {
         snoozeJob?.cancel()
-        snoozeJob = scope.launch { delay(snoozedUntil - now()); update { it.copy(snoozed = false) }; onTimeUp() }
+        snoozeJob = scope.launch { delay(snoozedUntil - now()); update { it.copy(snoozed = false) } }
     }
 
     /** The timer stood still while the phone slept: go on with what is really left. */
@@ -176,18 +174,16 @@ class BubblePresence(
 }
 
 /**
- * The "Hide 15 min" pill, [WIDTH_DP] x [HEIGHT_DP], its centre [ABOVE_DP] over [bottom] (screen px: the navigation bar's
- * or the keyboard's top). Dropping the bubble's centre within [NEAR_DP] of the pill's centre hides it: a circle, as the
- * pill's ends come close to a bubble that is only moved along the screen's edge.
+ * The "zZ" circle, [SIZE_DP] wide, its centre [ABOVE_DP] over [bottom] (screen px: the navigation bar's or the
+ * keyboard's top). Dropping the bubble's centre within [NEAR_DP] of it hides the bubble.
  */
 class SnoozeTarget(val screenW: Int, val bottom: Int, val density: Float) {
     companion object {
         const val SHOW_AFTER_DRAG_MS = 250L
         const val NEAR_DP = 100f
-        const val WIDTH_DP = 220f
-        const val HEIGHT_DP = 72f
-        const val ABOVE_DP = 100f
-        const val NEAR_SCALE = 1.1f
+        const val SIZE_DP = 60f
+        const val NEAR_SIZE_DP = 86f
+        const val ABOVE_DP = 56f
     }
 
     /** Target centre in screen coordinates. */

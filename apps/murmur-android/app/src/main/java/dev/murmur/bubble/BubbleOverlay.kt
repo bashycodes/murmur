@@ -25,9 +25,9 @@ import dev.murmur.session.DictationState
  * would end the target field's IME session). Idle = attached but invisible and
  * click-through, so showing it again is instant.
  *
- * Also owns two click-through satellite windows: the live-preview line and the "Hide 15 min"
- * target shown while a resting bubble is dragged; the mode wheel a hold opens (D154), with
- * its list chooser; and the card shown once the bubble is hidden.
+ * Also owns two click-through satellite windows: the live-preview line and the small "zZ"
+ * target shown while a resting bubble is dragged; and the mode wheel a hold opens (D154), with
+ * its list chooser.
  */
 class BubbleOverlay(
     private val context: Context,
@@ -150,11 +150,10 @@ class BubbleOverlay(
         placeAgain()
     }
 
-    /** The screen or the keyboard changed: the hide target and the card go where they belong now. */
+    /** The screen or the keyboard changed: the hide target goes where it belongs now. */
     private fun placeAgain() {
         target.place(snoozeGeometry())
         if (target.shown) target.setNear(snoozeGeometry().isNear(centerX(), centerY()))
-        hideCard.place(cardRoom(), ::cardSpot)
     }
 
     private fun positioner(): BubblePositioner {
@@ -203,7 +202,6 @@ class BubbleOverlay(
         wheel.hide()
         chooser.hide()
         picker.hide()
-        hideCard.hide()
     }
 
     fun render(ui: BubbleUi) {
@@ -237,7 +235,6 @@ class BubbleOverlay(
         // The wheel and the list belong to a resting, shown bubble: a dictation starting or the bubble hiding closes them.
         if (!ui.visible || !ui.resting) closeWheel()
         if (!canHide()) target.hide()
-        if (!ui.resting) hideCard.hide()
     }
 
     /** Live preview / hint line (null hides it). */
@@ -393,33 +390,8 @@ class BubbleOverlay(
     /** The open pick list, for tests; null when closed. */
     internal val pickView: View? get() = picker.v
 
-    private val hideCard = HideCard(context)
-
-    /** The open card, for tests; null when closed. */
-    internal val hideCardView: View? get() = hideCard.view
-
     /** The hide target, for tests; null when it isn't shown. */
     internal val targetView: View? get() = target.view
-
-    /** Says what hiding did, where the bubble rests; [rows]: a label and what it does. */
-    fun showHideCard(title: String, detail: String?, rows: List<Pair<String, () -> Unit>>) =
-        hideCard.show(title, detail, rows, cardRoom(), ::cardSpot)
-
-    private fun cardRoom() = wheelArea().let { it.bottom.toInt() - it.top.toInt() }
-
-    private fun cardSpot(cw: Int, ch: Int): BubblePositioner.Pos {
-        val area = wheelArea()
-        val w = bubbleW(); val h = bubbleH()
-        val p = positioner().position(w, h)
-        val screenW = context.resources.displayMetrics.widthPixels
-        val top = area.top.toInt()
-        return BubblePositioner.Pos(
-            (if (p.x + w / 2 < screenW / 2) p.x else p.x + w - cw).coerceIn(0, maxOf(0, screenW - cw)),
-            positioner().shownY(p.y, h).coerceIn(top, maxOf(top, area.bottom.toInt() - ch)),
-        )
-    }
-
-    fun closeHideCard() = hideCard.hide()
 
     private fun closeWheel() { wheel.hide(); chooser.hide() }
 
@@ -627,37 +599,22 @@ class BubbleOverlay(
     }
 }
 
-/** The "✕ Hide 15 min" pill ([SnoozeTarget]), as large as it gets when the bubble is [near]. */
+/** The small "zZ" circle a resting bubble is dropped on ([SnoozeTarget]); it grows when the bubble is [near]. */
 internal class HideTargetView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     var near = false
         set(v) { if (v != field) { field = v; invalidate() } }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.surface }
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.onSurface; style = Paint.Style.STROKE; strokeWidth = 2 * d; strokeCap = Paint.Cap.ROUND }
-    /** Sets the light ring off from a light app. */
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.shadow; style = Paint.Style.STROKE; strokeWidth = d }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.onSurface; isFakeBoldText = true }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.surface; alpha = 0xCC }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.onSurface; style = Paint.Style.STROKE; strokeWidth = 2 * d }
+    private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BubbleColors.onSurface; textAlign = Paint.Align.CENTER; textSize = 18 * d }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) = setMeasuredDimension(
-        ((SnoozeTarget.WIDTH_DP * SnoozeTarget.NEAR_SCALE + 4) * d).toInt(), ((SnoozeTarget.HEIGHT_DP * SnoozeTarget.NEAR_SCALE + 4) * d).toInt(),
-    )
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        ((SnoozeTarget.NEAR_SIZE_DP + 2) * d).toInt().let { setMeasuredDimension(it, it) }
 
     override fun onDraw(c: Canvas) {
-        if (near) c.scale(SnoozeTarget.NEAR_SCALE, SnoozeTarget.NEAR_SCALE, width / 2f, height / 2f)
-        val w = SnoozeTarget.WIDTH_DP * d; val h = SnoozeTarget.HEIGHT_DP * d
-        c.translate((width - w) / 2, (height - h) / 2)
-        c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, fill)
-        c.drawRoundRect(d, d, w - d, h - d, h / 2, h / 2, ring)
-        c.drawRoundRect(-d / 2, -d / 2, w + d / 2, h + d / 2, h / 2, h / 2, edge)
-        // Follows the font size as far as the pill has room.
-        label.textSize = 18 * d
-        val room = w - 2 * 20 * d - 32 * d
-        label.textSize *= minOf(resources.configuration.fontScale, room / label.measureText(TEXT))
-        val left = (w - label.measureText(TEXT) - 32 * d) / 2
-        c.drawText(TEXT, left + 32 * d, h / 2 - (label.descent() + label.ascent()) / 2, label)
-        val cx = left + 11 * d; val r = 5.5f * d
-        c.drawLine(cx - r, h / 2 - r, cx + r, h / 2 + r, ring); c.drawLine(cx - r, h / 2 + r, cx + r, h / 2 - r, ring)
+        val r = (if (near) SnoozeTarget.NEAR_SIZE_DP else SnoozeTarget.SIZE_DP) * d / 2
+        c.drawCircle(width / 2f, height / 2f, r, fill)
+        c.drawCircle(width / 2f, height / 2f, r, ring)
+        c.drawText("zZ", width / 2f, height / 2f - (glyph.descent() + glyph.ascent()) / 2, glyph)
     }
-
-    private companion object { const val TEXT = "Hide 15 min" }
 }

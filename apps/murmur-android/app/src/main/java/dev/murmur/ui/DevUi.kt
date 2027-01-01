@@ -1343,14 +1343,6 @@ internal class DevUi(val activity: Activity) {
     }
 }
 
-/** How long a message with a button stays: 6 s, or what the user set in Android's accessibility settings. */
-fun messageMs(ctx: Context): Int {
-    val am = ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java) ?: return MESSAGE_MS
-    return am.getRecommendedTimeoutMillis(MESSAGE_MS, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS or android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT)
-}
-
-private const val MESSAGE_MS = 6_000
-
 internal fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
 /** Opens [url] in the browser; does nothing when no app can show it. */
