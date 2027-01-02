@@ -8,7 +8,7 @@ import dev.murmur.data.Settings
 import java.util.Locale
 
 /**
- * Read aloud on one engine (D173; the one chosen on its own page wins, D178): murmur-server's voice ([serverSpeech]) when [serverKey] says its address and token
+ * Read aloud on one engine (D173; the one chosen on Settings → Functions wins, D178): murmur-server's voice ([serverSpeech]) when [serverKey] says its address and token
  * are saved and a server voice is picked (D137, D151), else the own AI server's speech model ([fetch]) when set, else
  * the phone's voice. A server voice plays by [audio], one [split] chunk per request (blocking, on [background]); the
  * next chunk is fetched while one plays, and they play in order. Each chunk has its language ([chunkLang]): one the
@@ -32,7 +32,7 @@ class ReadAloud(
     private val split: (String) -> List<String>,
     private val background: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
-    /** D178: the engine chosen on its own page; null = none yet (the voices above decide, D173). Main thread. */
+    /** D178: the engine chosen on Settings → Functions; null = none yet (the voices above decide, D173). Main thread. */
     private val chosen: () -> Functions.Engine? = { null },
 ) {
     /** The phone's voice ([SpeechPlayer]). */

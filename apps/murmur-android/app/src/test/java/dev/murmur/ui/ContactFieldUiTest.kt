@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.view.View
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.BubbleButton
 import dev.murmur.bubble.BubbleOverlay
 import dev.murmur.bubble.BubblePositioner
@@ -36,7 +35,7 @@ import java.io.File
 
 /** D211: the editor's Contact field, and the pick list / "No contact named …" card by the bubble (synthetic contacts). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ContactFieldUiTest {
     private val fake = FakePluginsNative()
@@ -67,7 +66,8 @@ class ContactFieldUiTest {
         }
         val host = object : BubbleOverlay.WheelHost {
             override fun wheelContent(): dev.murmur.bubble.WheelContent? = null
-            override fun onWheelOpen() = Unit
+            override fun onWheelOpen() = false
+            override fun onWheelEmpty(notice: Boolean) = Unit
             override fun onWheelTick() = Unit
             override fun onWheelPick(item: dev.murmur.bubble.WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) = Unit
         }

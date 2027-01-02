@@ -59,18 +59,6 @@ class HebrewModelsTest {
         assertTrue(HebrewModels.identify(mixed) is HebrewModels.Check.Bad)
     }
 
-    @Test fun aFolderIsMeantAsHebrewByOneFileOfAPinnedModel() {
-        val he = facts(HebrewModels.Kind.ZIPFORMER, hashes = false)
-        assertTrue(HebrewModels.meant(he))
-        assertTrue("one damaged", HebrewModels.meant(he + ("encoder.int8.onnx" to HebrewModels.Facts(5))))
-        assertTrue("one missing", HebrewModels.meant(he - "tokens.txt"))
-        assertTrue("language detection alone", HebrewModels.meant(mapOf(HebrewModels.LID.name to HebrewModels.Facts(-1))))
-        val english = dev.murmur.server.ServerCatalog.entry("parakeet-tdt-0.6b-v2-int8")!!.pins.associate { it.name to HebrewModels.Facts(it.size) }
-        assertFalse(HebrewModels.meant(english))
-        assertFalse("no size says nothing", HebrewModels.meant(english.mapValues { HebrewModels.Facts(-1) }))
-        assertFalse(HebrewModels.meant(english + (HebrewModels.LID.name to HebrewModels.Facts(HebrewModels.LID.size))))
-    }
-
     @Test fun kindOfAnImportedDirectory() {
         val d = kotlin.io.path.createTempDirectory("he").toFile()
         try {
@@ -239,5 +227,11 @@ class HebrewRoutingTest {
         assertEquals("he", LanguageDefault.effective(Settings.LANGUAGE_UNSET, "iw", null, setOf("he")))
         assertEquals("auto", LanguageDefault.effective(Settings.LANGUAGE_UNSET, "iw", null))
         assertEquals("en", LanguageDefault.effective("en", "iw", null, setOf("he")))
+    }
+
+    @Test fun languagePageNote() {
+        assertNull(SettingsPages.hebrewNote("en", HebrewModels.Kind.ZIPFORMER.label))
+        assertTrue(SettingsPages.hebrewNote("he", null)!!.contains("Import a Hebrew model"))
+        assertTrue(SettingsPages.hebrewNote("he", HebrewModels.Kind.ZIPFORMER.label)!!.contains(HebrewModels.Kind.ZIPFORMER.label))
     }
 }

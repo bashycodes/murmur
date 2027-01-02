@@ -83,7 +83,8 @@ object Assistant {
     /** The fallback when a phone has no voice input screen: Default apps. */
     fun defaultAppsIntent(): Intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    const val ROW = "Start with the side button"
-    const val ON = "On · hold the side button to dictate"
+    const val TITLE = "Digital assistant"
+    const val ROW = "Use Murmur as the digital assistant"
+    const val ON = "On · hold the side key to dictate"
     const val OFF = "Off"
 }

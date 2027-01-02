@@ -5,15 +5,10 @@ import android.content.Intent
 import android.content.pm.ShortcutManager
 import android.net.Uri
 import android.widget.Button
-import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
-import dev.murmur.core.FakeMurmurCore
 import dev.murmur.data.FakePluginsNative
-import dev.murmur.data.LoadSet
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
-import dev.murmur.data.PluginsNative
 import dev.murmur.ui.PluginShareActivity.Sheet
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
@@ -30,15 +25,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
-import org.robolectric.util.ReflectionHelpers
 import java.io.File
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * The share target (android-plugins.md slice 9): what a share brings, which plugins take it, the
@@ -46,7 +36,7 @@ import java.util.concurrent.TimeUnit
  * (app/build/reports/screens/share/).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginShareTest {
     private val fake = FakePluginsNative()
@@ -67,7 +57,7 @@ class PluginShareTest {
     private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
     private val all = listOf(notes, lights, card, paste, ai, off)
 
-    @Before fun sync() { PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
+    @Before fun sync() { UiTestKit.awaitStartUp(); PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
     @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore }
 
     private fun share(text: CharSequence?, shortcut: String? = null) = Intent(ctx, PluginShareActivity::class.java)
@@ -352,123 +342,6 @@ class PluginShareTest {
         assertEquals("the same body again", fake.runs[0], fake.runs[1])
     }
 
-    /** D265: the bubble is turned off, so nothing but this share needs an engine, which loads until [open]. */
-    private class BubbleOff(val built: List<FakeMurmurCore>, val open: CountDownLatch)
-
-    private fun bubbleOff(block: BubbleOff.(ActivityController<PluginShareActivity>) -> Unit) {
-        val real = app.engine
-        val off = BubbleOff(CopyOnWriteArrayList(), CountDownLatch(1))
-        ReflectionHelpers.setField(app, "engine", EngineHolder(app, setProbe = { LoadSet.Default }, decodingProbe = { null }, builder = {
-            val c = FakeMurmurCore().also { (off.built as MutableList) += it }
-            off.open.await(5, TimeUnit.SECONDS)
-            EngineHolder.State.Ready(c, "fake")
-        }))
-        app.settings.serviceStoppedByUser = true
-        PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore
-        fake.rows = all
-        app.settings.acceptPluginHost("hooks.example.com")
-        try {
-            val c = Robolectric.buildActivity(PluginShareActivity::class.java, share("water the plants")).setup()
-            tap(c.get(), "Task with fields")
-            until("waiting") { "Getting ready…" in texts(c.get()) }
-            off.block(c)
-        } finally {
-            off.open.countDown(); app.dictationBusy.value = false; app.settings.serviceStoppedByUser = false
-            app.engine.unload(); ReflectionHelpers.setField(app, "engine", real)
-        }
-    }
-
-    private fun until(what: String, done: () -> Boolean) {
-        val end = System.currentTimeMillis() + 10_000
-        while (!done()) { check(System.currentTimeMillis() < end) { "never: $what" }; Thread.sleep(5); idle() }
-    }
-    private fun BubbleOff.freed() = built.all { it.unloaded } && app.engine.state.value == EngineHolder.State.NotLoaded
-
-    /** Also when the person leaves the sheet open, or goes Home. */
-    @Test fun withTheBubbleOffAShareLoadsTheEngineAndLetsGoOfIt() = bubbleOff { c ->
-        app.engine.unload() // the phone is short of memory meanwhile: it loads again
-        open.countDown()
-        until("said") { texts(c.get()).any { "Sent to Notes" in it } }
-        until("freed") { freed() }
-    }
-
-    @Test fun sendAgainLoadsTheEngineAgain() = bubbleOff { c ->
-        fake.interpretReply = """{"ok":false,"error":"No fields"}"""
-        open.countDown()
-        until("failed") { "Send again" in texts(c.get()) }
-        until("freed") { freed() }
-        fake.interpretReply = FakePluginsNative().interpretReply
-        val had = built.size
-        click(c.get(), "Send again")
-        until("said") { texts(c.get()).any { "Sent to Notes" in it } }
-        assertEquals(had + 1, built.size)
-        assertEquals(1, fake.runs.size)
-        until("freed again") { freed() }
-    }
-
-    @Test fun aShareCancelledWhileItWaitsIsNotSent() {
-        val had = app.history.recent().size
-        for (close in listOf<(ActivityController<PluginShareActivity>) -> Unit>({ click(it.get(), "Cancel") }, { it.get().onBackPressed() })) bubbleOff { c ->
-            close(c)
-            assertTrue(c.get().isFinishing)
-            c.pause().stop().destroy()
-            open.countDown()
-            until("freed") { built.size == 1 && freed() }
-            Thread.sleep(100); idle()
-            assertTrue(fake.interprets.isEmpty() && fake.runs.isEmpty())
-            assertEquals("no History row", had, app.history.recent().size)
-        }
-    }
-
-    @Test fun aShareClosedWhileItIsSentIsSent() = bubbleOff { c ->
-        val had = app.history.recent().size
-        val sending = CountDownLatch(1); val go = CountDownLatch(1)
-        Plugins.native = object : PluginsNative by fake {
-            override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String, send: String): String {
-                sending.countDown(); go.await(5, TimeUnit.SECONDS)
-                return fake.run(pluginJson, text, raw, app, nowMs, fields, send)
-            }
-        }
-        open.countDown()
-        until("sending") { sending.count == 0L }
-        assertTrue("${texts(c.get())}", "Reading fields…" in texts(c.get()))
-        assertFalse("nothing to cancel any more", "Cancel" in texts(c.get()))
-        c.get().finish(); c.pause().stop().destroy()
-        idle()
-        assertFalse("still in use", built.single().unloaded)
-        go.countDown()
-        until("freed") { freed() }
-        assertEquals(1, fake.runs.size)
-        assertEquals(had + 1, app.history.recent().size)
-    }
-
-    @Test fun aShareDoesNotFreeTheEngineUnderADictation() = bubbleOff { c ->
-        app.dictationBusy.value = true // from the side button
-        open.countDown()
-        until("said") { texts(c.get()).any { "Sent to Notes" in it } }
-        c.pause().stop().destroy()
-        idle()
-        assertFalse(built.single().unloaded)
-    }
-
-    /** Dark mode by schedule, the text size, the language: each would build the sheet anew, which offers the share again. */
-    @Test fun aSettingOfThePhoneThatChangesWhileAShareWaitsKeepsTheSheet() = bubbleOff { c ->
-        val a = c.get()
-        c.configurationChange(changed(a))
-        assertTrue("the same sheet", a === c.get())
-        assertTrue("Getting ready…" in texts(a))
-        open.countDown()
-        until("said") { texts(a).any { "Sent to Notes" in it } }
-        assertEquals(1, fake.runs.size)
-    }
-
-    private fun changed(a: android.app.Activity) = android.content.res.Configuration(a.resources.configuration).apply {
-        uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or android.content.res.Configuration.UI_MODE_NIGHT_YES
-        fontScale = 1.5f
-        densityDpi = 560
-        setLocale(java.util.Locale.forLanguageTag("he"))
-    }
-
     @Test fun aPlainPluginDoesNotWaitForTheEngine() {
         fake.rows = all
         open(share("hi")).also { tap(it, "Summary card") }
@@ -559,21 +432,6 @@ class PluginShareTest {
 
     private fun shot(a: android.app.Activity, name: String) = UiTestKit.draw(a.window.decorView, "share", name)
 
-    /** A list taller than the screen scrolls: the title and the buttons stay on it. */
-    @Test fun aLongListKeepsTheButtonsOnTheScreen() {
-        RuntimeEnvironment.setQualifiers("w360dp-h640dp-xxhdpi")
-        RuntimeEnvironment.setFontScale(2f)
-        try {
-            fake.rows = all
-            val a = open(share("hi")); idle()
-            val root = a.window.decorView
-            val cancel = walk(root).first { it is Button && it.text == "Cancel" }
-            val at = IntArray(2).also(cancel::getLocationInWindow)
-            assertTrue("${at[1]} + ${cancel.height} of ${root.height}", cancel.height >= a.dp(48) && at[1] + cancel.height <= root.height)
-            assertTrue("it scrolls", walk(root).filterIsInstance<android.widget.ScrollView>().single().canScrollVertically(1))
-        } finally { RuntimeEnvironment.setFontScale(1f) }
-    }
-
     @Test fun drawTheSheetStates() {
         fake.rows = all
         app.settings.acceptPluginHost("hooks.example.com")
@@ -593,13 +451,6 @@ class PluginShareTest {
         shot(open(select(text)), "09-selection")
         fake.rows = listOf(paste)
         shot(open(select(text)), "10-selection-no-plugins")
-        // Dark mode, a larger text and another language while the sheet is open: before, after, and its next state.
-        fake.rows = all
-        fake.reply = """{"outcome":"popup","text":"When: Thursday 10:00\nBring: draft budget, venue options\nRoom: two hours"}"""
-        val c = Robolectric.buildActivity(PluginShareActivity::class.java, share(text)).setup()
-        c.configurationChange(changed(c.get()))
-        shot(c.get(), "11-chooser-after-a-change")
-        tap(c.get(), "Summary card"); shot(c.get(), "12-card-after-a-change")
         assertTrue(File(outDir, "01-chooser.png").length() > 0)
     }
 }

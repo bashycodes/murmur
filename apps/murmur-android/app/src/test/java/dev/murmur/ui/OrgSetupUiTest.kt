@@ -10,7 +10,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgNative
 import dev.murmur.admin.OrgSetup
 import dev.murmur.admin.OrgSetup.Step
@@ -74,7 +73,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * (murmur-remote, `crates/murmur-ffi/tests/admin.rs`); OrgSetupHostTest runs both against a real server.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OrgSetupUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -293,8 +292,8 @@ class OrgSetupUiTest {
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.DONE, app.org.step)
-        val d = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, dev.murmur.data.SettingsPages.Page.ABOUT)).setup().visible().get()
-        rowTitled(d, "Reset servers and keys").performClick(); idle()
+        val d = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible().get()
+        rowTitled(d, "Reset to defaults").performClick(); idle()
         answer(AlertDialog.BUTTON_POSITIVE)
         assertEquals("the file agrees", 1, native.did("forget").size)
         app.settings.save(app.settings.load().copy(language = "en"))
@@ -411,25 +410,25 @@ class OrgSetupUiTest {
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
         assertEquals(aiKey, app.cloudKeys.get(LiteLLM.ID))
-        field(c.get(), "Time limit for the text (seconds)").setText("7"); idle()
+        field(c.get(), "Commit timeout base (ms)").setText("7000"); idle()
         c.pause()
         val d = app.dev.load()
         assertEquals("the new key's server", "https://ai.example.com/v1" to "ai.example.com", d.cloud.customCleanup.run { baseUrl to consentHost })
         assertEquals(listOf(address, 443, TOKEN), listOf(d.host, d.port, d.token))
         assertEquals("this page's own edit", 7_000L, d.commitTimeoutBaseMs)
-        assertEquals("$address:443", field(c.get(), "Server address").text.toString())
+        assertEquals(address, field(c.get(), "Host or IP").text.toString())
     }
 
     /** Android ended that page with an unfinished edit: it comes back over the server it was typed for only. */
     @Test fun anUnfinishedEditOfTheOldServerNeverMeetsTheNewKey() {
         app.dev.save(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789"))
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
-        field(c.get(), "Server address").setText("192.0.2.7:0"); idle()
+        field(c.get(), "Port").setText("0"); idle()
         val out = Bundle(); c.pause().saveInstanceState(out).stop().destroy()
         fun back() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup(out).visible().get()
-        assertEquals("192.0.2.7:0", field(back(), "Server address").text.toString())
+        assertEquals("0", field(back(), "Port").text.toString())
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
-        assertEquals("$address:443", field(back(), "Server address").text.toString())
+        assertEquals(listOf(address, "443"), back().let { a -> listOf("Host or IP", "Port").map { field(a, it).text.toString() } })
     }
 
     /** The AI server page's test of the old address answers after the setup saved the new key. */
@@ -462,7 +461,7 @@ class OrgSetupUiTest {
     /** What the setup moved to this phone and can't run yet is said right after the settings, not only at the end. */
     @Test fun functionsWithoutTheirModelAreNamedBeforeTheDownload() {
         native.setup.put("engines", JSONObject("""{"hebrew_speech":"device","translate":"device"}"""))
-        val lacks = "Add a model in Settings for: Hebrew speech, Translate."
+        val lacks = "Add a model in Settings › Engines › This phone for: Hebrew speech, Translate."
         val a = open().get()
         type(a); tap(a, "Connect"); rested()
         assertEquals(Step.MODEL, app.org.step)
@@ -719,7 +718,7 @@ class OrgSetupUiTest {
             val a = open().get()
             app.org.startOver(); type(a); connect(a)
             assertEquals(Step.DONE, app.org.step)
-            assertTrue(texts(a).toString(), "Add a model in Settings for: Speech to text." in texts(a))
+            assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Speech to text." in texts(a))
         } finally { MODEL.put("kind", "stt").put("engine", "whisper") }
     }
 
@@ -762,7 +761,7 @@ class OrgSetupUiTest {
         native.hebrew = listOf(JSONObject(HEBREW.toString()).put("engine", "whisper"))
         val a = setUpFully()
         assertEquals(Step.DONE to setOf("synthetic"), app.org.step to library.got.toSet())
-        assertTrue(texts(a).toString(), "Add a model in Settings for: Hebrew speech." in texts(a))
+        assertTrue(texts(a).toString(), "Add a model in Settings › Engines › This phone for: Hebrew speech." in texts(a))
     }
 
     @Test fun aModelThatChangedOnTheServerIsLookedUpAgain() {
@@ -929,10 +928,12 @@ class OrgSetupUiTest {
         }
     }
 
-    /** Setup stopped before its model was here: the page goes on there (Home's card: MainUiTest). */
+    /** Setup stopped before its model was here: Home and the page go on there. */
     @Test fun aMissingModelIsFinishedLater() {
         setUpServerOnly()
         native.applied = HERE; native.pending = true
+        val home = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
+        waitFor("the card") { texts(home).any { it.startsWith(MainActivity.FINISH_ORG) } }
         val a = open().get()
         assertEquals(Step.MODEL, app.org.step)
         tap(a, "Continue"); rested(); tap(a, "Download"); rested()
@@ -976,7 +977,7 @@ class OrgSetupUiTest {
         assertTrue(last.toString(), last.none { it.startsWith("Download") || it.startsWith(MainActivity.FINISH_ORG) || it.startsWith("Keys are missing") })
         // Because the typed key was saved for the AI server too (D237).
         app.cloudKeys.remove(LiteLLM.ID)
-        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings: AI server key, if it needs one." in tryIt())
+        assertTrue(tryIt().toString(), "Keys are missing. Enter in Settings › Engines: AI server key, if it needs one." in tryIt())
         a.finish()
     }
 
@@ -997,13 +998,9 @@ class OrgSetupUiTest {
         firstRun { p -> type(p); tap(p, "Connect"); rested(); tap(p, "Skip") }
         app.dev.save(app.dev.load().run { copy(functions = functions + (Fn.SPEECH to Engine.DEVICE)) })
         app.settings.firstRun = listOf(FirstRun.Step.WELCOME, FirstRun.Step.TRY)
-        shadowOf(ctx).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
-        android.provider.Settings.Secure.putString(ctx.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            "${ctx.packageName}/${dev.murmur.service.MurmurAccessibilityService::class.java.name}")
         val a = Robolectric.buildActivity(FirstRunActivity::class.java).setup().visible().get()
-        assertTrue(texts(a).toString(), MainActivity.FINISH_ORG in texts(a))
-        tap(a, "Finish setup")
+        val line = walk(a.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith(MainActivity.FINISH_ORG) }
+        line.performClick()
         assertEquals(OrgSetupActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
     }
 
@@ -1037,7 +1034,7 @@ class OrgSetupUiTest {
         assertEquals("https://ai.example.com/v1", c.baseUrl)
         assertFalse(c.consentOk)
         assertEquals("sk-own-key", app.cloudKeys.get(LiteLLM.ID))
-        assertTrue("If your AI server needs a key, add it in Settings." in texts(a))
+        assertTrue("If your AI server needs a key, add it in Settings › Engines." in texts(a))
     }
 
     /** The server's admin made that key the AI server's too since: no typing again, but a key of the person's own stays. */
@@ -1119,7 +1116,7 @@ class OrgSetupUiTest {
         c.resume(); idle()
         assertTrue(OrgSetupActivity.RESET in texts(c.get()) && "Example Org" in texts(c.get()))
         assertFalse(OrgSetupActivity.TITLE in texts(c.get()))
-        assertEquals("$address:443", field(c.get(), "Server address").text.toString())
+        assertEquals(address, field(c.get(), "Host or IP").text.toString())
         // Leaving the page keeps the organization's server.
         c.pause()
         assertEquals(listOf(address, TOKEN), app.dev.load().run { listOf(host, token) })

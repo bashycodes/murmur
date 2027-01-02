@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.database.sqlite.SQLiteDatabase
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.core.CommitResult
 import dev.murmur.core.CommitStatus
 import org.junit.After
@@ -18,7 +18,7 @@ import java.io.File
 
 /** history.db v5 (D35): recordings for Retry, versions of retried rows, and the upgrade from v4. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class RetryStoreTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val dir get() = File(ctx.filesDir, "retry_audio")
@@ -55,30 +55,6 @@ class RetryStoreTest {
         s.applyCorrection(a, "Ask Jenna now.", now = 5)
         assertEquals(listOf(0, 1, 2), s.versions(a).map { it.n })
         assertNull("a gone row", s.applyCorrection(a + 99, "x"))
-        s.close()
-    }
-
-    /** D90: the translation was of the old text. It stays among the versions, between the dictation and its correction. */
-    @Test fun correctingATranslatedRowKeepsTheTranslation() {
-        val s = HistoryStore(ctx)
-        val a = s.add(row(1, "Ask Gina.").copy(transform = "Translate to French", transformed = "Demande à Gina."), Retention.KEEP)!!
-        assertNull(s.applyCorrection(a, "Ask Gina.", now = 3))
-        assertTrue("nothing was changed", s.versions(a).isEmpty())
-        assertEquals("Demande à Gina.", s.row(a)!!.transformed)
-        s.applyCorrection(a, "Ask Jenna.", now = 4)
-        assertEquals(listOf(0 to "Ask Gina.", 1 to "Demande à Gina.", 2 to "Ask Jenna."), s.versions(a).map { it.n to it.finalText })
-        assertEquals("Ask Jenna." to null, s.row(a)!!.run { finalText to transformed })
-        s.applyCorrection(a, "Ask Jenna now.", now = 5)
-        assertEquals("kept once", listOf("Ask Gina.", "Demande à Gina.", "Ask Jenna.", "Ask Jenna now."), s.versions(a).map { it.finalText })
-        s.close()
-    }
-
-    @Test fun retryingATranslatedRowKeepsTheTranslation() {
-        val s = HistoryStore(ctx)
-        val a = s.add(row(1, "Ask Gina.").copy(transform = "Translate to French", transformed = "Demande à Gina."), Retention.KEEP)!!
-        assertEquals(2, s.applyRetry(a, CommitResult(CommitStatus.FORMATTED, asrText = "ask jenna", finalText = "Ask Jenna."), now = 4)!!.second)
-        assertEquals(listOf(0 to "Ask Gina.", 1 to "Demande à Gina.", 2 to "Ask Jenna."), s.versions(a).map { it.n to it.finalText })
-        assertNull(s.row(a)!!.transformed)
         s.close()
     }
 
@@ -131,10 +107,10 @@ class RetryStoreTest {
         val s = HistoryStore(ctx)
         val why = "Speech to text is set to the Murmur server, which can't be reached."
         val id = s.add(row(1).copy(status = "ERROR", asrText = "", finalText = "", fallbackReason = why), Retention.KEEP)!!
-        assertEquals("Not transcribed. $why", HistoryPages.shown(s.row(id)!!))
+        assertEquals("Not transcribed. $why", ShellPages.cardText(s.row(id)!!))
         s.applyRetry(id, CommitResult(CommitStatus.FORMATTED, asrText = "hello", finalText = "Hello."))
         assertNull(s.row(id)!!.fallbackReason)
-        assertEquals("Hello.", HistoryPages.shown(s.row(id)!!))
+        assertEquals("Hello.", ShellPages.cardText(s.row(id)!!))
         s.close()
     }
 

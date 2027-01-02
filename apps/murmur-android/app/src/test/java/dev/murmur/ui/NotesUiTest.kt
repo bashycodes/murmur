@@ -4,7 +4,6 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.widget.EditText
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.NotesView
 import dev.murmur.ui.UiTestKit.idle
@@ -28,7 +27,7 @@ import java.io.File
 
 /** Notes list: titles, Quick note pinned, search, New, Pin, Share, Delete, no bubble here. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class NotesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -38,13 +37,13 @@ class NotesUiTest {
 
     /** Store calls run on the documents thread: wait until the list shows [want]. */
     private fun ActivityController<NotesActivity>.await(want: String): NotesActivity {
-        repeat(1000) { idle(); if (want in texts(get())) return get(); Thread.sleep(10) }
+        repeat(300) { idle(); if (want in texts(get())) return get(); Thread.sleep(10) }
         assertTrue("$want not in ${texts(get())}", want in texts(get()))
         return get()
     }
 
     private fun awaitGone(a: NotesActivity, title: String) {
-        repeat(1000) { idle(); if (title !in texts(a)) return; Thread.sleep(10) }
+        repeat(300) { idle(); if (title !in texts(a)) return; Thread.sleep(10) }
         assertFalse(title in texts(a))
     }
 
@@ -87,20 +86,6 @@ class NotesUiTest {
         val i: Intent = shadowOf(a).nextStartedActivity
         assertEquals(NoteEditorActivity::class.java.name, i.component?.className)
         assertEquals(NoteEditorActivity.ACTION_NEW_NOTE, i.action)
-    }
-
-    @Test fun searchComesWithTheEighthNoteAndHeadingsWithAPin() {
-        repeat(7) { app.documents.save("n-$it", "Errand $it") }
-        fun page() = launch().await("Errand 0")
-        fun search(a: NotesActivity) = UiTestKit.visible(walk(a.window.decorView).filterIsInstance<EditText>().single())
-        val a = page()
-        assertFalse(search(a))
-        assertFalse(texts(a).toString(), NotesActivity.RECENT in texts(a) || NotesActivity.PINNED in texts(a))
-        app.documents.save("n-7", "Errand 7")
-        app.documents.setPinned("n-7", true)
-        val b = page()
-        assertTrue(search(b))
-        assertEquals("the heading alone says it", listOf(NotesActivity.PINNED, NotesActivity.RECENT), texts(b).filter { it == NotesActivity.PINNED || it == NotesActivity.RECENT })
     }
 
     @Test fun searchFiltersByContent() {
@@ -158,20 +143,6 @@ class NotesUiTest {
         awaitGone(a, "Groceries")
         assertFalse(File(dir, "b2.txt").exists())
         assertTrue("Plumber Tuesday" in texts(a))
-    }
-
-    @Test fun aFailedDeleteIsSaid() {
-        seed()
-        val a = launch().await("Groceries")
-        optionsFor(a, "Groceries")
-        shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(2)
-        // A folder with something in it can't be deleted.
-        File(dir, "b2.txt").delete()
-        File(dir, "b2.txt/x").mkdirs()
-        org.robolectric.shadows.ShadowToast.reset()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        repeat(1000) { idle(); if (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null) Thread.sleep(10) }
-        assertEquals("Couldn't delete this note", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun cardReadsAsOneStopWithItsActions() {

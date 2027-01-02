@@ -37,25 +37,7 @@ internal object UiTestKit {
     fun rowsTitled(a: Activity, title: String): List<View> =
         walk(a.window.decorView).filter { v -> v.isClickable && v is ViewGroup && visible(v) && walk(v).any { it is TextView && it.text.toString() == title } }
 
-    /** Every one of [rows] is on the page: a text, or a name TalkBack reads. */
-    fun assertShows(a: Activity, vararg rows: String) {
-        val shown = texts(a) + walk(a.window.decorView).filter(::visible).mapNotNull { it.contentDescription?.toString() }
-        for (r in rows) assertTrue("$r in $shown", r in shown)
-    }
-
-    /** The test machine has no engine library: what a screen says about that stays out of its picture. */
-    fun hideEngineNotice(a: Activity) = walk(a.window.decorView)
-        .filter { it is TextView && (it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE || it.text.startsWith("Speech engine unavailable.")) }
-        .forEach { it.visibility = View.GONE }
-
     private fun dp(a: Activity, v: Int) = (v * a.resources.displayMetrics.density).toInt()
-
-    /** Get a model › Import a file › A file or A folder. */
-    fun pickImport(a: Activity, folder: Boolean) {
-        rowTitled(a, "Import a file").performClick(); idle()
-        val d = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
-        walk(d.window!!.decorView).first { v -> v.isClickable && v is ViewGroup && walk(v).any { it is TextView && it.text.toString() == if (folder) "A folder" else "A file" } }.performClick(); idle()
-    }
 
     /** 48 dp minimum for every visible clickable view (selectable text is not a button). */
     fun assertTouchTargets(a: Activity, what: String) {
@@ -81,15 +63,25 @@ internal object UiTestKit {
         return items.map { it.title.toString() }
     }
 
+    private val START_UP_THREADS = setOf("murmur-team-dict", "murmur-shortcuts", "murmur-calls-arm")
+
+    /**
+     * Creates the app if the test has not used it yet, and waits for its start-up threads (the names in
+     * [MurmurApp.onCreate]). Call it first in a test that reads or changes what they write: the launcher shortcuts,
+     * the team dictionary or the queue of new call recordings. The shortcuts are empty after it: Robolectric keeps
+     * every test's in one map without a lock, and a thread left over from an earlier test can have damaged it.
+     */
+    fun awaitStartUp() {
+        RuntimeEnvironment.getApplication()
+        for (t in Thread.getAllStackTraces().keys.filter { it.name in START_UP_THREADS }) {
+            t.join(10_000)
+            check(!t.isAlive) { "${t.name} is still running" }
+        }
+        org.robolectric.shadows.ShadowShortcutManager.reset()
+    }
+
     /** A phone whose first-run setup is over (D239): Home opens nothing by itself. */
     fun pastFirstRun() { MurmurApp.of(RuntimeEnvironment.getApplication()).settings.firstRun = emptyList() }
-
-    /** The shell on the Settings tab. */
-    fun settingsTab(): MainActivity {
-        pastFirstRun()
-        val i = MainActivity.intent(org.robolectric.RuntimeEnvironment.getApplication(), dev.murmur.data.ShellPages.Tab.SETTINGS)
-        return org.robolectric.Robolectric.buildActivity(MainActivity::class.java, i).setup().visible().get().also { idle() }
-    }
 
     /** A phone's status bar and buttons, which Robolectric has none of: a [DevUi.screen] gets its margins with them. */
     fun bars(a: Activity) {
@@ -123,7 +115,7 @@ internal object UiTestKit {
         save(bmp, dir, "$name.png")
     }
 
-    /** The screen as [draw], with a page taller than the phone drawn to its end, as scrolling shows it. */
+    /** The screen as [draw], with a page taller than the phone drawn to its end, as scrolling shows it (the drawer's, when it is open). */
     fun drawPage(a: Activity, dir: String, name: String) {
         val v = a.window.decorView
         walk(v).filterIsInstance<ScrollView>().lastOrNull { it.isShown }?.let { s ->

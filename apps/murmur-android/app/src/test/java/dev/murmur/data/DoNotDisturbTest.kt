@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.content.pm.PackageInfo
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.ui.PluginEditorActivity
 import dev.murmur.ui.UiTestKit
 import dev.murmur.ui.UiTestKit.texts
@@ -22,7 +22,7 @@ import java.time.ZoneId
 
 /** D185: the "Do not disturb" template's end time (fixed clock), its Tasker extras and its editor. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DoNotDisturbTest {
     private val app get() = RuntimeEnvironment.getApplication()
@@ -112,7 +112,6 @@ class DoNotDisturbTest {
 
     @Test fun theEditorShowsTheTemplateWithItsTaskAndUseWhen() {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, DoNotDisturb.TEMPLATE)).setup().get()
-        UiTestKit.rowTitled(a, "More").performClick()
         val t = texts(a)
         assertTrue("Do not disturb" in t)
         assertTrue(t.any { "Wait: Minutes %minutes" in it && "Action: dev.murmur.action.DND" in it })

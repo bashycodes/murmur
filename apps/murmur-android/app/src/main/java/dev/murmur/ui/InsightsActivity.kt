@@ -11,7 +11,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import dev.murmur.MurmurApp
-import dev.murmur.R
 import dev.murmur.data.Insights
 import dev.murmur.data.InsightsPage
 import dev.murmur.data.ShellPages
@@ -19,7 +18,7 @@ import kotlin.concurrent.thread
 
 /**
  * Insights (main screen → *Insights*), in the design's look (no Android artboard: the desktop
- * PageInsights.dc.html): top bar with back, the stat row
+ * PageInsights.dc.html and the drawer's stat card): top bar with back, the serif stat row
  * (words / wpm / day streak) with how that compares with typing, then words dictated, last 7 days, speaking speed, streaks,
  * time saved vs typing, dictations, top apps and a words-per-day chart. Read from
  * [dev.murmur.data.InsightsStore] (counts only, on this phone; History can be cleared without
@@ -53,13 +52,7 @@ class InsightsActivity : Activity() {
 
     private fun render(s: Insights.Summary): Unit = with(ui) {
         rebuild(t.bg) {
-            lateinit var bar: DevUi.TopBar
-            bar = topBar(TITLE, DevUi.TopNav.BACK, { finish() }, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_more, MORE) {
-                android.widget.PopupMenu(this@InsightsActivity, bar.actions.single()).apply {
-                    menu.add(RESET)
-                    setOnMenuItemClickListener { confirmReset(); true }
-                }.show()
-            }))
+            topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             statRow(ShellPages.stats(s))
             InsightsPage.speedVsTyping(s.avgWpm, s.typingWpm)?.let { note(it, p.text) }
             sectionLabel("WORDS PER DAY")
@@ -77,10 +70,8 @@ class InsightsActivity : Activity() {
                 infoRow("Average speed", InsightsPage.wpm(s.avgWpm))
                 infoRow("Current streak", InsightsPage.days(s.currentStreak))
                 infoRow("Longest streak", InsightsPage.days(s.longestStreak))
-                item {
-                    infoRow("Time saved", InsightsPage.saved(s.savedMinutes))
-                    note(InsightsPage.savedHint(s.typingWpm)).setPadding(dp(20), 0, dp(20), dp(14))
-                }
+                infoRow("Time saved", InsightsPage.saved(s.savedMinutes))
+                note(InsightsPage.savedHint(s.typingWpm)).setPadding(dp(20), 0, dp(20), dp(14))
             }
             sectionLabel("TOP APPS")
             card {
@@ -89,14 +80,15 @@ class InsightsActivity : Activity() {
                 for (a in s.topApps) appRow(InsightsPage.appName(a.app, ::label), a.words, InsightsPage.share(a.words, most))
             }
             note(
-                "Counted on this phone only." + (s.since?.let { " Since ${InsightsPage.date(it)}." } ?: ""),
+                "Counted on this phone only." + (s.since?.let { " Since $it." } ?: ""),
             )
+            action("Reset stats", DevUi.Style.DANGER) {
+                confirm("Reset stats?", "All counts go back to zero. History is kept.", "Reset", onYes = {
+                    thread { runCatching { app.insights.reset() }; runOnUiThread { announce("Stats reset"); load() } }
+                })
+            }
         }
     }
-
-    private fun confirmReset() = ui.confirm("Reset stats?", "All counts go back to zero. Your dictations are kept.", "Reset", onYes = {
-        thread { runCatching { app.insights.reset() }; runOnUiThread { ui.announce("Stats reset"); load() } }
-    })
 
     /** A top app: name and word count over a thin ink bar as long as its share of the busiest app. */
     private fun LinearLayout.appRow(name: String, words: Long, share: Float): Unit = with(ui) {
@@ -125,9 +117,6 @@ class InsightsActivity : Activity() {
 
     companion object {
         const val TITLE = "Insights"
-        /** The ⋮ button's TalkBack name, and its item. */
-        const val MORE = "More for Insights"
-        const val RESET = "Reset stats"
     }
 }
 
@@ -141,34 +130,27 @@ internal class InsightsChartView(context: Context, private val p: DevPalette, pr
     private val density = resources.displayMetrics.density
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.accent }
     private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.divider }
-    internal val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = p.muted; textAlign = Paint.Align.CENTER
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = p.muted; textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics); textAlign = Paint.Align.CENTER
     }
     private val rect = RectF()
-    private val pad = 16 * density
-    private val slot get() = (width - 2 * pad) / days.size.coerceAtLeast(1)
 
     init {
         contentDescription = InsightsPage.chartDescription(days)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
-    /** The labels grow with the font until the widest one fills its day, but are never smaller than at the normal font. */
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val asked = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics)
-        text.textSize = asked
-        val widest = (labels + days.map { InsightsPage.number(it.words) }).maxOfOrNull(text::measureText) ?: return
-        text.textSize = minOf(asked, maxOf(12 * density, asked * (slot - 4 * density) / widest))
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (days.isEmpty()) return
+        val pad = 16 * density
+        val w = width - 2 * pad
         val labelH = text.textSize * 1.6f
         val valueH = text.textSize * 1.6f
         val top = pad + valueH
         val bottom = height - pad - labelH
         val max = (days.maxOf { it.words }).coerceAtLeast(1)
+        val slot = w / days.size
         val bw = slot * 0.5f
         for ((i, d) in days.withIndex()) {
             val cx = pad + slot * i + slot / 2

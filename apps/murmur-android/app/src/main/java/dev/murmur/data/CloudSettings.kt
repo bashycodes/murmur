@@ -18,6 +18,7 @@ object OpenRouter {
     const val DEFAULT_CLEANUP_MODEL = "meta-llama/llama-3.3-70b-instruct"
     const val CLEANUP_TIMEOUT_MIN = 800L
     const val CLEANUP_TIMEOUT_MAX = 8_000L
+    const val KEY_HINT = "sk-or-…"
 
     private val MODEL_ID = Regex("^[a-z0-9._~/-]+(:[a-z]+)*$")
 
@@ -180,13 +181,16 @@ fun interface CustomAddressCheck {
 object LiteLLM {
     /** Secure-storage id of its optional key (`SecretVault("murmur_cloud_custom")`, `set_cloud_key("custom")`). */
     const val ID = "custom"
-    /** D96/D198: its name on its page and in summaries (as on Windows). */
+    /** D96/D198: its name on Engines, Functions and in summaries (as on Windows). */
     const val NAME = "AI server"
+    /** D78: its line in the usage card. */
+    const val USAGE_LABEL = "AI server"
     const val TIMEOUT_MIN = 800L
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
     /** The own server selected but its address or model is unusable: the router gets no cleanup consent. */
     const val NOT_SET_UP = "The AI server isn't set up yet"
+    const val URL_HINT = "/v1 is added if no path is given"
 
     /** The router's reader; replaced in JVM tests. A library without D52 reads every address as unusable. */
     @Volatile var check: CustomAddressCheck = CustomAddressCheck { u, m -> dev.murmur.core.NativeMurmurCore.customCleanupAddress(u, m) }
@@ -274,7 +278,7 @@ data class CloudSettings(
     val monthlyBudgetUsd: Double? = null,
     /**
      * D52 `cleanup_provider`: AI cleanup's cloud engine, OpenRouter (default) or [customCleanup].
-     * D200: written only by a pick on AI cleanup's page; every other function has its own engine.
+     * D200: written only by a pick on Functions › AI cleanup; every other function has its own engine.
      */
     val cleanupProvider: CleanupProvider = CleanupProvider.OPENROUTER,
     val customCleanup: CustomCleanupSettings = CustomCleanupSettings(),
@@ -286,9 +290,19 @@ data class CloudSettings(
     val cleanupConsentOk: Boolean get() = if (customProvider) customCleanup.consentOk else cleanup.consentOk
     val cleanupModel: String get() = if (customProvider) customCleanup.model else cleanup.model
     val cleanupTimeoutMs: Long get() = if (customProvider) customCleanup.timeoutMs else cleanup.timeoutMs
+    /** The cleanup key's [CloudKeyStore] id: the custom key is optional, OpenRouter's is required. */
+    val cleanupKeyId: String get() = if (customProvider) LiteLLM.ID else OpenRouter.ID
 
     /** Custom server selected but not usable: shown as [LiteLLM.NOT_SET_UP], never as OpenRouter. */
     val customNotSetUp: Boolean get() = customProvider && !customCleanup.ready
+
+    /** "OpenRouter" / "LiteLLM (10.0.0.5)" / [LiteLLM.NOT_SET_UP]: the cloud cleanup engine's name. */
+    val cleanupProviderName: String
+        get() = when {
+            !customProvider -> OpenRouter.NAME
+            customNotSetUp -> LiteLLM.NOT_SET_UP
+            else -> customCleanup.host.let { if (it.isEmpty()) LiteLLM.NAME else "${LiteLLM.NAME} ($it)" } // D96
+        }
 
     /** The `OpenRouterConfig` JSON (`nativeProbeCloud`, `nativeSetCloudKeyFor`). */
     fun openRouterJson(): JSONObject = JSONObject().apply {
@@ -356,8 +370,12 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
         val isCustom: Boolean get() = providerId == LiteLLM.ID
     }
 
+    /** `CloudUsage::total_cost`: every provider, the custom server included (never shown as OpenRouter's). */
+    val totalCostUsd: Double get() = providers.sumOf { it.costUsd }
     /** D52 `CloudUsage::budget_cost`: what the monthly budget counts (OpenRouter only, never the custom server). */
     val budgetCostUsd: Double get() = providers.filterNot { it.isCustom }.sumOf { it.costUsd }
+    /** D52 `CloudUsage::custom_cost`: what the custom server reported (its cost header), shown apart. */
+    val customCostUsd: Double get() = providers.filter { it.isCustom }.sumOf { it.costUsd }
 
     /**
      * D52: one use's OpenRouter part (what the budget counts), the custom server left out; counters
@@ -365,6 +383,9 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
      */
     fun openRouterCostFor(purpose: String): Double = openRouterUsage(purpose).sumOf { it.costUsd }
     fun openRouterEstimated(purpose: String): Boolean = openRouterUsage(purpose).any { it.costEstimated }
+    fun openRouterRequests(purpose: String): Long = openRouterUsage(purpose).sumOf { it.requests }
+    /** D52: cleanup requests sent to the custom server this month (counted even when it reports no cost). */
+    val customRequests: Long get() = providers.filter { it.isCustom }.sumOf { it.requests }
     private fun openRouterUsage(purpose: String) = providers.filter { it.purpose == purpose && !it.isCustom }
     fun billedAudioMs(): Long = providers.filter { it.purpose == PURPOSE_STT }.sumOf { it.billedAudioMs }
 
@@ -403,8 +424,11 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
     }
 }
 
-/** Cloud wording for the cloud settings (OpenRouter's page), About Murmur and the bubble; pure for the JVM tests. */
+/** Cloud wording for the cloud settings (Engines), the Developer hub and the bubble; pure for the JVM tests. */
 object CloudText {
+    /** Models & limits' Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
+    fun giveUpAfterLine(ms: Long) = "${LlmOutcome.seconds(ms)} s, set in AI cleanup › Give up after"
+
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."
     const val COLLECTION_OFF_TITLE = "Allow providers that collect data?"
@@ -416,30 +440,19 @@ object CloudText {
             (if (s.sendDictionary) ", with your dictionary words" else "") + ". Zero-retention providers only, by default."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 
-    /** Spec §2.5 wording + exactly what is sent for [f] ([sends]). */
+    /** Spec §2.5 wording + exactly what the PromptScope sends ([cleanupSends]). */
     const val CLEANUP_CONSENT_TITLE = "Send dictated text to OpenRouter?"
-    fun cleanupConsentBody(f: Functions.Fn = Functions.Fn.CLEANUP): String =
-        (if (f == Functions.Fn.CLEANUP) "Each dictation's" else "The") + " text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
-            "unless cloud speech is on. Zero-retention providers only, by default.\n\nSent: " + sends(listOf(f)) + "."
+    fun cleanupConsentBody(): String =
+        "Each dictation's text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
+            "unless cloud speech is on. Zero-retention providers only, by default.\n\nSent: " + cleanupSends() + "."
     const val CLEANUP_CONSENT_BUTTON = "Send text to OpenRouter"
 
     /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "http:// sends the key and text unencrypted."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
-    fun cleanupConsent(f: Functions.Fn = Functions.Fn.CLEANUP): Triple<String, String, String> =
-        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(f), CLEANUP_CONSENT_BUTTON)
-
-    /** One OpenRouter consent for [jobs] that move there together, named; [audio]: they send your voice, not text. */
-    fun moveConsent(jobs: List<Functions.Fn>, audio: Boolean, stt: SttSettings): Triple<String, String, String> {
-        val who = "For " + Prose.list(jobs.map { it.title }) + ": "
-        if (audio) return Triple(STT_CONSENT_TITLE, who + sttConsentBody(stt).replaceFirstChar(Char::lowercase), STT_CONSENT_BUTTON)
-        return Triple("Send this text to OpenRouter?",
-            who + "the text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
-                "unless cloud speech is on. Zero-retention providers only, by default.\n\n" +
-                "Sent: " + sends(jobs) + ".",
-            CLEANUP_CONSENT_BUTTON)
-    }
+    fun cleanupConsent(): Triple<String, String, String> =
+        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(), CLEANUP_CONSENT_BUTTON)
 
     /** "Load models" / "Test connection" result: the count, or the error's hint and the server's message. */
     fun customModelsLine(m: dev.murmur.core.CustomModels): String = when {
@@ -450,44 +463,13 @@ object CloudText {
             (m.message?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
     }
 
-    /**
-     * What the text [jobs] send, in words. AI cleanup: the fixed PromptScope (the router's `scope()`, never the app's
-     * name). Translate: `translate_prompt` with the minimal scope. Commands & plugins: `command::build_prompt`.
-     */
-    fun sends(jobs: Collection<Functions.Fn>): String = Prose.list(jobs.flatMap { f ->
-        when (f) {
-            Functions.Fn.CLEANUP -> listOf(
-                "the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words",
-                "the text around the cursor", "words on your screen",
-            )
-            Functions.Fn.TRANSLATE -> listOf("the dictated words", "the two languages", "your dictionary words")
-            Functions.Fn.COMMANDS -> listOf("what you ask for", "the text you selected", "your plugins' text")
-            else -> emptyList()
-        }
-    }.distinct())
-
-    /**
-     * What a used-up budget stops, null while some is left; counters of another [month] are over. The router stops
-     * speech at the budget and AI once the next call could pass it (`Gate::admit`: its estimated cost, or a price
-     * nobody knows). So AI can stop a little earlier than this says: only the router can tell, at that call.
-     */
-    fun budgetReached(u: CloudUsage, s: CloudSettings, month: String = java.time.YearMonth.now(java.time.ZoneOffset.UTC).toString()): String? {
-        val spent = if (u.month == month) u.budgetCostUsd else 0.0
-        val budget = s.monthlyBudgetUsd ?: return null
-        return when {
-            spent > budget -> "Budget reached. OpenRouter is paused until next month."
-            // A budget of 0, mostly: a call that costs nothing doesn't pass it.
-            spent == budget -> "Budget reached. Until next month only free AI models run."
-            else -> null
-        }
-    }
-
-    /** A working key with [left] dollars; null while there is enough. */
-    fun credit(left: Double): String? = when {
-        left <= 0 -> "This key has no credit left."
-        left < 1 -> "Connected · ${usd(left)} credit left"
-        else -> null
-    }
+    /** The fixed PromptScope in words (the router's `scope()`: text around the cursor and screen words, never the app's name). */
+    fun cleanupSends(): String = Prose.list(
+        listOf(
+            "the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words",
+            "the text around the cursor", "words on your screen",
+        ),
+    )
 
     /** `••••abcd` for a stored key; never more than the last 4 characters. */
     fun mask(key: String?): String = when {
@@ -505,7 +487,7 @@ object CloudText {
         "budget_exceeded" -> "monthly budget reached"
         "cloud_not_configured" -> "add a key and accept the consent"
         "cloud_cleanup_not_configured" -> "turn on cleanup, accept its consent and add a key"
-        "no_private_route" -> "no zero-retention provider serves this model: pick one marked \"${CloudCatalog.KEEPS_NOTHING}\""
+        "no_private_route" -> "no zero-retention provider serves this model: pick one marked ZDR"
         "busy" -> "rate limited, try again"
         "timeout" -> "too slow"
         "provider_error" -> "provider error"
@@ -548,7 +530,7 @@ object CloudText {
 
     /**
      * USAGE card header: OpenRouter this month (what the budget counts), its speech and cleanup
-     * parts. D52: the custom server's usage is never in these.
+     * parts. D52: the custom server's usage is never in these; [usageLines] gives it its own line.
      */
     fun usageStats(u: CloudUsage, s: CloudSettings): List<Pair<String, String>> = listOf(
         usd(u.budgetCostUsd) to "this month" + (s.monthlyBudgetUsd?.let { " of ${usd(it)}" } ?: ""),
@@ -557,8 +539,31 @@ object CloudText {
     )
 
     /** "≈$0.25": one use's OpenRouter cost, marked when estimated. */
-    private fun openRouterCost(u: CloudUsage, purpose: String) =
-        (if (u.openRouterEstimated(purpose)) "≈" else "") + usd(u.openRouterCostFor(purpose))
+    private fun openRouterCost(u: CloudUsage, purpose: String, approx: String = "≈") =
+        (if (u.openRouterEstimated(purpose)) approx else "") + usd(u.openRouterCostFor(purpose))
+
+    /** "1 cleanup request" / "2 cleanup requests". */
+    private fun count(n: Long, what: String) = "$n $what" + if (n == 1L) "" else "s"
+
+    /** USAGE card: OpenRouter's "Speech $x · Cleanup $y", its requests, the budget line, then the custom server's line. */
+    fun usageLines(u: CloudUsage, s: CloudSettings): List<String> {
+        fun part(purpose: String) = openRouterCost(u, purpose, approx = "≈ ")
+        val lines = mutableListOf(
+            "Speech ${part(CloudUsage.PURPOSE_STT)} · Cleanup ${part(CloudUsage.PURPOSE_CLEANUP)} · this month (${u.month.ifEmpty { "-" }})",
+            count(u.openRouterRequests(CloudUsage.PURPOSE_STT), "speech request") + " (" +
+                String.format(java.util.Locale.US, "%.1f min", u.billedAudioMs() / 60_000.0) + ") · " +
+                count(u.openRouterRequests(CloudUsage.PURPOSE_CLEANUP), "cleanup request"),
+        )
+        s.monthlyBudgetUsd?.let {
+            lines += "Budget ${usd(it)}/month: ${usd(u.budgetCostUsd)} used" + if (u.budgetCostUsd >= it) " — reached, OpenRouter paused until next month" else ""
+        }
+        // D52: the owner's own server is never in the OpenRouter budget; its requests count even without a cost.
+        if (u.customRequests > 0 || u.customCostUsd > 0) {
+            val cost = u.customCostUsd.takeIf { it > 0 }?.let { "reported ${usd(it)}" } ?: "no cost reported"
+            lines += "${LiteLLM.USAGE_LABEL}: ${count(u.customRequests, "cleanup request")} · $cost (not in the budget)"
+        }
+        return lines
+    }
 
     /** §3.1 warnings for the route order. */
     fun orderWarning(order: List<DevSettings.Route>): String? {

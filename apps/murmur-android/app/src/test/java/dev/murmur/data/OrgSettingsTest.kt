@@ -103,9 +103,9 @@ class OrgSettingsTest {
         val r = apply(org, d = on)
         for (f in listOf(Fn.SPEECH, Fn.HEBREW_SPEECH, Fn.CLEANUP)) assertEquals(Engine.DEVICE, r.dev.functions[f])
         val lacks = OrgSettings.phoneNotes(r.dev, key, JSONObject(org), coming = emptySet())
-        assertEquals(listOf("Add a model in Settings for: Speech to text, Hebrew speech, AI cleanup."), lacks)
+        assertEquals(listOf("Add a model in Settings › Engines › This phone for: Speech to text, Hebrew speech, AI cleanup."), lacks)
         // What the setup didn't put here is not its business, speech is.
-        assertEquals(listOf("Add a model in Settings for: Speech to text."), OrgSettings.phoneNotes(r.dev, key, JSONObject(), coming = emptySet()))
+        assertEquals(listOf("Add a model in Settings › Engines › This phone for: Speech to text."), OrgSettings.phoneNotes(r.dev, key, JSONObject(), coming = emptySet()))
         assertTrue("its model comes next", OrgSettings.phoneNotes(r.dev, key, JSONObject(), coming = setOf(Fn.SPEECH)).isEmpty())
         assertTrue(OrgSettings.phoneNotes(r.dev, Functions.Setup(phoneSpeech = true), JSONObject(), coming = emptySet()).isEmpty())
     }
@@ -115,7 +115,7 @@ class OrgSettingsTest {
         val asks = apply(org, setup = key.copy(openRouterKey = true))
         assertEquals(listOf(Fn.SPEECH, Fn.CLEANUP), asks.ask)
         val none = apply(org)
-        assertEquals(listOf("Add an OpenRouter key in Settings for: Speech to text, AI cleanup."), none.notes)
+        assertEquals(listOf("Add an OpenRouter key in Settings › Engines for: Speech to text, AI cleanup."), none.notes)
         for (r in listOf(asks, none)) {
             assertFalse("no consent for the person", r.dev.cloud.stt.consentOk || r.dev.cloud.cleanup.consentOk || r.dev.openRouterConsent.isNotEmpty())
             assertFalse(Engine.OPENROUTER in r.dev.functions.values)
@@ -134,7 +134,7 @@ class OrgSettingsTest {
         for (f in listOf("cleanup", "translate")) {
             val r = apply("""{"engines":{"$f":"own_ai"}}""", d = moved)
             assertFalse(f, r.dev.cloud.customCleanup.consentOk)
-            assertEquals(listOf("If your AI server needs a key, add it in Settings."), r.notes)
+            assertEquals(listOf("If your AI server needs a key, add it in Settings › Engines."), r.notes)
             // Without a saved key the address is the consent.
             assertTrue(f, apply("""{"engines":{"$f":"own_ai"}}""", d = moved, setup = key.copy(ownAiKey = false)).dev.cloud.customCleanup.consentOk)
         }

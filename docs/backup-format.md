@@ -2,15 +2,14 @@
 
 **Back up & restore** writes every piece of user data into one UTF-8 JSON
 file, so data survives an install that wipes it (uninstall, a signing-key
-change, a new PC or phone). Android: Settings → Privacy & backup. Windows:
+change, a new PC or phone). Android: Settings → Back up & restore. Windows:
 Settings → Data and privacy → Back up & restore (D240).
 
 Both apps use the same wrapper. The sections differ, because the stores do:
 `platform` says whose they are, and each app restores only its own. Windows
 refuses a phone's file with a sentence of its own; the phone refuses a PC's as
 damaged, because the entries of the PC's `settings` have no `type`. Moving data
-between a phone and a PC is not offered. A phone's file has no recordings and no
-call transcripts.
+between a phone and a PC is not offered.
 
 The file is not encrypted. It holds what was dictated and, in plugins, webhook
 addresses with whatever is in them.

@@ -84,7 +84,7 @@ class PluginTrampolineActivity : Activity() {
             val r = Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull()?.firstOrNull { it.id == id }
             problem(r)?.let { return show(it, OPEN, Intent(this, PluginsActivity::class.java)) }
         }
-        setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_SETUP, PermissionsActivity.intent(this)) }
+        setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
         val ready = MurmurService.running && MurmurService.micPromotion == true
         if (!ready) MurmurService.micPromotion = null
         // D179: a second start replaces the first one's polling, and its run has yet to show.
@@ -177,7 +177,7 @@ class PluginTrampolineActivity : Activity() {
     companion object {
         const val EXTRA_ID = "plugin_id"
         const val OPEN = "Open Plugins"
-        const val OPEN_SETUP = "Finish setup"
+        const val OPEN_PERMISSIONS = "Open Permissions"
         const val SETUP_TITLE = "Finish setup first"
         const val MIC_WAIT_MS = 1_000L
         /** D176: how long the trampoline over the keyguard waits for the run to show before it gives up. */
@@ -185,7 +185,7 @@ class PluginTrampolineActivity : Activity() {
         private const val HOLD_POLL_MS = 250L
 
         /** What the phone allows now; tests swap it. */
-        internal var setup: (Context) -> SetupChecklist.State = SetupEntry::state
+        internal var setup: (Context) -> SetupChecklist.State = PermissionsActivity::setupState
         const val GONE_TITLE = "Plugin not found"
         const val GONE_BODY = "It was deleted. To remove this shortcut, hold it and drag it away."
 

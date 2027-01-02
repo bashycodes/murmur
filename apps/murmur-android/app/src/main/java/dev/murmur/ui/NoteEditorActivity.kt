@@ -13,12 +13,14 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.notes.Autosaver
 import dev.murmur.notes.DocumentStore
 import dev.murmur.notes.NotesView
+import dev.murmur.notes.TextStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.SupervisorJob
@@ -39,16 +41,17 @@ import kotlinx.coroutines.SupervisorJob
  *
  * Saving: [Autosaver] writes [DocumentStore] (per note) shortly after edits pause and at once on pause.
  *
- * Look: the design's top bar with back, the note's name and Copy all / Share / Delete,
- * and the text on a white 24 dp card (no artboard of its own; Android*.dc.html parts).
+ * Look: the design's top bar with back and the note's name, Copy all / Share / Clear pills, the
+ * word count, and the text on a white 24 dp card (no artboard of its own; Android*.dc.html parts).
  */
 class NoteEditorActivity : Activity(), DictationScreen {
     private val app get() = MurmurApp.of(this)
     private lateinit var docId: String
     private lateinit var edit: EditText
+    private lateinit var count: TextView
     private var bar: DevUi.TopBar? = null
     private lateinit var saver: Autosaver
-    /** Swapping in another note's text ([onNewIntent]), or the note is deleted: not an edit. */
+    /** Swapping in another note's text ([onNewIntent]): not an edit. */
     private var loading = false
 
     /** On [MurmurApp.documentsIo]; not cancelled on destroy: the last flush must still reach the disk. */
@@ -102,7 +105,8 @@ class NoteEditorActivity : Activity(), DictationScreen {
         edit.setText(text)
         edit.setSelection(text.length)
         loading = false
-        bar?.let { it.title.text = title; DevUi(this).placeTitle(it, DevUi(this).dp(48) * 3 + DevUi(this).dp(8)) }
+        bar?.title?.text = title
+        showCount()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -115,6 +119,9 @@ class NoteEditorActivity : Activity(), DictationScreen {
         val p = ui.p
         val bg = ui.t.bg
         fun dp(v: Int) = ui.dp(v)
+        count = ui.tv("", TypeScale.META, p.muted).apply {
+            setPadding(dp(20), 0, dp(20), dp(8))
+        }
         edit = EditText(this).apply {
             id = R.id.note_editor
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -131,15 +138,19 @@ class NoteEditorActivity : Activity(), DictationScreen {
             setText(initial)
             setSelection(initial.length)
         }
-        val topBar = ui.buildTopBar(title.toString(), DevUi.TopNav.BACK, { finish() }, listOf(
-            DevUi.TopAction(R.drawable.ic_lw_copy, "Copy all") { copyAll() },
-            DevUi.TopAction(R.drawable.ic_pi_share, "Share") { share() },
-            DevUi.TopAction(R.drawable.ic_lw_delete, "Delete") { delete() },
-        )).also { bar = it; ui.placeTitle(it, dp(48) * 3 + dp(8)) }
+        val topBar = ui.buildTopBar(title.toString(), DevUi.TopNav.BACK, { finish() }).also { bar = it }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            addView(topBar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(topBar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
+            with(ui) {
+                chipRow(
+                    chip("Copy all") { copyAll() },
+                    chip("Share") { share() },
+                    chip("Clear") { clear() },
+                )
+            }
+            addView(count)
             addView(edit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(8)
             })
@@ -152,10 +163,12 @@ class NoteEditorActivity : Activity(), DictationScreen {
         window.decorView.setBackgroundColor(bg)
         setContentView(root)
         root.requestApplyInsets()
+        showCount()
         edit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
+                showCount()
                 if (!loading) saver.edited(s?.toString().orEmpty())
             }
         })
@@ -163,6 +176,8 @@ class NoteEditorActivity : Activity(), DictationScreen {
     }
 
     private fun current() = edit.text.toString()
+
+    private fun showCount() { count.text = TextStats.label(current()) }
 
     override fun onPause() {
         if (::saver.isInitialized) saver.flush()
@@ -184,31 +199,13 @@ class NoteEditorActivity : Activity(), DictationScreen {
         shareText(this, t, title.toString())
     }
 
-    /** The Quick note stays, empty: its shortcut opens it. Any other note goes, with its page. */
-    private fun delete() {
-        val id = docId
-        val quick = id == DocumentStore.SCRATCHPAD
-        val what = title.toString().lowercase()
-        val go = {
-            loading = true
-            // Before the note goes: a text not saved yet would bring it back when the page pauses.
+    private fun clear() {
+        if (current().isEmpty()) return
+        DevUi(this).confirm("Clear the ${title.toString().lowercase()}?", "All of its text is deleted from this phone.", "Clear", onYes = {
+            edit.setText("")
             saver.flush()
-            app.documentsIo.execute {
-                val gone = runCatching { if (quick) app.documents.save(id, "") else app.documents.delete(id) }.isSuccess
-                runOnUiThread {
-                    if (gone) window.decorView.announceForAccessibility("Deleted") else Toast.makeText(this, "Couldn't delete the $what", Toast.LENGTH_LONG).show()
-                    // Another note may be open here by now.
-                    if (docId == id) {
-                        if (gone && !quick) finish() else {
-                            loading = false
-                            if (gone) edit.setText("") else saver.edited(current())
-                        }
-                    }
-                }
-            }
-        }
-        if (current().isNotEmpty()) DevUi(this).confirm("Delete the $what?", "All of its text is deleted from this phone.", "Delete", onYes = go)
-        else if (!quick) go()
+            window.decorView.announceForAccessibility("Cleared")
+        })
     }
 
     companion object {

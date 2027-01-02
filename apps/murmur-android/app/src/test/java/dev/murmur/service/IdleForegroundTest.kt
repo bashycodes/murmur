@@ -4,7 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import android.app.Notification
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.session.DictationController
 import dev.murmur.session.DictationState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +24,7 @@ import org.robolectric.shadows.ShadowSettings
 
 /** No notification while idle: the service leaves the foreground unless accessibility needs repair. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class IdleForegroundTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
 

@@ -58,12 +58,11 @@ class LoadWait(val label: String, val await: suspend () -> LoadedEngine)
  */
 class LoadedEngine(val core: MurmurCore, val phoneOnly: Boolean)
 
-/** D35: what History's "Retry with current settings" produced. `language` = what the recording was sent as (null = Automatic). */
+/** D35: what History's "Retry with current settings" produced. */
 sealed interface RetryOutcome {
     /** D131: [level] / [style] = the wire names the retry was sent with. */
-    data class Done(val result: CommitResult, val level: String? = null, val style: String? = null, val language: String? = null) : RetryOutcome
-    /** [reason]: the engine's failure as a sentence to keep ([dev.murmur.data.FailReason]); null = no engine failed. */
-    data class Failed(val message: String, val reason: String? = null, val language: String? = null) : RetryOutcome
+    data class Done(val result: CommitResult, val level: String? = null, val style: String? = null) : RetryOutcome
+    data class Failed(val message: String) : RetryOutcome
 }
 
 /** Transient hint shown next to the bubble (live preview line). */
@@ -83,9 +82,7 @@ sealed interface DictationHint {
     data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "", val message: String = "") : DictationHint
     /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
     data object TranslatedOnDevice : DictationHint
-    /** Once ever: a hold offers more than a tap. */
-    data object HoldForMore : DictationHint
-    /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up on AI cleanup after" can help. */
+    /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */
     data object CleanupTimedOut : DictationHint
     /** D167: AI cleanup's one engine failed ([engine] = `local` | `server` | `cloud`); the rules' text was inserted. */
     data class CleanupFailed(val engine: String) : DictationHint
@@ -107,8 +104,7 @@ sealed interface DictationState {
     data class Error(val kind: ErrorKind) : DictationState
 
     sealed interface ErrorKind {
-        /** [show]: the text wasn't seen yet (a failed dictation that worked when tried again), so the card shows it. */
-        data class FailedToPaste(val text: String, val show: Boolean = false) : ErrorKind
+        data class FailedToPaste(val text: String) : ErrorKind
         data object FailedToTranscribe : ErrorKind
         data object MicUnavailable : ErrorKind
         data class EngineUnavailable(val message: String) : ErrorKind

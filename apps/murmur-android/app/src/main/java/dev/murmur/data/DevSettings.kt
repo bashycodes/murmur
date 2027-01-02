@@ -3,7 +3,7 @@ package dev.murmur.data
 import org.json.JSONObject
 
 /**
- * The engine router's configuration (docs/hybrid-architecture.md §5).
+ * Developer settings (docs/hybrid-architecture.md §5): the engine router's configuration.
  * Serialises to murmur_router `RouterConfig` JSON — `crates/murmur-router/fixtures/router_config_*.json`
  * are the spec (RouterJsonTest). Plain JVM logic; persistence is [DevStore].
  */
@@ -47,7 +47,7 @@ data class DevSettings(
     val cleanupOff: Set<CleanupRoute> = emptySet(),
     /** D126: who runs Command Mode and transforms (router `command_route`). */
     val commandRoute: CommandRoute = CommandRoute.CLEANUP,
-    /** D178: each function's one engine, chosen on its own page (router `functions`; wins over the lists above). */
+    /** D178: each function's one engine, chosen on Settings → Functions (router `functions`; wins over the lists above). */
     val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
     /**
      * D178: the functions whose OpenRouter use was consented to, each on its own (Hebrew's yes never
@@ -269,6 +269,9 @@ data class DevSettings(
             )
         }
 
+        /** §3.1 step 4: enabling the cloud puts it first, keeping the previous server / client order. */
+        fun withCloudFirst(order: List<Route>) = listOf(Route.CLOUD) + (order - Route.CLOUD)
+
         /** §5 defaults: server and client on. */
         fun defaults() = DevSettings(allowServer = true, allowClient = true)
 
@@ -424,7 +427,7 @@ object HostRules {
 }
 
 /**
- * The Murmur server page's raw text inputs → validated [DevSettings] (§5 table). Save stays
+ * The Developer page's raw text inputs → validated [DevSettings] (§5 table). Save stays
  * disabled while [Result.errors] is non-empty; [Result.warnings] never block saving.
  */
 object DevSettingsForm {
@@ -441,7 +444,7 @@ object DevSettingsForm {
         val connectTimeoutMs: String,
         val commitTimeoutBaseMs: String,
         val keepLocalWarm: Boolean,
-        /** The cloud part is edited on the places' pages (applies at once); the form passes it through. */
+        /** The cloud part is edited on Engines (applies at once); the form passes it through. */
         val allowCloud: Boolean = false,
         val cloud: CloudSettings = CloudSettings(),
         val allowCloudCleanup: Boolean = false,
@@ -471,7 +474,7 @@ object DevSettingsForm {
     const val BOTH_OFF = "Dictation disabled: turn on Allow server or Allow client."
     const val NO_HOST = "The Murmur server has no address yet, so it's skipped."
     const val PLAINTEXT = "Unencrypted. Use https:// if the Murmur server has TLS."
-    const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet. Pick OpenRouter again in Settings › Speech to text."
+    const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet (Engines › OpenRouter)."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No Murmur key: a server with keys (the default) will refuse the connection."
 
@@ -524,7 +527,7 @@ object DevSettingsForm {
     }
 }
 
-/** The last commit, for About Murmur's report. In-memory only. */
+/** The last commit, for the Developer page's "Active engine" row and the bubble badge. In-memory only. */
 data class LastDictation(val result: dev.murmur.core.CommitResult, val atMs: Long) {
     companion object {
         fun of(r: dev.murmur.core.CommitResult, atMs: Long) = LastDictation(r, atMs)

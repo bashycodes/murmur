@@ -6,7 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.widget.FrameLayout
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.FakeVaultKeys
 import dev.murmur.data.Plugins
@@ -32,11 +32,11 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * D157: the exported receiver (manifest, switch, key, the "Tap to run" fallback) and Plugins'
+ * D157: the exported receiver (manifest, switch, key, the "Tap to run" fallback) and Settings › Plugins'
  * Automation card. Also draws the card and the notification to app/build/reports/screens/automation/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AutomationReceiverTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -113,7 +113,7 @@ class AutomationReceiverTest {
     }
 
     @Test fun theSettingsCardIsOffByDefaultAndShowsTheKeyAndTaskerBlockWhenOn() {
-        val a = Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(ctx, PluginsActivity.AUTOMATION_PAGE)).setup().get()
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         assertTrue(PluginsActivity.AUTOMATION in texts(a))
         assertFalse("off: no key", "Automation key" in texts(a))
         draw(a, "01-automation-off")

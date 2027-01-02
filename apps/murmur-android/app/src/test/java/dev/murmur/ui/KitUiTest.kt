@@ -10,7 +10,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.Assert.assertEquals
@@ -27,10 +27,10 @@ import org.robolectric.annotation.Config
 /**
  * The design-system helpers in [DevUi] (docs/design/app-design): 48 dp targets and TalkBack labels
  * on every new control, the light / dark token switch, the design switch, segmented tabs,
- * progress, stats, and the font fallback.
+ * progress, stats in the serif face, and the font fallback.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class KitUiTest {
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
@@ -46,7 +46,7 @@ class KitUiTest {
         lateinit var toggle: DevUi.ToggleRow
         with(ui) {
             screen(t.bg) {
-                topBar("Murmur", DevUi.TopNav.BACK, onNav = {}, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_search, "Search") {}))
+                topBar("Murmur", DevUi.TopNav.MENU, onNav = {}, actions = listOf(DevUi.TopAction(R.drawable.ic_lw_search, "Search") {}))
                 heading("Today")
                 searchField("Search") {}
                 seg = segmented(listOf("Personal", "Work", "Email", "Other"), 0) { picks += it }
@@ -79,7 +79,7 @@ class KitUiTest {
             assertTrue("${v.javaClass.simpleName} has no label", label.isNotBlank())
         }
         val a11y = UiTestKit.a11yStrings(b.a)
-        for (want in listOf("Back", "Search", "Add a word", "9.4K words", "6 day streak")) assertTrue(want, want in a11y)
+        for (want in listOf("Open menu", "Search", "Add a word", "9.4K words", "6 day streak")) assertTrue(want, want in a11y)
         val fab = walk(b.a.window.decorView).filterIsInstance<ImageButton>().single { it.contentDescription == "Add a word" }
         assertTrue(fab.minimumHeight >= (56 * b.a.resources.displayMetrics.density).toInt())
     }
@@ -114,7 +114,7 @@ class KitUiTest {
         assertEquals("5 of 5 done", b.progress.caption.text.toString())
         b.stats.set(1, "130")
         assertEquals("130 wpm", (b.stats.numbers[1].parent as View).contentDescription)
-        assertSame(Fonts.sans(b.a), b.stats.numbers[0].typeface)
+        assertSame(Fonts.serif(b.a), b.stats.numbers[0].typeface)
     }
 
     @Test fun lightPaletteFollowsTheAndroidTokens() {
@@ -139,6 +139,7 @@ class KitUiTest {
         val ctx = RuntimeEnvironment.getApplication()
         Fonts.clear()
         assertNotNull(Fonts.sans(ctx))
+        assertNotNull(Fonts.serif(ctx, 600))
         // Same weight comes from the cache.
         assertSame(Fonts.sans(ctx, 550), Fonts.sans(ctx, 550))
         val missing = Fonts.get(ctx.assets, "fonts/missing.ttf", 600, Typeface.SANS_SERIF)
@@ -200,28 +201,5 @@ class KitUiTest {
         lateinit var note: TextView
         with(DevUi(a)) { screen { note = note("Optional. A long explanation that wraps over several lines on a phone.") } }
         assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, note.layoutParams.width)
-    }
-
-    /** WCAG contrast of two opaque colours. */
-    private fun ratio(a: Int, b: Int): Double {
-        val (dark, light) = listOf(a, b).map { android.graphics.Color.luminance(it).toDouble() }.sorted()
-        return (light + 0.05) / (dark + 0.05)
-    }
-
-    @Test fun textsAndOffSwitchesAreReadable() {
-        for (t in listOf(Tokens.LIGHT, Tokens.DARK)) {
-            fun atLeast(min: Double, what: String, fg: Int, vararg on: Int) = on.forEach { b ->
-                assertTrue("${if (t.night) "dark" else "light"} $what: ${"%.2f".format(ratio(fg, b))}", ratio(fg, b) >= min)
-            }
-            for ((what, c) in listOf("ink" to t.ink, "muted" to t.ink2, "ok" to t.ok, "danger" to t.danger, "warning" to t.badgeWarnFg)) atLeast(4.5, what, c, t.bg, t.bgSettings, t.card, t.field)
-            for ((what, c) in listOf(
-                "ok badge" to (t.badgeOkFg to t.badgeOkBg), "warning badge" to (t.badgeWarnFg to t.badgeWarnBg), "badge" to (t.badgeNeutralFg to t.badgeNeutralBg),
-                "danger badge" to (t.danger to t.dangerBg), "phone" to (t.routePhoneFg to t.routePhoneBg), "server" to (t.routeServerFg to t.routeServerBg),
-                "cloud" to (t.routeCloudFg to t.routeCloudBg), "callout" to (t.onPeach to t.peach), "button" to (t.onButton to t.button), "tab" to (t.segText to t.segBg),
-            )) atLeast(4.5, what, c.first, c.second)
-            atLeast(3.0, "off switch's thumb", t.thumbOff, t.trackOff, t.card)
-            // In the dark the thumb alone shows it: the border is fainter.
-            if (!t.night) atLeast(3.0, "off switch's border", t.trackOffBorder, t.trackOff, t.card)
-        }
     }
 }

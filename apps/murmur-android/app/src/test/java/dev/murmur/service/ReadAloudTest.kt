@@ -20,7 +20,7 @@ class ReadAloudTest {
     private var keyLoads = 0
     private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
-    /** Where Read aloud runs (null = none yet). */
+    /** Read aloud's engine on Settings → Functions (null = none yet). */
     private var engine: dev.murmur.data.Functions.Engine? = null
 
     private val system = object : ReadAloud.Voice {
@@ -64,7 +64,7 @@ class ReadAloudTest {
         var ended: String? = "not yet"
         speak(own) { ended = it }
         runJobs()
-        assertEquals("Read aloud is off. Choose where it runs in Settings.", ended)
+        assertEquals("Read aloud has no engine chosen. Pick one in Settings › Functions.", ended)
         assertEquals(emptyList<String>(), log)
     }
 

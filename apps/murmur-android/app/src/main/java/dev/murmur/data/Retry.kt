@@ -84,8 +84,8 @@ object FailReason {
     const val NOT_LOADED = "The speech model on this phone didn't load."
     const val OTHER = "The speech engine stopped with an error."
 
-    /** The router's sentence naming the engine (D171, D178) or ours ([ShellPages.uiPath]), without the detail in brackets. */
-    private val ROUTER = Regex("""^(?:server_unavailable: )?((?:Speech to text|Hebrew speech) (?:is set to|has no engine|is off|needs your OK)\b[^(]*)""")
+    /** The router's sentence naming the engine (D171, D178), without the detail in brackets. */
+    private val ROUTER = Regex("""^(?:server_unavailable: )?((?:Speech to text|Hebrew speech) (?:is set to|has no engine|needs your OK) [^(]*)""")
 
     /** [kind]: the router's or [CoreException]'s, when known. */
     fun of(kind: String?, message: String?): String {
@@ -108,7 +108,7 @@ object FailReason {
 
     /** What a row (or a version of one) without text shows; "(no speech)" only when nothing was said. */
     fun noText(status: String, reason: String? = null): String =
-        if (status == CommitStatus.ERROR.name) listOfNotNull(FAILED, reason?.ifBlank { null }?.let(ShellPages::uiPath)).joinToString(". ") else "(no speech)"
+        if (status == CommitStatus.ERROR.name) listOfNotNull(FAILED, reason?.ifBlank { null }).joinToString(". ") else "(no speech)"
 }
 
 /** Pure rules of "Retry with current settings" (D35); the stores and the service apply them. */
@@ -116,8 +116,10 @@ object RetryLogic {
     /** "Keep recordings for retry" default: the newest 20 History rows. */
     const val DEFAULT_KEEP = 20
     const val MAX_KEEP = 200
+    /** The History page's choices (0 = off); the organization setup takes only these (`KEEP_RECORDINGS` in murmur-protocol). */
+    val KEEP_CHOICES = listOf(0, 5, 10, 20, 50, 100)
 
-    const val RETRY_LABEL = "Retry"
+    const val RETRY_LABEL = "Retry with current settings"
     const val GONE = "The recording is no longer kept"
     const val BUSY = "Finish the current dictation first"
     const val RUNNING = "A retry is already running"
@@ -125,6 +127,12 @@ object RetryLogic {
     const val DONE = "Retried: the newest version is shown"
 
     fun keepOf(n: Int): Int = n.coerceIn(0, MAX_KEEP)
+
+    fun keepLabel(n: Int): String = when (n) {
+        0 -> "Off"
+        1 -> "Newest dictation"
+        else -> "Newest $n dictations"
+    }
 
     /** The row ids whose recording stays: the newest [keep] rows ([newestFirst] = every row, newest first). */
     fun keepIds(newestFirst: List<Long>, keep: Int): Set<Long> = newestFirst.take(keepOf(keep)).toSet()
@@ -139,12 +147,17 @@ object RetryLogic {
     ): Boolean = keep > 0 && retention.stores && !command && !protectedField && !protectedApp &&
         outcome != InsertOutcome.TARGET_PROTECTED
 
-    /** Only while the recording is kept, never for a command row. */
+    /** Card ⋮ menu: Retry only while the recording is kept (never for a command row). */
+    enum class MenuItem(val label: String) { DETAILS("Open details"), RETRY(RETRY_LABEL), DELETE("Delete") }
+
+    fun menu(row: HistoryRow, hasAudio: Boolean): List<MenuItem> =
+        listOfNotNull(MenuItem.DETAILS, MenuItem.RETRY.takeIf { canRetry(row, hasAudio) }, MenuItem.DELETE)
+
     fun canRetry(row: HistoryRow, hasAudio: Boolean) = hasAudio && !row.isCommand
 
     /** Why a retry gave no new version, or null when [r] is one. */
     fun failure(r: CommitResult): String? = when {
-        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null }?.let { RouterErrors.userMessage(null, it) } ?: "Transcription failed"
+        r.status == CommitStatus.ERROR -> r.error?.trim()?.ifEmpty { null } ?: "Transcription failed"
         r.status == CommitStatus.EMPTY || r.historyText.isBlank() -> EMPTY
         else -> null
     }
@@ -178,4 +191,8 @@ object RetryLogic {
     /** Words Insights counted for a row's text (failed rows were never counted). */
     fun countedWords(status: String, text: String): Long =
         if (status == CommitStatus.ERROR.name) 0 else Insights.words(text).toLong()
+
+    /** Pill labels: "0", "1", … (nothing for a row never retried). */
+    fun pills(versions: List<HistoryVersion>): List<String> =
+        if (versions.size < 2) emptyList() else versions.map { it.n.toString() }
 }

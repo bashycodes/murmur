@@ -238,7 +238,7 @@ class SamsungSendTest {
     }
 
     private fun soundComesBack() {
-        repeat(1000) { if (!phone.muted) return; Thread.sleep(10) }
+        repeat(500) { if (!phone.muted) return; Thread.sleep(10) }
         fail("still muted")
     }
 

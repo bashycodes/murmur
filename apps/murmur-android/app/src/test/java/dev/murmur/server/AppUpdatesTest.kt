@@ -5,11 +5,11 @@ import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.os.Looper
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.calls.CallJobs
 import dev.murmur.calls.CallRequest
 import dev.murmur.receiver.BootReceiver
 import dev.murmur.server.AppUpdates.View
+import dev.murmur.ui.UiTestKit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +27,7 @@ import java.time.Duration
 
 /** D233: when the app asks for an update, what one tap does, and when nothing may happen. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class AppUpdatesTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val server = FakeUpdateCalls()
@@ -50,6 +50,7 @@ class AppUpdatesTest {
     }
 
     @Before fun setUp() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() counts as a send, and an install waits for that
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         mobileData(app, false)
@@ -423,7 +424,7 @@ class AppUpdatesTest {
         assertEquals("Android didn't take it.", updates.view.text)
         // The log has a thread of its own.
         val logged = { ShadowLog.getLogs().any { "os error 28" in it.msg } }
-        repeat(1000) { if (!logged()) Thread.sleep(10) }
+        repeat(200) { if (!logged()) Thread.sleep(10) }
         assertTrue(logged())
         assertTrue(apk.isFile && android.sessions.isEmpty())
         // The next try checks it again, and downloads nothing.

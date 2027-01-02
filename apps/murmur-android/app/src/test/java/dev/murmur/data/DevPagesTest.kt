@@ -13,11 +13,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Murmur server page's draft, dirty / save gating, and the places' subtitles. */
+/** The Developer settings hub + sub-pages: per-page drafts, dirty / save gating, row subtitles. */
 class DevPagesTest {
     private val saved = DevSettings.defaults().copy(host = "100.64.0.10", token = "tok_0123456789abcdef")
 
     // ---- ownership: every form field / input lives on exactly one page ----
+
+    @Test fun everyFieldHasOnePage() {
+        for (f in Field.entries) {
+            val owners = Page.entries.filter { f in DevPages.fields(it) }
+            assertEquals("$f", listOf(DevPages.pageOf(f)), owners)
+        }
+        assertEquals(Page.SERVER, DevPages.pageOf(Field.TOKEN))
+    }
 
     // ---- drafts ----
 
@@ -62,7 +70,7 @@ class DevPagesTest {
     @Test fun rebaseKeepsThisPagesEditsAndTakesTheRestFromTheStore() {
         // Functions / the cloud settings saved meanwhile; Server keeps its own edit.
         val d = DevDraft.of(saved, Page.SERVER).edit { copy(port = "7400") }
-        val stored = withCloudCleanup(withCloudSpeech(saved, 1), 1).copy(allowClient = false, routeOrder = listOf(Route.CLOUD, Route.CLIENT, Route.SERVER))
+        val stored = withCloudCleanup(CloudPage.enableStt(saved, 1), 1).copy(allowClient = false, routeOrder = listOf(Route.CLOUD, Route.CLIENT, Route.SERVER))
         val r = d.rebase(stored)
         assertEquals("7400", r.draft.port)
         assertTrue(r.draft.allowCloud); assertTrue(r.draft.allowCloudCleanup); assertFalse(r.draft.allowClient)
@@ -86,6 +94,24 @@ class DevPagesTest {
             assertFalse("no old address with the new key, or the other way round", old.rebase(stored).dirty)
     }
 
+    @Test fun errorsOnOtherPagesAreReportedSeparately() {
+        // A stored value out of range (e.g. an old pref) blocks save; the page must say where.
+        val bad = DevSettingsForm.Input.of(saved).copy(connectTimeoutMs = "50")
+        val d = DevDraft(bad, bad, Page.SERVER).edit { copy(port = "7400") }
+        assertFalse(d.canSave())
+        assertTrue(DevPages.offPageErrors(d.result(), Page.SERVER).isEmpty())
+        assertEquals(setOf(Field.CONNECT_TIMEOUT), DevPages.offPageErrors(d.result(), Page.ENGINES).keys)
+    }
+
+    @Test fun warningsGoToTheirPage() {
+        val order = "When the Murmur server is unreachable, audio goes to OpenRouter."
+        val all = listOf(DevSettingsForm.BOTH_OFF, DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN, DevSettingsForm.CLOUD_NO_CONSENT, order)
+        assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
+        assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
+        // D78: the consent warning names the page by its umbrella name, not one provider.
+        assertEquals("Cloud speech has no consent yet (Engines › OpenRouter).", DevSettingsForm.CLOUD_NO_CONSENT)
+    }
+
     // ---- route order ----
 
     // ---- Speech to text: ranked engines ----
@@ -93,12 +119,12 @@ class DevPagesTest {
     @Test fun enginesListInStoredOrderWithANewCloudLast() {
         assertEquals(listOf(Route.SERVER, Route.CLIENT, Route.CLOUD), DevPages.engines(saved))
         assertEquals(listOf(Route.CLIENT, Route.SERVER, Route.CLOUD), DevPages.engines(saved.copy(routeOrder = listOf(Route.CLIENT, Route.SERVER))))
-        assertEquals(listOf(Route.CLOUD, Route.SERVER, Route.CLIENT), DevPages.engines(withCloudSpeech(saved, 1)))
+        assertEquals(listOf(Route.CLOUD, Route.SERVER, Route.CLIENT), DevPages.engines(CloudPage.enableStt(saved, 1)))
     }
 
     @Test fun engineSwitches() {
         assertTrue(DevPages.engineOn(saved, Route.SERVER)); assertTrue(DevPages.engineOn(saved, Route.CLIENT)); assertFalse(DevPages.engineOn(saved, Route.CLOUD))
-        assertTrue(DevPages.engineOn(withCloudSpeech(saved, 5), Route.CLOUD))
+        assertTrue(DevPages.engineOn(CloudPage.enableStt(saved, 5), Route.CLOUD))
     }
 
     // ---- hub subtitles ----
@@ -113,12 +139,19 @@ class DevPagesTest {
         assertEquals("[2001:db8::1]:7313 · TLS · key set", DevSummary.server(saved.copy(host = "wss://[2001:db8::1]")))
     }
 
+    @Test fun timeoutsSummary() = assertEquals("connect 2500 ms · commit 3000 ms", DevSummary.timeouts(saved.copy(connectTimeoutMs = 2500, commitTimeoutBaseMs = 3000)))
+
     @Test fun cloudSummary() {
         assertEquals("Speech off · Cleanup off", DevSummary.cloud(saved, hasKey = true))
-        val noConsent = saved.copy(allowCloud = true, routeOrder = listOf(DevSettings.Route.CLOUD) + saved.routeOrder)
+        val noConsent = saved.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(saved.routeOrder))
         assertEquals("Speech on, no consent · Cleanup off · no key", DevSummary.cloud(noConsent, hasKey = false))
-        val ok = withCloudSpeech(saved, 1).let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 5.0)) }
+        val ok = CloudPage.enableStt(saved, 1).let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 5.0)) }
         assertEquals("Speech on · Cleanup off · budget \$5.00", DevSummary.cloud(ok, hasKey = true))
+    }
+
+    @Test fun debugSummary() {
+        assertEquals("Log off · audio off", DevSummary.debug(log = false, audio = false))
+        assertEquals("Log on · audio kept", DevSummary.debug(log = true, audio = true))
     }
 
     @Test fun statusCardLastDictation() {

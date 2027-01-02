@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.bubble.BubbleOverlay
 import dev.murmur.bubble.BubblePositioner
 import dev.murmur.bubble.BubbleUi
@@ -36,10 +35,11 @@ import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /**
- * The one-time timeout hint by the bubble, drawn to app/build/reports/screens/cleanup-timeout/ (Give up after: AdvancedUiTest).
+ * Functions › AI cleanup › Give up after (Windows' choices) and the one-time timeout hint by the bubble.
+ * Draws both to app/build/reports/screens/cleanup-timeout/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CleanupTimeoutUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -51,10 +51,37 @@ class CleanupTimeoutUiTest {
         app.settings.save(app.settings.load().copy(llmTimeoutMs = Settings.ANDROID_LLM_TIMEOUT_MS))
     }
 
+    @Test fun pickingATimeSavesItForEveryEngine() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
+        val t = texts(a)
+        assertTrue("GIVE UP AFTER" in t)
+        assertTrue(Settings.GIVE_UP_AFTER_MS.all { "${dev.murmur.data.LlmOutcome.seconds(it)} seconds" in t })
+        // The section on screen, as the owner sees it (before the pick: the radio's check animation doesn't run here).
+        val row = rowTitled(a, "8 seconds")
+        val scroll = generateSequence(row.parent as View?) { it.parent as? View }.filterIsInstance<ScrollView>().first()
+        val loc = IntArray(2).also { row.getLocationInWindow(it) }
+        scroll.scrollTo(0, (scroll.scrollY + loc[1] - a.resources.displayMetrics.heightPixels / 2).coerceAtLeast(0)); idle()
+        UiTestKit.draw(a.window.decorView, "cleanup-timeout", "android-give-up-after")
+        rowTitled(a, "8 seconds").performClick(); idle()
+        assertEquals(8_000L, app.settings.load().llmTimeoutMs)
+        val cloud = app.dev.load().cloud
+        assertEquals(8_000L, cloud.cleanup.timeoutMs)
+        assertEquals(8_000L, cloud.customCleanup.timeoutMs)
+    }
+
     @Test fun theHintIsShownOnceAcrossARestart() {
         assertTrue(dev.murmur.data.DevStore(ctx).takeCleanupTimeoutHint())
         // A new store over the same saved prefs, as after the app restarts.
         assertFalse(dev.murmur.data.DevStore(ctx).takeCleanupTimeoutHint())
+    }
+
+    @Test fun theCloudPagesTimeLimitOpensGiveUpAfter() {
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
+        assertTrue(texts(a).any { it.endsWith("set in AI cleanup › Give up after") })
+        rowTitled(a, "Time limit").performClick(); idle()
+        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+        assertEquals(SettingsActivity::class.java.name, next.component!!.className)
+        assertEquals(dev.murmur.data.Functions.Fn.CLEANUP, FunctionsPage.fnOf(next))
     }
 
     @Test fun theHintLineByTheBubble() {
@@ -72,7 +99,8 @@ class CleanupTimeoutUiTest {
         }
         val host = object : BubbleOverlay.WheelHost {
             override fun wheelContent(): dev.murmur.bubble.WheelContent? = null
-            override fun onWheelOpen() = Unit
+            override fun onWheelOpen() = false
+            override fun onWheelEmpty(notice: Boolean) = Unit
             override fun onWheelTick() = Unit
             override fun onWheelPick(item: dev.murmur.bubble.WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) = Unit
         }

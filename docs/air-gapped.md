@@ -284,10 +284,10 @@ sudo murmur-server keys add owner --admin
 (Docker made this key on its first start:
 `docker exec murmur-server cat /data/admin.token` shows it.)
 
-It prints the secret once. Paste it into your own app, on the Murmur server's
-page (§5). From then on you can manage keys from the app instead:
-**Users & keys** appears on the Murmur server's page, but only for an admin
-key. There you create a key per
+It prints the secret once. Paste it into your own app (Settings → Engines →
+Murmur server → **Murmur key**). From then on you can manage keys from the app instead:
+**Users & keys** appears in Settings on Windows and under Settings → Your
+server on Android, but only for an admin key. There you create a key per
 device (the secret is shown once: copy it into that device's app), see each
 key's last use, dictations and model downloads, and revoke a key. A revoked
 key is refused within a few seconds; the others keep working. The server
@@ -304,14 +304,12 @@ on the USB stick and delete the file afterwards.
 Install the apps from the files you carried over: the Windows installer,
 and on Android the APK (allow installing from files once).
 
-Open the Murmur server's page. Windows: Settings → Engines → Murmur server.
-Android: Settings → Speech to text → Murmur server. Enter the server's address
-(`hostname -I` on the server shows it), port `7313` (Android uses it unless you
-type another one after the address) and the key, and the certificate pin if you
-use TLS (Android: under *More*). Then press **Test connection** on Windows,
-**Connect** on Android.
+In each app open Settings → Engines → Murmur server: the server's address (Windows **Address**,
+Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the
+**Murmur key**, and the TLS pin if you use TLS. **Test connection**
+says `Connected.` on Windows.
 
-**Windows.** Settings → Engines → Murmur server → **Models on your server** lists the
+**Windows.** Settings → Murmur server → **Models on your server** lists the
 library. Press Download (it asks first), and the model is checked,
 installed and selected; **Use** switches to one you already have. AI
 cleanup and Hebrew models come the same way. With a server set, downloads
@@ -319,9 +317,9 @@ come from it (Download models from: **Murmur server**, the default; setup's
 model steps offer it too, D79) and the app contacts Hugging Face only if you
 pick **Hugging Face** there.
 
-**Android.** Settings → Speech to text, the gear beside *This phone*, **Get
-a model** lists the server's models that fit the phone, for speech and AI cleanup. Tap *Get*. A
-cut-off download resumes.
+**Android.** Each model screen (Speech model, Parakeet, Hebrew
+model, AI cleanup) has **From your server**: tap *Show models on your
+server*, then Download. A cut-off download resumes; Cancel keeps nothing.
 With a server set, the app never contacts Hugging Face.
 
 **Newer versions.** Put a release's `update.json`, Windows installer and APK in
@@ -333,14 +331,15 @@ a folder on the server, and the apps offer it with one click
 If a device can't reach the server, copy the model files to it yourself:
 
 * **Windows:** in setup, **Use model files on this PC…**, or later
-  Settings → Functions → Speech to text → Advanced → **Import from folder…**: pick the
+  Settings → Speech to text → Advanced → **Import from folder…**: pick the
   unzipped `library/` folder and the English, Hebrew and language
   auto-detect models in it are found by their files and set up together.
-  For one model, Settings → Functions → Speech to text (or AI cleanup) → **Import from
+  For one model, Settings → Speech to text (or AI cleanup) → **Import from
   file…** next to it: pick its folder, a `.zip`, or the file. Each file is
   checked against the built-in fingerprint.
-* **Android:** the same list ends with **Import a file**: a model file, a
-  `.zip`, or a folder (`apps/murmur-android/INSTALL.md` §5).
+* **Android:** Speech model → *Import model file…*; Parakeet and Hebrew →
+  *Import model folder…* or *Import .zip…* (`apps/murmur-android/INSTALL.md`
+  §5).
 
 ## 6a. Bigger AI cleanup from a LiteLLM server
 
@@ -350,8 +349,8 @@ looks like `http://10.0.0.5:4000`; the key is only for a server that needs one.
 
 * **Windows:** Settings → Engines → AI server: the address, the key and a
   model. Then Settings → Functions → AI cleanup: pick the AI server.
-* **Android:** Settings → AI cleanup → AI server: **Address**, **Key**,
-  **Connect**, then **Model**.
+* **Android:** Settings → Engines → AI server: the address, the key and a
+  model. Then Settings → Functions → AI cleanup: pick the AI server.
 
 Speech to text stays where it is. Over plain `http://` the key and dictated
 text are not encrypted on the network.

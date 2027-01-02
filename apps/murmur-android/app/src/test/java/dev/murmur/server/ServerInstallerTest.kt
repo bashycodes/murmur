@@ -27,7 +27,7 @@ class ServerInstallerTest {
             assertEquals(120L, File(plan.target, "encoder.onnx.part").length())
             assertEquals(120L, plan.bytesOnDisk)
             assertFalse(plan.installed)
-            assertEquals("Resume", ServerModelPages.action(plan))
+            assertEquals("Resume", ServerModelPages.action(plan, inUse = false))
             assertEquals(null, HebrewModels.installed(plan.target))
 
             val second = ServerInstaller(t).install(m, plan, { d, _ -> last = d }, { false })

@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
@@ -32,7 +31,7 @@ import java.io.File
 
 /** Launcher shortcuts (android-plugins.md slice 5): the long-press menu, "Add to home screen" and the trampoline. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class PluginShortcutsTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }
@@ -47,6 +46,7 @@ class PluginShortcutsTest {
     private val setupBefore = PluginTrampolineActivity.setup
 
     @Before fun limits() {
+        UiTestKit.awaitStartUp()
         shadowOf(sm).setMaxShortcutCountPerActivity(15)
         shadowOf(sm).setIsRequestPinShortcutSupported(true)
         PluginTrampolineActivity.setup = { ready }

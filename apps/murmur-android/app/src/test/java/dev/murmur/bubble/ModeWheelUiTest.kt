@@ -10,7 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.command.SelectionRead
 import dev.murmur.session.DictationState
@@ -30,7 +30,7 @@ import java.io.File
  * custom actions; and the screenshots the design asks for, drawn to app/build/reports/screens/wheel/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModeWheelUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
@@ -44,7 +44,8 @@ class ModeWheelUiTest {
         var opened = 0
         var reads = 0
         override fun wheelContent() = content
-        override fun onWheelOpen() { opened++ }
+        override fun onWheelOpen(): Boolean { opened++; return false }
+        override fun onWheelEmpty(notice: Boolean) = Unit
         override fun onWheelTick() = Unit
         override fun readSelection(): SelectionRead.Selection? { reads++; return selection }
         override fun onWheelPick(item: WheelItem, selection: SelectionRead.Selection?) { picks += item; picked += selection }
@@ -199,7 +200,7 @@ class ModeWheelUiTest {
     /** A plain chat app behind the bubble, the bubble docked on [side] at [cyDp], the wheel round it. */
     private fun shot(
         name: String, side: BubblePositioner.Side, cyDp: Float, content: WheelContent,
-        keyboardTopDp: Float? = null, prepare: (WheelSession) -> Unit = {},
+        keyboardTopDp: Float? = null, notice: Boolean = false, prepare: (WheelSession) -> Unit = {},
     ) {
         val m = ctx.resources.displayMetrics
         val d = m.density
@@ -228,7 +229,7 @@ class ModeWheelUiTest {
         val s = WheelSession(content, d) { n -> ModeWheel.layout(n, cx, cy, side, area, d) }
         prepare(s)
         val wheel = ModeWheelView(ctx)
-        wheel.area = area; wheel.session = s
+        wheel.area = area; wheel.notice = notice; wheel.session = s
         wheel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         wheel.layout(0, 0, w, h)
         wheel.draw(c)
@@ -248,6 +249,7 @@ class ModeWheelUiTest {
         }
         shot("05-left-top-6-plugins", BubblePositioner.Side.LEFT, 110f, six) { hover(it, 0) }
         shot("06-right-above-keyboard-6-plugins", BubblePositioner.Side.RIGHT, 560f, six, keyboardTopDp = 600f) { hover(it, 3) }
+        shot("07-notice", BubblePositioner.Side.RIGHT, 520f, three, notice = true)
         shot("08-right-1-plugin-no-modes", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(1))) { hover(it, 0) }
         // Slice 11: with a selection (Read aloud first, every plugin but Auto; Command Mode only in a field).
         val inField = SelectionRead.Selection("Buy oat milk and bread", editable = true, chars = 22)

@@ -7,7 +7,7 @@ import dev.murmur.core.Styles
 import dev.murmur.policy.AppCategorizer.Category
 
 /**
- * Settings → Style (D27 layer 1, docs/findings/2026-10-24-formatting-gap.md §7): one style
+ * Settings → Writing style (D27 layer 1, docs/findings/2026-10-24-formatting-gap.md §7): one style
  * per bucket, picked by the app the dictation goes into ([dev.murmur.policy.AppCategorizer],
  * plus the user's per-app [Settings.appBuckets]).
  *
@@ -16,29 +16,38 @@ import dev.murmur.policy.AppCategorizer.Category
  * model also writes all lowercase. EXCITED ("!") exists in the core but is not offered here.
  */
 object WritingStyle {
-    class Bucket(val category: Category, val get: (Styles) -> Style, val set: (Styles, Style) -> Styles)
+    class Bucket(val category: Category, val title: String, val examples: String, val get: (Styles) -> Style, val set: (Styles, Style) -> Styles)
 
     val BUCKETS = listOf(
-        Bucket(Category.PERSONAL, { it.personal }, { s, v -> s.copy(personal = v) }),
-        Bucket(Category.WORK, { it.work }, { s, v -> s.copy(work = v) }),
-        Bucket(Category.EMAIL, { it.email }, { s, v -> s.copy(email = v) }),
-        Bucket(Category.CODE, { Style.CODE }, { s, _ -> s }),
-        Bucket(Category.OTHER, { it.other }, { s, v -> s.copy(other = v) }),
+        Bucket(Category.PERSONAL, "Personal messages", "WhatsApp, Messages, Telegram, Signal, Messenger, Discord, Instagram", { it.personal }, { s, v -> s.copy(personal = v) }),
+        Bucket(Category.WORK, "Work messages", "Slack, Teams, Google Chat", { it.work }, { s, v -> s.copy(work = v) }),
+        Bucket(Category.EMAIL, "Email", "Gmail, Outlook", { it.email }, { s, v -> s.copy(email = v) }),
+        Bucket(Category.CODE, "Code", "Termux, Claude, ChatGPT", { Style.CODE }, { s, _ -> s }),
+        Bucket(Category.OTHER, "Other", "Notes, documents, browsers, everything else", { it.other }, { s, v -> s.copy(other = v) }),
     )
 
-    /** [preview]: the example sentence as this style writes it. */
-    class Choice(val style: Style, val name: String, val preview: String)
+    /** [summary]: the Style tab card's short rule (AndroidStyle.dc.html "Capitals, full punctuation"). */
+    class Choice(val style: Style, val name: String, val preview: String, val rule: String, val summary: String) {
+        /** The choice row's description: the example line, then what changes. */
+        val description: String get() = "“$preview” · $rule"
+
+        /** What TalkBack reads for the Style tab card: name, short rule, example. */
+        val cardDescription: String get() = "$name. $summary. Example: $preview"
+    }
 
     val CHOICES = listOf(
-        Choice(Style.FORMAL, "Formal", "Sounds good. See you at 7:30."),
-        Choice(Style.CASUAL, "Casual", "Sounds good. See you at 7:30"),
-        Choice(Style.VERY_CASUAL, "Very casual", "sounds good. see you at 7:30"),
+        Choice(Style.FORMAL, "Formal", "Sounds good. See you at 7:30.", "Capitals and full punctuation", "Capitals, full punctuation"),
+        Choice(Style.CASUAL, "Casual", "Sounds good. See you at 7:30", "Capitals, no final period", "Capitals, lighter punctuation"),
+        Choice(Style.VERY_CASUAL, "Very casual", "sounds good. see you at 7:30", "No final period; all lowercase when AI cleanup is on", "Lowercase, lighter punctuation"),
     )
 
-    private val EXCITED = Choice(Style.EXCITED, "Excited", "Sounds good! See you at 7:30!")
+    private val EXCITED = Choice(Style.EXCITED, "Excited", "Sounds good! See you at 7:30!", "More exclamation marks (AI cleanup)", "More exclamation marks")
 
     /** The Code group's only style (D134). */
-    private val CODE = Choice(Style.CODE, "Code", "Fix the PyMongo import in 5.4")
+    private val CODE = Choice(Style.CODE, "Code", "Fix the PyMongo import in 5.4", "No final period, digits, command symbols (AI cleanup)", "Commands and code names")
+
+    /** The bucket of [c] (Style tab: one segment per bucket). */
+    fun bucket(c: Category): Bucket = BUCKETS.first { it.category == c }
 
     /** [CHOICES], plus [current] when it is a core style this page does not offer (kept, not lost). */
     fun choicesFor(current: Style): List<Choice> = when {
@@ -48,6 +57,22 @@ object WritingStyle {
     }
 
     fun name(s: Style): String = (CHOICES + EXCITED + CODE).first { it.style == s }.name
+
+    /** Hub row subtitle: "Chats casual · Email formal" (+ Other when it differs from Email, + overrides). */
+    fun summary(s: Settings): String {
+        val st = s.styles
+        fun n(x: Style) = name(x).lowercase()
+        val parts = if (st.personal == st.work) mutableListOf("Chats ${n(st.personal)}")
+        else mutableListOf("Personal ${n(st.personal)}", "Work ${n(st.work)}")
+        parts += "Email ${n(st.email)}"
+        if (st.other != st.email) parts += "Other ${n(st.other)}"
+        when (val k = s.appBuckets.size) {
+            0 -> Unit
+            1 -> parts += "1 app override"
+            else -> parts += "$k app overrides"
+        }
+        return parts.joinToString(" · ")
+    }
 
     // ---- per-app overrides: "com.example.app = personal|work|email|code|other", one per line ----
 
@@ -110,6 +135,8 @@ object LlmOutcome {
         val tenths = (ms + 50) / 100
         return if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
     }
+
+    fun isNormal(code: String?): Boolean = code == null || code == FORMATTED || code == SKIPPED_CLEAN
 
     /** [offReason]: no cleanup engine is switched on (phone AI off, no OpenRouter or server cleanup). */
     const val OFF_ALL = "ai_cleanup_off"

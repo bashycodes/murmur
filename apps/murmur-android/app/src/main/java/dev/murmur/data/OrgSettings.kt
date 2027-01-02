@@ -75,13 +75,13 @@ object OrgSettings {
         d = CloudPage.implyOwnServerConsent(d, setup.ownAiKey, nowMs)
 
         val notes = ArrayList<String>()
-        missing[Engine.OPENROUTER]?.let { notes += "Add an OpenRouter key in Settings for: ${titles(it)}." }
+        missing[Engine.OPENROUTER]?.let { notes += "Add an OpenRouter key in Settings › Engines for: ${titles(it)}." }
         missing[Engine.OWN_AI]?.let {
             val why = if (d.cloud.customCleanup.baseUrl.isBlank()) "The server names no AI server this phone can use" else "The setup names no AI model"
             notes += "$why. Ask your admin; not set up yet: ${titles(it)}."
         }
         if (Engine.OWN_AI in d.functions.values && !(setup.ownAiKey && d.cloud.customCleanup.consentOk)) {
-            notes += "If your AI server needs a key, add it in Settings."
+            notes += "If your AI server needs a key, add it in Settings › Engines."
         }
         return Applied(d, s, notes, ask)
     }
@@ -91,7 +91,7 @@ object OrgSettings {
         val named = Functions.fromJson(org.optJSONObject("engines")).filterValues { it == Engine.DEVICE }.keys
         val here = named + Fn.SPEECH - coming
         val lacking = here.filter { d.functions[it] == Engine.DEVICE && Functions.missing(d, setup, it, Engine.DEVICE) != null }.sorted()
-        return if (lacking.isEmpty()) emptyList() else listOf("Add a model in Settings for: ${titles(lacking)}.")
+        return if (lacking.isEmpty()) emptyList() else listOf("Add a model in Settings › Engines › This phone for: ${titles(lacking)}.")
     }
 
     private fun titles(f: List<Fn>) = f.joinToString(", ") { it.title }

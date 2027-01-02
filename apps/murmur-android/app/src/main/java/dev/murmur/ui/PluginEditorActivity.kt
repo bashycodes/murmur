@@ -16,20 +16,18 @@ import android.view.View
 import android.widget.LinearLayout
 import dev.murmur.MurmurApp
 import dev.murmur.bubble.DictationScreen
-import dev.murmur.data.PluginField
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
 import dev.murmur.data.SystemOutput
 import dev.murmur.service.MurmurService
 
 /**
- * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear form. On the page: the
- * icon and name, a webhook's address (with "Sends to", an http:// hint and what is sent), its key and "Ask before
- * sending", and Test run. The rest is under More ([Plugins.expert] says when that starts open), and what is not shown is
- * saved as it was: "Use when…", the output with its phone app (D169) or Tasker setup, a webhook's body, the AI step with
- * its Preview. Save is in the top bar, Add to home screen ([PluginShortcuts]) and Delete in its ⋮.
- * A plugin the phone can't change (a script, a graph, a newer version's) opens read-only with a banner saying why. The
- * first save or test for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
+ * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
+ * form (name, On, what it runs on (D187: what I say, or the selected text with one tap), output: paste / webhook / card / Tasker with its setup text / a phone app (D169), and the web address with "Sends to" and an
+ * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence) and
+ * Test run; Save is pinned at the bottom, Add to home screen ([PluginShortcuts]) and Delete sit in
+ * the top bar's ⋮. A plugin the phone can't change (a script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
+ * for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
  *
  * Test run saves and starts the plugin on the bubble ([MurmurService.ACTION_RUN_PLUGIN]): speak,
  * and the outcome shows there. A [DictationScreen], so the bubble shows over this page.
@@ -44,49 +42,37 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var icon = ""
     /** The icon it opened with: an id another build wrote that this rule refuses is never sent back unchanged. */
     private var openedIcon = ""
-    /** [form] as it is saved: leaving asks only when something differs. */
-    private var kept: List<Any?> = emptyList()
-    internal lateinit var iconButton: android.widget.ImageButton
-    private var menuButton: View? = null
-    internal lateinit var more: DevUi.Expander
-    internal lateinit var name: DevUi.FieldRow
-    internal lateinit var useWhen: DevUi.FieldRow
+    private lateinit var iconRow: DevUi.NavRow
+    private lateinit var name: DevUi.FieldRow
+    private lateinit var useWhen: DevUi.FieldRow
+    private lateinit var on: DevUi.ToggleRow
     internal var url: DevUi.FieldRow? = null
     /** D210: the webhook's JSON body template ("" = the usual body). */
     internal var body: DevUi.FieldRow? = null
     /** D256: the header the webhook's key goes in, and the key (typed only; what is saved shows as its placeholder). */
     internal var keyHeader: DevUi.FieldRow? = null
     internal var key: DevUi.FieldRow? = null
-    /** The key's two fields, and the button that opens them. */
-    private var keyBox: View? = null
-    private var addKey: View? = null
-    /** The address the saved key is for; null = none saved. */
-    private var savedKeyFor: String? = null
+    /** The saved key masked, and the address it is for. */
+    private var savedKey: Pair<String, String>? = null
     /** D210: ask before sending; not for a paste. */
     internal var ask: DevUi.ToggleRow? = null
-    /** [ask]'s card: under the web address for a webhook, else in [askMore]. */
-    private lateinit var askBox: View
-    private lateinit var askHere: LinearLayout
-    private lateinit var askMore: LinearLayout
-    private var bodyBox: View? = null
+    private var askBox: View? = null
     private var urlBox: View? = null
     private var whatIsSent: View? = null
     private var sendsTo: android.widget.TextView? = null
     private var taskerBox: View? = null
     private var system = "calendar"
-    private var outputs: DevUi.ChoiceGroup<String>? = null
-    private lateinit var apps: DevUi.ChoiceGroup<String>
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
     private var quiet: DevUi.ToggleRow? = null
-    /** What Save did, or why it can't. */
+    /** The Save bar's line ("Saved", why it can't save). */
     private var status: DevUi.Result? = null
     /** Under Test run: "Speak now…", why it can't run or be pinned. */
     private lateinit var runStatus: DevUi.Result
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
-    internal lateinit var aiPrompt: DevUi.FieldRow
-    internal lateinit var aiFields: DevUi.FieldRow
+    private lateinit var aiPrompt: DevUi.FieldRow
+    private lateinit var aiFields: DevUi.FieldRow
     /** D211: the fields looked up in the phone's contacts, by name ("to"). */
     internal lateinit var aiContact: DevUi.FieldRow
     private lateinit var aiSample: DevUi.FieldRow
@@ -96,10 +82,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ui = DevUi(this)
-        // The id of a new plugin's first save outlives the page: a second one would make a second plugin.
-        val id = savedInstanceState?.getString(EXTRA_ID) ?: intent.getStringExtra(EXTRA_ID)
+        val id = intent.getStringExtra(EXTRA_ID)
         row = id?.let { i -> Plugins.rows(app.settings.voiceActions).getOrNull()?.firstOrNull { it.id == i } }
-        if (row == null) template = Plugins.TEMPLATES.firstOrNull { it.id == intent.getStringExtra(EXTRA_TEMPLATE) }
+        template = Plugins.TEMPLATES.firstOrNull { it.id == intent.getStringExtra(EXTRA_TEMPLATE) }
         sink = row?.sink ?: template?.sink ?: "paste"
         system = (row?.system ?: template?.system)?.takeIf { it.isNotEmpty() } ?: system
         icon = row?.icon ?: template?.icon.orEmpty()
@@ -116,195 +101,125 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private val readOnly get() = row?.editable == false
 
-    /** A9: what the ⋮ holds now: Add to home screen and Delete, once the plugin is saved. */
-    private fun menuItems(): List<Pair<String, () -> Unit>> {
-        val r = row ?: return emptyList()
-        return listOfNotNull(
-            (ADD_TO_HOME to { if (!PluginShortcuts.pin(this, r)) runStatus.show("Your home screen can't add it.", Tone.WARN) })
-                .takeIf { r.offered && PluginShortcuts.canPin(this) },
-            "Delete" to { ui.confirm("Delete ${r.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) }) },
-        )
-    }
-
-    private fun showMenu(anchor: View) {
-        val items = menuItems()
-        android.widget.PopupMenu(this, anchor).apply {
-            items.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
-            setOnMenuItemClickListener { items[it.itemId].second(); true }
-        }.show()
-    }
-
     private fun render(): Unit = with(ui) {
         val r = row
-        val title = template?.takeIf { it.id != "blank" }?.title ?: if (r == null) "New plugin" else "Edit plugin"
+        // A9: Add to home screen and Delete in the top bar's ⋮; Save pinned at the bottom.
+        val more = listOfNotNull(
+            (ADD_TO_HOME to { if (!PluginShortcuts.pin(this@PluginEditorActivity, r!!)) runStatus.show("Your home screen can't add it.", Tone.WARN) })
+                .takeIf { r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity) },
+            ("Delete" to { confirm("Delete ${r!!.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) }) })
+                .takeIf { r != null },
+        )
         screen(t.bgSettings, header = {
-            val bar = topBar(title, DevUi.TopNav.BACK, { leave() }, actions = listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) { showMenu(menuButton!!) }))
-            menuButton = bar.actions.single().also { it.visibility = if (r == null) View.GONE else View.VISIBLE }
-            if (!readOnly) saveBar(bar) { save { status?.run { show("Saved", Tone.OK); view.postDelayed({ if (text == "Saved") show("") }, 3_000) } } }
-            // Under the bar, so it is seen however far the form is scrolled.
-            status = result()
-        }) {
+            lateinit var bar: DevUi.TopBar
+            bar = topBar(if (r == null) "New plugin" else "Edit plugin", DevUi.TopNav.BACK, { finish() },
+                actions = if (more.isEmpty()) emptyList() else listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) {
+                    android.widget.PopupMenu(this@PluginEditorActivity, bar.actions.single()).apply {
+                        more.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
+                        setOnMenuItemClickListener { more[it.itemId].second(); true }
+                    }.show()
+                }))
+        }, footer = if (readOnly) null else ({
+            val st = result().also { status = it }
+            action("Save", DevUi.Style.PRIMARY) { save { st.show("Saved", Tone.OK); st.view.postDelayed({ if (st.text == "Saved") st.show("") }, 3_000) } }
+        })) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.BOTTOM
-                    iconButton = iconButton(dev.murmur.R.drawable.ic_lw_plus, "Icon") {
-                        PluginIconPicker.show(this@PluginEditorActivity, ui, icon) { icon = it; showIcon() }
-                    }.apply { background = ripple(outlined(p.field, 10), 10); isEnabled = !readOnly }
-                    addView(iconButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(20); bottomMargin = dp(12) })
-                    addView(LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
-                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null); showUseWhen() }
-                    }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = -dp(8) })
-                })
+                name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null); showUseWhen() }
                 name.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_NAME))
+                // D170: what Auto reads to pick this plugin.
+                useWhen = fieldRow("Use when…", r?.useWhen ?: template?.useWhen.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+                    help = USE_WHEN_HELP) { showUseWhen() }
+                useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
+                on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
+                iconRow = navRow(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink), "Icon", PluginIconPicker.label(icon)) {
+                    if (!readOnly) PluginIconPicker.show(this@PluginEditorActivity, ui, icon) { icon = it; showIcon() }
+                }
+            }
+            sectionLabel("Output")
+            card {
+                if (sink in OUTPUTS.map { it.value }) {
+                    val g = choiceRows(OUTPUTS, sink) { sink = it; showUrl(); showIcon() }
+                    g.isEnabled = !readOnly
+                } else infoRow("Output", Plugins.does(r!!))
+            }
+            askBox = card {
+                ask = toggleRow(ASK, "Shows it with Send and Cancel first", r?.confirm ?: false).also { it.isEnabled = !readOnly }
             }
             urlBox = card {
-                item {
-                    url = fieldRow("Web address", r?.url.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                        hint = "https://hooks.example.com/…", help = HINT) { url?.setError(null); showSendsTo() }
-                    url!!.edit.apply {
-                        transformationMethod = QueryMask
-                        setOnFocusChangeListener { v, has -> (v as android.widget.EditText).transformationMethod = if (has) null else QueryMask }
-                    }
-                    sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(4)) }.also(::addView)
-                    whatIsSent = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
+                url = fieldRow("Web address", r?.url.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                    hint = "https://hooks.example.com/…", help = HINT) { url?.setError(null); showSendsTo() }
+                url!!.edit.apply {
+                    transformationMethod = QueryMask
+                    setOnFocusChangeListener { v, has -> (v as android.widget.EditText).transformationMethod = if (has) null else QueryMask }
                 }
-                addKey = chipRow(chip(ADD_KEY) { openKey(); key!!.edit.requestFocus() }.apply { isEnabled = !readOnly }).apply { setPadding(paddingLeft, dp(14), paddingRight, paddingBottom) }
-                keyBox = item {
-                    key = secretRow("Key", "", KEY_HELP, "key", onEdit = { key?.setError(null) }, onClear = ::clearKey)
-                    keyHeader = fieldRow("Header name", r?.keyHeader.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                        hint = "X-Api-Key") { keyHeader?.setError(null) }
-                    visibility = View.GONE
-                }
+                sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
+                keyHeader = fieldRow("Header name (optional)", r?.keyHeader.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = "X-Api-Key") { keyHeader?.setError(null) }
+                key = secretRow("Key", "", KEY_HELP, "key", onEdit = { key?.setError(null) }, onClear = ::clearKey)
+                loadKey(r)
+                body = fieldRow("Body (optional)", r?.body.orEmpty(),
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null); showSent() }
+                body!!.edit.typeface = android.graphics.Typeface.MONOSPACE
             }
-            askHere = LinearLayout(context).apply {
-                askBox = card { ask = toggleRow(ASK, "Shows it with Send and Cancel first", r?.confirm ?: false).also { it.isEnabled = !readOnly } }
+            // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
+            taskerBox = card {
+                addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
+                val t = template?.id ?: r?.template
+                // D185's and D209's templates have their own action, so they replace the shared setup.
+                val setup = when (t) {
+                    dev.murmur.data.DoNotDisturb.TEMPLATE -> dev.murmur.data.DoNotDisturb.SETUP
+                    dev.murmur.data.PlaySong.TEMPLATE -> dev.murmur.data.PlaySong.SETUP
+                    else -> dev.murmur.data.TaskerOutput.SETUP
+                }
+                selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
+                chipRow(chip("Copy setup") { copy(setup) })
+            }
+            // D169: which phone app opens, and the AI fields it reads.
+            systemBox = card {
+                val g = choiceRows(SystemOutput.APPS.map { DevUi.Choice(it.id, it.title) }, system) { system = it; showSystem() }
+                g.isEnabled = !readOnly
+                // D182: an alarm set without its screen, where the clock app allows it.
+                quiet = toggleRow(QUIET, "Where the phone allows it; else the clock app opens filled in", r?.skipUi ?: template?.skipUi ?: false)
+                    .also { it.onChange { showSystem() }; it.isEnabled = !readOnly }
+                systemFields = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(4), dp(20), dp(14)) }.also(::addView)
+            }
+            val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
+            LinearLayout(this@PluginEditorActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                sectionLabel("AI step")
+                card {
+                    aiOn = toggleRow("AI reads fields", "Before the output, the AI fills in fields from what you say", r?.hasAi ?: (template?.ai != null))
+                    aiOn.onChange { showAi() }
+                    aiBox = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        aiPrompt = fieldRow("What it is", prompt, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+                            hint = "A task for my to-do list.", minLines = 2) {}
+                        aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                            hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
+                        aiContact = fieldRow(CONTACT_FIELD, fields.filter { it.contact }.joinToString(", ") { it.name },
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, hint = "to", help = CONTACT_HELP) { aiContact.setError(null) }
+                        aiSample = fieldRow("Preview with", Plugins.sampleFor(templateId), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
+                    }.also(::addView)
+                }
+                aiTry = action("Preview") { preview() }
+                aiOut = result()
             }.also(::addView)
+            whatIsSent = note("")
             if (!readOnly) action("Test run") { test() }
             runStatus = result()
-            more = expandRow(null, "More", "", r != null && Plugins.expert(r)) { more() }
-            more.header.apply {
-                background = ripple(rounded(p.surface, 24), 24)
-                (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(12); bottomMargin = dp(8) }
+            if (readOnly) {
+                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false; body?.edit?.isEnabled = false; keyHeader?.edit?.isEnabled = false; key?.edit?.isEnabled = false
+                aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false; aiContact.edit.isEnabled = false
             }
-            if (readOnly) for (e in listOf(name, useWhen, url!!, body!!, keyHeader!!, key!!, aiPrompt, aiFields, aiContact)) e.edit.isEnabled = false
-            if (readOnly) aiOn.isEnabled = false
         }
-        loadKey(r)
-        if (!r?.keyHeader.isNullOrEmpty()) openKey()
-        showIcon()
         showUrl()
         showUseWhen()
-        kept = form()
     }
-
-    /** What Save saves. */
-    private fun form(): List<Any?> = (typed() - aiSample).map { it.text } + listOf(key!!.text, sink, system, icon, ask!!.isChecked, quiet!!.isChecked, aiOn.isChecked)
-
-    private fun leave() = if (form() == kept) finish() else ui.confirmDiscard()
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() = leave()
-
-    /** What few plugins need: all of it is saved, shown or not. */
-    private fun LinearLayout.more(): Unit = with(ui) {
-        val r = row
-        card {
-            // D170: what Auto reads to pick this plugin.
-            useWhen = fieldRow("Use when…", r?.useWhen ?: template?.useWhen.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-                help = USE_WHEN_HELP) { showUseWhen() }
-            useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
-        }
-        sectionLabel("Output")
-        card {
-            if (sink in OUTPUTS.map { it.value }) {
-                outputs = choiceRows(OUTPUTS, sink) { sink = it; showUrl(); showIcon() }.also { it.isEnabled = !readOnly }
-            } else infoRow("Output", Plugins.does(r!!))
-        }
-        bodyBox = card {
-            body = fieldRow("Body (optional)", r?.body.orEmpty(),
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null); showSent() }
-            body!!.edit.typeface = android.graphics.Typeface.MONOSPACE
-        }
-        // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
-        taskerBox = card {
-            addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
-            // D185's and D209's templates have their own action, so they replace the shared setup.
-            val setup = when (templateId) {
-                dev.murmur.data.DoNotDisturb.TEMPLATE -> dev.murmur.data.DoNotDisturb.SETUP
-                dev.murmur.data.PlaySong.TEMPLATE -> dev.murmur.data.PlaySong.SETUP
-                else -> dev.murmur.data.TaskerOutput.SETUP
-            }
-            selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
-            chipRow(chip("Copy setup") { copy(setup) })
-        }
-        // D169: which phone app opens, and the AI fields it reads.
-        systemBox = card {
-            apps = choiceRows(SystemOutput.APPS.map { DevUi.Choice(it.id, it.title) }, system) { system = it; showSystem() }
-            apps.isEnabled = !readOnly
-            // D182: an alarm set without its screen, where the clock app allows it.
-            quiet = toggleRow(QUIET, "Where the phone allows it; else the clock app opens filled in", r?.skipUi ?: template?.skipUi ?: false)
-                .also { it.onChange { showSystem() }; it.isEnabled = !readOnly }
-            systemFields = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(4), dp(20), dp(14)) }.also(::addView)
-        }
-        askMore = LinearLayout(context).also(::addView)
-        val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
-        sectionLabel("AI step")
-        card {
-            aiOn = toggleRow("AI reads fields", "Before the output, the AI fills in fields from what you say", r?.hasAi ?: (template?.ai != null))
-            aiOn.onChange { showAi() }
-            aiBox = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                aiPrompt = fieldRow("What it is", prompt, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-                    hint = "A task for my to-do list.", minLines = 2) { aiPrompt.setError(null) }
-                aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
-                aiContact = fieldRow(CONTACT_FIELD, contactText(fields),
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, hint = "to", help = CONTACT_HELP) { aiContact.setError(null) }
-                aiSample = fieldRow("Preview with", Plugins.sampleFor(templateId), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
-            }.also(::addView)
-        }
-        aiTry = action("Preview") { preview() }
-        aiOut = result()
-    }
-
-    // ---- the typed form over a rotation or a stopped process ----
-
-    private fun typed() = listOf(name, useWhen, url!!, body!!, keyHeader!!, aiPrompt, aiFields, aiContact, aiSample)
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(EXTRA_ID, row?.id)
-        outState.putStringArray(STATE_TEXTS, typed().map { it.text }.toTypedArray())
-        outState.putStringArray(STATE_PICKS, arrayOf(sink, system, icon))
-        outState.putBooleanArray(STATE_SWITCHES, booleanArrayOf(ask!!.isChecked, quiet!!.isChecked, aiOn.isChecked, more.expanded, keyBox!!.visibility == View.VISIBLE))
-    }
-
-    /** After the platform's own restore, which goes by view ids that are new each time. */
-    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
-        super.onRestoreInstanceState(savedInstanceState)
-        // Always, also with nothing: in a new process the ids can match other fields', and the platform puts their text here.
-        @Suppress("DEPRECATION") val typedKey = lastNonConfigurationInstance as? String
-        key?.text = typedKey.orEmpty()
-        val texts = savedInstanceState.getStringArray(STATE_TEXTS) ?: return
-        val picks = savedInstanceState.getStringArray(STATE_PICKS) ?: return
-        val on = savedInstanceState.getBooleanArray(STATE_SWITCHES) ?: return
-        typed().forEachIndexed { i, f -> if (f.text != texts[i]) f.text = texts[i] }
-        sink = picks[0]; system = picks[1]; icon = picks[2]
-        outputs?.select(sink); apps.select(system)
-        ask!!.isChecked = on[0]; quiet!!.isChecked = on[1]; aiOn.isChecked = on[2]; more.expanded = on[3]
-        if (on[4]) openKey()
-        showIcon(); showUrl(); showUseWhen()
-    }
-
-    /** A typed key outlives a rotation in memory only: saved state can reach the disk. */
-    @Deprecated("platform Activity API")
-    override fun onRetainNonConfigurationInstance(): Any? = key?.text?.takeIf { it.isNotEmpty() }
 
     private val templateId get() = template?.id ?: row?.template
 
@@ -334,20 +249,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
         }
     }
 
-    private fun contactText(fields: List<PluginField>) = fields.filter { it.contact }.joinToString(", ") { it.name }
-
-    /** The saved AI step while its fields say what it says: sent back as it is, so nothing the boxes can't hold is lost. */
-    private fun savedAi(): org.json.JSONObject? {
-        val r = row?.takeIf { it.ai.isNotEmpty() } ?: return null
-        val (prompt, fields) = Plugins.aiOf(r.ai)
-        return org.json.JSONObject(r.ai).takeIf { aiPrompt.text == prompt && aiFields.text == Plugins.fieldsText(fields) && aiContact.text == contactText(fields) }
-    }
-
     /** D211: the names typed in the Contact field box. */
     private fun contactNames() = aiContact.text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The AI step to save (null = off). */
-    private fun aiEdit() = if (aiOn.isChecked) savedAi() ?: Plugins.ai(aiPrompt.text.trim(), Plugins.parseFields(aiFields.text).map { it.copy(contact = it.name in contactNames()) }) else null
+    private fun aiEdit() = if (aiOn.isChecked) Plugins.ai(aiPrompt.text.trim(), Plugins.parseFields(aiFields.text).map { it.copy(contact = it.name in contactNames()) }) else null
 
     /** Preview: the fields the AI reads out of the sample, on the engine Command Mode uses (D128). */
     private fun preview() {
@@ -366,9 +272,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
         }.start()
     }
 
-    /** D265: [preview] may have loaded the engine with the bubble turned off. */
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) app.engine.letGo() }
-
     private fun readOnlyWhy(r: PluginRow) = when {
         r.problem.isNotEmpty() -> "${r.problem}: change it on your PC."
         else -> "Made on your PC: change it there."
@@ -378,12 +281,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
         urlBox?.visibility = if (sink == "webhook") View.VISIBLE else View.GONE
         taskerBox?.visibility = if (sink == "tasker") View.VISIBLE else View.GONE
         systemBox?.visibility = if (sink == "system") View.VISIBLE else View.GONE
-        bodyBox?.visibility = urlBox?.visibility ?: View.GONE
-        val askIn = if (sink == "webhook") askHere else askMore
-        if (askBox.parent !== askIn) { (askBox.parent as android.view.ViewGroup).removeView(askBox); askIn.addView(askBox) }
-        askBox.visibility = if (sink == "paste") View.GONE else View.VISIBLE
-        ask?.setTitle(if (sink == "webhook") ASK else ASK_RUN)
+        askBox?.visibility = if (sink == "paste") View.GONE else View.VISIBLE
         showSystem()
+        whatIsSent?.visibility = urlBox?.visibility ?: View.GONE
         showSendsTo()
         showAi()
     }
@@ -398,12 +298,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private fun skipUi() = system == "alarm" && quiet?.isChecked == true
 
     private fun loadKey(r: PluginRow?) {
-        savedKeyFor = r?.takeIf { it.keyHeader.isNotEmpty() }?.let { app.cloudKeys.saved(Plugins.keyId(it.id)) }?.address
+        savedKey = r?.takeIf { it.keyHeader.isNotEmpty() }?.let { app.cloudKeys.saved(Plugins.keyId(it.id)) }?.let { dev.murmur.data.CloudText.mask(it.key) to it.address }
         showKey()
     }
-
-    /** The key's two fields in place of the button. */
-    private fun openKey() { addKey?.visibility = View.GONE; keyBox?.visibility = View.VISIBLE }
 
     /** Clear: what was typed, else the saved key. */
     private fun clearKey(f: DevUi.FieldRow) {
@@ -412,10 +309,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
         forgetKey(r.id); loadKey(r)
     }
 
-    /** The Key field's placeholder: whether one is saved for this address, and nothing of the key itself. */
+    /** The Key field's placeholder: the saved key only for the address it was entered for. */
     private fun showKey() {
         val k = key ?: return
-        ui.savedHint(k, savedKeyFor != null && savedKeyFor == url?.text?.trim(), "Paste key")
+        ui.hint(k.edit, savedKey?.takeIf { it.second == url?.text?.trim() }?.let { "${it.first} saved" } ?: "Paste key")
     }
 
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
@@ -434,44 +331,31 @@ class PluginEditorActivity : Activity(), DictationScreen {
     /** Where [u] sends, for the hint only (Rust checks the address on save). */
     private fun hostOf(u: String): String? = android.net.Uri.parse(u).takeIf { it.scheme?.lowercase() in setOf("http", "https") }?.host?.ifEmpty { null }
 
-    /** The icon's button: its glyph (the output's while none) and name. */
+    /** The Icon row after a pick: its glyph (the output's while none) and name. */
     private fun showIcon() {
-        iconButton.setImageResource(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink))
-        iconButton.contentDescription = "Icon, ${PluginIconPicker.label(icon)}"
-    }
-
-    /** Why [f] can't be saved, with [f] in view and focused, also when it is under More. */
-    private fun refuse(f: DevUi.FieldRow?, why: String) {
-        f ?: return
-        if (generateSequence<Any>(f.edit) { (it as View).parent as? View }.any { it === more.body }) more.expanded = true
-        f.edit.requestFocus()
-        // After the focus: the address unmasks then, which counts as typing and would clear it.
-        f.setError(why)
-        f.edit.post { ui.currentScroll()?.let { ScrollReveal.focused(it, ui.dp(48)) } }
+        ((iconRow.view as android.view.ViewGroup).getChildAt(0) as android.widget.ImageView).setImageResource(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink))
+        iconRow.setSubtitle(PluginIconPicker.label(icon))
     }
 
     /** Saves the form (after the privacy sheet for a new host); [then] gets the saved row. */
     private fun save(then: (PluginRow) -> Unit) {
         val n = name.text.trim()
-        if (n.isEmpty()) { refuse(name, "Give it a name"); return }
-        if (aiOn.isChecked && savedAi() == null) contactNames().firstOrNull { c -> Plugins.parseFields(aiFields.text).none { it.name == c } }?.let { refuse(aiContact, "No field named $it"); return }
+        if (n.isEmpty()) { name.setError("Give it a name"); return }
+        if (aiOn.isChecked) contactNames().firstOrNull { c -> Plugins.parseFields(aiFields.text).none { it.name == c } }?.let { aiContact.setError("No field named $it"); return }
         val s = app.settings
         val typed = key?.text?.trim().orEmpty().takeIf { sink == "webhook" }.orEmpty()
-        if (typed.isNotEmpty() && keyHeader?.text.isNullOrBlank()) { refuse(keyHeader, "Name the header the key goes in"); return }
-        val edit = Plugins.put(row?.id, n, row?.enabled ?: true, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(),
-            // A paste asks nothing and only an alarm sets itself, but what was stored for another reason stays.
-            skipUi = if (system == row?.system) quiet?.isChecked == true else skipUi(),
-            body = body?.text.orEmpty(), confirm = ask?.isChecked == true && (sink != "paste" || row?.sink == "paste"), keyHeader = keyHeader?.text?.trim().orEmpty(), key = typed)
+        if (typed.isNotEmpty() && keyHeader?.text.isNullOrBlank()) { keyHeader?.setError("Name the header the key goes in"); return }
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(),
+            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true, keyHeader = keyHeader?.text?.trim().orEmpty(), key = typed)
         if (icon != openedIcon || PluginIconPicker.valid(icon)) edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
-                typed.isNotEmpty() && m.startsWith("The key must") -> refuse(key, m)
-                aiOn.isChecked && m.startsWith("The AI step's text") -> refuse(aiPrompt, m)
-                sink == "webhook" && (hostOf(url?.text?.trim().orEmpty()) == null || "https://" in m) -> refuse(url, m)
-                sink == "webhook" && "header" in m -> refuse(keyHeader, m)
-                sink == "webhook" && m.contains("body template", ignoreCase = true) -> refuse(body, m)
-                aiOn.isChecked && "field" in m -> refuse(aiFields, m)
+                typed.isNotEmpty() && m.startsWith("The key must") -> key?.setError(m)
+                sink == "webhook" && (hostOf(url?.text?.trim().orEmpty()) == null || "https://" in m) -> url?.setError(m)
+                sink == "webhook" && "header" in m -> keyHeader?.setError(m)
+                sink == "webhook" && m.contains("body template", ignoreCase = true) -> body?.setError(m)
+                aiOn.isChecked && "field" in m -> aiFields.setError(m)
                 else -> status?.show(m, Tone.BAD)
             }
             return
@@ -479,13 +363,12 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val saved = Plugins.rows(json).getOrNull()?.firstOrNull { it.id == id } ?: return
         // Sealed before anything is saved: sealing can fail.
         val keep = runCatching { typed.takeIf { it.isNotEmpty() }?.let { app.cloudKeys.sealed(Plugins.keyId(id), it, saved.url) } }
-            .getOrElse { refuse(key, "The key couldn't be saved on this phone"); return }
+            .getOrElse { key?.setError("The key couldn't be saved on this phone"); return }
         fun commit() {
             if (saved.keyHeader.isEmpty()) forgetKey(id)
             keep?.invoke()
-            s.voiceActions = json; row = saved; template = null; menuButton?.visibility = View.VISIBLE
+            s.voiceActions = json; row = saved; template = null
             key?.text = ""; loadKey(saved)
-            kept = form()
             then(saved)
         }
         if (saved.sink == "webhook" && saved.host.isNotEmpty() && !s.pluginHostAccepted(saved.host)) {
@@ -494,7 +377,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun test() = save { r ->
-        if (!r.enabled) { runStatus.show("Turn it on in Plugins to test it.", Tone.WARN); return@save }
+        if (!r.enabled) { runStatus.show("Turn it on to test it.", Tone.WARN); return@save }
         askContactsThen(r)
     }
 
@@ -556,11 +439,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val HINT = "From n8n, Make, Zapier or Home Assistant"
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name"
         const val ASK = "Ask before sending"
-        const val ASK_RUN = "Ask before running"
-        const val ADD_KEY = "Add a key"
-        private const val STATE_TEXTS = "texts"
-        private const val STATE_PICKS = "picks"
-        private const val STATE_SWITCHES = "switches"
         const val BODY_HINT = "{\"text\":\"{{text}}\"}"
         const val BODY_HELP = "Values: text, raw, app, time, timezone, id, source, fields.name"
         const val KEY_HELP = "Kept on this phone, for this address only"
@@ -577,7 +455,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
         internal val OUTPUTS = listOf(
             DevUi.Choice("paste", "Paste here", "Types it into the field you are in"),
-            DevUi.Choice("webhook", "Send to a web address", "Posts it as JSON"),
+            DevUi.Choice("webhook", "Send to a webhook", "Posts it as JSON to a web address"),
             DevUi.Choice("popup", "Show in a card", "Shows it above the bubble, with Copy"),
             DevUi.Choice("tasker", "Send to Tasker", "Hands it to a Tasker task on this phone"),
             DevUi.Choice("system", "Open a phone app", "Event, contact, email, text, timer or alarm"),

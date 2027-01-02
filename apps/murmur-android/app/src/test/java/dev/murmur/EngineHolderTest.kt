@@ -23,7 +23,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -48,7 +47,7 @@ import java.util.concurrent.TimeUnit
  * seams (a fake core per route, each held at a latch), so the real load sequencing is exercised.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class EngineHolderTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
 
@@ -183,12 +182,11 @@ class EngineHolderTest {
         want = LoadSet.Default
         var decoding: ParakeetDecoding? = ParakeetDecoding.GREEDY
         val h = holder(decodingProbe = { decoding })
-        val first: FakeMurmurCore
-        app.dictationBusy.value = true // before the load ends: right after it, the engine is checked once more
+        h.ensureLoaded()
+        waitFor("ready") { h.state.value is EngineHolder.State.Ready }
+        val first = cores["default"]!!
+        app.dictationBusy.value = true
         try {
-            h.ensureLoaded()
-            waitFor("ready") { h.state.value is EngineHolder.State.Ready }
-            first = cores["default"]!!
             decoding = ParakeetDecoding.BEAM
             h.dictionaryChanged()
             Thread.sleep(200)
@@ -504,210 +502,6 @@ class EngineHolderTest {
         val e = runBlocking { runCatching { got.await() }.exceptionOrNull() }
         assertEquals("The speech model was unloaded while loading. Try again.", e?.message)
         assertEquals(1 + EngineHolder.MAX_LOAD_RESTARTS, built.size)
-    }
-
-    // ---- D265: one load at a time ----
-
-    /** What a build reads when it starts, as the real one does the settings. */
-    @Volatile private var setting = "old"
-    /** The engine of each build, in order; build n ends once `ends[n]` opens. */
-    private val loads = CopyOnWriteArrayList<FakeMurmurCore>()
-    private var ends = emptyList<CountDownLatch>()
-    private val running = java.util.concurrent.atomic.AtomicInteger()
-    private val mostAtOnce = java.util.concurrent.atomic.AtomicInteger()
-
-    /** A holder whose first load has started. */
-    private fun loadingHolder(): EngineHolder {
-        loads.clear(); setting = "old"; ends = List(3) { CountDownLatch(1) }
-        return EngineHolder(app, loader = loader, setProbe = { want }, builder = {
-            val c = FakeMurmurCore(setting, hasLlm = true)
-            mostAtOnce.accumulateAndGet(running.incrementAndGet(), ::maxOf)
-            val n = synchronized(loads) { loads += c; loads.size - 1 }
-            ends[n].await(5, TimeUnit.SECONDS)
-            running.decrementAndGet()
-            EngineHolder.State.Ready(c, c.transcript)
-        }).also { it.ensureLoaded(); waitFor("the first load") { loads.size == 1 } }
-    }
-
-    private fun waitForReady(h: EngineHolder, description: String) =
-        waitFor("the $description engine") { running.get() == 0 && (h.state.value as? EngineHolder.State.Ready)?.description == description }
-
-    private fun inMemory() = loads.filter { !it.unloaded }.map { it.transcript }
-
-    @Test fun aReloadDuringALoadLeavesOneEngineWithTheNewSettings() {
-        val h = loadingHolder()
-        setting = "new"
-        h.reload()
-        assertTrue(h.state.value is EngineHolder.State.Loading)
-        ends[0].countDown()
-        waitFor("the second load") { loads.size == 2 }
-        ends[1].countDown()
-        waitForReady(h, "new")
-        assertEquals("the first one was freed", listOf("new"), inMemory())
-        assertEquals("loads at once", 1, mostAtOnce.get())
-        assertEquals("a settings reload keeps no LLM", emptyList<Boolean>(), loads.flatMap { it.keepLlmCalls })
-    }
-
-    @Test fun anUnloadDuringALoadEndsUnloaded() {
-        val h = loadingHolder()
-        h.reload()
-        h.unload()
-        ends[0].countDown()
-        waitFor("the engine freed") { h.state.value == EngineHolder.State.NotLoaded && loads.all { it.unloaded } }
-        Thread.sleep(100)
-        assertEquals("not loaded again", 1, loads.size)
-        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
-        // The next one loads as ever.
-        ends[1].countDown()
-        h.ensureLoaded()
-        waitForReady(h, "old")
-        assertEquals(listOf("old"), inMemory())
-    }
-
-    /** By the service, or by a dictation that asks for the engine. */
-    @Test fun anEngineNeededAgainDuringTheLoadStaysLoaded() {
-        for (need in listOf<(EngineHolder) -> Unit>({ it.ensureLoaded() }, { loadingMessage(it) })) {
-            val h = loadingHolder()
-            h.unload()
-            need(h)
-            ends[0].countDown()
-            waitForReady(h, "old")
-            assertEquals("one load was enough", 1, loads.size)
-            assertEquals(listOf("old"), inMemory())
-        }
-    }
-
-    /** An unload that is taken back does not take back the reload before it, nor one after it. */
-    @Test fun aReloadIsNotLostToAnUnload() {
-        for (change in listOf<(EngineHolder) -> Unit>({ it.reload(); it.unload(); it.ensureLoaded() }, { it.unload(); it.reload() })) {
-            val h = loadingHolder()
-            setting = "new"
-            change(h)
-            ends.forEach { it.countDown() }
-            waitForReady(h, "new")
-            assertEquals(2, loads.size)
-            assertEquals(listOf("new"), inMemory())
-        }
-    }
-
-    @Test fun aDictationWaitsThroughAReloadForTheNewSettings() {
-        val h = loadingHolder()
-        val got = startWaiting(h.loadWait()!!)
-        setting = "new"
-        h.applyDevSettings(app.dev.load())
-        ends[0].countDown()
-        waitFor("the second load") { loads.size == 2 }
-        Thread.sleep(50)
-        assertTrue("never the first engine", got.isActive)
-        ends[1].countDown()
-        assertSame(loads[1], runBlocking { got.await() }.core)
-    }
-
-    /** A settings page, an organization setup whose network step ends, a download: whenever they come. */
-    @Test fun aReloadUnderADictationWaitsForItsEndAndLoadsOnce() {
-        val h = loadingHolder()
-        ends.forEach { it.countDown() }
-        waitForReady(h, "old")
-        app.dictationBusy.value = true
-        setting = "new"
-        h.reload()
-        h.applyDevSettings(app.dev.load())
-        h.use(Slot.STT_WHISPER, File(app.filesDir, "new.bin"))
-        Thread.sleep(100)
-        assertEquals("the dictation's engine", listOf("old"), inMemory())
-        assertSame(loads[0], h.current())
-        app.dictationBusy.value = false
-        waitForReady(h, "new")
-        Thread.sleep(100)
-        assertEquals("one load for all of them", 2, loads.size)
-        assertEquals(listOf("new"), inMemory())
-    }
-
-    /** One of History's, which the dictation's state doesn't show; then a dictation. */
-    @Test fun aSettingOrADictionaryChangeWaitsForARetry() {
-        val h = loadingHolder()
-        app.retrying.value = setOf(7)
-        ends.forEach { it.countDown() }
-        waitForReady(h, "old")
-        setting = "new"; want = LoadSet.Default
-        h.reload()
-        h.dictionaryChanged()
-        Thread.sleep(100)
-        app.dictationBusy.value = true
-        app.retrying.value = emptySet()
-        Thread.sleep(100)
-        assertEquals("their engine", listOf("old"), inMemory())
-        app.dictationBusy.value = false
-        waitForReady(h, "new")
-        Thread.sleep(100)
-        assertEquals(2, loads.size)
-        assertEquals(listOf("new"), inMemory())
-    }
-
-    // ---- D265: the bubble is turned off ----
-
-    @After fun bubbleOn() { app.settings.serviceStoppedByUser = false; app.dictationBusy.value = false; app.retrying.value = emptySet() }
-
-    /** MurmurService's ACTION_STOP. */
-    private fun stop(h: EngineHolder) { app.settings.serviceStoppedByUser = true; h.unload() }
-
-    @Test fun aReloadAfterStopLoadsNothingUntilTheEngineIsNeeded() {
-        val h = loadingHolder()
-        ends.forEach { it.countDown() }
-        waitForReady(h, "old")
-        stop(h)
-        setting = "new"
-        h.reload()
-        h.applyDevSettings(app.dev.load())
-        Thread.sleep(100)
-        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
-        assertEquals(1, loads.size)
-        assertTrue(runCatching { h.current() }.exceptionOrNull() is CoreException) // a plugin's test, a share
-        waitForReady(h, "new")
-        setting = "newest"
-        h.reload()
-        assertEquals("nor is the one that was needed kept", emptyList<String>(), inMemory())
-        Thread.sleep(100)
-        assertEquals(2, loads.size)
-    }
-
-    @Test fun aReloadAfterStopDuringALoadDoesNotTakeTheUnloadBack() {
-        val h = loadingHolder()
-        stop(h)
-        h.reload()
-        ends.forEach { it.countDown() }
-        waitFor("the engine freed") { h.state.value == EngineHolder.State.NotLoaded && loads.all { it.unloaded } }
-        Thread.sleep(100)
-        assertEquals(1, loads.size)
-    }
-
-    @Test fun aReloadThatWaitedForTheDictationDoesNotLoadAfterStop() {
-        val h = loadingHolder()
-        ends.forEach { it.countDown() }
-        waitForReady(h, "old")
-        app.dictationBusy.value = true
-        h.use(Slot.STT_WHISPER, File(app.filesDir, "new.bin"))
-        stop(h)
-        app.dictationBusy.value = false
-        Thread.sleep(100)
-        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
-        assertEquals(1, loads.size)
-    }
-
-    @Test fun aReloadDuringAFailingLanguageSwitchFreesTheKeptLlm() {
-        val h = holder()
-        h.ensureLoaded()
-        waitFor("ready") { h.state.value is EngineHolder.State.Ready }
-        gates["default"] = CountDownLatch(1)
-        failing += "default"
-        want = LoadSet.Default
-        h.ensureLanguage()
-        waitFor("default build") { "default" in built }
-        h.reload()
-        gates["default"]!!.countDown()
-        waitFor("default ready") { (h.state.value as? EngineHolder.State.Ready)?.description == "fake default" }
-        waitFor("released") { releases.get() == 1 }
-        assertEquals(listOf("he" to true), keeps())
     }
 
     private fun <T : Any> assertNotNullOf(v: T?): T { assertNotNull(v); return v!! }

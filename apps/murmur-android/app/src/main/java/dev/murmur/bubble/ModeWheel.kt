@@ -48,6 +48,8 @@ object ModeWheel {
     const val PAGE_SLICES = 6
     /** Hovering More or Back this long turns the page. */
     const val DWELL_MS = 400L
+    const val NOTICE = "Holding now opens modes. Tap to dictate."
+    const val NOTHING = "Nothing to pick"
 
     // Sizes in dp, from the W1 demo.
     const val SLICE_DP = 24f

@@ -1,146 +1,114 @@
 package dev.murmur.ui
 
 import android.Manifest
-import android.content.Intent
-import android.os.Bundle
 import android.provider.Settings
-import android.widget.Button
-import android.widget.TextView
+import android.view.accessibility.AccessibilityNodeInfo
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
-import dev.murmur.data.FirstRun.Step
-import dev.murmur.data.SetupChecklist
-import dev.murmur.service.MurmurAccessibilityService
-import dev.murmur.ui.UiTestKit.idle
+import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
-import dev.murmur.ui.UiTestKit.visible
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSettings
-import java.time.Duration
 
-/** "Finish setup": the setup's pages of what dictation still misses, on a phone whose setup is over. */
+/** Permissions page (AndroidSetup): progress, callout, featured step, one card per step, OEM steps, a11y. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class)
 class PermissionsUiTest {
-    private val ctx get() = RuntimeEnvironment.getApplication()
-    private val app get() = MurmurApp.of(ctx)
-    private val open = ArrayList<ActivityController<*>>()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private fun launch() = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
 
-    @Before fun setUp() { UiTestKit.pastFirstRun(); FirstRunActivity.blocked = false; FirstRunActivity.away = null }
+    @After fun reset() { ShadowSettings.setCanDrawOverlays(false) }
 
-    @After fun reset() {
-        ShadowSettings.setCanDrawOverlays(false)
-        for (c in open) runCatching { c.pause() }
-    }
-
-    private fun launch(state: Bundle? = null) = Robolectric.buildActivity(FirstRunActivity::class.java, SetupEntry.finishIntent(ctx)).also { open += it }
-        .run { if (state == null) setup() else setup(state) }.visible().also { idle() }
-
-    private fun mic() = shadowOf(ctx).grantPermissions(Manifest.permission.RECORD_AUDIO)
-    private fun overlay() = ShadowSettings.setCanDrawOverlays(true)
-    private fun accessibility() {
-        Settings.Secure.putString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "${ctx.packageName}/${MurmurAccessibilityService::class.java.name}")
-    }
-    private fun heading(a: FirstRunActivity) = walk(a.window.decorView).filterIsInstance<TextView>().first { it.isAccessibilityHeading && it.text.isNotEmpty() }.text.toString()
-    private fun tap(a: FirstRunActivity, text: String) { walk(a.window.decorView).first { it is Button && visible(it) && it.text.toString() == text }.performClick(); idle() }
-    private fun aSecond() = shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-
-    /** Home's notice, the bubble's and those of an older version open this one. */
-    @Test fun theOldPageLeadsHere() {
-        val a = Robolectric.buildActivity(PermissionsActivity::class.java, PermissionsActivity.intent(ctx)).create().get()
-        assertTrue(a.isFinishing)
-        val i = shadowOf(a).nextStartedActivity
-        assertTrue(i.toString(), i.filterEquals(SetupEntry.finishIntent(ctx)))
-        assertTrue("not the whole setup", i.extras!!.keySet().isNotEmpty())
-        assertFalse(i.filterEquals(Intent(ctx, PermissionsActivity::class.java)))
-    }
-
-    @Test fun onlyAccessibilityMissingIsItsPageAndThenHome() {
-        mic(); overlay()
-        val c = launch()
-        val a = c.get()
-        assertEquals("Let Murmur type for you", heading(a))
-        assertTrue(texts(a).toString(), SetupChecklist.A11Y_USE in texts(a))
-        tap(a, "Open settings")
-        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
-        c.pause().stop(); accessibility(); c.restart().start().resume(); idle()
-        assertTrue("back to Home", a.isFinishing)
-        assertNull("no try, no questions", shadowOf(a).nextStartedActivity)
-        assertEquals(emptyList<Step>(), app.settings.firstRun)
-    }
-
-    @Test fun onButNotAnsweringItSaysOffAndOn() {
-        mic(); overlay(); accessibility()
-        repeat(2) { org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1)); app.accessibilityHealth() }
-        val a = launch().get()
-        assertEquals("Murmur stopped responding", heading(a))
-        assertTrue(texts(a).toString(), "Turn it off and on again in Accessibility." in texts(a))
-        tap(a, "Open settings")
-        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(a).nextStartedActivity.action)
-    }
-
-    /** Whatever happens on the way, the phone's setup stays over: Home opens it by what is stored. */
-    @Test fun itNeverBringsTheSetupBack() {
-        val c = launch()
-        val a = c.get()
-        assertEquals("Let Murmur hear you", heading(a))
-        mic(); aSecond()
-        assertEquals("Show the bubble over other apps", heading(a))
-        assertEquals(emptyList<Step>(), app.settings.firstRun)
-        val state = Bundle(); c.pause().stop().saveInstanceState(state).destroy()
-        FirstRunActivity.blocked = false; FirstRunActivity.away = null
-        val b = launch(state).get()
-        assertEquals("the process ended meanwhile", "Show the bubble over other apps", heading(b))
-        tap(b, "Skip")
-        assertEquals("Let Murmur type for you", heading(b))
-        @Suppress("DEPRECATION") b.onBackPressed(); idle()
-        assertEquals("Show the bubble over other apps", heading(b))
-        tap(b, "Skip"); tap(b, "Skip")
-        assertTrue(b.isFinishing)
-        assertEquals(emptyList<Step>(), app.settings.firstRun)
-        while (shadowOf(b).nextStartedActivity != null) Unit // Android's own questions
-        val home = Robolectric.buildActivity(MainActivity::class.java).also { open += it }.setup().get()
-        assertNull(shadowOf(home).nextStartedActivity)
-    }
-
-    @Test fun backLeavesOnlyThisPage() {
-        val a = launch().get()
-        walk(a.window.decorView).first { it.contentDescription == "Back" }.performClick(); idle()
-        assertTrue(a.isFinishing)
-    }
-
-    /** Battery and notifications don't keep a dictation from working: the Bubble page has them. */
-    @Test fun withNothingMissingItCloses() {
-        mic(); overlay(); accessibility()
-        val c = Robolectric.buildActivity(FirstRunActivity::class.java, SetupEntry.finishIntent(ctx)).create()
-        assertTrue(c.get().isFinishing)
-        assertNull(shadowOf(c.get()).nextStartedActivity)
-    }
-
-    @Test fun itFitsTheLargestFont() {
-        UiTestKit.Look.DARK_LARGEST.use {
-            val a = launch().get()
-            repeat(3) {
-                UiTestKit.assertTouchTargets(a, heading(a))
-                for (v in walk(a.window.decorView).filterIsInstance<TextView>().filter { visible(it) && it.text.isNotEmpty() }) {
-                    assertEquals("${v.text}", 0, (0 until v.layout.lineCount).sumOf { v.layout.getEllipsisCount(it) })
-                }
-                tap(a, "Skip")
-            }
+    @Test fun everyStepIsThereWithProgressAndCallout() {
+        val a = launch()
+        val t = texts(a)
+        for (want in listOf("Permissions", "0 of 5 done", "Microphone", "Display over other apps", "Accessibility service", "Battery optimisation", "Notifications")) {
+            assertTrue("$want in $t", want in t)
         }
+        assertTrue(t.toString(), t.any { it.startsWith("Dictation can't start yet. Allow Microphone, Display over other apps and Accessibility service") })
+        assertTrue(t.any { it.startsWith("Keep it running: ") })
+        // The first missing required step gets the filled button.
+        val featured = walk(a.window.decorView).first { it is android.widget.Button && it.contentDescription == "Grant Microphone" }
+        featured.performClick()
+        assertTrue(Manifest.permission.RECORD_AUDIO in shadowOf(a).lastRequestedPermission.requestedPermissions)
+    }
+
+    @Test fun onlyPermissionsAndAFooterFromFunctions() {
+        // A20: the engine status card and the own AI server row moved out (Server & diagnostics, Engines).
+        val t = texts(launch())
+        for (gone in listOf("STATUS", "Native engine", "AI server")) assertFalse("$gone in $t", gone in t)
+        // A2: the app migrates Functions at start; the defaults run on this phone.
+        assertTrue(t.toString(), "Nothing leaves this phone" in t)
+        val d = MurmurApp.of(app).dev
+        d.save(d.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.SPEECH to dev.murmur.data.Functions.Engine.SERVER)))
+        try {
+            val t2 = texts(launch())
+            assertTrue(t2.toString(), "Sent to the Murmur server: Speech to text" in t2)
+            assertTrue(t2.toString(), t2.any { it.startsWith("Audio is turned into text on the Murmur server") })
+        } finally { d.save(dev.murmur.data.DevSettings.defaults()) }
+    }
+
+    @Test fun backButtonFinishes() {
+        val a = launch()
+        walk(a.window.decorView).first { it.contentDescription == "Back" }.performClick()
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun grantedRowsShowTheirStateAndTheFeaturedStepMoves() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        ShadowSettings.setCanDrawOverlays(true)
+        val a = launch()
+        assertTrue(texts(a).toString(), "3 of 5 done" in texts(a))
+        val mic = walk(a.window.decorView).first { it.isFocusable && it.contentDescription?.startsWith("Microphone,") == true }
+        assertTrue(mic.contentDescription.toString(), mic.contentDescription.startsWith("Microphone, Granted"))
+        assertFalse(mic.isClickable)
+        // Accessibility is the one blocking step left: featured card with "Turn on".
+        assertNotNull(walk(a.window.decorView).firstOrNull { it is android.widget.Button && it.contentDescription == "Turn on Accessibility service" })
+        assertTrue(texts(a).any { it == "Dictation can't start yet. Allow Accessibility service below." })
+    }
+
+    @Test fun missingRowsRunTheirAction() {
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val a = launch()
+        // Overlay is the featured step now; the others are rows.
+        walk(a.window.decorView).first { it is android.widget.Button && it.contentDescription == "Allow Display over other apps" }.performClick()
+        assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, shadowOf(a).nextStartedActivity.action)
+        rowTitled(a, "Battery optimisation").performClick()
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, shadowOf(a).nextStartedActivity.action)
+        rowTitled(a, "Notifications").performClick()
+        assertTrue(Manifest.permission.POST_NOTIFICATIONS in shadowOf(a).lastRequestedPermission.requestedPermissions)
+    }
+
+    @Test fun aPhoneWithoutThatPageDoesNotCrash() {
+        shadowOf(app).checkActivities(true)
+        val a = launch()
+        for (row in listOf("Display over other apps", "Accessibility service", "Battery optimisation")) rowTitled(a, row).performClick()
+        assertFalse(a.isFinishing)
+    }
+
+    @Test fun oemGuidanceIsCollapsibleAndReadsAsExpandable() {
+        val a = launch()
+        val header = walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("Keep it running: ") == true }
+        assertTrue(header.createAccessibilityNodeInfo().actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND))
+        assertEquals("Collapsed", header.stateDescription)
+        header.performClick()
+        assertEquals("Expanded", header.stateDescription)
+    }
+
+    @Test fun touchTargetsAreAtLeast48dp() {
+        val a = launch()
+        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("Keep it running: ") == true }.performClick()
+        UiTestKit.assertTouchTargets(a, "permissions")
     }
 }

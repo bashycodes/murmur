@@ -6,7 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.widget.TextView
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import dev.murmur.data.SetupChecklist
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
@@ -29,7 +29,7 @@ import java.io.File
 
 /** D166 "Murmur: dictate": the exported alias of the plugin trampoline that starts a tap dictation; D175: no icon of its own. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DictateEntryTest {
     private val ALIAS = "dev.murmur.ui.DictateAlias" // the manifest's activity-alias

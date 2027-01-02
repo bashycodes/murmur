@@ -67,14 +67,11 @@ class PreviewLogicTest {
         assertEquals(PreviewPlacement.Place(false, 60, 342), p)
     }
 
-    @Test fun theUsualPlaceSaysNothing() {
-        val local = dev.murmur.core.SessionRoute("local")
-        assertNull(RouteLabel.of(local, usual = "local"))
-        assertEquals("via phone", RouteLabel.of(local, usual = "remote"))
-        assertEquals("via phone · server unreachable", RouteLabel.of(local.copy(fallback = "disconnected"), usual = "local"))
-        assertEquals(RouteLabel.LOADING_PHONE_MODEL, RouteLabel.of(local.copy(loading = true), usual = "local"))
+    @Test fun engineBadgePrefixesTheLineWhileRecording() {
+        assertEquals("[S] hello", PreviewContent.line(rec, "hello", null, true, "S")!!.text)
+        assertEquals("[L•]", PreviewContent.line(rec, null, null, true, "L•")!!.text)
+        assertEquals(null, PreviewContent.line(DictationState.Ready, null, null, true, "S"))
         assertEquals("hello", PreviewContent.line(rec, "hello", null, true, null)!!.text)
-        assertNull(PreviewContent.line(rec, null, null, true))
     }
 
     @Test fun liveRouteLabels() {
@@ -89,7 +86,7 @@ class PreviewLogicTest {
     }
 
     @Test fun routeLabelLeadsTheLineWhileRecordingAndProcessing() {
-        assertEquals(PreviewContent.Line("via server", dim = true), PreviewContent.line(rec, null, null, true, route = "via server"))
+        assertEquals(PreviewContent.Line("via server", dim = true), PreviewContent.line(rec, null, null, true, badge = "S", route = "via server"))
         assertEquals(PreviewContent.Line("via server · ask not", dim = false), PreviewContent.line(rec, "ask not", null, true, route = "via server"))
         assertEquals(
             PreviewContent.Line("via phone · ask not", dim = true),
@@ -108,16 +105,10 @@ class PreviewLogicTest {
         for (enabled in listOf(true, false)) {
             assertEquals(
                 PreviewContent.Line("It asks to move the meeting.\nTo Friday.", dim = false, card = true),
-                PreviewContent.line(answer, "stale partial", null, enabled),
+                PreviewContent.line(answer, "stale partial", null, enabled, badge = "L"),
             )
         }
         assertNull("other errors have no card", PreviewContent.line(DictationState.Error(DictationState.ErrorKind.MicUnavailable), null, null, true))
-    }
-
-    @Test fun aTextNotSeenYetIsShownAboveItsButtons() {
-        fun failed(show: Boolean) = DictationState.Error(DictationState.ErrorKind.FailedToPaste("Running late.", show))
-        assertEquals(PreviewContent.Line("Running late.", dim = false, card = true), PreviewContent.line(failed(true), null, null, false))
-        assertNull(PreviewContent.line(failed(false), null, null, false))
     }
 
     @Test fun readingAloudShowsTheStartOfTheText() {

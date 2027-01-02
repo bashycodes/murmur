@@ -4,7 +4,6 @@ import android.widget.Button
 import android.widget.EditText
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.admin.OrgSetup.Step
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.Functions.Engine
@@ -33,7 +32,7 @@ import java.io.File
  * starts it (`-Pmurmur.server=host:port/<key for both servers>/<Murmur key only>`). Skipped without them.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 class OrgSetupHostTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val server = System.getProperty("murmur.server").orEmpty()
@@ -97,7 +96,7 @@ class OrgSetupHostTest {
         tap("Download")
         assertEquals("${app.org.error}", null, app.org.error)
         assertEquals(Step.DONE, app.org.step)
-        assertEquals(!forAi, "If your AI server needs a key, add it in Settings." in texts(a))
+        assertEquals(!forAi, "If your AI server needs a key, add it in Settings › Engines." in texts(a))
         assertTrue("${texts(a)}", texts(a).none { it.startsWith("AI server test failed") })
         assertEquals(3_000_000L, File(app.settings.modelPath!!).length())
         assertEquals("Synthetic Hebrew", app.engine.hebrewModel()?.second?.label)

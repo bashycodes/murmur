@@ -1,7 +1,7 @@
 package dev.murmur.data
 
 import android.database.sqlite.SQLiteDatabase
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 
 /** history.db v3 (insert outcome + route) and the upgrade from a v2 file saved by 0.3.0. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class HistoryStoreTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
 
@@ -25,42 +25,6 @@ class HistoryStoreTest {
         val r = s.recent().single()
         assertEquals("target_changed", r.insertOutcome)
         assertEquals("local", r.route)
-        s.close()
-    }
-
-    @Test fun searchFindsATranslationBeyondTheNewest500() {
-        val s = HistoryStore(ctx)
-        fun add(at: Long, text: String, translated: String? = null) =
-            s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", text, text, true, 10, transform = translated?.let { "Translate to Spanish" }, transformed = translated), Retention.KEEP)!!
-        val old = add(1, "the ladder", "la ESCALERA École")
-        for (i in 2..602) add(i.toLong(), "note $i")
-        assertEquals(listOf(old), s.search("escalera", null).map { it.id })
-        assertEquals("not only English letters", listOf(old), s.search(" école ", null).map { it.id })
-        // Page by page, newest first, each row once.
-        val seen = ArrayList<HistoryRow>()
-        while (true) seen += s.search("note", seen.lastOrNull(), 250).ifEmpty { break }
-        assertEquals((602L downTo 2L).toList(), seen.map { it.createdAt })
-        s.close()
-    }
-
-    /** A restored backup's ids are not in the order of its times. */
-    @Test fun pagesFollowTheTimeAndMissNoneOfTheSameTime() {
-        val s = HistoryStore(ctx)
-        for (at in listOf(5L, 9L, 5L, 5L, 2L)) s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", "x", "x", true, 10), Retention.KEEP)
-        val seen = ArrayList<HistoryRow>()
-        while (true) seen += s.page(seen.lastOrNull(), 2).ifEmpty { break }
-        assertEquals(listOf(2L, 4L, 3L, 1L, 5L), seen.map { it.id })
-        s.close()
-    }
-
-    /** The last row shown can go (Delete, or its time is up) before the next page is asked for. */
-    @Test fun theNextPageComesAfterADeletedRow() {
-        val s = HistoryStore(ctx)
-        for (at in listOf(5L, 9L, 5L, 5L, 2L)) s.add(HistoryRow(0, at, "a", "RAW_TRANSCRIPT", "x", "x", true, 10), Retention.KEEP)
-        val last = s.page(null, 2).last()
-        s.delete(last.id)
-        assertEquals(listOf(3L, 1L, 5L), s.page(last).map { it.id })
-        assertEquals(listOf(3L, 1L, 5L), s.search("x", last).map { it.id })
         s.close()
     }
 

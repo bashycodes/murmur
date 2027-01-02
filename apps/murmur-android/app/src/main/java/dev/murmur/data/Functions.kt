@@ -6,7 +6,7 @@ import dev.murmur.data.DevSettings.Route
 import org.json.JSONObject
 
 /**
- * Each function's one engine (D167, D178), chosen on its own page. Stored
+ * Settings → Functions (D178): each function's one engine (D167), chosen on that page only. Stored
  * in the `dev` prefs as [DevSettings.functions] and sent to the router as `RouterConfig.functions`,
  * where it wins over the old ranked lists and switches (D171, D173). Read aloud's choice is the
  * phone's ([dev.murmur.service.ReadAloud]); Calls always run on this phone (D46) and store nothing.
@@ -40,8 +40,8 @@ object Functions {
         OFF("off", "Off", "off"),
     }
 
-    /** `murmur_core::engines::no_engine` as [ShellPages.uiPath] writes it: [f] is [Engine.OFF] (or has no choice). */
-    fun noEngine(f: Fn) = "${f.title} is off. Choose where it runs in Settings."
+    /** `murmur_core::engines::no_engine`: [f] is [Engine.OFF] (or has no choice). */
+    fun noEngine(f: Fn) = "${f.title} has no engine chosen. Pick one in Settings › Functions."
 
     /** What the page knows of the setup besides [DevSettings] and [Settings] (never a key itself). */
     data class Setup(
@@ -80,7 +80,7 @@ object Functions {
         Fn.CALLS -> listOf(Engine.DEVICE)
     }
 
-    /** Why [e] can't run [f] yet (its page is opened instead); null = set up. */
+    /** Why [e] can't run [f] yet (the option is disabled, with "Set up in Engines"); null = set up. */
     fun missing(d: DevSettings, setup: Setup, f: Fn, e: Engine): String? = when (e) {
         Engine.DEVICE -> when {
             f == Fn.SPEECH && !setup.phoneSpeech -> "No speech model"
@@ -193,40 +193,6 @@ object Functions {
     fun engine(d: DevSettings, f: Fn): Engine? =
         if (f == Fn.CALLS) Engine.DEVICE else d.functions[f]
 
-    /** Hebrew speech gets a row of its own: its place differs from Speech to text's, and it is off the phone or Hebrew is [inUse]. */
-    fun hebrewShown(d: DevSettings, inUse: Boolean): Boolean {
-        // Without a place of its own it goes along with Speech to text.
-        val he = engine(d, Fn.HEBREW_SPEECH) ?: return false
-        return he != engine(d, Fn.SPEECH) && (he != Engine.DEVICE || inUse)
-    }
-
-    /** The jobs reached through [f]'s page: Settings has no row for them. */
-    fun under(f: Fn): List<Fn> = when (f) {
-        Fn.CLEANUP -> listOf(Fn.TRANSLATE, Fn.COMMANDS)
-        Fn.SPEECH -> listOf(Fn.HEBREW_SPEECH)
-        else -> emptyList()
-    }
-
-    /** [f] and the jobs [under] it that are on OpenRouter without its OK: one question covers them all. */
-    fun waiting(d: DevSettings, f: Fn): List<Fn> = (listOf(f) + under(f)).filter { it in unconsented(d.functions, d.openRouterConsent) }
-
-    /**
-     * The jobs still on [from] after [f] moved to [to] that can follow it there: the text jobs AI cleanup leads,
-     * and Hebrew speech after Speech to text (only when it has a row of its own, [hebrewInUse]).
-     */
-    fun stillOn(d: DevSettings, setup: Setup, f: Fn, from: Engine, to: Engine, hebrewInUse: Boolean): List<Fn> {
-        val group = under(f).filter { it != Fn.HEBREW_SPEECH || hebrewShown(d, hebrewInUse) }
-        return if (from == Engine.OFF) emptyList() else group.filter { engine(d, it) == from && to in offered(it) && missing(d, setup, it, to) == null }
-    }
-
-    /** What a place that can't run a job yet says under its name: nothing is there, or only a model or key is missing. */
-    fun needs(d: DevSettings, setup: Setup, f: Fn, e: Engine): String? = when {
-        missing(d, setup, f, e) == null -> null
-        e == Engine.DEVICE || (e == Engine.OWN_AI && d.cloud.customCleanup.baseUrl.isNotBlank()) -> "Needs a model"
-        e == Engine.SERVER && d.serverConfigured -> "Needs a key"
-        else -> "Set up"
-    }
-
     /** Read aloud's engine from the saved choices [m]: missing once others are chosen is Off (`Function::off_in`, as the page shows it); null = no choice at all. */
     fun readAloud(m: Map<Fn, Engine>): Engine? = m[Fn.READ_ALOUD] ?: Engine.OFF.takeIf { m.isNotEmpty() }
 
@@ -265,7 +231,7 @@ object Functions {
             return Outcome.Done(Change(n, s.copy(llmEnabled = phoneAiUsed(fns))))
         }
         if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.inSentence}.")
-        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.inSentence} in Settings first.")
+        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.inSentence} in Engines first.")
         // D200: AI cleanup's cloud engine is kept as the stored provider (the old cleanup order's cloud entry).
         val p = when {
             f == Fn.CLEANUP && e == Engine.OWN_AI -> CleanupProvider.CUSTOM
@@ -319,10 +285,10 @@ object Functions {
         return Change(n, s.copy(llmEnabled = phoneAiUsed(n.functions)))
     }
 
-    /** The one dialog before a pick of [f] whose [Plan.ask] is true: title, body, button. */
-    fun confirmText(pl: Plan, stt: SttSettings, f: Fn = Fn.CLEANUP): Triple<String, String, String> =
+    /** The one dialog before a pick whose [Plan.ask] is true: title, body, button. */
+    fun confirmText(pl: Plan, stt: SttSettings): Triple<String, String, String> =
         if (pl.audio) Triple(CloudText.STT_CONSENT_TITLE, CloudText.sttConsentBody(stt), CloudText.STT_CONSENT_BUTTON)
-        else CloudText.cleanupConsent(f)
+        else CloudText.cleanupConsent()
 
     private fun on(d: DevSettings, r: Route) = when (r) {
         Route.SERVER -> d.copy(allowServer = true)
@@ -361,8 +327,8 @@ object Functions {
     fun unconsented(m: Map<Fn, Engine>, consented: Set<Fn>): Set<Fn> =
         m.filter { (f, e) -> f != Fn.CALLS && e == Engine.OPENROUTER && f !in consented }.keys
 
-    /** `murmur_core::engines::needs_consent` as [ShellPages.uiPath] writes it. */
-    fun needsConsent(f: Fn) = "${f.title} needs your OK to send to OpenRouter. Pick it again in Settings."
+    /** `murmur_core::engines::needs_consent`. */
+    fun needsConsent(f: Fn) = "${f.title} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions."
 
     fun forRouter(m: Map<Fn, Engine>, c: CloudSettings, consented: Set<Fn>): Map<Fn, Engine> {
         return m.filterKeys { it != Fn.CALLS }.mapValues { (f, e) ->

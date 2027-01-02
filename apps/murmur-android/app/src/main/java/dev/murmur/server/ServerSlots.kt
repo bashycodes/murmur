@@ -15,17 +15,17 @@ import java.security.MessageDigest
  * folder's root; and single-file custom models download only their model file (less data on a
  * cellular link).
  */
-enum class Slot(val screen: ModelPages.Screen) {
+enum class Slot(val screen: ModelPages.Screen, val label: String) {
     /** whisper.cpp ggml file → `files/models/`, the speech model. */
-    STT_WHISPER(ModelPages.Screen.WHISPER),
+    STT_WHISPER(ModelPages.Screen.WHISPER, "Speech model (whisper)"),
     /** sherpa-onnx Parakeet folder → `files/parakeet/`. */
-    STT_PARAKEET(ModelPages.Screen.PARAKEET),
+    STT_PARAKEET(ModelPages.Screen.PARAKEET, "Speech model (Parakeet)"),
     /** sherpa-onnx streaming transducer folder → `files/hebrew/`, the Hebrew route. */
-    HEBREW_ZIPFORMER(ModelPages.Screen.HEBREW),
+    HEBREW_ZIPFORMER(ModelPages.Screen.HEBREW, "Hebrew model (streaming)"),
     /** Parakeet folder → `files/hebrew/`, the Hebrew route. */
-    HEBREW_PARAKEET(ModelPages.Screen.HEBREW),
+    HEBREW_PARAKEET(ModelPages.Screen.HEBREW, "Hebrew model (Parakeet)"),
     /** llama.cpp GGUF → `files/llm/`, AI cleanup. */
-    LLM(ModelPages.Screen.LLM);
+    LLM(ModelPages.Screen.LLM, "AI cleanup model");
 
     /** Single-file slots keep one file with this extension; the others are folders. */
     val fileExt: String? get() = when (this) {
@@ -75,13 +75,13 @@ object ServerCatalog {
                 pin("tokens.txt", 8_952, "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff"),
             ),
         ),
-        // Saved under the names whisper.cpp gives them, as an imported copy is.
+        // The whisper files the Speech model screen recommends (ModelPages), saved under the same names.
         CatalogueModel(
             "whisper-base-en-q5_1", "Whisper base English", Slot.STT_WHISPER, "ggml-base.en-q5_1.bin",
             listOf(pin("ggml-base.en-q5_1.bin", 59_721_011, "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f")),
         ),
         CatalogueModel(
-            "whisper-base-q5_1", "Whisper base, smaller", Slot.STT_WHISPER, "ggml-base-q5_1.bin",
+            "whisper-base-q5_1", "Whisper base q5_1", Slot.STT_WHISPER, "ggml-base-q5_1.bin",
             listOf(pin("ggml-base-q5_1.bin", 59_707_625, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898")),
         ),
         CatalogueModel(
@@ -167,6 +167,17 @@ object ServerSlots {
 
     /** Folder name of custom model [id] inside its slot's folder. */
     fun customName(id: String) = "server-$id"
+
+    /** Which model screen lists [m] (also the unusable ones, with their reason); null = none. */
+    fun screenOf(m: LibraryModel): ModelPages.Screen? {
+        ServerCatalog.entry(m.catalogueId)?.let { return it.slot.screen }
+        return when (m.kind) {
+            ModelKind.STT -> if (m.engine == "parakeet") ModelPages.Screen.PARAKEET else ModelPages.Screen.WHISPER
+            ModelKind.HEBREW, ModelKind.LID -> ModelPages.Screen.HEBREW
+            ModelKind.LLM -> ModelPages.Screen.LLM
+            ModelKind.VAD, null -> ModelPages.Screen.WHISPER
+        }
+    }
 
     /**
      * D119: the language-ID extra of a Hebrew model: the server file with [HebrewModels.LID]'s

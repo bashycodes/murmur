@@ -64,7 +64,7 @@ docker exec murmur-server cat /data/admin.token     # the admin key
 ```
 
 Then connect each app to this machine's address (`hostname -I`), port 7313, with the key.
-Windows: Settings → Engines → Murmur server. Android: Settings → Speech to text → Murmur server. Guide: [`docs/server-setup.md`](docs/server-setup.md)
+Windows: Settings → Engines → Murmur server. Android: Settings → Engines → Murmur server. Guide: [`docs/server-setup.md`](docs/server-setup.md)
 (without Docker: [`docs/server-advanced.md`](docs/server-advanced.md)).
 
 ## Other apps

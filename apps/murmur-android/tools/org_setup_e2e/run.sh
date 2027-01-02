@@ -4,8 +4,7 @@
 # for a stand-in AI server too, an organization setup, a synthetic model and a Hebrew one in the library, mock speech).
 # From a fresh install, two typed fields and two taps to a finished dictation, and one request to the
 # AI server, the test of the key that is for it: core/OrgSetupHostTest.kt. Then the Windows app's tests against the same binary.
-# Usage: [ANDROID_ONLY=1] tools/org_setup_e2e/run.sh [gradle arguments]
-# On a shared machine: CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2 tools/org_setup_e2e/run.sh --offline
+# Usage: tools/org_setup_e2e/run.sh [gradle arguments]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$here/../.." && pwd)"
@@ -14,7 +13,7 @@ bin="${CARGO_TARGET_DIR:-$repo/target}/debug"
 work="$app/app/build/org-setup-e2e"
 rm -rf "$work"; mkdir -p "$work/library/synthetic" "$work/library/synthetic-he"
 export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:--I/usr/lib/gcc/x86_64-linux-gnu/13/include}"
-(cd "$repo" && cargo build -q -p murmur-ffi --features jni,admin,library,cloud --lib && cargo build -q -p murmur-server --no-default-features --bin murmur-server)
+(cd "$repo" && cargo build -q --offline -j 2 -p murmur-ffi --features jni,admin,library,cloud --lib && cargo build -q --offline -j 2 -p murmur-server --no-default-features --bin murmur-server)
 both="sk-synthetic-e2e-both"; plain="sk-synthetic-e2e-plain"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
@@ -71,7 +70,7 @@ pids+=($!)
 for _ in $(seq 50); do grep -q "ready" "$work/server.log" && break; sleep 0.2; done
 grep -q "ready" "$work/server.log" || { cat "$work/server.log"; exit 1; }
 cd "$app"
-./gradlew --no-daemon "$@" testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$bin" \
+./gradlew --offline --no-daemon "$@" testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$bin" \
   -Pmurmur.server="127.0.0.1:$port/$both/$plain" --tests 'dev.murmur.core.OrgSetupHostTest'
 # A skipped test is no pass.
 counts="$(grep -om1 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.OrgSetupHostTest.xml)"
@@ -79,6 +78,5 @@ echo "OrgSetupHostTest: $counts"
 [[ "$counts" == 'tests="2" skipped="0" failures="0" errors="0"' ]]
 # Every request is a line in ai.log.
 [[ "$(cut -d'"' -f2- "$work/ai.log")" == 'GET /v1/models HTTP/1.1" 200 -' ]] || { echo "the AI server was asked:"; cat "$work/ai.log"; exit 1; }
-[[ -z "${ANDROID_ONLY:-}" ]] || exit 0
 cd "$repo/apps/murmur-windows"
-MURMUR_SERVER_BIN="$bin/murmur-server" cargo test -q --test org_setup
+MURMUR_SERVER_BIN="$bin/murmur-server" cargo test -q --offline -j 2 --test org_setup

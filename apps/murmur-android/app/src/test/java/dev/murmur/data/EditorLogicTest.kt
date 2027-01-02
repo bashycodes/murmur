@@ -53,16 +53,30 @@ class ModelFilesTest {
         assertEquals(ModelFiles.Kind.UNKNOWN, ModelFiles.kindOf(ByteArray(2)))
     }
 
-    /** Device bug (S25+, ggml-base-q5_1.bin): a valid header was refused with "Could not read". */
-    @Test fun importDecisionAcceptsValidHeader() {
-        assertNull(ModelFiles.rejection(byteArrayOf(0x6c, 0x6d, 0x67, 0x67)))
-        assertNull(ModelFiles.rejection("GGUF".toByteArray()))
+    @Test fun wrongKindExplainsWhereItBelongs() {
+        assertNull(ModelFiles.mismatch(expected = ModelFiles.Kind.ASR_GGML, actual = ModelFiles.Kind.ASR_GGML))
+        assertTrue(ModelFiles.mismatch(ModelFiles.Kind.ASR_GGML, ModelFiles.Kind.LLM_GGUF)!!.contains("AI cleanup"))
+        assertTrue(ModelFiles.mismatch(ModelFiles.Kind.LLM_GGUF, ModelFiles.Kind.ASR_GGML)!!.contains("speech model"))
+        assertNotNull(ModelFiles.mismatch(ModelFiles.Kind.LLM_GGUF, ModelFiles.Kind.UNKNOWN))
     }
 
-    @Test fun importDecisionRefusesWhatIsNoModel() {
-        assertEquals("This file is not a model.", ModelFiles.rejection("PK\u0003\u0004".toByteArray()))
-        assertEquals("Could not read the file.", ModelFiles.rejection(null))
+    /** Device bug (S25+, ggml-base-q5_1.bin): a valid header made `mismatch` null and the elvis said "Could not read". */
+    @Test fun importDecisionAcceptsValidHeader() {
+        val ggml = byteArrayOf(0x6c, 0x6d, 0x67, 0x67)
+        assertNull(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, ggml))
+        assertNull(ModelFiles.rejection(ModelFiles.Kind.LLM_GGUF, "GGUF".toByteArray()))
     }
+
+    @Test fun importDecisionExplainsWrongKind() {
+        assertEquals(
+            ModelFiles.mismatch(ModelFiles.Kind.ASR_GGML, ModelFiles.Kind.LLM_GGUF),
+            ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, "GGUF".toByteArray()),
+        )
+        assertTrue(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, "PK\u0003\u0004".toByteArray())!!.contains("ggml"))
+    }
+
+    @Test fun importDecisionUnreadableFile() =
+        assertEquals("Could not read the file.", ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, null))
 
     /** A content provider stream may return fewer bytes per read() than asked (pipes, cloud providers). */
     @Test fun readHeaderLoopsOverShortReads() {
@@ -84,14 +98,13 @@ class ModelFilesTest {
     @Test fun readHeaderOfTinyFileIsShortAndRejected() {
         val h = ModelFiles.readHeader(java.io.ByteArrayInputStream(byteArrayOf(0x6c, 0x6d)))
         assertEquals(2, h.size)
-        assertNotNull(ModelFiles.rejection(h))
+        assertNotNull(ModelFiles.rejection(ModelFiles.Kind.ASR_GGML, h))
     }
 
     @Test fun recommendationsAreSmallQwenQ4KM() {
         val r = ModelFiles.LLM_RECOMMENDATIONS
         assertTrue(r.first().file.startsWith("qwen2.5-0.5b-instruct-q4_k_m"))
-        // Their size and fingerprint are the catalogue's.
-        assertTrue(r.all { m -> dev.murmur.server.ServerCatalog.ALL.single { it.dest == m.file }.slot == dev.murmur.server.Slot.LLM })
+        assertTrue(r.all { it.file.endsWith(".gguf") && it.url.startsWith("https://huggingface.co/") })
     }
 }
 
@@ -148,6 +161,44 @@ class EnginePlanTest {
     }
 }
 
+class DictionaryEditTest {
+    private val all = listOf(DictEntry("Tailscale"), DictEntry("brb", "be right back", true), DictEntry("kubectl", "kubectl"))
+
+    @Test fun validation() {
+        assertNotNull(DictionaryEdit.validate(all, null, DictEntry(" ")))
+        assertNotNull(DictionaryEdit.validate(all, null, DictEntry("x".repeat(61))))
+        assertNull(DictionaryEdit.validate(all, null, DictEntry("x".repeat(60))))
+        assertNotNull(DictionaryEdit.validate(all, null, DictEntry("sig", null, isSnippet = true)))
+        assertNotNull("duplicate", DictionaryEdit.validate(all, null, DictEntry("tailscale")))
+        assertNull("editing itself is fine", DictionaryEdit.validate(all, "Tailscale", DictEntry("tailscale", "Tailscale")))
+        assertNotNull("rename onto another", DictionaryEdit.validate(all, "Tailscale", DictEntry("BRB")))
+    }
+
+    @Test fun applyEditKeepsPositionAndRenames() {
+        val out = DictionaryEdit.apply(all, "brb", DictEntry("brb2", "be right back!", true))
+        assertEquals(listOf("Tailscale", "brb2", "kubectl"), out.map { it.word })
+        assertEquals("be right back!", out[1].replacement)
+    }
+
+    @Test fun applyNewAppends() {
+        val out = DictionaryEdit.apply(all, null, DictEntry("new"))
+        assertEquals(4, out.size)
+        assertEquals("new", out.last().word)
+    }
+
+    @Test fun filterByTabAndQuery() {
+        assertEquals(listOf("kubectl", "Tailscale"), DictionaryEdit.filter(all, "", DictionaryEdit.Tab.WORDS).map { it.word })
+        assertEquals(listOf("brb"), DictionaryEdit.filter(all, "", DictionaryEdit.Tab.SNIPPETS).map { it.word })
+        assertEquals(listOf("brb"), DictionaryEdit.filter(all, "RIGHT", DictionaryEdit.Tab.ALL).map { it.word })
+        assertEquals(listOf("Tailscale"), DictionaryEdit.filter(all, "tai", DictionaryEdit.Tab.ALL).map { it.word })
+    }
+
+    @Test fun normalizesWhitespaceAndSnippetWithoutTextIsAWord() {
+        assertEquals(DictEntry("hi there", null, false), DictionaryEdit.normalize("  hi there ", "  ", true))
+        assertEquals(DictEntry("sig", "Best,\nMe", true), DictionaryEdit.normalize("sig", "Best,\nMe", true))
+    }
+}
+
 class HistoryViewTest {
     private fun row(id: Long, asr: String, fin: String, status: CommitStatus = CommitStatus.FORMATTED) =
         HistoryRow(id, id, "com.x", status.name, asr, fin, true, 1000)
@@ -159,8 +210,9 @@ class HistoryViewTest {
     )
 
     @Test fun searchMatchesRawOrFormatted() {
-        assertEquals(listOf(1L), rows.filter { HistoryView.matches(it, "UM ") }.map { it.id })
-        assertEquals(listOf(2L), rows.filter { HistoryView.matches(it, "noon.") }.map { it.id })
+        assertEquals(listOf(1L), HistoryView.filter(rows, "UM ").map { it.id })
+        assertEquals(listOf(2L), HistoryView.filter(rows, "noon.").map { it.id })
+        assertEquals(3, HistoryView.filter(rows, " ").size)
     }
 
     @Test fun rawVersusFormattedText() {
@@ -178,5 +230,7 @@ class HistoryViewTest {
         assertEquals("AI cleaned", HistoryView.label(rows[0]))
         assertEquals("Transcript", HistoryView.label(rows[1]))
         assertEquals("No speech", HistoryView.label(rows[2]))
+        assertTrue(HistoryView.hasRawVariant(rows[0]))
+        assertFalse(HistoryView.hasRawVariant(row(9, "Same", "Same")))
     }
 }

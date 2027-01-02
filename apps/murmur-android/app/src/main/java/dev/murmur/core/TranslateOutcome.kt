@@ -1,6 +1,5 @@
 package dev.murmur.core
 
-import dev.murmur.data.ShellPages
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -57,7 +56,7 @@ sealed interface TranslateOutcome {
             } else {
                 Failed(
                     o.optString("kind", BACKEND).ifEmpty { BACKEND },
-                    ShellPages.uiPath(o.optString("error", "").ifEmpty { "Translation failed" }),
+                    o.optString("error", "").ifEmpty { "Translation failed" },
                     o.optString("target", ""),
                     o.optString("target_name", ""),
                 )
