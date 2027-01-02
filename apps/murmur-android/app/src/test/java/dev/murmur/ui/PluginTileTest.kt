@@ -6,7 +6,6 @@ import android.service.quicksettings.Tile
 import android.widget.RadioButton
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.FakePluginsNative
 import dev.murmur.data.Plugins
 import dev.murmur.ui.UiTestKit.idle
@@ -27,10 +26,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The "Run plugin" Quick Settings tile (slice 6): its look for no / an off / a deleted / the chosen
- * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Plugins.
+ * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Settings › Plugins.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginTileTest {
     private val fake = FakePluginsNative()
@@ -162,18 +161,18 @@ class PluginTileTest {
         fake.rows = rows
         app.dev.countPluginRun("va_q1w2")
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        assertTrue("A16: no radio list on the page", walk(a.window.decorView).none { it is RadioButton })
-        fun pick() = UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginsActivity.TILE)
-        pick()
+        val texts = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
+        assertTrue("A16: one row, no radio list", walk(a.window.decorView).none { it is RadioButton })
+        assertTrue("Most used (Home lights)" in texts)
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
         val d = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
         val list = d.listView
         assertEquals("Most used, then one per plugin that is on", 4, list.adapter.count)
         assertEquals("Most used by default", 0, list.checkedItemPosition)
-        assertEquals("Most used (Home lights)", list.adapter.getItem(0).toString())
         list.performItemClick(list.getChildAt(2) ?: list, 2, 2); idle()
         assertEquals("va_abcd", app.dev.tilePlugin)
-        pick()
-        assertEquals("the pick is checked", 2, (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.checkedItemPosition)
+        assertTrue("the row names the pick", walk(UiTestKit.rowTitled(a, PluginsActivity.TILE)).any { it is TextView && it.text == "Ask my notes" })
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
         (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.let { it.performItemClick(it, 0, 0) }; idle()
         assertNull("back to most used", app.dev.tilePlugin)
     }

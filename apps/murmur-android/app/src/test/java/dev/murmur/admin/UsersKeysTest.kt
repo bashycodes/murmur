@@ -57,9 +57,8 @@ class UsersKeysTest {
         val used = UsersKeys.lastUsed(KeyView("k", "phone", dictations = 2, lastUsed = 1700000400))
         assertFalse(used, used == "unknown" || used == "never")
         val meta = UsersKeys.meta(KeyView("k", "phone", dictations = 2, lastConnected = 1700000500))
-        assertEquals("a date alone", java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(1700000400000)), used)
-        assertTrue(meta, meta.contains("Last used unknown\nLast connected ") && !meta.contains("Last connected never"))
-        assertTrue(UsersKeys.meta(KeyView("k", "phone")).contains("Last used never\nLast connected never"))
+        assertTrue(meta, meta.contains("Last used unknown · last connected ") && !meta.contains("last connected never"))
+        assertTrue(UsersKeys.meta(KeyView("k", "phone")).contains("Last used never · last connected never"))
     }
 
     @Test fun createdKeyNeverPrintsItsSecret() {

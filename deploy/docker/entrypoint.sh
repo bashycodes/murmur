@@ -256,10 +256,8 @@ admin_token() {
 
      docker exec $NAME cat $DATA/admin.token
 
- Windows app: Settings > Engines > Murmur server.
- Android app: Settings > Speech to text > Murmur server.
- Enter this machine's LAN or VPN address (\`hostname -I\` on this
- machine), port $PORT, and the key.
+ In each app, Settings > Your server: this machine's LAN or VPN
+ address (\`hostname -I\` on this machine), port $PORT, and the key.
  One key per device:  docker exec $NAME murmur-server keys add phone
 =====================================================================
 

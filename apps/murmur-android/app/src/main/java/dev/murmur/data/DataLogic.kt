@@ -89,9 +89,9 @@ data class Settings(
      * again, the default since D104 (it was 1.5 s; an install from before keeps that, [EndpointDefault]).
      */
     val endpointSilenceMs: Int = DEFAULT_ENDPOINT_SILENCE_MS,
-    /** D27 Settings → Style: per-bucket style; chats casual, email + other formal ([Styles] defaults). */
+    /** D27 "Writing style": per-bucket style; chats casual, email + other formal ([Styles] defaults). */
     val styles: dev.murmur.core.Styles = dev.murmur.core.Styles(),
-    /** The apps moved to another group on Style: package → bucket, over the built-in [AppCategorizer] lists. */
+    /** "Writing style → Apps": package → bucket, over the built-in [AppCategorizer] lists. */
     val appBuckets: Map<String, AppCategorizer.Category> = emptyMap(),
     /**
      * "Learn from my edits" (Windows `learn_from_edits`): after an insert, re-read that field for
@@ -121,7 +121,7 @@ data class Settings(
      * ("" = the default, the first one; `ReadAloud.serverVoiceId`), or [SERVER_VOICE_OFF].
      */
     val readAloudMurmurVoice: String = "",
-    /** Advanced › Give up on AI cleanup after: the engine's time before the formatting rules are used ([GIVE_UP_AFTER_MS]). */
+    /** AI cleanup › Give up after: the engine's time before the formatting rules are used ([GIVE_UP_AFTER_MS]). */
     val llmTimeoutMs: Long = ANDROID_LLM_TIMEOUT_MS,
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
@@ -236,7 +236,7 @@ data class Settings(
 
         /** Phones decode slower than the desktop default budget of 1.5 s. */
         const val ANDROID_LLM_TIMEOUT_MS = 3_000L
-        /** Advanced › Give up on AI cleanup after's choices (Windows' list). */
+        /** AI cleanup › Give up after's choices (Windows' list). */
         val GIVE_UP_AFTER_MS = listOf(1_500L, 3_000L, 5_000L, 8_000L, 15_000L)
         const val PARTIAL_INTERVAL_MS = 1_500
         /**
@@ -271,6 +271,12 @@ data class Settings(
             stored == null -> DEFAULT_ENDPOINT_SILENCE_MS
             !migrated && stored == OLD_DEFAULT_ENDPOINT_SILENCE_MS -> RECOMMENDED_ENDPOINT_SILENCE_MS
             else -> stored
+        }
+
+        /** The Settings field: blank / 0 = off; anything else is clamped to [ENDPOINT_RANGE_MS]. */
+        fun parseEndpointMs(text: String): Int {
+            val v = text.trim().toIntOrNull() ?: return 0
+            return if (v <= 0) 0 else v.coerceIn(ENDPOINT_RANGE_MS)
         }
     }
 

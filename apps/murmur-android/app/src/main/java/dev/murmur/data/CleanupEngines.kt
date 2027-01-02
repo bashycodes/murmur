@@ -3,7 +3,7 @@ package dev.murmur.data
 import dev.murmur.data.DevSettings.CleanupRoute
 
 /**
- * AI cleanup's engine as the summaries show it. D178: the engine chosen on its own page;
+ * AI cleanup's engine as the summaries show it. D178: the engine chosen on Settings → Functions;
  * without a choice, the D36 order (D167: the first switched-on engine that is set up: phone model
  * loaded; server set up and not known to lack an AI model; the cloud allowed and set up). Either
  * way no other engine is tried: when it fails, the formatting rules alone.
@@ -40,7 +40,7 @@ object CleanupEngines {
 
     /**
      * [planned] for these settings: the phone's AI counts only when it is on.
-     * The one plan every cleanup summary (Settings, Developer) is formatted from.
+     * The one plan every cleanup summary (Settings row, drawer line) is formatted from.
      */
     fun plannedFor(s: Settings, d: DevSettings, serverLlm: Boolean? = null): List<CleanupRoute> =
         planned(d, s.llmEnabled, serverLlm)

@@ -15,7 +15,7 @@ OpenRouter and speech-to-text; the custom server's host is the one the user type
 **D85 (2026-11-12):** with a speech model set for it, the LiteLLM proxy also does
 speech-to-text (`/audio/transcriptions`): §6.6.
 
-**Goal.** On the OpenRouter page of either app the user may attach an OpenRouter API key and opt in,
+**Goal.** In Developer settings the user may attach an OpenRouter API key and opt in,
 separately, to (1) cloud speech-to-text and (2) cloud text cleanup. OpenRouter is the only
 third party the product can reach, and every OpenRouter model that can do the job is
 offered (28 transcription models, ~33 audio-input chat models, ~390 text models; live
@@ -494,7 +494,7 @@ reachable until a shell enables cloud.
 | `char* murmur_probe_cloud(MurmurHandle*, const char* provider_json, const char* key_or_null)` | `nativeProbeCloud(h: Long, providerJson: String, key: String?): String` | Blocking `HealthReport` JSON (Test provider) for an unsaved `CloudProviderConfig`; `key` null = stored key. `h = 0` allowed (uses a temporary router: then a key is required). Without feature `cloud`: `ok:false, error:"cloud_not_configured"` |
 | `char* murmur_cloud_usage(MurmurHandle*)` | `nativeCloudUsage(h: Long): String` | `CloudUsage` JSON (persist it after each commit) |
 | `int murmur_set_cloud_usage(MurmurHandle*, const char* usage_json)` | `nativeSetCloudUsage(h: Long, usageJson: String): Boolean` | Restore persisted counters at router open |
-| `void murmur_reset_cloud_usage(MurmurHandle*)` | `nativeResetCloudUsage(h: Long)` | nothing in the Android app any more (D260) |
+| `void murmur_reset_cloud_usage(MurmurHandle*)` | `nativeResetCloudUsage(h: Long)` | Developer "Reset counters" |
 | `char* murmur_cloud_capabilities(void)` | `nativeCloudCapabilities(): String` | `CloudCapabilities` JSON of this build (`cloud:false, adapters:[]` without the feature); must match a new `BuildConfig.CAP_CLOUD` |
 | `char* murmur_cloud_presets(void)` | `nativeCloudPresets(): String` | `presets()` as a JSON array (`[]` without the feature) |
 

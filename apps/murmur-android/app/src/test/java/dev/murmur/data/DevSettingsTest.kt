@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** §5 [DevSettings]: validation, defaults, persistence. */
+/** §5 Developer settings: validation, defaults, persistence. */
 class DevSettingsTest {
     private fun form(f: DevSettingsForm.Input.() -> DevSettingsForm.Input = { this }) =
         DevSettingsForm.validate(DevSettingsForm.Input.of(DevSettings.defaults()).f())
@@ -224,7 +224,7 @@ class DevSettingsTest {
         // D173: the router names Hebrew speech for a Hebrew dictation's failure; the fixtures' shape stays.
         assertTrue(org.json.JSONObject(s.routerConfig()).getBoolean("hebrew_speech"))
         assertFalse(s.toRouterConfigJson().has("hebrew_speech"))
-        // The Murmur server page's Save rewrites every field: the route passes through it.
+        // The Developer page's Save rewrites every field: the route passes through it.
         store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(s)).settings!!)
         assertEquals(DevSettings.CommandRoute.OWN_SERVER, store.load().commandRoute)
         store.save(store.load().copy(commandRoute = DevSettings.CommandRoute.CLEANUP))

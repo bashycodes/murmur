@@ -18,10 +18,10 @@ class CloudCatalogTest {
         assertEquals("openai/whisper-large-v3-turbo", w.id); assertEquals("transcriptions", w.sttPath)
         assertTrue(w.zdr && w.fast && w.recommended); assertFalse(w.chatAudio); assertNull(w.allowedByAccount)
         assertEquals("openai/whisper-large-v3-turbo · \$0.012/h audio", CloudCatalog.meta(w, CloudCatalog.Use.STT))
-        assertEquals("Keeps nothing · fast", CloudCatalog.badgeLine(w))
+        assertEquals("ZDR · fast", CloudCatalog.badgeLine(w))
         val g = rows[1]
         assertTrue(g.chatAudio); assertFalse(g.fast); assertEquals(false, g.allowedByAccount)
-        assertEquals("Keeps nothing · may paraphrase · blocked by account", CloudCatalog.badgeLine(g))
+        assertEquals("ZDR · may paraphrase · blocked by account", CloudCatalog.badgeLine(g))
         assertEquals("google/gemini-3.5-flash-lite · ≈ \$0.035/h + output · 1M context", CloudCatalog.meta(g, CloudCatalog.Use.CLEANUP))
         assertEquals(emptyList<CloudCatalog.Row>(), CloudCatalog.decodeRows("not json"))
         assertEquals(emptyList<CloudCatalog.Row>(), CloudCatalog.decodeRows("[{\"name\":\"no id\"}]"))

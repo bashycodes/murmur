@@ -1,7 +1,7 @@
 package dev.murmur.calls
 
 import android.database.sqlite.SQLiteDatabase
-import dev.murmur.TestMurmurApp
+import dev.murmur.MurmurApp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 
 /** D196: the scan's media-index filter, run by SQLite against synthetic rows. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class MediaStoreSelectionTest {
     @Test fun finishedOrLongUnchangedRecordingsOnly() {
         val now = 1_800_000_000_000L

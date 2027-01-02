@@ -123,6 +123,8 @@ class CallJobsTest {
         assertTrue(m.state.value is CallJobState.Failed)
         assertTrue(job.closed)
         assertTrue(store.list().isEmpty())
+        m.acknowledge()
+        assertEquals(CallJobState.Idle, m.state.value)
     }
 
     @Test fun oneJobAtATime() {

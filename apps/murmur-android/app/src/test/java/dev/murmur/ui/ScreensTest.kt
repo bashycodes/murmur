@@ -17,7 +17,6 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import dev.murmur.AccessibilityBridge
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.admin.AdminApi
 import dev.murmur.admin.AdminResult
 import dev.murmur.admin.CreatedKey
@@ -29,7 +28,6 @@ import dev.murmur.admin.TeamRefresh
 import dev.murmur.admin.UsersKeys
 import dev.murmur.admin.WhoAmI
 import dev.murmur.automation.AutomationStore
-import dev.murmur.bubble.BubbleStatus
 import dev.murmur.calls.CallTranscript
 import dev.murmur.core.DictEntry
 import dev.murmur.core.HealthReport
@@ -41,6 +39,7 @@ import dev.murmur.core.ServerModelNames
 import dev.murmur.data.AppTheme
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.CustomCleanupSettings
+import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DictionaryPages.Kind
 import dev.murmur.data.FakeAndroidKeystore
@@ -60,9 +59,6 @@ import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.learn.Suggestion
 import dev.murmur.learn.Suggestions
-import dev.murmur.server.AppUpdates
-import dev.murmur.server.FakeInstaller
-import dev.murmur.server.FakeUpdateCalls
 import dev.murmur.server.Hub
 import dev.murmur.server.LibraryJson
 import dev.murmur.server.PhoneModels
@@ -103,7 +99,7 @@ import java.time.Duration
  * A new screen gets a line in [screens]; a new settings page, function or engine is there by itself.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w360dp-h640dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
     @get:Rule val errors = ErrorCollector()
@@ -147,7 +143,7 @@ class ScreensTest {
     private class Screen(val barTitle: Boolean, val opens: () -> Activity)
 
     /** The activities that show no screen of the app: they start something else and finish, or are in a debug build only. */
-    private val noScreen = setOf("ui.PluginTrampolineActivity", "ui.PermissionsActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
+    private val noScreen = setOf("ui.PluginTrampolineActivity", "automation.AutomationRunActivity", "debug.BenchActivity", "probe.EnglishProbeActivity").map { "dev.murmur.$it" }
 
     /** The name of each screen's pictures, and what opens it on the phone [phone] sets up. */
     private fun screens(): Map<String, Screen> = buildMap {
@@ -155,34 +151,39 @@ class ScreensTest {
             check(put(name, Screen(barTitle, opens)) == null) { "two screens are named $name" }
 
         screen("home") { open<MainActivity>() }
-        screen("home-not-ready") { unset(); open<MainActivity>() }
-        screen("home-notices") { problems(); open<MainActivity>() }
+        screen("home-notices") { unset(); open<MainActivity>() }
+        screen("home-drawer") { open<MainActivity>().also { a -> walk(a.window.decorView).first { it.contentDescription == "Open menu" }.performClick() } }
         for (t in Tab.entries - Tab.HOME) screen(t.name.lowercase()) { open(MainActivity.intent(ctx, t)) }
         screen("dictionary-edit") { open(DictionaryActivity.editIntent(ctx, Kind.WORDS, "Quillford")) }
         screen("dictionary-new") { open(DictionaryActivity.editIntent(ctx, Kind.WORDS, null)) }
         screen("snippets-edit") { open(DictionaryActivity.editIntent(ctx, Kind.SNIPPETS, "my address")) }
 
+        screen("history") { open<HistoryActivity>() }
         screen("history-details") { open(HistoryActivity.detailIntent(ctx, app.history.recent().first().id)) }
-        screen("history-not-typed") { open(HistoryActivity.detailIntent(ctx, app.history.recent().first { !it.inserted }.id)) }
         screen("insights") { open<InsightsActivity>() }
         screen("notes") { open<NotesActivity>() }
         screen("notes-editor") { open(Intent(ctx, NoteEditorActivity::class.java).putExtra(NoteEditorActivity.EXTRA_DOC, "n2")) }
         screen("calls") { open<CallsActivity>() }
         screen("calls-transcript") { open(CallsActivity.detailIntent(ctx, "c1")) }
 
-        for (p in Page.entries - Page.FUNCTIONS) screen("settings-" + wire(p)) { open(SettingsActivity.intent(ctx, p).putExtra(SettingsActivity.EXTRA_LANG, "en")) }
+        for (p in Page.entries - Page.FUNCTIONS) screen(if (p == Page.HUB) "settings" else "settings-" + wire(p)) { open(SettingsActivity.intent(ctx, p).putExtra(SettingsActivity.EXTRA_LANG, "en")) }
+        screen("functions") { open(SettingsActivity.intent(ctx, Page.FUNCTIONS)) }
         // Calls run on the phone only: its row on the list opens nothing.
         for (f in Fn.entries - Fn.CALLS) screen("functions-" + wire(f)) { open(FunctionsPage.intent(ctx, f)) }
+        screen("engines") { open(EnginesActivity.intent(ctx)) }
         for (e in Engine.entries - Engine.OFF) screen("engines-" + wire(e)) { open(EnginesActivity.intent(ctx, e)) }
+        screen("engines-openrouter-models-and-limits") { open(EnginesActivity.modelsAndLimits(ctx)) }
+        screen("permissions") { open(PermissionsActivity.intent(ctx)) }
+        screen("permissions-missing") { unset(); open(PermissionsActivity.intent(ctx)) }
+        // SERVER is Engines › Murmur server now.
+        for (p in DevPages.Page.entries - DevPages.Page.SERVER) screen(if (p == DevPages.Page.HUB) "developer" else "developer-" + wire(p)) {
+            open(Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, p.name))
+        }
         screen("users-keys") { open<UsersKeysActivity>() }
 
-        // The tab's list in a window of its own, for the Quick Settings tile and automation apps.
-        screen("plugins-window") { open<PluginsActivity>() }
-        screen("plugins-add") { install("net.dinglisch.android.taskerm", "Tasker"); open(PluginsActivity.page(ctx, PluginsActivity.NEW)) }
-        screen("plugins-add-one-tap") { open(PluginsActivity.page(ctx, PluginsActivity.NEW)).also { UiTestKit.rowTitled(it, "Timer").performClick() } }
-        screen("plugins-automation-apps") { open(PluginsActivity.page(ctx, PluginsActivity.AUTOMATION_PAGE)) }
+        screen("plugins") { open<PluginsActivity>() }
         screen("plugins-editor") { open(PluginEditorActivity.edit(ctx, NOTES_PLUGIN.id)) }
-        screen("plugins-editor-new") { open(PluginEditorActivity.create(ctx, "webhook")) }
+        screen("plugins-editor-new") { open(PluginEditorActivity.create(ctx, "webhook_ai")) }
         screen("plugins-import") {
             val file = Uri.parse("content://files.example/plugins.json")
             shadowOf(ctx.contentResolver).registerInputStream(file, "{}".byteInputStream())
@@ -192,11 +193,15 @@ class ScreensTest {
         screen("plugins-share-sheet", barTitle = false) { open(Intent(ctx, PluginShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "The workshop moved to Thursday at ten.")) }
 
         for (u in CloudCatalog.Use.entries) screen("models-openrouter-" + wire(u)) { open(Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, u.wire)) }
-        screen("models-get") { open(ModelImportActivity.getIntent(ctx)) }
-        screen("models-get-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.getIntent(ctx)) }
+        val imports = mapOf(
+            "whisper" to Intent(ctx, ModelImportActivity::class.java), "parakeet" to ModelImportActivity.parakeetIntent(ctx),
+            "hebrew" to ModelImportActivity.hebrewIntent(ctx), "ai" to ModelImportActivity.llmIntent(ctx),
+        )
+        for ((n, i) in imports) screen("models-$n") { open(i) }
+        screen("models-parakeet-no-server") { app.dev.save(DevSettings.defaults()); open(ModelImportActivity.parakeetIntent(ctx)) }
 
         screen("organization") { app.dev.save(DevSettings.defaults()); open(OrgSetupActivity.intent(ctx)) }
-        for ((n, s) in listOf(FirstRun.Step.WELCOME, FirstRun.Step.MIC, FirstRun.Step.OVERLAY, FirstRun.Step.ACCESSIBILITY, FirstRun.Step.TRY).withIndex()) screen("first-run-${n + 1}-${wire(s)}", barTitle = false) {
+        for (s in FirstRun.Step.entries - FirstRun.Step.ORGANIZATION) screen("first-run-%d-%s".format(s.ordinal + 1, wire(s)), barTitle = false) {
             unset()
             app.settings.firstRun = listOf(FirstRun.Step.WELCOME, s).distinct()
             open(FirstRunActivity.intent(ctx))
@@ -211,7 +216,7 @@ class ScreensTest {
     private fun open(i: Intent): Activity =
         i.component!!.className.also { opened += it }.let { Robolectric.buildActivity(Class.forName(it) as Class<out Activity>, i) }.also { open += it }.setup().visible().get()
 
-    /** Pages load on threads of their own and post back: until none of those works, then to the end of what slides or fades. Fails if they don't end. */
+    /** Pages load on threads of their own and post back: until none of those works, then to the end of the drawer's slide. Fails if they don't end. */
     private fun settle() {
         val end = System.nanoTime() + 20_000_000_000
         var quiet = 0
@@ -236,7 +241,7 @@ class ScreensTest {
     private fun library(s: Any?): Any? = NativeMurmurCore::class.java.getDeclaredField("state").run { isAccessible = true; get(null).also { set(null, s) } }
 
     @Before fun setUp() {
-        RuntimeEnvironment.getApplication() // it starts before the fakes are in place
+        UiTestKit.awaitStartUp()
         FakeAndroidKeystore.install(); restore += { FakeAndroidKeystore.remove() }
         library(NativeMurmurCore.LibraryState.Loaded("murmur-ffi")).let { was -> restore += { library(was) } }
         LiteLLM.check.let { was -> restore += { LiteLLM.check = was } }; FakeCustomAddress.install()
@@ -251,7 +256,6 @@ class ScreensTest {
         shadowOf(ctx.getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30 })
         mobileData(app, false)
         content()
-        updates
         choose()
         before = Thread.getAllStackTraces().keys.toSet()
     }
@@ -271,12 +275,9 @@ class ScreensTest {
         app.accessibility = Connected
         shadowOf(ctx.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(ctx.packageName, true)
         FirstRunActivity.blocked = false; FirstRunActivity.away = null
-        app.bubbleStatus.value = BubbleStatus(running = true)
-        app.failures.clear(Engine.SERVER)
-        failed?.let(app.history::delete); failed = null
-        if (app.updates !== updates) app.updates = updates
         // Each save waits for the disk, seconds on a busy machine: only what the last screen changed.
         if (app.settings.firstRun.isNotEmpty()) app.settings.firstRun = emptyList()
+        if (app.settings.whatsNewPending) app.settings.whatsNewPending = false
         if (app.dev.load() != inUse) app.dev.save(inUse)
         val at = System.currentTimeMillis()
         val models = ServerModelNames(ServerModelName("qwen3-4b", "Qwen3 4B"), ServerModelName("parakeet-tdt-0.6b-v3", "Parakeet TDT 0.6B"), mapOf("he" to ServerModelName("ivrit-turbo", "Hebrew turbo")))
@@ -293,7 +294,7 @@ class ScreensTest {
         )
     }
 
-    /** Each function's engine, as its page chooses it. */
+    /** Each function's engine, as the Functions page chooses it. */
     private fun choose() {
         phone()
         var st = app.settings.load()
@@ -304,29 +305,12 @@ class ScreensTest {
         app.settings.save(st)
     }
 
-    private val updates by lazy { app.updates }
-    /** The dictation [problems] adds. */
-    private var failed: Long? = null
-
-    /** The server went away: a notice for it, the failed dictation with its recording, and an update besides. */
-    private fun problems() {
-        val row = HistoryRow(
-            0, now, "com.google.android.gm", "ERROR", "", "", false, 4_200, route = "remote", insertOutcome = "error", language = "en",
-            fallbackReason = "Speech to text is set to the Murmur server, which can't be reached.",
-        )
-        failed = app.history.add(row, Retention.KEEP)!!.also { app.history.audio.save(it, ShortArray(16_000) { 3_000 }) }
-        app.failures.after(app.dev.load(), row, hebrew = false, nowMs = now)
-        app.dev.updateCheckedAt = 0 // it asks once a day
-        app.updates = AppUpdates(app, FakeUpdateCalls(), FakeInstaller(), { it() })
-    }
-
     /** As it comes out of the box: no permission is given and no engine is set up. */
     private fun unset() {
         shadowOf(ctx).denyPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         ShadowSettings.setCanDrawOverlays(false)
         Settings.Secure.putString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
         app.accessibility = null
-        app.bubbleStatus.value = BubbleStatus()
         shadowOf(ctx.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(ctx.packageName, false)
         app.dev.save(DevSettings.defaults())
     }
@@ -352,7 +336,7 @@ class ScreensTest {
         for (day in 0L..8L) app.insights.record(now - day * 24 * hour, "word ".repeat(120 + (day * 97 % 260).toInt()), 70_000, if (day % 3 == 0L) "com.Slack" else "com.google.android.gm")
 
         app.dictionary.replaceAll(listOf(
-            DictEntry("Quillford", uses = 14), DictEntry("kestrel labs", "Kestrel Labs", uses = 6), DictEntry("Postgres", uses = 3), DictEntry("a nook", "Anouk"),
+            DictEntry("Quillford", uses = 14), DictEntry("Kestrel Labs", "kestrel labs", uses = 6), DictEntry("Postgres", uses = 3), DictEntry("Anouk", "a nook"),
             DictEntry("my address", "12 Example Street, Quillford", isSnippet = true, uses = 5), DictEntry("sign off", "Best regards,\nAlex", isSnippet = true, uses = 9),
         ))
         app.team.refreshNow()
@@ -408,7 +392,7 @@ class ScreensTest {
     }
 
     private object Team : TeamDictionaryApi {
-        val words = listOf(DictEntry("Quillford Fair"), DictEntry("tam sin", "Tamsin"))
+        val words = listOf(DictEntry("Quillford Fair"), DictEntry("Tamsin", "tam sin"))
         override fun cached() = AdminResult.Ok(words)
         override fun refresh() = AdminResult.Ok(TeamRefresh(words, false))
         override fun add(word: String, replacement: String): AdminResult<List<DictEntry>> = error("not drawn")

@@ -1,7 +1,6 @@
 package dev.murmur.calls
 
 import dev.murmur.core.MeetingSegment
-import dev.murmur.data.LanguageDefault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -114,10 +113,12 @@ object CallsView {
         "[${clock(s.startMs)}] " + (s.error?.let { "(not transcribed: $it)" } ?: s.text.trim())
     }.ifEmpty { NO_SPEECH }
 
-    fun languageName(code: String): String = LanguageDefault.name(code)
-
-    /** The list's length: "4 min". */
-    fun minutes(ms: Long): String = "${((ms + 30_000) / 60_000).coerceAtLeast(1)} min"
+    fun languageName(code: String): String = when (code) {
+        "he" -> "Hebrew"
+        "en" -> "English"
+        "auto" -> "Automatic"
+        else -> code
+    }
 
     /** Percent caption while a job runs. */
     fun progressLabel(name: String, fraction: Float?, loading: Boolean): String = when {

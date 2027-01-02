@@ -1,7 +1,6 @@
 package dev.murmur.calls
 
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.EnginePlan
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.Settings
@@ -19,7 +18,7 @@ import java.io.RandomAccessFile
 
 /** D245: Automatic for calls, planned from dictation's own language pieces. Empty files of the right size stand in for the models. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class CallEngineTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val lid get() = HebrewModels.lidFile(app.engine.hebrewDir())
@@ -81,6 +80,5 @@ class CallEngineTest {
         assertEquals("auto", of(Settings.LANGUAGE_AUTO))
         assertEquals("he", of("he"))
         assertEquals("en", of("en"))
-        assertEquals("fr", of("fr"))
     }
 }

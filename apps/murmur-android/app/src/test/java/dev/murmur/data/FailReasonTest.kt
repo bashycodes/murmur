@@ -22,7 +22,6 @@ class FailReasonTest {
         }
         for (s in listOf(
             "Hebrew speech is set to the Murmur server, which is busy.", "Speech to text has no engine chosen. Pick one in Settings › Functions.",
-            "Speech to text is off. Choose where it runs in Settings.", "Hebrew speech needs your OK to send to OpenRouter. Pick it again in Settings.",
             "Speech to text needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions.",
         )) assertEquals(s, FailReason.of("server_unavailable", s))
     }
@@ -30,8 +29,8 @@ class FailReasonTest {
     @Test fun theOtherWaysToFail() {
         for ((kind, message, want) in listOf(
             Triple(null, "local_not_ready: local model not loaded", "On-device speech model is not ready."),
-            Triple(null, "server_not_configured: no server host set", "No server configured — set it up in Settings."),
-            Triple("no_engine_enabled", "both off", "Dictation disabled — choose where it runs in Settings."),
+            Triple(null, "server_not_configured: no server host set", "No server configured — set it up in Settings → Engines."),
+            Triple("no_engine_enabled", "both off", "Dictation disabled — set up an engine in Settings → Engines and choose it in Settings → Functions."),
             Triple("model_not_found", "model not found: /data/x.bin", "The speech model is missing on this phone."),
             Triple("load", "model load failed: bad magic", FailReason.NOT_LOADED),
             Triple(null, "${DictationController.PHONE_LOAD_FAILED}: out of memory", FailReason.NOT_LOADED),
@@ -65,7 +64,8 @@ class FailReasonTest {
     @Test fun onlyADictationWithoutSpeechSaysSo() {
         val failed = row("ERROR", FailReason.TIMEOUT)
         for (show in listOf<(HistoryRow) -> String>(
-            { HistoryPages.shown(it) }, { HistoryView.text(it, false) }, { HistoryView.text(it, true) },
+            { ShellPages.cardText(it) }, { HistoryPages.cardText(it, false) }, { HistoryPages.cardText(it, true) },
+            { HistoryPages.title(it, false) }, { HistoryView.text(it, false) },
         )) {
             assertEquals("Not transcribed. It took too long.", show(failed))
             assertEquals("saved before D241", "Not transcribed", show(row("ERROR")))

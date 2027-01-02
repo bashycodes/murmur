@@ -75,4 +75,7 @@ object ModelFit {
         val tenths = (b + 99_999_999) / 100_000_000
         "${tenths / 10}.${tenths % 10} GB"
     } else "${(b + 999_999) / 1_000_000} MB"
+
+    /** The line under a recommended file: "Fits this phone" or "Doesn't fit: needs 8 GB RAM" (still importable). */
+    fun line(f: Fit): String = if (f.fits) "Fits this phone" else "Doesn't fit: " + f.reasons.joinToString(", ")
 }

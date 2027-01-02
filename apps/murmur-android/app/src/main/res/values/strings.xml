@@ -4,8 +4,8 @@
     <!-- The name Settings ▸ Accessibility lists the service under; keep it the app name so people can find it. -->
     <string name="a11y_label">Murmur</string>
     <string name="a11y_summary">Type with your voice in any app</string>
-    <string name="a11y_description">Murmur shows the dictation bubble when your keyboard opens, reads the text around the cursor and types your words into the field.\n\nIt never reads password, PIN or banking fields. What it reads goes only to the servers and plugins you choose. A plugin can send it to a web address.</string>
-    <string name="title_models">Get a model</string>
+    <string name="a11y_description">Murmur shows the dictation bubble when your keyboard opens, reads the text around the cursor and types your words into the field.\n\nIt never reads password, PIN or banking fields. What it reads goes only to the engines you choose in Settings, such as your AI cleanup provider.</string>
+    <string name="title_models">Speech model</string>
     <string name="title_settings">Settings</string>
     <string name="title_dictionary">Dictionary &amp; snippets</string>
     <string name="title_history">History</string>
@@ -14,6 +14,7 @@
     <string name="title_insights">Insights</string>
     <string name="shortcut_scratchpad_short">Note</string>
     <string name="shortcut_scratchpad_long">Dictate a note</string>
+    <!-- The share sheet's entry for PluginShareActivity. -->
     <!-- D166: the dictate entry's label (starts a dictation, no screen); no icon of its own since D175. -->
     <string name="dictate_label">Murmur: dictate</string>
     <string name="shortcut_dictate_short">Dictate</string>
@@ -22,17 +23,23 @@
     <string name="shortcut_auto_long">Dictate to the plugin that fits</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">Dictate a new note</string>
+    <string name="title_developer">Developer settings</string>
     <string name="notif_channel_service">Murmur</string>
     <string name="notif_channel_service_desc">Keeps dictation available in the background</string>
     <string name="notif_channel_limit">Recording time limit</string>
     <string name="notif_title">Murmur</string>
     <string name="notif_text">Listening…</string>
     <string name="notif_text_processing">Processing…</string>
+    <string name="notif_limit_title">Recording stopped</string>
+    <string name="notif_limit_text">One recording can last at most %d minutes</string>
     <string name="toast_cap_warning">One minute of recording left.</string>
     <string name="toast_cap_reached">Time limit reached, recording stopped</string>
     <string name="toast_paste_failed">Couldn\'t type the text. It\'s on the clipboard for 1 minute.</string>
     <string name="toast_target_protected">Not inserted: this field or app is protected (password, banking or excluded).</string>
     <string name="toast_copied">Copied to clipboard (cleared after 1 minute)</string>
+    <string name="toast_offer_insert">Tap the field you want, then ✓ on the bubble</string>
+    <string name="toast_offer_insert_busy">The bubble is busy: finish or dismiss it, then try again</string>
+    <string name="toast_dictionary_suggestion">Dictionary suggestion: %1$s. Add it in Dictionary.</string>
     <string name="toast_copied_for_a_minute">Not inserted: copied to the clipboard for 1 minute</string>
     <string name="toast_transcribe_failed">Couldn\'t transcribe this recording. It\'s kept in the app.</string>
     <string name="toast_need_mic">Microphone permission is needed. Open Murmur to grant it.</string>
@@ -41,15 +48,8 @@
     <string name="notif_channel_status">Murmur status and hints</string>
     <string name="notif_text_ghost">Dictation isn\'t working. In Accessibility settings, switch Murmur off, then on.</string>
     <string name="notif_text_a11y_off">Accessibility is off. Tap to turn Murmur on.</string>
-    <string name="notif_hidden_title">The bubble is hidden until %1$s</string>
-    <string name="notif_hidden_text">Shake your phone or tap Show now.</string>
-    <string name="notif_hidden_text_no_shake">Tap Show now to bring it back.</string>
-    <plurals name="notif_limit_open_title">
-        <item quantity="one">Stopped at %1$d minute</item>
-        <item quantity="other">Stopped at %1$d minutes</item>
-    </plurals>
-    <string name="notif_limit_open_text">Tap to allow longer.</string>
-    <string name="toast_paste_failed_tap">Tap a text box, then ✓.</string>
+    <string name="notif_snooze_title">Dictation bubble snoozed</string>
+    <string name="notif_snooze_text">Tap here or shake your phone to show it again.</string>
     <string name="notif_boot_title">Turn Murmur back on</string>
     <string name="notif_boot_text">Accessibility for Murmur is off. Tap to fix.</string>
     <string name="automation_tap_to_run">Tap to run %1$s</string>

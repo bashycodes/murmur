@@ -111,7 +111,7 @@ data class CleanupStatus(
     val serverCircuit: CircuitStatus? = null,
     /** D98: the server's cleanup model (its title, else its id); null = not known yet or an older server. */
     val serverLlmModel: String? = null,
-    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills the AI server's page. */
+    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills Engines › AI server. */
     val serverAiUrl: String? = null,
     /** D52: "openrouter" | "custom" (the cloud cleanup route's service). */
     val provider: String = "openrouter",
@@ -329,7 +329,7 @@ object RouterJson {
     }
 }
 
-/** User-facing lines about places and the router, for their pages and About Murmur (§5), kept pure for the JVM tests. */
+/** User-facing lines for the Developer page (§5), kept pure for the JVM tests. */
 object DevText {
     fun probe(h: HealthReport): String {
         if (h.engine == "cloud") return cloudProbe(h)
@@ -419,7 +419,8 @@ object DevText {
         else -> "open (${c.reason ?: "?"})"
     }
 
-    /** "Active engine (last dictation)" row; [cloudName]: who the cloud cleanup route called (D52). */
+    /** "Active engine (last dictation)" row. */
+    /** [cloudName]: who the cloud cleanup route called (`CloudSettings.cleanupProviderName`, D52). */
     fun lastDictation(r: CommitResult?, cloudName: String = dev.murmur.data.OpenRouter.NAME): String {
         if (r == null) return "No dictation yet in this process."
         val route = r.route
@@ -445,4 +446,7 @@ object DevText {
         dev.murmur.data.CloudText.cleanupRow(route, cloudName)?.let { parts += it }
         return parts.joinToString(" · ")
     }
+
+    /** What the bubble's preview line shows: C when the last dictation went to a cloud provider (D18), else nothing. */
+    fun bubbleBadge(route: RouteInfo?): String? = if (route?.engine == "cloud") "C" else null
 }

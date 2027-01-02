@@ -10,7 +10,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * "Back up" and "Restore" (Settings → Privacy & backup): every piece of user data in one versioned JSON file, so an
+ * "Back up & restore" (Settings): every piece of user data in one versioned JSON file, so an
  * install that wipes app data (uninstall, a signing-key change) can get it back. The file format
  * is `docs/backup-format.md` (the Windows app is meant to reuse it). Pure: the Android side that
  * reads and writes the stores is [BackupIo].
@@ -29,7 +29,7 @@ object Backup {
 
     /** Shown under the Settings rows and in the restore dialog. */
     const val SECRETS_NOTE =
-        "Keys, models, recordings and call transcripts aren't included."
+        "Keys and models aren't included."
 
     /** Said after a restore; [missing] = [BackupIo.allMissingKeys]. */
     fun restored(missing: List<String>) = if (missing.isEmpty()) "Restored." else "Restored. Enter again: ${Prose.list(missing)}."

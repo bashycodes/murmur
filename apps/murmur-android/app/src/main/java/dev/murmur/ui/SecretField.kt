@@ -18,11 +18,8 @@ import android.widget.EditText
  * the token was shown and exposed in plain text even with "Show" not pressed.
  */
 object SecretField {
-    /** The hint of an empty field whose key is saved: the key itself is never read back. */
-    const val SAVED = "••••••••"
-
     /** What accessibility services see instead of the value. */
-    private fun a11yText(e: EditText?): String = if (e?.text.isNullOrEmpty() && e?.hint?.toString() != SAVED) "empty" else "set (hidden)"
+    fun a11yText(value: CharSequence?): String = if (value.isNullOrEmpty()) "empty" else "set (hidden)"
 
     /** Make [e] a secret field. Call after its text is set (order does not matter for the delegate). */
     fun protect(e: EditText) {
@@ -47,8 +44,7 @@ object SecretField {
     private object Delegate : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(host, info)
-            info.text = a11yText(host as? EditText)
-            if (info.hintText?.toString() == SAVED) info.hintText = null
+            info.text = a11yText((host as? EditText)?.text)
             info.contentDescription = null
             info.isPassword = true
         }
@@ -71,7 +67,7 @@ object SecretField {
 
         private fun scrub(host: View, event: AccessibilityEvent) {
             event.text.clear()
-            event.text.add(a11yText(host as? EditText))
+            event.text.add(a11yText((host as? EditText)?.text))
             event.beforeText = null
             event.contentDescription = null
             event.isPassword = true

@@ -140,8 +140,6 @@ tasks.withType<Test>().configureEach {
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // Robolectric writes a lot of temp files; in RAM the UI tests don't wait for the disk. Needs room: Docker gives 64 MB.
     if (File("/dev/shm").usableSpace > 1L shl 30) systemProperty("java.io.tmpdir", "/dev/shm")
-    // The UI tests hold up to 500 MB, and a test JVM gets 512 MB by default.
-    maxHeapSize = "1g"
     systemProperty("murmur.versionFile", murmurVersionFile.absolutePath)
     // ServerCatalogTest: the Android pins equal the shared catalogue's (one set of hashes), the ids and engines murmur-protocol's.
     systemProperty("murmur.catalogue", rootProject.file("../../crates/murmur-core/src/catalogue.rs").absolutePath)

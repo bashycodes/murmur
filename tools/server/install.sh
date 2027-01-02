@@ -452,8 +452,7 @@ Next steps (docs/server-advanced.md):
   * the Murmur key for the apps:                   ${SUDO}cat $TOKEN
     (that is the admin key "owner"; one key per device:
      ${SUDO}env LD_LIBRARY_PATH=$LIB_DIR $BIN keys add <name> --config $CONF)
-  * Windows: Settings > Engines > Murmur server, then "Test connection".
-    Android: Settings > Speech to text > Murmur server, then "Connect".
-    Address = one of ${BINDS[*]} (host part; the LAN or VPN address from
-    other devices), port $PORT, TLS off on a VPN or trusted LAN, Murmur key as above.
+  * apps, Developer settings: Allow server on, Server host = one of
+    ${BINDS[*]} (host part; the LAN or VPN address from other devices),
+    port $PORT, TLS off on a VPN or trusted LAN, Murmur key as above, then "Test connection".
 EOF

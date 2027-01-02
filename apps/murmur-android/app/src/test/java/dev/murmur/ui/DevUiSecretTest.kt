@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Security: the Murmur server page's key row (DevUi.secretRow, the
+ * Security, new Developer settings layout: the Server page's token row (DevUi.secretRow, the
  * same builder the cloud page and server page use) never exposes the secret in any node of the
  * accessibility tree or in any event, masked or after Show / Paste; the hub subtitle never
  * contains it either.

@@ -1,14 +1,17 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
+import android.text.InputType
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import dev.murmur.MurmurApp
@@ -27,8 +30,8 @@ import kotlin.concurrent.thread
  * D28 model picker (spec §2.2): every OpenRouter model that can do the job, from the Rust
  * catalogue (`nativeCloudCatalog`: memory, 24 h cache or the baked list, never the network).
  * Opening the page refreshes it in the background (`nativeRefreshCloudCatalog`, cache-first);
- * "Refresh" forces it. One search by id or name, which also takes an id that isn't listed; filters behind an
- * icon; a price per hour of audio (speech) or per dictation (cleanup), and badges.
+ * "Refresh" forces it. Search by id / name, filter chips, a price per hour of audio (speech) or
+ * per dictation (cleanup), badges, and any model id typed by hand.
  */
 class ModelPickerActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -38,7 +41,6 @@ class ModelPickerActivity : Activity() {
     private var filters = CloudCatalog.Filters()
     private var status = CloudCatalog.Status()
     private lateinit var listBox: LinearLayout
-    private lateinit var filterBox: LinearLayout
     private lateinit var statusLine: TextView
     private lateinit var current: TextView
     private val chips = ArrayList<Pair<Button, () -> Boolean>>()
@@ -47,7 +49,7 @@ class ModelPickerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         use = intent.getStringExtra(EXTRA_USE)?.let { w -> Use.entries.firstOrNull { it.wire == w } } ?: Use.STT
-        title = if (use == Use.STT) "Speech model" else "AI model"
+        title = if (use == Use.STT) "Speech-to-text model" else "Cleanup model"
         ui = DevUi(this)
         runCatching { NativeMurmurCore.setCloudCacheDir(cacheDir.path) }
         render()
@@ -57,29 +59,38 @@ class ModelPickerActivity : Activity() {
 
     private fun render() = with(ui) {
         screen {
-            topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish, actions = listOf(DevUi.TopAction(R.drawable.ic_pi_tune, "Filters") {
-                filterBox.visibility = if (filterBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }))
-            searchField("Search models") { q -> query = q.trim(); reload() }
-            filterBox = card {
-                if (use == Use.STT) chipRow(
-                    toggleChip("Transcription", { filters.sttPath == "transcriptions" }) {
+            topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish)
+            card {
+                current = infoRow("In use")
+                statusLine = infoRow("Model list")
+                chipRow(chip("Refresh") { refresh(force = true) }.apply { contentDescription = "Refresh the model list from OpenRouter" })
+            }
+            searchField("Search models by name or id") { q -> query = q.trim(); reload() }
+            sectionLabel("FILTERS")
+            card {
+                val rows = ArrayList<Button>()
+                if (use == Use.STT) {
+                    rows += toggleChip("Transcription", { filters.sttPath == "transcriptions" }) {
                         filters = filters.copy(sttPath = if (filters.sttPath == "transcriptions") null else "transcriptions")
-                    },
-                    toggleChip("Chat audio", { filters.sttPath == "chat_audio" }) {
+                    }
+                    rows += toggleChip("Chat audio", { filters.sttPath == "chat_audio" }) {
                         filters = filters.copy(sttPath = if (filters.sttPath == "chat_audio") null else "chat_audio")
-                    },
-                )
+                    }
+                } else {
+                    rows += toggleChip("Text", { true }) { }
+                }
+                chipRow(*rows.toTypedArray())
                 chipRow(
                     toggleChip("Zero-retention only", { filters.zdrOnly }) { filters = filters.copy(zdrOnly = !filters.zdrOnly) },
                     toggleChip("Fast providers", { filters.fastOnly }) { filters = filters.copy(fastOnly = !filters.fastOnly) },
                     toggleChip("Free", { filters.freeOnly }) { filters = filters.copy(freeOnly = !filters.freeOnly) },
                 )
-                statusLine = infoRow("Model list")
-                chipRow(chip("Refresh") { refresh(force = true) }.apply { contentDescription = "Refresh the model list from OpenRouter" })
-            }.apply { visibility = View.GONE }
-            card { current = infoRow("In use") }
-            listBox = card { }
+            }
+            sectionLabel("MODELS")
+            card {
+                navRow(R.drawable.ic_dev_add, "Use custom model id…", "Any OpenRouter model id, e.g. a :nitro variant", chevron = false) { customId() }
+                listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
+            }
             note(
                 if (use == Use.STT) "Prices per hour of audio; ≈ = estimate."
                 else "Estimated price per dictation.",
@@ -114,18 +125,16 @@ class ModelPickerActivity : Activity() {
             if (refreshing) " · refreshing…" else ""
         listBox.removeAllViews()
         with(ui) {
-            // An id the list doesn't know, or that the filters hide, is as good.
-            if (OpenRouter.validModelId(query) && rows.none { it.id == query }) {
-                listBox.navRow(null, "Use “$query”", chevron = false) { save(query, "auto") }
-            } else if (rows.isEmpty()) listBox.emptyState("No model matches", "Try another search or fewer filters, or type a whole model id.")
+            if (rows.isEmpty()) {
+                listBox.emptyState("No model matches", if (filters.zdrOnly) "Try another search, or turn off \"Zero-retention only\"." else "Try another search or fewer filters.")
+                return
+            }
             for (r in rows.take(MAX_ROWS)) {
                 val title = r.name + if (r.recommended) "  ★" else ""
                 val row = listBox.listRow(
-                    title, CloudCatalog.meta(r, use), flag = CloudCatalog.badgeLine(r).ifEmpty { null }, flagTone = Tone.OK,
+                    title, CloudCatalog.meta(r, use), badge = if (r.id == inUse) "In use" else "",
+                    flag = CloudCatalog.badgeLine(r).ifEmpty { null }, flagTone = if (r.chatAudio || r.allowedByAccount == false) Tone.WARN else Tone.OK,
                 ) { pick(r) }
-                row.flag.text = SpannableString(row.flag.text).apply {
-                    for (w in CloudCatalog.WARNINGS) indexOf(w).let { if (it >= 0) setSpan(ForegroundColorSpan(t.badgeWarnFg), it, it + w.length, 0) }
-                }
                 row.view.contentDescription = listOfNotNull(
                     r.name, if (r.recommended) "recommended" else null, r.id, r.priceLabel.ifEmpty { null },
                     CloudCatalog.badgeLine(r).ifEmpty { null }, if (r.id == inUse) "in use" else null,
@@ -170,6 +179,43 @@ class ModelPickerActivity : Activity() {
         Toast.makeText(this, "Model set: $m", Toast.LENGTH_SHORT).show()
         reload()
     }
+
+    /** Free-text id (spec §2.2), validated as typed; for speech, the user may pick the API path. */
+    private fun customId() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val edit = EditText(this).apply {
+            hint = if (use == Use.STT) OpenRouter.DEFAULT_STT_MODEL else OpenRouter.DEFAULT_CLEANUP_MODEL
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true; minHeight = dp(48)
+        }
+        val err = TextView(this).apply { textSize = 13f; setTextColor(ui.p.danger); visibility = View.GONE }
+        box.addView(edit); box.addView(err)
+        val paths = listOf("auto" to "Automatic (from the model list)", "transcriptions" to "Transcription model", "chat_audio" to "Chat model with audio input (may paraphrase)")
+        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        if (use == Use.STT) {
+            for ((i, p) in paths.withIndex()) group.addView(RadioButton(this).apply { id = 1000 + i; text = p.second; minHeight = dp(48); isChecked = i == 0 })
+            box.addView(group)
+        }
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val e = OpenRouter.modelIdError(s?.toString().orEmpty())
+                err.text = e.orEmpty(); err.visibility = if (e == null) View.GONE else View.VISIBLE
+            }
+        })
+        val d = AlertDialog.Builder(this).setTitle("Custom model id").setView(box)
+            .setNegativeButton("Cancel", null).setPositiveButton("Use", null).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val id = edit.text.toString().trim()
+            val e = OpenRouter.modelIdError(id)
+            if (e != null) { err.text = e; err.visibility = View.VISIBLE; return@setOnClickListener }
+            val path = if (use == Use.STT) paths.getOrNull(group.checkedRadioButtonId - 1000)?.first ?: "auto" else "auto"
+            save(id, path); d.dismiss()
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         const val EXTRA_USE = "use"

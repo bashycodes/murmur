@@ -1,9 +1,15 @@
 package dev.murmur.data
 
+import android.app.Dialog
 import android.content.pm.PackageInfo
-import dev.murmur.TestMurmurApp
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import dev.murmur.MurmurApp
 import dev.murmur.ui.PluginsActivity
-import dev.murmur.ui.UiTestKit
+import dev.murmur.ui.UiTestKit.idle
+import dev.murmur.ui.UiTestKit.walk
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,10 +22,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import java.io.File
 
 /** D209: the "Play a song" template: its fields, the query Tasker gets, its setup and the picker row. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaySongTest {
     private val app get() = RuntimeEnvironment.getApplication()
@@ -81,8 +89,20 @@ class PlaySongTest {
     }
 
     @Test fun thePickerListsTheTemplate() {
-        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = TaskerOutput.PACKAGES[0] })
-        val a = Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(app, PluginsActivity.NEW)).setup().get()
-        UiTestKit.assertShows(a, "Play a song", "With Tasker")
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        PluginsActivity::class.java.getDeclaredMethod("pickTemplate").apply { isAccessible = true }.invoke(a)
+        idle()
+        val d: Dialog = ShadowDialog.getLatestDialog()
+        val root = d.window!!.decorView
+        val texts = walk(root).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        assertTrue("Play a song" in texts && "Plays a song on Spotify, via Tasker." in texts)
+        // Drawn whole for the owner (app/build/reports/screens/plugins/).
+        val col = d.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        col.measure(View.MeasureSpec.makeMeasureSpec(root.width.coerceAtLeast(1233), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
+        col.draw(Canvas(bmp))
+        val dir = File("build/reports/screens/plugins").apply { mkdirs() }
+        File(dir, "template-picker-play-song.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

@@ -3,7 +3,6 @@ package dev.murmur.ui
 import android.content.DialogInterface
 import android.content.Intent
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.OpenRouter
 import dev.murmur.ui.UiTestKit.idle
@@ -29,76 +28,56 @@ import org.robolectric.shadows.ShadowAlertDialog
  * own consent dialogs, privacy on, the API key never in the a11y tree, the one-time notice.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class CloudUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
 
-    private fun launch() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible().get()
+    private fun launch() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
 
     private fun switchOf(a: android.app.Activity, title: String) =
         walk(rowTitled(a, title)).filterIsInstance<android.widget.Switch>().single()
 
-    @Test fun oneShortPageWithBothModels() {
+    @Test fun cardsAndDefaults() {
         val a = launch()
-        rowTitled(a, "More").performClick(); idle()
         val t = texts(a)
-        // No job uses OpenRouter here: both models are there all the same.
-        for (want in listOf("$0 this month", "Monthly budget", "Speech model", "AI model", "Only providers that keep nothing", "More",
-            "Provider choice", "Send dictionary words",
-            OpenRouter.DEFAULT_STT_MODEL.substringAfter('/'), OpenRouter.DEFAULT_CLEANUP_MODEL.substringAfter('/'))) assertTrue("$want in $t", want in t)
-        for (gone in listOf("Test speech-to-text", "Reset counters", "Time limit", "Engine", "CLOUD PROVIDER", "Language", "What is sent")) assertFalse(gone, gone in t)
-        assertFalse(t.any { "Consent" in it })
-        UiTestKit.assertTouchTargets(a, "openrouter")
-        for ((row, use) in listOf("Speech model" to CloudCatalog.Use.STT, "AI model" to CloudCatalog.Use.CLEANUP)) {
-            rowTitled(a, row).performClick()
-            assertEquals(use.wire, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.getStringExtra(ModelPickerActivity.EXTRA_USE))
-        }
-    }
-
-    /** An older version or a backup may have set one; without it the dictation's language is used. */
-    @Test fun aLanguageOfItsOwnShowsUntilItIsEmptied() {
-        app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withStt(app.dev.load()) { copy(language = "de") }.cloud)
-        val a = launch()
-        rowTitled(a, "More").performClick(); idle()
-        assertTrue("de" in texts(a))
-        rowTitled(a, "Language").performClick(); idle()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        walk(d.window!!.decorView).filterIsInstance<android.widget.EditText>().single().setText("")
-        d.getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        assertEquals("", app.dev.load().cloud.stt.language)
-        assertFalse(shown(a, "Language"))
-    }
-
-    private val both = "Only providers that keep nothing"
-    private fun shown(a: android.app.Activity, title: String) = title in texts(a)
-    private fun privacy() = app.dev.load().cloud.privacy.run { zdr to denyDataCollection }
-    private fun privacy(zdr: Boolean, deny: Boolean) = app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withPrivacy(app.dev.load(), zdr, deny).cloud)
-
-    @Test fun oneSwitchWritesBothPrivacySettingsAndTurningItOffAsks() {
-        val a = launch()
-        rowTitled(a, both).performClick(); idle()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
-        assertTrue(switchOf(a, both).isChecked)
-        assertEquals(true to true, privacy())
-        rowTitled(a, both).performClick(); idle()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        assertEquals(false to false, privacy())
-        rowTitled(a, both).performClick(); idle()
-        assertEquals("on asks nothing", true to true, privacy())
-    }
-
-    @Test fun twoPrivacySettingsThatDifferKeepASwitchEach() {
-        privacy(zdr = true, deny = false)
-        val a = launch()
-        assertEquals("opening changes neither", true to false, privacy())
-        assertFalse(shown(a, both))
+        for (want in listOf(
+            "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
+            "Zero-retention providers only", "Deny data collection", dev.murmur.data.SettingsSummary.ENGINE_ROW,
+            "Model", "Monthly budget", "Reset counters",
+            "Test speech-to-text", "this month", "speech", "cleanup",
+        )) assertTrue(want, want in t)
         assertTrue(switchOf(a, "Zero-retention providers only").isChecked)
-        assertFalse(switchOf(a, "Deny data collection").isChecked)
-        rowTitled(a, "Deny data collection").performClick(); idle()
-        assertEquals(true to true, privacy())
-        assertTrue("one again once they agree", shown(a, both) && !shown(a, "Deny data collection"))
+        assertTrue(switchOf(a, "Deny data collection").isChecked)
+        // The cleanup scope is fixed: no switches, a note says what is sent.
+        for (gone in listOf("Send text around the cursor", "Send on-screen words", "Send app name")) assertFalse(gone, gone in t)
+        assertTrue(t.any { it.startsWith("Sent with each cleanup: ") && it.contains("words on your screen") })
+        // D178: whether speech and cleanup use the cloud is chosen on Functions, not by switches here.
+        for (gone in listOf("Use the cloud for speech", "Use the cloud for cleanup")) assertFalse(gone, gone in t)
+        assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })
+        assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_CLEANUP_MODEL) })
+        // D193: the key is on Engines › OpenRouter; D200: no provider switch anywhere.
+        for (gone in listOf("API KEY", "Check key", "Save key", "CLOUD PROVIDER", EnginesActivity.SET_UP_IN_ENGINES)) assertFalse(gone, gone in t)
+        assertEquals(EnginesActivity.MODELS_AND_LIMITS, a.title.toString())
+        UiTestKit.assertTouchTargets(a, "openrouter")
+    }
+
+    /** D178: the Engine rows open Settings → Functions. */
+    @Test fun theEngineRowsOpenFunctions() {
+        val a = launch()
+        rowTitled(a, dev.murmur.data.SettingsSummary.ENGINE_ROW).performClick(); idle()
+        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+        assertEquals(dev.murmur.data.SettingsPages.Page.FUNCTIONS.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
+
+    @Test fun turningZeroRetentionOffAsksFirst() {
+        val a = launch()
+        rowTitled(a, "Zero-retention providers only").performClick(); idle()
+        val d = ShadowAlertDialog.getLatestAlertDialog()
+        d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
+        assertTrue(switchOf(a, "Zero-retention providers only").isChecked)
+        assertTrue(app.dev.load().cloud.privacy.zdr)
     }
 
     @Test fun noticeShowsOnceUntilDismissed() {
@@ -108,6 +87,16 @@ class CloudUiTest {
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Dismiss" }.performClick(); idle()
         assertNull(app.dev.cloudNotice)
         assertFalse(texts(launch()).any { it.startsWith("Cloud speech-to-text now uses OpenRouter only") })
+    }
+
+    @Test fun developerHubLinksTheOnePageAndShowsTheNotice() {
+        app.dev.cloudNotice = "The model openai/gpt-transcribe has no zero-retention provider on OpenRouter."
+        val a = Robolectric.buildActivity(DeveloperActivity::class.java, Intent(ctx, DeveloperActivity::class.java)).setup().visible().get()
+        val t = texts(a)
+        assertTrue(t.toString(), OpenRouter.NAME in t)
+        assertFalse("no provider list any more", "Cloud providers" in t)
+        assertTrue(t.any { it.startsWith("The model openai/gpt-transcribe") })
+        assertTrue("Speech off · Cleanup off · no key" in t)
     }
 
     @Test fun aRefreshReadsTheLiteLlmAddressOnce() {
@@ -120,30 +109,40 @@ class CloudUiTest {
                 cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
                 customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
             ))
-            val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible()
+            val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible()
+            assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in texts(c.get()))
             calls = 0
             c.pause().resume()
             assertTrue("at most once (D200: OpenRouter's page needs none), was $calls", calls <= 1)
         } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 
+    /** D193: Settings → Engines → OpenRouter is the way in (the hub's Cloud row is gone). */
+    @Test fun theEnginesListOpensThisPage() {
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
+        rowTitled(a, OpenRouter.NAME).performClick()
+        assertEquals(dev.murmur.data.Functions.Engine.OPENROUTER, EnginesActivity.engineOf(org.robolectric.Shadows.shadowOf(a).nextStartedActivity))
+    }
+
     /** D200: no provider switch; Models & limits is OpenRouter's whatever AI cleanup runs on, and cloud speech stays on. */
     @Test fun noProviderSwitchAndOpenRoutersPageStaysWhole() {
         val cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1), cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM)
         app.dev.saveCloud(allowCloud = true, cloud = cloud)
+        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
+        val lt = texts(list)
+        assertFalse(lt.toString(), lt.any { it.equals("CLOUD PROVIDER", ignoreCase = true) })
         val t = texts(launch())
-        assertFalse(t.toString(), t.any { it.equals("CLOUD PROVIDER", ignoreCase = true) })
-        for (want in listOf("Speech model", both)) assertTrue(want, want in t)
+        for (want in listOf("PRIVACY", "Test speech-to-text")) assertTrue(want, want in t)
         assertTrue(app.dev.load().allowCloud)
     }
 
     @Test fun pagesHaveTheDesignTopBarWithALabelledBack() {
         val pages = listOf(
-            launch() to OpenRouter.NAME,
+            launch() to EnginesActivity.MODELS_AND_LIMITS,
             Robolectric.buildActivity(
                 ModelPickerActivity::class.java,
                 Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, CloudCatalog.Use.CLEANUP.wire),
-            ).setup().visible().get() to "AI model",
+            ).setup().visible().get() to "Cleanup model",
         )
         for ((a, title) in pages) {
             val back = walk(a.window.decorView).filterIsInstance<android.widget.ImageButton>().first()
@@ -154,30 +153,20 @@ class CloudUiTest {
         }
     }
 
-    @Test fun thePickerFiltersBehindAnIconAndTakesAnIdItDoesNotList() {
-        val prev = ModelPickerActivity.catalog
-        ModelPickerActivity.catalog = { _, q, _ -> if (q.isEmpty()) """[{"id":"example/listed","name":"Listed"}]""" else "[]" }
-        try {
-            val a = Robolectric.buildActivity(
-                ModelPickerActivity::class.java,
-                Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, CloudCatalog.Use.CLEANUP.wire),
-            ).setup().visible().get()
-            fun filter(label: String) = walk(a.window.decorView).first { it is android.widget.Button && it.text == label }
-            assertFalse("closed at first", filter("✓ Zero-retention only").isShown)
-            walk(a.window.decorView).first { it.contentDescription == "Filters" }.performClick(); idle()
-            val zdr = filter("✓ Zero-retention only")
-            assertTrue(zdr.isShown)
-            assertEquals("selected", zdr.stateDescription)
-            zdr.performClick(); idle()
-            assertTrue("Zero-retention only" in texts(a))
-            UiTestKit.assertTouchTargets(a, "picker")
-            val search = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().single()
-            search.setText("no such model"); idle()
-            assertTrue("No model matches" in texts(a))
-            search.setText("vendor/model-x"); idle()
-            rowTitled(a, "Use “vendor/model-x”").performClick(); idle()
-            assertEquals("vendor/model-x", app.dev.load().cloud.cleanup.model)
-        } finally { ModelPickerActivity.catalog = prev }
+    @Test fun pickerHasFiltersAndTheFreeTextRow() {
+        val a = Robolectric.buildActivity(
+            ModelPickerActivity::class.java,
+            Intent(ctx, ModelPickerActivity::class.java).putExtra(ModelPickerActivity.EXTRA_USE, CloudCatalog.Use.STT.wire),
+        ).setup().visible().get()
+        val t = texts(a)
+        for (want in listOf("Transcription", "Chat audio", "✓ Zero-retention only", "Fast providers", "Free", "Use custom model id…", "Refresh", "In use")) {
+            assertTrue("$want in $t", want in t)
+        }
+        val zdr = walk(a.window.decorView).first { it is android.widget.Button && it.text == "✓ Zero-retention only" }
+        assertEquals("selected", zdr.stateDescription)
+        zdr.performClick(); idle()
+        assertTrue("Zero-retention only" in texts(a))
+        UiTestKit.assertTouchTargets(a, "picker")
     }
 
     // ---- D121: the own AI server ----

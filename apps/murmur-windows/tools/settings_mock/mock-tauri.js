@@ -433,7 +433,7 @@
   const LID = { ...hf("ggerganov/whisper.cpp", "5359861c739e955e79d9a303bcbc70fb988958b1", "ggml-tiny-q5_1.bin", 32152673, "8187…"), extra: true };
   const zh = (name, size, sha) => ({ ...hf(...ZH, name, size, sha), url: `https://huggingface.co/${ZH[0]}/resolve/${ZH[1]}/sherpa-onnx/${name}` });
   const dlCatalog = [
-    { id: "parakeet-tdt-0.6b-v2-int8", title: "Parakeet TDT 0.6B", desc: "English · fast and accurate", engine: "parakeet", recommended: true, size: 661190513,
+    { id: "parakeet-tdt-0.6b-v2-int8", title: "Parakeet TDT 0.6B", desc: "English · fastest", engine: "parakeet", recommended: true, size: 661190513,
       page: "https://huggingface.co/" + PK[0], dest: MODELS + "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", available: true,
       files: [hf(...PK, "encoder.int8.onnx", 652184296, "a32b…"), hf(...PK, "decoder.int8.onnx", 7257753, "b6bb…"), hf(...PK, "joiner.int8.onnx", 1739080, "7946…"), hf(...PK, "tokens.txt", 9384, "ec18…")] },
     { id: "whisper-base", title: "Whisper base", desc: "Many languages", engine: "whisper", recommended: false, size: 147951465,

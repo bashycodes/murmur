@@ -12,7 +12,6 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.data.ShellPages
@@ -44,7 +43,7 @@ import java.time.Duration
 
 /** D233: the update notice on Home, its two questions, and what TalkBack hears. The logic: AppUpdatesTest. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UpdateUiTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
@@ -52,8 +51,10 @@ class UpdateUiTest {
     private val installer = FakeInstaller()
 
     @Before fun setUp() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() counts as a send, and an install waits for that
         UiTestKit.pastFirstRun()
         app.dev.save(app.dev.load().copy(host = "murmur.example.com"))
+        app.dev.setupCleanupDismissed = true
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         mobileData(app, false)
         shadowOf(app.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
@@ -63,7 +64,7 @@ class UpdateUiTest {
     private fun home(): ActivityController<MainActivity> {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val home = c.get().tab(ShellPages.Tab.HOME) as HomeTab
-        repeat(1000) { idle(); if (home.loaded) return c; Thread.sleep(10) }
+        repeat(200) { idle(); if (home.loaded) return c; Thread.sleep(10) }
         return c
     }
 

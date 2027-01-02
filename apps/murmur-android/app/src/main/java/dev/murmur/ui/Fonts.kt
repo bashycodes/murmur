@@ -5,17 +5,22 @@ import android.content.res.AssetManager
 import android.graphics.Typeface
 
 /**
- * The design's typeface (docs/design/app-design: `--font-sans` Figtree), shipped as a
- * variable-weight font in assets/fonts (SIL OFL 1.1; licence in assets/licenses). A weight is picked with the `wght` axis (Typeface.Builder, API 26+; minSdk 33).
- * If it cannot be loaded the system sans at that weight is used, so text always renders.
+ * The design's two typefaces (docs/design/app-design: `--font-sans` Figtree, `--font-serif`
+ * EB Garamond), shipped as variable-weight fonts in assets/fonts (SIL OFL 1.1; licences in
+ * assets/licenses). A weight is picked with the `wght` axis (Typeface.Builder, API 26+; minSdk 33).
+ * If a font cannot be loaded the system sans / serif at that weight is used, so text always renders.
  */
 internal object Fonts {
     const val SANS_ASSET = "fonts/figtree.ttf"
+    const val SERIF_ASSET = "fonts/eb_garamond.ttf"
 
     private val cache = HashMap<String, Typeface>()
 
     /** Figtree at [weight] (100..900; the file covers 300..900). */
     fun sans(ctx: Context, weight: Int = TypeScale.W_REGULAR): Typeface = get(ctx.assets, SANS_ASSET, weight, Typeface.SANS_SERIF)
+
+    /** EB Garamond at [weight] (the file covers 400..800). */
+    fun serif(ctx: Context, weight: Int = TypeScale.W_REGULAR): Typeface = get(ctx.assets, SERIF_ASSET, weight, Typeface.SERIF)
 
     /** [path] from [assets] at [weight], or [fallback] at that weight when it cannot be loaded. */
     @Synchronized

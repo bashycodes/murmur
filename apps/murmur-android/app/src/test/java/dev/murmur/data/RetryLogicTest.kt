@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** D35 "Retry with current settings": which recordings stay, what can be retried, versions, Insights. */
+/** D35 "Retry with current settings": which recordings stay, the menu, versions, Insights. */
 class RetryLogicTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -43,16 +43,12 @@ class RetryLogicTest {
         assertFalse("protected target", keeps(outcome = InsertOutcome.TARGET_PROTECTED))
     }
 
-    @Test fun aRetryNeedsTheRecordingAndNoCommand() {
-        assertTrue(RetryLogic.canRetry(row(), hasAudio = true))
-        assertFalse(RetryLogic.canRetry(row(), hasAudio = false))
-        assertFalse(RetryLogic.canRetry(row(status = HistoryRow.COMMAND), hasAudio = true))
-    }
-
-    /** The core's sentence for a panic holds a place in its code. */
-    @Test fun aRetryNeverShowsAPlaceInTheCode() {
-        val r = CommitResult(CommitStatus.ERROR, error = "dictation failed: internal error at crates/example/src/lib.rs:12")
-        assertEquals("The speech engine stopped with an error.", RetryLogic.failure(r))
+    @Test fun menuOffersRetryOnlyWhileTheRecordingIsKept() {
+        val (details, retry, delete) = RetryLogic.MenuItem.entries
+        assertEquals(listOf(details, retry, delete), RetryLogic.menu(row(), hasAudio = true))
+        assertEquals(listOf(details, delete), RetryLogic.menu(row(), hasAudio = false))
+        assertEquals(listOf(details, delete), RetryLogic.menu(row(status = HistoryRow.COMMAND), hasAudio = true))
+        assertEquals("Retry with current settings", retry.label)
     }
 
     @Test fun aRetryKeepsWhenAndWhereButTakesTheNewText() {
@@ -80,8 +76,14 @@ class RetryLogicTest {
         assertNull(RetryLogic.failure(CommitResult(CommitStatus.FORMATTED, finalText = "Hi.")))
     }
 
-    @Test fun aVersionWithoutACleanedTextShowsWhatWasHeard() {
-        assertEquals("b", HistoryVersion(1, 2, "FORMATTED", "b", "").text)
+    @Test fun pillsAppearOnceRetried() {
+        val v0 = HistoryVersion(0, 1, "FORMATTED", "a", "A.")
+        val v1 = HistoryVersion(1, 2, "FORMATTED", "b", "")
+        assertEquals(emptyList<String>(), RetryLogic.pills(listOf(v0)))
+        assertEquals(listOf("0", "1"), RetryLogic.pills(listOf(v0, v1)))
+        assertEquals("b", v1.text)
+        assertEquals("Off", RetryLogic.keepLabel(0))
+        assertEquals("Newest 20 dictations", RetryLogic.keepLabel(20))
     }
 
     @Test fun insightsMoveToTheNewestVersion() {

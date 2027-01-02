@@ -124,7 +124,7 @@ class PluginImportActivity : Activity() {
 
     companion object {
         const val TITLE = "Import plugins"
-        const val ADD = "Add a plugin"
+        const val ADD = "Add plugin"
         const val UPDATE = "Update plugin"
         /** The PC's notes (`prefs.rs`). */
         const val ARRIVES_OFF = "Arrives off"

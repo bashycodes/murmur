@@ -197,7 +197,6 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         if (app.accessibility === this) { app.accessibility = null; app.a11yConnectedAt = null }
         app.fieldFocus.value = null
         app.bubbleAnywhere.value = false
-        FrontApp.bubbleAllowed.value = false
         lastDecision = null // else the first field after a rebind matches it and is never published
         app.keyboardTop.value = null
     }
@@ -236,20 +235,16 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
             app.fieldFocus.value = published
         }
         // The setting changes on our own screen (no bubble there); leaving it is a window event that re-runs this.
-        fun mayRest(locked: Boolean, blocked: Boolean, recents: Boolean) = BubbleVisibilityPolicy.showsWithoutField(
-            pkg, appWindowFocused = appWindow != null, locked = locked, blockedFieldFocused = blocked,
-            ownApp = pkg == packageName, userDenylist = settings.userDenylist, recents = recents,
-        )
-        // Every event comes here: what is known already first, then what has to be asked of Android.
-        val allowed = mayRest(locked = false, blocked = imeVisible && published == null, recents = false) && mayRest(
+        val anywhere = settings.bubbleEverywhere && BubbleVisibilityPolicy.showsWithoutField(
+            pkg, appWindowFocused = appWindow != null,
             locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true,
-            blocked = sensitiveFocus(if (imeVisible) node else null),
+            blockedFieldFocused = (imeVisible && published == null) || sensitiveFocus(if (imeVisible) node else null),
+            ownApp = pkg == packageName, userDenylist = settings.userDenylist,
             recents = pkg != null && pkg == homePackage && root?.let { r ->
                 BubbleVisibilityPolicy.recentsViewIds(pkg).any { r.findAccessibilityNodeInfosByViewId(it).isNotEmpty() }
             } == true,
         )
-        FrontApp.bubbleAllowed.value = allowed
-        app.bubbleAnywhere.value = settings.bubbleEverywhere && allowed
+        if (app.bubbleAnywhere.value != anywhere) app.bubbleAnywhere.value = anywhere
     }
 
     /** The focused input field is sensitive, keyboard up or not ([node], else the input focus: hardware keyboard, dismissed keyboard). */

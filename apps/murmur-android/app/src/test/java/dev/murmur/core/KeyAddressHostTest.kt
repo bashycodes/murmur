@@ -2,7 +2,6 @@ package dev.murmur.core
 
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.CloudPage
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.LiteLLM
@@ -23,7 +22,7 @@ import kotlin.concurrent.thread
 
 /** D228 through the real native library (tools/host_cloud/run.sh): what an AI server on this machine really gets. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class KeyAddressHostTest {
     private val app get() = MurmurApp.of(RuntimeEnvironment.getApplication())
     private val ai = ServerSocket(0, 50, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
@@ -71,19 +70,8 @@ class KeyAddressHostTest {
             if (System.currentTimeMillis() > end) throw AssertionError("not loaded: ${h.state.value}")
             Thread.sleep(10)
         }
-        assertEquals(null, h.router()!!.customCleanupModels(old, null).error)
-        assertEquals(null, h.router()!!.customCleanupModels(new, null).error)
+        assertEquals(null, h.customCleanupModels(old, null).error)
+        assertEquals(null, h.customCleanupModels(new, null).error)
         assertEquals("the old server, then the key's own", listOf("", "Bearer sk-LEAKCHECK-new"), got.toList())
-    }
-
-    /** D265: Connect and the quiet check with a saved key load no engine, and no other server gets the key. */
-    @Test fun aSavedKeyIsCheckedWithoutTheEngine() {
-        val (other, own) = listOf("http://localhost", "http://127.0.0.1").map { "$it:${ai.localPort}/v1" }
-        useAiServer(own, "sk-LEAKCHECK-own")
-        val h = EngineHolder(app)
-        for (url in listOf(own, other)) assertEquals(null, h.customCleanupModels(url, null).error)
-        assertEquals(null, h.customCleanupModels(other, "sk-LEAKCHECK-typed").error)
-        assertEquals(listOf("Bearer sk-LEAKCHECK-own", "", "Bearer sk-LEAKCHECK-typed"), got.toList())
-        assertEquals(EngineHolder.State.NotLoaded, h.state.value)
     }
 }

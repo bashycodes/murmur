@@ -18,13 +18,13 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- Windows and Android: the Murmur server's page (on Android under More) shows which speech model the server uses, for each language, and its AI cleanup model when it runs one. Every page shows the same status, from the last time the server was asked: by you, or by a dictation that worked or failed. A server that is only busy doesn't show as an error.
-- Android: the Murmur server's speech models are named with the language's name for every language (French, not fr).
+- Windows and Android: Settings › Engines › Murmur server shows which speech model the server uses, for each language, and its AI cleanup model when it runs one. Every page shows the same status, from the last time the server was asked: by a Test, or by a dictation that worked or failed. A server that is only busy doesn't show as an error.
+- Android: the Murmur server's speech models are named with the language's name for every language (French, not fr), also in Settings › Functions.
 - Windows: back up your settings, dictionary, snippets, plugins, notes, History, meetings and Insights to a file, and restore them from it, also on another PC (Settings › Data and privacy › Back up & restore). Keys, speech models, audio and plugins' scripts aren't in the file; after a restore Murmur says which keys to type again and which plugins it switched off.
 - Windows: "Set up with my organization" in setup. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model. When the server says that the key is your AI server's key too, that server is set up with it, and Murmur says when it doesn't work. Later: Settings › Engines › Murmur server › Organization, which also has "Reset to organization defaults".
-- Android: a fresh install opens a setup of five short pages. Pick this phone, your organization or a backup, allow what dictation needs one page at a time (with the way out when Android blocks Accessibility), and try it. The speech model downloads meanwhile, and the last page shows how far it is. Every page can be skipped, and "Later" goes to Home, where "Finish setup" opens only what is still missing. An update never shows it.
-- Android: "Set up with my organization" in the first setup and on the Murmur server's page. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model from the server. When the server says that the key is your AI server's key too, that server is set up with it, and Murmur says when it doesn't work. Later that page has "Reset to organization defaults".
-- Android: without a Murmur server, download speech and AI cleanup models on the phone (Settings › Speech to text, the gear beside This phone, Get a model): each with its languages and size, one of them recommended. It asks first on mobile data, goes on after a break, and the model is in use once it is checked.
+- Android: a fresh install opens a short setup. Pick this phone only, your organization or a backup, allow what dictation needs one page at a time (with the way out when Android blocks Accessibility), and try it. Every step can be skipped, and "Set up later" goes to Home. An update never shows it.
+- Android: "Set up with my organization" in the first setup and in Settings › Engines › Murmur server. Type your organization's server address and your Murmur key, and Murmur applies the organization's settings and gets the speech model from the server. When the server says that the key is your AI server's key too, that server is set up with it, and Murmur says when it doesn't work. Later the same place has "Reset to organization defaults".
+- Android: without a Murmur server, download a speech model on the phone (Settings › Engines › This phone › Choose a model): English, Hebrew and many languages, each with its size, one of them recommended. It asks first on mobile data, goes on after a break, and the model is in use once it is checked.
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; Windows and Android use it (see Set up with my organization).
 - murmur-server: the organization setup file can also set the AI cleanup model on OpenRouter (`[openrouter]`, Windows and Android) and the Android app's bubble size, shrink to a dot, theme, keep both languages loaded, longest dictation and kept recordings (`[android]`). Update the server before you add them: an older one refuses the file.
@@ -43,7 +43,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: when your Murmur server has a newer Murmur, Home shows its version and what it adds. One tap downloads and checks it, and Android asks before it installs. It asks before using mobile data or a limited connection, and waits for a running dictation, call transcription, model download or backup. It starts to work with the first release signed with Murmur's release key.
 - murmur-server: a folder with a release's files (`updates` / `MURMUR_UPDATES`) offers that release to the apps, with no internet needed.
 - murmur-server: `keys import` adds the keys people already have for another system, such as LiteLLM, as Murmur keys, from a list of keys or of their SHA-256. Run it again to add new ones; `--prune` also revokes those no longer listed, and `--ai` says that they are your AI server's keys too.
-- Android: call recordings are transcribed in your dictation language, whichever it is, and Automatic works too. With the language detection model a call may switch between Hebrew and English. A language you had chosen for calls stays until you change it. Everything stays on the phone.
+- Android Calls: the language can be Automatic, like dictation's, and is by default when dictation's is. With the language detection model a call may switch between Hebrew and English. Everything stays on the phone.
 - Android Calls, Samsung phones (try-out): "Send to Samsung" on a call transcript writes it into the call's recording and opens it in Samsung Voice Recorder. The sound isn't touched. If writing fails, Murmur puts the recording back, and tries again later when it can't at once; if only opening it fails, the transcript stays in it. The first tap asks for All files access.
 - Windows and Android Plugins: a webhook can send a key in a header you name (https:// only). The key stays on this device, for that address, and is in no export or backup. After an import or a restore Murmur says which plugins need their key. A Body can also use {{id}}, {{timezone}} and {{source}}; on Windows only a plugin that has a Body, or starts after a meeting, shows its box.
 
@@ -59,21 +59,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: `check-config` and the log warn when the organization setup runs Hebrew on the device but the library lacks a Hebrew speech model or the language-detection model.
 - Windows: setup's first screen offers "Use this PC only" and "Set up with my organization" as two equal choices. It also fits when Windows' text size is turned up.
 - Windows and Android: the key for your Murmur server is called "Murmur key" everywhere. Its field was "Access token" on Windows and "Token" on Android.
-- Android: four tabs at the bottom, Home, Dictionary, Plugins and Settings, replace the menu. Settings fits on one screen: each row shows its value, or that its place can't be reached.
-- Android: Home lists and searches every dictation, and shows one problem at a time with the button that solves it. Tap a failed dictation to try again. The arrow opens a dictation, to edit its text or use an earlier version again.
-- Android: Dictionary is one list of words, fixes and snippets, with one form. A tick adds a suggested word. Style is one page in Settings: a row for each group of apps, and below them the apps you moved.
-- Android: Speech to text, AI cleanup and Read aloud each have one page, where you choose where they run. A place that isn't set up yet opens its own page, and the job moves there once Connect worked. When AI cleanup moves, one button moves the other AI jobs too.
-- Android: the Murmur server, the AI server and OpenRouter each have one Connect button. A new address or key that didn't work is saved only when you say so. OpenRouter's page has one switch, "Only providers that keep nothing", and says when the budget is reached or the key's credit is low.
-- Android: "Get a model" is one list of what your phone can run, with plain names, and says first when a model would replace the one in use. With a Murmur server it lists that server's models. Language has a search, and offers the speech model a language still needs.
-- Android: drag the bubble to the small "zZ" circle in any app to hide it for 15 minutes. Shake the phone, or tap "Show now" in the notification, to bring it back sooner. Before, it hid for 10 minutes, and only over a text field.
-- Android: after a failed dictation, tap the bubble to try again, use this phone, or open the right settings. While you dictate, a tap anywhere on the bubble except ✕ stops and types.
-- Android: Privacy & backup shows what leaves the phone, and each line opens the page where you change it. Keep recordings can be Off. About Murmur, in place of Server & diagnostics, says whether each part works.
-- Android: add a plugin with one tap, with Undo. Its page shows only what most plugins need; the rest is under More.
-- Android: large fonts no longer cut titles, tab names and values, and greys, greens, reds and switches are easier to see in the light theme.
-
-### Removed
-
-- Android: the Permissions, History, Functions, Engines and "What's new" pages; what they did is on Home, in Settings, or in "Finish setup". Also OpenRouter's test clip and "Reset counters", a note's word count, and "Insert with the bubble" for an old dictation (copy it instead).
+- Android: the Engines row in Settings is one short line: the names of the engines you set up, or what is wrong with one you use, such as "Murmur server: not reachable".
 
 ### Fixed
 
@@ -102,8 +88,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: downloading a Hebrew speech model in Settings no longer fails when your Murmur server lacks the language-detection model.
 - Windows: when setup takes speech models from a folder and one fails, those that worked are used.
 - Windows and Android: after your Murmur server got its first AI model, a dictation at the moment Murmur checked the server again could still go to the next AI cleanup engine in your order.
-- Android: Home says that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, it said "(no speech)".
-- Android: a dictation that took too long is now kept on Home, and you can retry it while its recording is kept. Before, it was lost.
+- Android: Home and History say that a dictation failed and why, such as a key the server refused or an OpenRouter model without a zero-retention provider. Before, they said "(no speech)".
+- Android: a dictation that took too long is now in History, and you can retry it while its recording is kept. Before, it was lost.
 - Android: on a phone without one of Android's permission pages, its button opens App info. Before, Murmur closed; also when no app could pick a backup file to restore, which it now says.
 - Android: with a Hebrew speech model as the only one, Automatic dictates in Hebrew whatever the keyboard. Before, it said no speech model was there unless the keyboard was Hebrew.
 - Windows, Meetings: a summary by a small AI model could list a task nobody was given, such as telling a client by Tuesday. It came from the example in Murmur's own prompt, which no longer has one. On a Murmur server this needs its update.
@@ -130,8 +116,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Automatic language: noisy speech that was taken for English and came back empty is now transcribed in the other language heard in it, in meetings and dictation.
 - Meetings, calls and dictation: a few quiet words after a long silence are no longer dropped; they are transcribed with the speech after them.
 - Windows, Meetings: typing just before you speak no longer moves the start time of what you say, unless it is as loud as speech.
-- Android: picking your AI server for a job no longer allows a saved AI server key at an address it wasn't typed for; the job's page then asks for that server's key.
+- Android: picking your AI server for a function no longer allows a saved AI server key at an address it wasn't typed for; the function's page then asks for that server's key.
 - Android: with Automatic language, a dictation transcribed again with the other speech model no longer skips AI cleanup.
+- Android: at the largest font size, the names of the tabs at the bottom (Home, Dictionary, Style, Snippets) are no longer cut off.
 - Android: restoring a backup no longer sends your saved AI server key or Murmur key to a server it wasn't saved for. After a restore, the app names the keys to enter again.
 - Android: changing your AI server and its key while a model loads no longer sends the new key to the old server.
 - Windows: changing your AI server and its key just as a meeting or a Local API request starts no longer sends the new key to the old server.
@@ -140,19 +127,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when you change your AI server's address from https:// to http://, the saved key is no longer sent there; the app asks for the key.
 - Windows: after you remove an AI server key that was saved for another address, an AI server that needs no key works at once, not only after a restart.
 - Windows, Android and murmur-server: when Murmur's speech engine hits an internal error, only that dictation fails. Before, every dictation after it failed too, until a restart.
-- Android: trying a dictation again keeps the language you spoke, also after you switched keyboards. Correcting or retrying a translated dictation keeps the translation.
-- Android: the resting bubble no longer stays invisible after a start, and a double tap no longer ends the dictation it starts.
-- Android: editing a dictionary entry no longer resets how often it was used, the Do not disturb plugin can be saved, and tapping a Whisper model while Parakeet is in use switches to it.
-- Android: typed text is no longer lost without a question: Back asks first where you edit a word or a plugin, or typed an address or key that isn't connected, and turning the phone keeps it. Valid changes on the Murmur server's page that you didn't try to connect are saved.
-- Android: "Can't reach" is said only when nothing answered. A bad certificate, an old version, a busy server or no credit has its own words, and a note or a dictation that couldn't be deleted says so.
-- Android: after a restore, one OK lets every job use OpenRouter again, Hebrew speech too, and Settings says which job waits for it.
-- Android: TalkBack's own actions in the lists can no longer run another action by mistake.
-- Android: changing a setting while a speech model loads or while you dictate no longer breaks the dictation, keeps the old setting or loads the model twice. Turning the bubble off frees the model's memory.
-- Android: with the bubble turned off, text shared to a plugin waits for the speech engine instead of failing, and Cancel while it waits sends nothing. The share sheet can't send the same text twice when the phone turns dark or changes its font.
 
 ### Security
 
-- Windows, Android and murmur-server: updated libraries with known security problems. On Windows this includes a memory error in the connection to a Murmur server.
+- Windows, Android and murmur-server: updated networking and data libraries with known security problems, one of them a memory error in the Windows app's connection to a Murmur server.
 - Windows: updated SQLite, the library that stores History, which had a known security problem. The History you have stays.
 
 ## [2.6.3] - 2026-12-20

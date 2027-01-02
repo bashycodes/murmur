@@ -213,7 +213,8 @@ The server bounds every client-controlled size (`crates/murmur-server/src/limits
 optional fields, new message types the peer may ignore, new error codes) do
 not bump `proto`; bump it when a peer must understand something new; bump the
 path to `/v2/` only for a breaking change. `core` / `postprocess_rev`
-differences are not fatal; the client records `route.server_core`. `proto` is deliberately independent of the product
+differences are not fatal; the client records `route.server_core` and the
+Developer page warns. `proto` is deliberately independent of the product
 version (D26, `docs/versioning.md`): `server` = `murmur-server <version>+<commit>`
 and `core` = the plain product version are informational only.
 

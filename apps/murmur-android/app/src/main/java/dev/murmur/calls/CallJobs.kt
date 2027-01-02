@@ -112,6 +112,12 @@ class CallJobs(
         job?.cancel()
     }
 
+    /** The page showed a finished / failed state: back to idle (a running job is left alone). */
+    @Synchronized
+    fun acknowledge() {
+        if (!_state.value.busy) _state.value = CallJobState.Idle
+    }
+
     private fun run(req: CallRequest) {
         var source: AudioSource? = null
         var j: MeetingJob? = null

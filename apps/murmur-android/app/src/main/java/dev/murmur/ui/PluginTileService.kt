@@ -15,7 +15,7 @@ import dev.murmur.service.MurmurService
 
 /**
  * The "Run plugin" Quick Settings tile (docs/proposals/android-plugins.md, slice 6): runs the plugin
- * chosen in Plugins (by default the most used one), through [PluginTrampolineActivity]
+ * chosen in Settings › Plugins (by default the most used one), through [PluginTrampolineActivity]
  * like a launcher shortcut, so warm, cold and after-reboot starts behave the same. A tap while
  * recording stops it, as a tap on the bubble does. A deleted or switched-off choice opens the
  * Plugins page instead. On a locked phone the tap asks to unlock first, so a locked phone never

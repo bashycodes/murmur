@@ -69,17 +69,33 @@ class WritingStyleTest {
         assertTrue("last line for a package wins", WritingStyle.parseOverrides("com.a.b=work\ncom.a.b=email").map == mapOf("com.a.b" to Category.EMAIL))
     }
 
+    @Test fun hubSubtitle() {
+        assertEquals("Chats casual · Email formal", WritingStyle.summary(Settings()))
+        assertEquals(
+            "Personal very casual · Work formal · Email formal",
+            WritingStyle.summary(Settings(styles = Styles(personal = Style.VERY_CASUAL, work = Style.FORMAL))),
+        )
+        assertEquals(
+            "Chats casual · Email formal · Other casual",
+            WritingStyle.summary(Settings(styles = Styles(other = Style.CASUAL))),
+        )
+        assertEquals(
+            "Chats casual · Email formal · 2 app overrides",
+            WritingStyle.summary(Settings(appBuckets = mapOf("com.a.b" to Category.WORK, "com.c.d" to Category.EMAIL))),
+        )
+    }
+
     @Test fun everyBucketOffersFormalCasualVeryCasualWithAPreview() {
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL), WritingStyle.CHOICES.map { it.style })
         for (c in WritingStyle.CHOICES) assertTrue(c.name, c.preview.isNotBlank())
-        assertEquals(Category.entries.toSet(), WritingStyle.BUCKETS.map { it.category }.toSet())
+        assertEquals(listOf("Personal messages", "Work messages", "Email", "Code", "Other"), WritingStyle.BUCKETS.map { it.title })
         // A style the page does not offer (EXCITED, set elsewhere) is still shown as picked, not lost.
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL, Style.EXCITED), WritingStyle.choicesFor(Style.EXCITED).map { it.style })
     }
 
     /** D134: the Code group has one fixed style, which a pick cannot change. */
     @Test fun codeBucketHasOnlyTheCodeStyle() {
-        val b = WritingStyle.BUCKETS.first { it.category == Category.CODE }
+        val b = WritingStyle.bucket(Category.CODE)
         assertEquals(Style.CODE, b.get(Styles()))
         assertEquals(Styles(), b.set(Styles(), Style.FORMAL))
         assertEquals(listOf(Style.CODE), WritingStyle.choicesFor(Style.CODE).map { it.style })
@@ -93,6 +109,13 @@ class WritingStyleTest {
         assertEquals(Style.VERY_CASUAL, s.work)
         assertEquals(Style.VERY_CASUAL, b.get(s))
         assertEquals(Style.CASUAL, s.personal)
+    }
+
+    @Test fun styleTabCardsHaveAShortRuleAndReadWithTheExample() {
+        assertEquals(listOf("Capitals, full punctuation", "Capitals, lighter punctuation"), WritingStyle.CHOICES.take(2).map { it.summary })
+        for (c in WritingStyle.choicesFor(Style.EXCITED)) assertTrue(c.name, c.summary.isNotBlank())
+        assertEquals("Formal. Capitals, full punctuation. Example: Sounds good. See you at 7:30.", WritingStyle.CHOICES.first().cardDescription)
+        for (b in WritingStyle.BUCKETS) assertEquals(b, WritingStyle.bucket(b.category))
     }
 
     // ---- the LLM part of a result: llm_skipped_clean is a normal outcome, not a failure ----
@@ -123,5 +146,9 @@ class WritingStyleTest {
         assertEquals("AI result not used (llm_empty), formatted text used", LlmOutcome.label("llm_empty"))
         assertEquals("AI result not used (llm_dropped), formatted text used", LlmOutcome.label("llm_dropped"))
         assertNull(LlmOutcome.label(null))
+        assertTrue(LlmOutcome.isNormal("llm_skipped_clean"))
+        assertTrue(LlmOutcome.isNormal("formatted"))
+        assertTrue(LlmOutcome.isNormal(null))
+        assertTrue(!LlmOutcome.isNormal("llm_timeout"))
     }
 }

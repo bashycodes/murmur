@@ -22,7 +22,7 @@ class DebugLogProvider : ContentProvider() {
         fun authority(c: Context) = "${c.packageName}.debuglog"
         fun uri(c: Context): Uri = Uri.parse("content://${authority(c)}/$NAME")
 
-        /** User-initiated only (About Murmur's Share). */
+        /** User-initiated only (the Developer page button). */
         fun shareIntent(c: Context): Intent {
             val u = uri(c)
             val send = Intent(Intent.ACTION_SEND).apply {

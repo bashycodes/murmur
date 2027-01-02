@@ -122,12 +122,10 @@ nobody is told. The installer still has no Windows code signature: SmartScreen
 asks about files that came through a browser, not about this one, but a PC
 with Smart App Control may refuse it.
 
-## Models from Hugging Face (D31, D238, D266)
+## Speech models from Hugging Face (D31, D238)
 
 The Windows app, and the Android app while no Murmur server is set, can
-download a speech model from huggingface.co, the Android app also a model for AI
-cleanup. Only a tap starts it (*Download* on Windows, *Get* or *Use this phone* on
-Android).
+download a speech model from huggingface.co. Only a tap on Download starts it.
 The files are a fixed list in the code (`crates/murmur-core/src/catalogue.rs`),
 each with a pinned commit, a size and a SHA-256; a file that differs is deleted
 before anything loads it. The app follows redirects only to Hugging Face's own

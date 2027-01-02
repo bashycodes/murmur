@@ -17,7 +17,7 @@ The language-model step that turns a transcript into finished text: punctuation,
 _Avoid_: post-processing, formatting rules, LLM cleanup, spoken commands (as a separate stage)
 
 **Style group**:
-A set of apps that share one writing style for AI cleanup: Personal, Work, Email, Code or Other. The user can move any app to another group on the **Style** page.
+A set of apps that share one writing style for AI cleanup: Personal, Work, Email, Code or Other. The user can move any app to another group in Style per app.
 _Avoid_: bucket, app category (in the UI)
 
 **Code style**:
@@ -41,7 +41,7 @@ Saved text notes in the app, one of them the **Quick note** that can't be delete
 _Avoid_: Scratchpad
 
 **Style**:
-The page (on Android in Settings, D257) that sets each **Style group**'s writing style. Settings rows and labels say "Style" (D198).
+The page (Android: tab) that sets each **Style group**'s writing style. Settings rows and labels say "Style" (D198).
 _Avoid_: Writing style (as a label)
 
 **Plugin icon**:
@@ -85,7 +85,7 @@ A newer Murmur release that the admin put in a folder on a **Murmur server**, of
 _Avoid_: auto-update, upgrade
 
 **OpenRouter**:
-The online engine reached with the user's OpenRouter key. Its page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
+The online engine reached with the user's OpenRouter key. Its Engines page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
 _Avoid_: Cloud (as a page or label), AI provider, online service
 
 **Cloud**:
@@ -93,40 +93,28 @@ The two engines that send text or audio off the user's own machines: OpenRouter 
 _Avoid_: OpenRouter (as the umbrella term), online service
 
 **AI server**:
-The cloud engine that is any other OpenAI-compatible endpoint the user runs (typically a LiteLLM proxy; vLLM or Ollama work too). Labels say "AI server (OpenAI-compatible)" where it sits next to the Murmur server (Windows' Functions and Engines pages), "AI server" elsewhere, "the AI server" in sentences (D198). In code and settings it is still `custom` or `own_ai` (`cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85). `cloud.cleanup_provider = "custom"` now only says AI cleanup's cloud engine where no function choice exists (D200).
+The cloud engine that is any other OpenAI-compatible endpoint the user runs (typically a LiteLLM proxy; vLLM or Ollama work too). Labels say "AI server (OpenAI-compatible)" where it sits next to the Murmur server (Functions pickers, Windows Engines), "AI server" elsewhere, "the AI server" in sentences (D198). In code and settings it is still `custom` or `own_ai` (`cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85). `cloud.cleanup_provider = "custom"` now only says AI cleanup's cloud engine where no function choice exists (D200).
 _Avoid_: your own AI server, custom server (in UI copy), local server (that is the Murmur server), your server (that is the Murmur server)
 
 **Carousel**:
-The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. *Settings → Bubble → Hold the bubble* chooses which of them it shows and in what order (D168, D261). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`). The UI shows neither name: it says "Hold the bubble".
-_Avoid_: Carousel, mode wheel, weapon picker, radial menu (in the UI)
-
-**Hide for 15 minutes**:
-Taking the resting Android bubble off the screen for 15 minutes, in every app: dragged to the small "zZ" circle. A shake or "Show now" in the notification brings it back (D261, D267). The code says snooze.
-_Avoid_: snooze (in the UI)
+The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Bubble & Carousel chooses which of them it shows and in what order; the wheel always keeps that order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
+_Avoid_: mode wheel, weapon picker, radial menu (in the UI)
 
 **Command Mode**:
 Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it from the bubble's **Carousel** (hold the bubble in a text field, slide to ✎; D154, D168), Windows with Ctrl+Win+Alt.
 _Avoid_: edit mode, AI command, transform (a saved instruction is a **Selected-text plugin**)
 
 **Read aloud**:
-Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of the Murmur server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a **Carousel** item while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
+Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of the Murmur server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a mode wheel slice while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
 _Avoid_: TTS, narrate, text to speech (the engine, not the feature)
 
 **Engine**:
-A place a function runs: this device (phone or PC), the **Murmur server**, the **AI server** (OpenAI-compatible, e.g. LiteLLM) or **OpenRouter**. Each function has exactly one; there is no fallback list (D167). On Android the UI says "Runs on" and shows the engines as places (**Place**).
+A place a function runs: this device (phone or PC), the **Murmur server**, the **AI server** (OpenAI-compatible, e.g. LiteLLM) or **OpenRouter**. Each function has exactly one; there is no fallback list (D167).
 _Avoid_: route (the old speech list's entries), provider, Cloud provider (retired, D200), backend
 
 **Function**:
-Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167). Windows picks each one's engine on Settings → **Functions** (D177); Android on the page of the job itself: Speech to text, AI cleanup or Read aloud (D260).
+Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167). Windows picks each one's engine on Settings → **Functions** (D177).
 _Avoid_: feature (too broad), task (`CleanTask` is a prompt kind)
-
-**Place**:
-An **Engine** as Android's pages show it: a row under "Runs on", with a page of its own for its address, key and models. One that isn't set up is set up by tapping it; **Connect** asks it and saves what worked (D260).
-_Avoid_: engine (in Android's UI), provider
-
-**Finish setup**:
-The button on Android's Home while dictation can't start: it opens the setup pages of what is still missing, and nothing else (D264).
-_Avoid_: Permissions page (it is gone)
 
 **Fallback rules**:
 The fixed text rules used only when AI cleanup cannot run or its answer is rejected.

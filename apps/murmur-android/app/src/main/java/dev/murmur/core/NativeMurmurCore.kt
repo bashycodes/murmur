@@ -15,7 +15,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
     /**
      * Every native call holds the lease, so [unload] (Settings save → reload,
-     * Stop, onTrimMemory) can't free the box under a running push/commit/poll;
+     * ACTION_RELOAD_ENGINE, onTrimMemory) can't free the box under a running push/commit/poll;
      * the free is deferred to the last caller and runs on a background thread.
      */
     private val lease = HandleLease(handle, { nativeUnload(it) })
@@ -33,6 +33,9 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
      * unusable afterwards and its [unload] is a no-op.
      */
     fun release(): Long = lease.release()
+
+    /** True until [unload] / [release]. */
+    val isLoaded: Boolean get() = lease.isOpen
 
     /** Wait (off Main) until a previous [unload] really freed the native engine. */
     fun awaitFreed(timeoutMs: Long): Boolean = lease.awaitFreed(timeoutMs)
@@ -114,6 +117,8 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
     /** Restore persisted counters (after open). False on bad JSON or an old library. */
     fun setCloudUsage(json: String): Boolean =
         isRouter && lease.use({ false }) { h -> runCatching { nativeSetCloudUsage(h, json) }.getOrDefault(false) }
+
+    fun resetCloudUsage() { if (isRouter) lease.use({}) { h -> runCatching { nativeResetCloudUsage(h) } } }
 
     // ---- D28 OpenRouter (JNI_CONTRACT.md "OpenRouter"); a library without them reads as "no cloud" ----
 
@@ -575,6 +580,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeProbeCloud(handle: Long, providerJson: String, key: String?): String
         @JvmStatic external fun nativeCloudUsage(handle: Long): String
         @JvmStatic external fun nativeSetCloudUsage(handle: Long, usageJson: String): Boolean
+        @JvmStatic external fun nativeResetCloudUsage(handle: Long)
         @JvmStatic external fun nativeCloudCapabilities(): String
         @JvmStatic external fun nativeCloudPresets(): String
 

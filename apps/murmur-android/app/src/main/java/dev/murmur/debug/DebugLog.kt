@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Opt-in, device-local debug log (D21; About Murmur → "Debug log",
+ * Opt-in, device-local debug log (D21; Developer settings → "Debug log (includes transcripts)",
  * default off). One JSON line per dictation (and per notable non-dictation error) goes to logcat
  * tag [DebugLogger.TAG] and to `files/debug/dictations.jsonl` (last [DebugLogFile.MAX_ENTRIES]).
  * Field names are shared with apps/murmur-windows; every line has `kind`, plus `stack` on an

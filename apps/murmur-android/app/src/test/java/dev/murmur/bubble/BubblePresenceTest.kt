@@ -91,33 +91,17 @@ class BubblePresenceTest {
         assertFalse(p.presence.value.minimized)
     }
 
-    @Test fun snoozeHidesFor15MinutesThenReturns() = runTest {
+    @Test fun snoozeHidesFor10MinutesThenReturns() = runTest {
         val p = presence()
         p.onState(DictationState.Ready)
         assertTrue(p.snooze())
         assertTrue(p.presence.value.snoozed)
         assertFalse(p.visible(DictationState.Ready, ownScreenInFront = false))
-        advanceTimeBy(899_000); runCurrent()
+        advanceTimeBy(BubblePresence.SNOOZE_MS - 1); runCurrent()
         assertTrue(p.presence.value.snoozed)
-        advanceTimeBy(1_000); runCurrent()
+        advanceTimeBy(2); runCurrent()
         assertFalse(p.presence.value.snoozed)
         assertTrue(p.visible(DictationState.Ready, ownScreenInFront = false))
-    }
-
-    /** Hidden at 12:00, asleep 12:02 to 12:10: back at 12:15. */
-    @Test fun aSleepCountsForTheSnooze() = runTest {
-        var asleep = 0L
-        val p = BubblePresence(backgroundScope, now = { testScheduler.currentTime + asleep }) { true }
-        p.onState(DictationState.Ready); p.snooze()
-        advanceTimeBy(120_000); runCurrent()
-        asleep = 480_000; p.onWake()
-        advanceTimeBy(299_000); runCurrent()
-        assertTrue(p.presence.value.snoozed)
-        advanceTimeBy(1_000); runCurrent()
-        assertFalse(p.presence.value.snoozed)
-        // Slept through the end.
-        p.snooze(); asleep += 1_000_000; p.onWake(); runCurrent()
-        assertFalse(p.presence.value.snoozed)
     }
 
     @Test fun snoozeOnlyWhileResting() = runTest {
@@ -153,43 +137,6 @@ class BubblePresenceTest {
         assertTrue(p.visible(DictationState.Idle, ownScreenInFront = false))
         advanceTimeBy(BubblePresence.REVEAL_MS + 1); runCurrent()
         assertFalse(p.visible(DictationState.Idle, ownScreenInFront = false))
-    }
-
-    /** In "text fields only" the resting bubble has nowhere to come back to: it shows for a moment. */
-    @Test fun aShakeShowsAHiddenBubbleAlsoWhereItOnlyRestsInTextFields() = runTest {
-        val p = presence()
-        p.onState(DictationState.Ready); p.snooze()
-        p.onState(DictationState.Idle)
-        assertEquals(BubblePresence.ShakeOutcome.UNSNOOZED, p.onShake(locked = false, mayReveal = false))
-        assertTrue(p.visible(DictationState.Idle, ownScreenInFront = false))
-        advanceTimeBy(BubblePresence.REVEAL_MS + 1); runCurrent()
-        assertFalse(p.visible(DictationState.Idle, ownScreenInFront = false))
-    }
-
-    @Test fun aShakeRevealsNothingWhereTheBubbleMustStayAway() = runTest {
-        val p = presence()
-        assertEquals(BubblePresence.ShakeOutcome.IGNORED, p.onShake(locked = false, mayReveal = false))
-        assertFalse(p.presence.value.revealed)
-        // Revealed elsewhere, then that app came to the front.
-        p.onShake(locked = false)
-        assertTrue(p.visible(DictationState.Idle, ownScreenInFront = false))
-        assertEquals(BubblePresence.Hidden.IDLE, p.hidden(DictationState.Idle, ownScreenInFront = false, allowed = false))
-    }
-
-    @Test fun aDictationWhileHiddenShowsAndKeepsTheEndTime() = runTest {
-        val p = presence()
-        p.onState(DictationState.Ready); p.snooze()
-        advanceTimeBy(600_000); runCurrent()
-        val recording = DictationState.Recording(hold = false, startedAt = 0)
-        p.onState(recording)
-        assertTrue(p.visible(recording, ownScreenInFront = false))
-        advanceTimeBy(60_000); runCurrent()
-        p.onState(DictationState.Ready)
-        assertFalse(p.visible(DictationState.Ready, ownScreenInFront = false))
-        advanceTimeBy(239_000); runCurrent()
-        assertFalse(p.visible(DictationState.Ready, ownScreenInFront = false))
-        advanceTimeBy(1_000); runCurrent()
-        assertTrue(p.visible(DictationState.Ready, ownScreenInFront = false))
     }
 
     @Test fun shakeWhenReadyDoesNothing() = runTest {
@@ -254,16 +201,15 @@ class BubblePresenceTest {
 
 class SnoozeTargetTest {
     @Test fun nearWithin100dp() {
-        val t = SnoozeTarget(screenW = 1080, bottom = 2400, density = 3f)
+        val t = SnoozeTarget(screenW = 1080, screenH = 2400, density = 3f)
         val (cx, cy) = t.center()
         assertEquals(540f, cx, 0.1f)
         assertTrue(t.isNear(cx + 299f, cy))
         assertFalse(t.isNear(cx + 301f, cy))
     }
 
-    /** A bubble docked at the height of the circle on the narrowest phone can be let go of there. */
-    @Test fun movingAlongTheEdgeIsNotNear() {
-        val t = SnoozeTarget(screenW = 360, bottom = 640, density = 1f)
-        assertFalse(t.isNear(360f - BubblePositioner.EDGE_DP - 28f, t.center().second))
+    @Test fun windowHeightIs73dpPlus7Percent() {
+        val t = SnoozeTarget(screenW = 1080, screenH = 2000, density = 2f)
+        assertEquals(146 + 140, t.windowHeightPx())
     }
 }

@@ -13,11 +13,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Environment
 import android.provider.MediaStore
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
-import dev.murmur.calls.AutoCalls
 import dev.murmur.calls.AutoQueue
 import dev.murmur.calls.CallJobService
 import dev.murmur.calls.CallJobState
@@ -29,12 +26,6 @@ import dev.murmur.calls.CallsView
 import dev.murmur.calls.CallRequest
 import dev.murmur.calls.SamsungRecorder
 import dev.murmur.core.MeetingSegment
-import dev.murmur.server.Hub
-import dev.murmur.server.LibraryJson
-import dev.murmur.server.ListResult
-import dev.murmur.server.PhoneModels
-import dev.murmur.server.ServerDownloads
-import dev.murmur.server.mobileData
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
@@ -45,7 +36,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -61,17 +51,15 @@ import java.io.File
 
 /** D46 Calls page: list, open, copy, delete, pick, progress + cancel. Synthetic transcripts. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class CallsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    @Before fun setUp() { ServerDownloads.listeners.clear() }
-
-    @After fun cleanup() { app.settings.modelPath = null; callFolder.deleteRecursively(); File(ctx.filesDir, "calls").deleteRecursively(); File(ctx.filesDir, "calls-auto.json").delete(); calls.deleteRecursively() }
+    @After fun cleanup() { File(ctx.filesDir, "calls").deleteRecursively(); File(ctx.filesDir, "calls-auto.json").delete(); calls.deleteRecursively() }
 
     private fun <A : Activity> await(a: A, want: String): A {
-        repeat(1000) { idle(); if (want in texts(a)) return a; Thread.sleep(10) }
+        repeat(300) { idle(); if (want in texts(a)) return a; Thread.sleep(10) }
         assertTrue("$want not in ${texts(a)}", want in texts(a))
         return a
     }
@@ -91,134 +79,24 @@ class CallsUiTest {
     private fun detail(id: String) =
         Robolectric.buildActivity(CallsActivity::class.java, CallsActivity.detailIntent(ctx, id)).setup().get()
 
-    /** The phone has a speech model. */
-    private fun model() { app.settings.modelPath = File(ctx.filesDir, "ggml-base-q5_1.bin").apply { writeText("x") }.path }
-
-    /** The phone's recorder keeps its calls here. */
-    private val callFolder get() = File(Environment.getExternalStorageDirectory(), "Recordings/Call")
-
-    private fun dictateIn(l: String) = app.settings.save(app.settings.load().copy(language = l))
-
     @Test fun listShowsFirstLineDateAndLength() {
-        val yesterday = java.time.LocalDate.now().minusDays(1).atTime(10, 12).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        app.callsStore.save(seed().copy(recordedAt = yesterday))
+        seed()
         val a = await(list(), "Can you bring the blue folder")
         val t = texts(a)
-        assertTrue(t.toString(), CallsView.NO_SPEECH in t && "2 min" in t)
-        val at = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(yesterday))
-        assertEquals("Yesterday $at, Can you bring the blue folder, 2 min", rowTitled(a, "Yesterday $at").contentDescription)
+        assertTrue(t.toString(), CallsView.NO_SPEECH in t)
+        assertTrue(t.toString(), t.any { it.endsWith(" · 2:05") })
         assertTrue(t.indexOf("Can you bring the blue folder") < t.indexOf(CallsView.NO_SPEECH))
-        assertFalse(CallsActivity.EMPTY in t)
+        assertChooser(t)
+    }
+
+    /** The list offers the audio picker. */
+    private fun assertChooser(t: List<String>) {
+        assertTrue(t.toString(), CallsActivity.CHOOSE in t && "Automatic" in t && "Hebrew" in t && "English" in t)
     }
 
     @Test fun emptyListSaysWhatToDo() {
-        model()
-        val t = texts(await(list(), CallsActivity.EMPTY))
-        assertEquals("no switch, no language", listOf(CallsActivity.TITLE, CallsActivity.CHOOSE, CallsActivity.EMPTY), t.filter { it.isNotEmpty() })
-    }
-
-    @Test fun withoutASpeechModelItOffersOne() {
-        val a = await(list(), CallsActivity.NO_MODEL)
-        assertFalse(CallsActivity.CHOOSE in texts(a))
-        button(a, CallsActivity.GET).performClick(); idle()
-        // This phone's library lists none here (GetModelUiTest has the rest).
-        assertEquals("No speech model fits this phone.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
-        model()
-        a.finish()
-        assertTrue(CallsActivity.CHOOSE in texts(await(list(), CallsActivity.EMPTY)))
-    }
-
-    /** Some other model comes in: a finger on the button, and TalkBack, stay on it. */
-    @Test fun aDownloadLeavesTheButtonAlone() {
-        model()
-        val source = PhoneModels.source; val transport = ServerDownloads.transport
-        val list = LibraryJson.parseList(javaClass.classLoader!!.getResource("phone-models.json")!!.readText())
-        val hub = Hub()
-        val hold = java.util.concurrent.CountDownLatch(1)
-        hub.then = { hold.await(); null }
-        PhoneModels.source = { list }; ServerDownloads.transport = { hub }
-        mobileData(app, false)
-        try {
-            val c = Robolectric.buildActivity(CallsActivity::class.java).setup()
-            val a = await(c.get(), CallsActivity.EMPTY)
-            val choose = button(a, CallsActivity.CHOOSE)
-            val m = (list as ListResult.Ok).models.first { it.id == "whisper-tiny-en-q5_1" }
-            assertNull(PhoneModels.download(DevUi(a), m)); idle()
-            assertNotNull(ServerDownloads.job)
-            for (l in ServerDownloads.listeners) l()
-            assertTrue(choose === button(a, CallsActivity.CHOOSE) && choose.isAttachedToWindow)
-            // Without one the page shows it coming in, also after the page was left and opened again.
-            app.settings.modelPath = null
-            repeat(2) { c.pause().stop().restart().start().resume(); await(a) { t -> CallsActivity.CHOOSE !in t && t.any { it.startsWith("Downloading ") } } }
-            hold.countDown()
-            await(a) { CallsActivity.CHOOSE in it }
-        } finally {
-            hold.countDown()
-            while (ServerDownloads.job != null) Thread.sleep(5)
-            idle()
-            PhoneModels.source = source; ServerDownloads.transport = transport; ServerDownloads.last = null
-            app.engine.modelsDir().deleteRecursively()
-        }
-    }
-
-    private fun await(a: Activity, want: (List<String>) -> Boolean) {
-        repeat(1000) { idle(); if (want(texts(a))) return; Thread.sleep(10) }
-        assertTrue(texts(a).toString(), want(texts(a)))
-    }
-
-    @Test fun theLanguageIsDictationsUnlessAnotherIsStored() {
-        model()
-        for ((l, want) in listOf("fr" to "fr", "auto" to "auto")) {
-            dictateIn(l)
-            assertEquals(want, AutoCalls.language(app))
-            assertFalse("Language" in texts(await(list(), CallsActivity.EMPTY)))
-        }
-        AutoCalls.setLanguage(ctx, "he")
-        assertEquals("he", AutoCalls.language(app))
-        val a = await(list(), "Hebrew")
-        fun choose(row: String) {
-            rowTitled(a, "Language").performClick(); idle()
-            walk(ShadowAlertDialog.getLatestAlertDialog().window!!.decorView).first { v -> v.isClickable && v is android.view.ViewGroup && walk(v).any { it is android.widget.TextView && it.text.toString() == row } }.performClick(); idle()
-        }
-        a.start(Uri.parse("content://media.test/audio/7"))
-        assertEquals("he", shadowOf(ctx).nextStartedService.getStringExtra(CallJobService.EXTRA_LANGUAGE))
-        choose("Same as dictation")
-        assertEquals("auto", AutoCalls.language(app))
-        assertEquals("Language, Automatic", rowTitled(a, "Language").contentDescription)
-        choose("Hebrew")
-        assertEquals("a slip can be undone", "he", AutoCalls.language(app))
-        choose("Same as dictation")
-        assertFalse("Language" in texts(await(list(), CallsActivity.EMPTY)))
-    }
-
-    @Test fun theSwitchIsThereWithTheCallFolderOrWhileOn() {
-        model()
-        withQueue { q, _ ->
-            callFolder.deleteRecursively()
-            assertFalse(CallsActivity.AUTO in texts(await(list(), CallsActivity.EMPTY)))
-            q.enable()
-            assertTrue(CallsActivity.AUTO in texts(await(list(), CallsActivity.EMPTY)))
-            q.disable()
-            callFolder.mkdirs()
-            assertTrue(CallsActivity.AUTO in texts(await(list(), CallsActivity.EMPTY)))
-        }
-    }
-
-    @Test fun touchTargetsAndTheLargestFont() {
-        model()
-        callFolder.mkdirs()
-        AutoCalls.setLanguage(ctx, "he")
-        seed()
-        UiTestKit.Look.DARK_LARGEST.use {
-            for (a in listOf(await(Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get(), "2 min"), detail("k1"))) {
-                idle()
-                UiTestKit.assertTouchTargets(a, "calls")
-                for (v in walk(a.window.decorView).filterIsInstance<android.widget.Button>().filter(UiTestKit::visible)) {
-                    val l = v.layout ?: continue
-                    assertEquals("${v.text}", 0, (0 until l.lineCount).sumOf { l.getEllipsisCount(it) })
-                }
-            }
-        }
+        val a = await(list(), "No transcripts yet")
+        assertChooser(texts(a))
     }
 
     @Test fun tappingATranscriptOpensIt() {
@@ -242,18 +120,17 @@ class CallsUiTest {
     @Test fun deleteAsksThenRemovesOnlyTheTranscript() {
         seed()
         val a = await(detail("k1"), "rec-1.m4a")
-        walk(a.window.decorView).first { it.contentDescription == "Delete" }.performClick(); idle()
+        button(a, CallsActivity.DELETE).performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
         d.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        repeat(1000) { idle(); if (a.isFinishing) return@repeat; Thread.sleep(10) }
+        repeat(300) { idle(); if (a.isFinishing) return@repeat; Thread.sleep(10) }
         assertTrue(a.isFinishing)
         assertNull(app.callsStore.load("k1"))
         assertEquals(listOf("k0"), app.callsStore.list().map { it.id })
     }
 
     @Test fun chooseOpensTheAudioPickerAndThePickStartsTheService() {
-        model()
-        val a = await(list(), CallsActivity.EMPTY)
+        val a = await(list(), "No transcripts yet")
         button(a, CallsActivity.CHOOSE).performClick()
         val pick = shadowOf(a).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, pick.intent.action)
@@ -293,10 +170,10 @@ class CallsUiTest {
     }
 
     private fun withQueue(block: (AutoQueue, FakeIndex) -> Unit) {
+        UiTestKit.awaitStartUp()
         val idx = FakeIndex()
         val q = AutoQueue(File(ctx.filesDir, "calls-auto.json"), idx)
         app.autoCalls = q
-        callFolder.mkdirs()
         block(q, idx)
     }
 
@@ -309,7 +186,7 @@ class CallsUiTest {
             assertFalse("not on before the grant", q.isEnabled)
             shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
             a.onRequestPermissionsResult(asked.requestCode, arrayOf(Manifest.permission.READ_MEDIA_AUDIO), intArrayOf(PackageManager.PERMISSION_GRANTED))
-            repeat(1000) { idle(); if (q.isEnabled) return@repeat; Thread.sleep(10) }
+            repeat(300) { idle(); if (q.isEnabled) return@repeat; Thread.sleep(10) }
             assertTrue(q.isEnabled)
         }
     }
@@ -336,7 +213,7 @@ class CallsUiTest {
             assertTrue(texts(a).toString(), "no audio track" in texts(a))
             rowTitled(a, "fake-call.m4a").performClick(); idle()
             ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-            repeat(1000) { idle(); if (q.failures().isEmpty()) return@repeat; Thread.sleep(10) }
+            repeat(300) { idle(); if (q.failures().isEmpty()) return@repeat; Thread.sleep(10) }
             assertTrue(q.failures().isEmpty())
         }
     }
@@ -470,6 +347,7 @@ class CallsUiTest {
     }
 
     @Test fun mediaIsMutedForTheCallAndNotWhileItPlays() {
+        UiTestKit.awaitStartUp() // its SamsungSend.recover() undoes a mute it finds
         val audio = ctx.getSystemService(android.media.AudioManager::class.java)
         val music = android.media.AudioManager.STREAM_MUSIC
         audio.setStreamVolume(music, 5, 0)
@@ -485,24 +363,16 @@ class CallsUiTest {
         assertFalse(audio.isStreamMute(music))
     }
 
-    /** The open transcript, and the list with everything it can hold and with nothing. */
+    /** The open transcript and the language choice, for the owner. */
     private fun draw(name: String, scale: Float = 1f) {
         seed()
         samsungPhone()
-        callFolder.mkdirs()
         RuntimeEnvironment.setFontScale(scale)
         try {
-            fun page(want: String) = await(Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get(), want)
             val a = Robolectric.buildActivity(CallsActivity::class.java, CallsActivity.detailIntent(ctx, "k1")).setup().visible().get()
             UiTestKit.shot(await(a, CallsActivity.SEND), "samsung-send", "send-$name.png")
-            model()
-            AutoCalls.setLanguage(ctx, "he")
-            UiTestKit.shot(page("2 min"), "calls", "calls-$name.png")
-            AutoCalls.setLanguage(ctx, null)
-            for (id in listOf("k0", "k1")) app.callsStore.delete(id)
-            callFolder.deleteRecursively()
-            app.settings.modelPath = null
-            UiTestKit.shot(page(CallsActivity.EMPTY), "calls", "calls-empty-$name.png")
+            val l = Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get()
+            UiTestKit.shot(await(l, "Automatic"), "samsung-send", "language-$name.png")
         } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
@@ -513,4 +383,11 @@ class CallsUiTest {
 
     private fun button(a: Activity, label: String) =
         walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == label }
+
+    /** A27: the chosen call language in the accent fill, drawn dark (where it used to vanish). */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "night") @Test fun drawTheLanguageToggleDark() {
+        val a = await(Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get(), "Hebrew")
+        UiTestKit.shot(a, "calls", "calls-dark.png")
+    }
 }

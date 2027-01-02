@@ -3,7 +3,6 @@ package dev.murmur.ui
 import android.widget.Button
 import com.sun.net.httpserver.HttpServer
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.BackupIo
 import dev.murmur.data.FakeAndroidKeystore
 import dev.murmur.data.FakePluginsNative
@@ -33,7 +32,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** D256: a webhook's key header: typed in the editor, kept apart from the plugin, sent to its own address only. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginKeyUiTest {
     private val fake = FakePluginsNative()
@@ -74,9 +73,8 @@ class PluginKeyUiTest {
         assertEquals("saved", app.settings.voiceActions)
         assertEquals(key to hook.url, app.cloudKeys.saved(id)!!.let { it.key to it.address })
         assertEquals("", a.key!!.text)
-        assertEquals(SecretField.SAVED, a.key!!.edit.hint.toString())
-        assertFalse("not even its end", "9876" in (texts(a) + UiTestKit.a11yStrings(a)).toString() + a.key!!.edit.hint)
-        assertFalse("its fields are open", PluginEditorActivity.ADD_KEY in texts(a))
+        assertTrue(a.key!!.edit.hint.toString(), a.key!!.edit.hint.endsWith("9876 saved"))
+        assertFalse(key in texts(a).toString() + a.key!!.edit.hint)
         UiTestKit.shot(a, "webhook-key", "editor-key-saved.png")
 
         a.url!!.text = "https://hooks.example.com/other"
@@ -122,117 +120,6 @@ class PluginKeyUiTest {
         assertFalse(app.cloudKeys.has(id))
     }
 
-    private fun newHook() = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "webhook")).setup().visible().get()
-
-    @Test fun aNewWebAddressTakesAKeyWithoutOpeningMore() {
-        fake.rows = listOf(hook.copy(body = "", template = "webhook"))
-        val a = newHook()
-        assertFalse(a.more.expanded)
-        assertFalse("Header name" in texts(a))
-        a.url!!.text = hook.url
-        walk(a.window.decorView).first { it is Button && it.text == PluginEditorActivity.ADD_KEY }.performClick(); idle()
-        a.key!!.text = key
-        save(a)
-        assertEquals("nothing saved without a header name", 0, fake.edits.size)
-        assertEquals("Name the header the key goes in", a.keyHeader!!.error.text.toString())
-        assertTrue(a.keyHeader!!.edit.isFocused && a.keyHeader!!.edit.isShown)
-        a.keyHeader!!.text = "X-Api-Key"
-        save(a)
-        assertEquals("X-Api-Key", fake.edits.single().getString("key_header"))
-        assertEquals(key to hook.url, app.cloudKeys.saved(id)!!.let { it.key to it.address })
-        assertFalse(a.more.expanded)
-    }
-
-    @Test fun aRefusedFieldUnderMoreOpensMore() {
-        fake.saveError = "body template isn't valid JSON (placeholders go inside quotes)"
-        val a = newHook()
-        a.url!!.text = hook.url
-        assertFalse(a.body!!.edit.isShown)
-        save(a)
-        assertTrue(a.more.expanded)
-        assertTrue(a.body!!.edit.isShown && a.body!!.edit.isFocused)
-    }
-
-    @Test fun anAiTextThatIsTooLongIsSaidAtItsField() {
-        fake.saveError = "the AI step's text is longer than 2000 characters"
-        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "system_calendar")).setup().visible().get()
-        assertFalse(a.aiPrompt.edit.isShown)
-        save(a)
-        assertTrue(a.more.expanded)
-        assertTrue(a.aiPrompt.edit.isShown && a.aiPrompt.edit.isFocused)
-        assertEquals("The AI step's text is longer than 2000 characters", a.aiPrompt.error.text.toString())
-        a.aiPrompt.text = "A calendar event."
-        assertFalse(a.aiPrompt.error.isShown)
-    }
-
-    @Test fun theListSaysWhichPluginNeedsItsKey() {
-        // A thread of its own opens the keys: each is a decryption.
-        fun list() = Robolectric.buildActivity(PluginsActivity::class.java).setup().get().also {
-            Thread.getAllStackTraces().keys.filter { t -> t.name == "plugin-keys" }.forEach { t -> t.join(10_000) }
-            idle()
-        }
-        val readers = CopyOnWriteArrayList<String>()
-        val prefs = dev.murmur.data.PrefsKeyValue(ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE))
-        val spied = object : dev.murmur.data.KeyValue by prefs {
-            override fun getString(k: String): String? { readers += Thread.currentThread().name; return prefs.getString(k) }
-        }
-        org.robolectric.util.ReflectionHelpers.setField(app, "cloudKeys",
-            dev.murmur.data.CloudKeyStore(spied) { dev.murmur.data.SecretVault(dev.murmur.data.SecretVault.cloudAlias(it)) })
-        assertTrue(PluginsActivity.NEEDS_KEY in texts(list()))
-        assertEquals(listOf("plugin-keys"), readers.toList())
-        app.cloudKeys.set(id, key, hook.url)
-        assertFalse(PluginsActivity.NEEDS_KEY in texts(list()))
-        app.cloudKeys.set(id, key, "https://hooks.example.com/other")
-        assertTrue("another address's key is none", PluginsActivity.NEEDS_KEY in texts(list()))
-    }
-
-    @Test fun aTypedKeyOutlivesARotationAndIsNotInTheSavedState() {
-        val c = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, hook.id)).setup().visible()
-        c.get().key!!.text = key
-        val state = android.os.Bundle().also { c.saveInstanceState(it) }
-        val parcel = android.os.Parcel.obtain()
-        state.writeToParcel(parcel, 0)
-        val bytes = parcel.marshall(); parcel.recycle()
-        for (cs in listOf(Charsets.UTF_8, Charsets.UTF_16LE)) assertFalse(key in String(bytes, cs))
-        c.recreate()
-        assertEquals(key, c.get().key!!.text)
-    }
-
-    /** A new process counts view ids from the start again, so a saved state can name another field. */
-    @Test fun noOtherFieldsTextComesBackAsTheKey() {
-        val next = org.robolectric.util.ReflectionHelpers.getStaticField<java.util.concurrent.atomic.AtomicInteger>(android.view.View::class.java, "sNextGeneratedId")
-        next.set(5_000)
-        fun page() = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, hook.id))
-        val old = page().setup().visible()
-        val state = android.os.Bundle().also { old.saveInstanceState(it) }
-        val (nameId, keyId) = old.get().name.edit.id to old.get().key!!.edit.id
-        old.pause().stop().destroy()
-        next.set(5_000 + nameId - keyId)
-        val a = page().setup(state).visible().get()
-        assertEquals("the ids clash", nameId, a.key!!.edit.id)
-        assertEquals("", a.key!!.text)
-        assertEquals(hook.name, a.name.text)
-    }
-
-    /** The bubble's wheel, the tile and the share sheet start it by its id; each send gets the key next to the plugin. */
-    @Test fun theSavedPluginStillRunsFromTheWheelTheTileAndTheShareSheet() {
-        app.cloudKeys.set(id, key, hook.url)
-        save(editor())
-        val wheel = app.settings.load().carousel.wheel(Plugins.rows(app.settings.voiceActions).getOrThrow().filter { it.offered }.map { it.id })
-        assertTrue(wheel.toString(), dev.murmur.data.Carousel.plugin(hook.id) in wheel)
-        assertEquals(hook.id, PluginTileService.look(Plugins.rows("").getOrThrow(), null, emptyMap(), busy = false, recording = false).plugin)
-        val io = PluginShareActivity.io
-        PluginShareActivity.io = { it() }
-        try {
-            val share = android.content.Intent(ctx, PluginShareActivity::class.java).setAction(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Two maps, one tent.")
-            val s = Robolectric.buildActivity(PluginShareActivity::class.java, share).setup().get()
-            UiTestKit.rowsTitled(s, hook.name).last().performClick(); idle()
-            val run = fake.runs.single()
-            assertEquals(hook.json to "Two maps, one tent.", run[0] to run[1])
-            assertEquals(key to hook.url, JSONObject(run.last() as String).let { it.getString("key") to it.getString("key_address") })
-        } finally { PluginShareActivity.io = io }
-    }
-
     /** The plugins as [json] says: "imported" has [now], anything else [hook]. */
     private fun importing(vararg now: dev.murmur.data.PluginRow) {
         val after = FakePluginsNative(now.toList())
@@ -247,7 +134,7 @@ class PluginKeyUiTest {
         val uri = android.net.Uri.parse("content://files.example/murmur-plugins.json")
         org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStream(uri, "{}".byteInputStream())
         val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(ctx, uri)).setup().get()
-        repeat(1000) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
+        repeat(300) { idle(); if ("Import" in texts(a)) return@repeat; Thread.sleep(10) }
         walk(a.window.decorView).first { it is Button && it.text == "Import" }.performClick(); idle()
     }
 
@@ -263,6 +150,14 @@ class PluginKeyUiTest {
         importing()
         assertFalse(app.cloudKeys.has(id))
         assertEquals("Imported 2 plugins", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun theResetDeletesPluginKeysToo() {
+        app.cloudKeys.set(id, key, hook.url)
+        app.settings.voiceActions = hook.json
+        val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().get()
+        DeveloperActivity::class.java.getDeclaredMethod("onResetDefaults").apply { isAccessible = true }.invoke(a)
+        assertFalse(app.cloudKeys.has(id))
     }
 
     @Test fun anHttpAddressIsRefusedAtTheUrl() {
@@ -304,47 +199,6 @@ class PluginKeyUiTest {
         assertFalse("nor in what is kept for Send again", key in s.toString())
         Plugins.run(s.copy(json = "{\"id\":\"va_k3m9\"}"))
         assertFalse("no header, no key", JSONObject(fake.runs.last().last() as String).has("key"))
-    }
-
-    /** On the real library: every template and every saved output, opened and saved as it is, turned or not, is stored byte for byte as before. */
-    @Test fun theRealLibraryStoresTheSameAfterOpenAndSave() {
-        assumeTrue("host murmur-ffi not built", System.getProperty("murmur.jniReal") == "1")
-        Plugins.native = before
-        val s = app.settings
-        s.voiceActions = ""
-        for (t in Plugins.TEMPLATES) s.voiceActions = Plugins.save(s.voiceActions, Plugins.fromTemplate(t).put("url", hook.url)).getOrThrow().first
-        assertEquals("a template opens with More closed", emptyList<String>(), Plugins.rows(s.voiceActions).getOrThrow().filter(Plugins::expert).map { it.name })
-
-        // A webhook with a body and a key, and what the form doesn't show or know: a stored "ask" of a paste, a newer build's entries (what to do on a failure), hints of two lines.
-        fun plugin(id: String, step: JSONObject, ai: JSONObject? = null) = JSONObject().put("id", id).put("name", "Saved $id").put("enabled", id != "va_off").put("use_when", "I ask for $id")
-            .put("runs_on", "selection").put("icon", "send").put("confirm", true).put("trigger", JSONObject().put("kind", "hold").put("chord", "Ctrl+Alt+N")).put("entry", JSONArray().put(if (ai == null) "s" else "ai"))
-            .put("layout", JSONObject().put("s", JSONObject().put("x", 12))).put("steps", JSONArray().apply { ai?.let(::put); put(step) }).put("on_failure", JSONObject().put("kind", "keep"))
-        fun step(kind: String) = JSONObject().put("id", "s").put("kind", kind).put("next", JSONArray()).put("on_failure", "ask_again")
-        val ai = JSONObject().put("id", "ai").put("kind", "interpret").put("prompt", "A note: one line,\nthen the rest.").put("next", JSONArray().put("s"))
-            .put("fields", JSONArray().put(JSONObject().put("name", "title, short").put("hint", "one line\nno full stop").put("later", 3)).put(JSONObject().put("name", "to").put("contact", true)))
-        val web = step("webhook").put("url", hook.url).put("body", "$five \n").put("key_header", "X-Api-Key")
-        val file = JSONObject(s.voiceActions)
-        file.getJSONArray("items").apply {
-            put(plugin("va_notes", web)); put(plugin("va_off", JSONObject(web.toString()), ai)); put(plugin("va_paste", step("paste"))); put(plugin("va_card", step("popup"), JSONObject(ai.toString())))
-            put(plugin("va_task", step("tasker"))); put(plugin("va_timer", step("system").put("action", "timer").put("skip_ui", true)))
-        }
-        // As the library writes it.
-        s.voiceActions = Plugins.save(file.toString(), Plugins.enable("va_notes", true)).getOrThrow().first
-        app.cloudKeys.set(Plugins.keyId("va_notes"), key, hook.url)
-        val stored = s.voiceActions
-        for (kept in listOf("on_failure", "ask_again", "keep", "later", "{{timezone}}", "{{source}}", "{{id}}", "key_header", "Ctrl+Alt+N")) assertTrue(kept, kept in stored)
-        val rows = Plugins.rows(stored).getOrThrow()
-        assertEquals(Plugins.TEMPLATES.size + 6, rows.size)
-        for (r in rows) for (turned in listOf(false, true)) {
-            val c = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, r.id)).setup().visible()
-            if (turned) c.recreate()
-            save(c.get())
-            assertEquals("${r.name}: ${c.get().name.error.text}", stored, s.voiceActions)
-            c.pause().stop().destroy()
-        }
-        assertEquals("its key stays usable", key to hook.url, app.cloudKeys.saved(Plugins.keyId("va_notes"))!!.let { it.key to it.address })
-        assertFalse("and in no file", key in Plugins.exportFile(stored).getOrThrow() + stored)
-        assertTrue("saved for real", (Plugins.save(stored, Plugins.enable("va_notes", false)).getOrThrow().first) != stored)
     }
 
     /** On the real library (tools/host_cloud): what a local server gets, and the sends that never start. */

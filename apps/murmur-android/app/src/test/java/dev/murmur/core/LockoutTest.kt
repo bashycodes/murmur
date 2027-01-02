@@ -56,7 +56,7 @@ class LockoutTest {
     }
 
     @Test fun settingsStaysQuietDuringALockout() {
-        // ServerCheck.checkServer probes only when this says so.
+        // SettingsActivity.checkServer probes only when this says so.
         val locked = ServerHealth.Probe(HealthReport(ok = false, error = Lockout.CODE, retryAfterS = 300), 1_000)
         assertFalse(ServerHealth.needsProbe(locked, 1_000 + 120_000))
         assertTrue(ServerHealth.needsProbe(locked, 1_000 + 300_001))

@@ -1,15 +1,14 @@
 package dev.murmur.ui
 
 import android.app.Activity
-import android.content.DialogInterface
+import android.widget.ImageButton
+import android.widget.Switch
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
-import dev.murmur.core.AsrEngine
+import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettings
-import dev.murmur.data.Functions.Engine
-import dev.murmur.data.Functions.Fn
-import dev.murmur.data.HebrewModels
-import dev.murmur.data.PhoneLanguages
+import dev.murmur.data.DevSettings.Route
+import dev.murmur.data.SettingsPages.Page
+import dev.murmur.data.SettingsStore
 import dev.murmur.data.SettingsSummary
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
@@ -18,26 +17,24 @@ import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
-import java.io.File
-import java.io.RandomAccessFile
 
 /**
- * Models on this phone: one list, a tap uses a model, the bin deletes it. Where a job runs is chosen on its page.
+ * Engines › This phone (D193; formerly Settings → Speech to text and Model on this phone): the speech
+ * model card, Whisper / Parakeet and the models. Which function uses it is chosen on Functions.
  * Live transcription has no switch (D114).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
-@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = MurmurApp::class)
 class SpeechUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
@@ -48,135 +45,15 @@ class SpeechUiTest {
     @After fun reset() {
         app.dev.save(DevSettings.defaults())
         app.dev.saveCloud(allowCloud = false, cloud = app.dev.load().cloud)
-        app.settings.modelPath = null; app.settings.parakeetPath = null; app.settings.hebrewModelPath = null; app.settings.llmModelPath = null
-        app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.WHISPER))
-        for (d in listOf(app.engine.modelsDir(), app.engine.parakeetDir(), app.engine.hebrewDir(), app.engine.llmDir())) d.deleteRecursively()
     }
 
-    private val stt get() = app.dev.load().functions
-
-    private fun parakeet() = File(app.engine.parakeetDir(), "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8").apply {
-        mkdirs()
-        for (n in HebrewModels.FILES) sized(File(this, n), if (n.startsWith("encoder")) 661_000_000 else 1000)
-    }
-
-    private fun hebrew() = File(app.engine.hebrewDir(), HebrewModels.Kind.ZIPFORMER.dirName).apply {
-        mkdirs()
-        for (p in HebrewModels.Kind.ZIPFORMER.pins) sized(File(this, p.name), p.size)
-        sized(HebrewModels.lidFile(app.engine.hebrewDir()), HebrewModels.LID.size)
-    }
-
-    private fun whisper(name: String) = File(app.engine.modelsDir(), name).also { sized(it, 190_085_487) }
-    private fun ai(name: String) = File(app.engine.llmDir(), name).also { sized(it, 491_400_032) }
-
-    /** A file of that size that takes no space. */
-    private fun sized(f: File, bytes: Long) = RandomAccessFile(f, "rw").use { it.setLength(bytes) }
-
-    private fun use(f: File) {
-        app.settings.parakeetPath = f.path
-        app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.PARAKEET))
-    }
-
-    private fun onThisPhone() = app.dev.save(app.dev.load().copy(functions = mapOf(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.DEVICE)))
-    private fun checked(row: android.view.View) = row.createAccessibilityNodeInfo().isChecked
-    private fun bin(a: Activity, name: String) = walk(a.window.decorView).first { it.contentDescription == "Delete $name" }
-    private fun dialog() = ShadowAlertDialog.getLatestAlertDialog()
-    private fun said() = shadowOf(dialog()).run { title.toString() to message.toString() }
-
-    @Test fun everyModelIsInOneListWithItsLanguageAndSize() {
-        use(parakeet()); whisper("ggml-small-q5_1.bin"); hebrew(); ai("qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    /** D178/D193: no engine choice or ranked list here; the page is about this phone's models. */
+    @Test fun noFunctionEngineChoiceHere() {
         val a = launch()
-        assertEquals("Models on this phone", a.title.toString())
+        assertEquals(EnginesActivity.PHONE, a.title.toString())
         val t = texts(a)
-        for (want in listOf("Speech", "Parakeet TDT 0.6B", "English · 661 MB", "Whisper small", "99 languages · 190 MB", "Zipformer Hebrew (ivrit.ai)", "Hebrew · 72 MB · Not in use", "AI cleanup", "Qwen2.5 0.5B Instruct", "491 MB", "Get another model"))
-            assertTrue("$want in $t", want in t)
-        for (gone in listOf("Engine", "On-device engine", "Keep both languages loaded", "Get a model")) assertFalse(gone, gone in t)
-        assertTrue(checked(rowTitled(a, "Parakeet TDT 0.6B")))
-        assertFalse(checked(rowTitled(a, "Whisper small")))
-        UiTestKit.assertTouchTargets(a, "models")
-        UiTestKit.drawPage(a, "speech", "models-on-this-phone")
-    }
-
-    @Test fun withoutAModelEachKindOffersOne() {
-        val a = launch()
-        assertEquals(2, texts(a).count { it == "Get a model" })
-        assertFalse("Get another model" in texts(a))
-        rowTitled(a, "Get a model").performClick()
-        val i = shadowOf(a).nextStartedActivity
-        assertEquals(ModelImportActivity::class.java.name, i.component?.className)
-        assertTrue("Get a model" in texts(Robolectric.buildActivity(ModelImportActivity::class.java, i).setup().visible().get()))
-        assertNull(app.settings.modelPath)
-    }
-
-    /** The engine choice went: the model says which engine. */
-    @Test fun aWhisperModelIsUsedAtATapWhileParakeetWas() {
-        use(parakeet()); onThisPhone()
-        val w = whisper("ggml-small-q5_1.bin")
-        val before = stt
-        val a = launch()
-        rowTitled(a, "Whisper small").performClick(); idle()
-        assertEquals(w.path to AsrEngine.WHISPER, app.settings.modelPath to app.settings.load().asrEngine)
-        assertEquals(w.path, PhoneLanguages.current(app)?.file?.path)
-        assertTrue(checked(rowTitled(a, "Whisper small")))
-        assertFalse(checked(rowTitled(a, "Parakeet TDT 0.6B")))
-        assertEquals("a model never moves a job", before, stt)
-        assertNull("nothing is replaced: both stay", dialog())
-    }
-
-    @Test fun deletingAsksAndSaysWhatStops() {
-        val p = parakeet(); use(p); onThisPhone()
-        val he = hebrew()
-        val a = launch()
-        bin(a, "Parakeet TDT 0.6B").performClick()
-        assertEquals("Delete Parakeet TDT 0.6B?" to "It frees 661 MB. Speech to text stops until you pick another.", said())
-        dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
-        assertTrue(p.exists())
-        assertEquals(p.path, app.settings.parakeetPath)
-        // With a Whisper model set, that one takes over.
-        app.settings.modelPath = whisper("ggml-small-q5_1.bin").path
-        bin(a, "Parakeet TDT 0.6B").performClick()
-        assertEquals("It frees 661 MB.", said().second)
-        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        assertFalse(p.exists())
-        assertNull(app.settings.parakeetPath)
-        assertFalse("Parakeet TDT 0.6B" in texts(a))
-        assertTrue(checked(rowTitled(a, "Whisper small")))
-        // The language detector goes with the last Hebrew model.
-        bin(a, "Zipformer Hebrew (ivrit.ai)").performClick()
-        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        assertFalse(he.exists() || HebrewModels.lidFile(app.engine.hebrewDir()).exists())
-    }
-
-    @Test fun deletingNamesEveryJobThatStops() {
-        val he = hebrew(); val q = ai("qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        use(parakeet()); app.settings.hebrewModelPath = he.path; app.settings.llmModelPath = q.path
-        fun asked(name: String, vararg on: Pair<Fn, Engine>): String {
-            app.dev.save(app.dev.load().copy(functions = mapOf(*on)))
-            bin(launch(), name).performClick()
-            return said().second.substringAfter("MB.").also { dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle() }
-        }
-        val hebrew = "Zipformer Hebrew (ivrit.ai)"; val qwen = "Qwen2.5 0.5B Instruct"
-        assertEquals(" Hebrew speech stops until you pick another.", asked(hebrew, Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.DEVICE))
-        assertEquals("it goes along with speech", " Hebrew speech stops until you pick another.", asked(hebrew, Fn.SPEECH to Engine.DEVICE))
-        assertEquals("", asked(hebrew, Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER))
-        assertEquals(" Translate stops until you pick another.", asked(qwen, Fn.CLEANUP to Engine.SERVER, Fn.TRANSLATE to Engine.DEVICE))
-        assertEquals(" AI cleanup and Commands & plugins stop until you pick another.", asked(qwen, Fn.CLEANUP to Engine.DEVICE, Fn.COMMANDS to Engine.DEVICE))
-        assertEquals("", asked(qwen, Fn.CLEANUP to Engine.SERVER))
-        // A Whisper model for many languages takes Hebrew over.
-        app.settings.modelPath = whisper("ggml-small-q5_1.bin").path
-        app.settings.save(app.settings.load().copy(asrEngine = AsrEngine.WHISPER))
-        assertEquals("", asked(hebrew, Fn.SPEECH to Engine.DEVICE))
-    }
-
-    @Test fun itFitsTheLargestFont() {
-        use(parakeet()); hebrew(); ai("qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        RuntimeEnvironment.setQualifiers("w360dp-h640dp")
-        RuntimeEnvironment.setFontScale(2f)
-        try {
-            val a = launch()
-            UiTestKit.assertTouchTargets(a, "models, largest font")
-            UiTestKit.drawPage(a, "speech", "models-on-this-phone-font2")
-        } finally { RuntimeEnvironment.setFontScale(1f) }
+        for (gone in listOf(SettingsSummary.ENGINE_ROW, "Change order", "Use the Murmur server", "Use this phone")) assertFalse(gone, gone in t)
+        for (want in listOf("Speech model", "On-device engine", "Whisper", "Parakeet", "AI cleanup model")) assertTrue(want, want in t)
     }
 
     @Test fun liveTranscriptionHasNoSwitch() {
@@ -184,5 +61,46 @@ class SpeechUiTest {
         val t = texts(launch())
         assertFalse("Transcribe while I speak" in t)
         assertFalse("Options" in t)
+    }
+
+    @Test fun keepBothLanguagesLoadedIsOffByDefaultAndPersists() {
+        app.settings.save(app.settings.load().copy(keepBothLanguages = false))
+        val a = launch()
+        val row = rowTitled(a, "Keep both languages loaded")
+        assertFalse(row.createAccessibilityNodeInfo().isChecked)
+        // No Hebrew model in a fresh install: the summary says the switch does nothing.
+        assertTrue(texts(a).any { it.startsWith("No effect") })
+        row.performClick()
+        assertTrue("persisted", SettingsStore(a).load().keepBothLanguages)
+        row.performClick()
+        assertFalse(SettingsStore(a).load().keepBothLanguages)
+    }
+
+    @Test fun parakeetIsPickedHere() {
+        val keep = app.settings.load().asrEngine
+        try {
+            rowTitled(launch(), "Parakeet").performClick(); idle()
+            assertEquals(dev.murmur.core.AsrEngine.PARAKEET, app.settings.load().asrEngine)
+        } finally { app.settings.save(app.settings.load().copy(asrEngine = keep)) }
+    }
+
+    @Test fun modelCardOpensImport() {
+        app.settings.modelPath = null; app.settings.parakeetPath = null
+        val a = launch()
+        assertTrue("No model yet" in texts(a))
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Import a model" }.performClick()
+        assertEquals(ModelImportActivity::class.java.name, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.component?.className)
+    }
+
+    /** v1.1.2: the AI model row wrapped the file name mid-word ("…q4_k_m.ggu" / "f"); it shows the short name on one line. */
+    @Test fun aiModelRowShowsTheShortNameOnOneLine() {
+        val keep = app.settings.llmModelPath
+        app.settings.llmModelPath = java.io.File(ctx.filesDir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path
+        try {
+            val a = launch()
+            val sub = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().single { it.text.toString() == "qwen2.5-0.5b" }
+            assertEquals(1, sub.maxLines)
+            assertFalse("qwen2.5-0.5b-instruct-q4_k_m.gguf" in texts(a))
+        } finally { app.settings.llmModelPath = keep }
     }
 }

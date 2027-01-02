@@ -86,7 +86,7 @@ object HebrewModels {
         val bad = near.pins.first { p -> !fits(p, files.getValue(p.name)) }
         val f = files.getValue(bad.name)
         val why = if (f.size >= 0 && f.size != bad.size) "is ${f.size} bytes, expected ${bad.size}" else "has a different SHA-256 (corrupt or another version)"
-        return Check.Bad("Not a supported Hebrew model: ${bad.name} $why for ${near.label}.")
+        return Check.Bad("Not a supported Hebrew model: ${bad.name} $why for ${near.label}. Use the pinned files linked below.")
     }
 
     /**
@@ -101,17 +101,10 @@ object HebrewModels {
         val f = files[LID.name] ?: return Extras(lid = false, model = model)
         if (!fits(LID, f)) {
             val why = if (f.size >= 0 && f.size != LID.size) "is ${f.size} bytes, expected ${LID.size}" else "has a different SHA-256"
-            return Extras(lid = false, model = model, bad = "${LID.name} $why.")
+            return Extras(lid = false, model = model, bad = "${LID.name} $why. Use the pinned file linked below.")
         }
         return Extras(lid = true, model = model)
     }
-
-    /**
-     * A picked folder is meant as Hebrew: it has a file of a pinned model, by name and known size, or the language-ID
-     * file alone. One that is damaged besides is refused as such, never taken for a Parakeet folder.
-     */
-    fun meant(files: Map<String, Facts>): Boolean =
-        LID.name in files && !extras(files).model || Kind.entries.any { k -> k.pins.any { files[it.name]?.size == it.size } }
 
     /** The base name of a zip entry / document ("sherpa-onnx/encoder.int8.onnx" → "encoder.int8.onnx"). */
     fun baseName(path: String) = path.trimEnd('/').substringAfterLast('/').substringAfterLast('\\')

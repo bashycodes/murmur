@@ -3,7 +3,6 @@ package dev.murmur.ui
 import android.view.View
 import android.widget.ScrollView
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.automation.Automation
 import dev.murmur.automation.AutomationStore
 import dev.murmur.data.FakePluginsNative
@@ -29,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
  * to app/build/reports/screens/plugins-layout/.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class, qualifiers = "w411dp-h891dp")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginsLayoutTest {
     private val fake = FakePluginsNative()
@@ -44,9 +43,9 @@ class PluginsLayoutTest {
     private fun rows() = FakePluginsNative.SAMPLE.map { if (it.id == "va_abcd") it.copy(useWhen = "I ask a question about my notes") else it }
 
     @Test fun theFabCoversNothingAtTheEndOfTheList() {
-        fake.rows = rows() + rows().map { it.copy(id = it.id + "b") }
+        fake.rows = rows()
+        AutomationStore(ctx).enabled = true
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        UiTestKit.rowTitled(a, PluginsActivity.PC_ONLY).performClick(); idle()
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         scroll.fullScroll(View.FOCUS_DOWN); idle()
         val fab = walk(a.window.decorView).first { it.contentDescription == PluginsActivity.NEW }
@@ -58,12 +57,13 @@ class PluginsLayoutTest {
     }
 
     @Config(qualifiers = "w411dp-h1600dp")
-    @Test fun thePluginsPageHasNoPreviewLineAndTheTileInItsMenu() {
+    @Test fun thePluginsPageHasNoBadgeAndOneTileRow() {
         fake.rows = rows()
+        AutomationStore(ctx).enabled = true
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         assertFalse("no preview line", "When I ask a question about my notes" in texts(a))
         draw(a.window.decorView, "plugins-list")
-        UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginsActivity.TILE)
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
         draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")
     }
 
@@ -91,7 +91,7 @@ class PluginsLayoutTest {
         fake.rows = rows()
         AutomationStore(ctx).enabled = true
         for (scale in listOf(1f, 1.3f, 2f)) atFontScale(scale) {
-            val a = Robolectric.buildActivity(PluginsActivity::class.java, PluginsActivity.page(ctx, PluginsActivity.AUTOMATION_PAGE)).setup().get()
+            val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
             assertChipsFit(a, "automation at $scale")
             draw(a.window.decorView, "automation-font-$scale")
         }
@@ -107,7 +107,6 @@ class PluginsLayoutTest {
         val picker = android.content.Intent(ctx, ModelPickerActivity::class.java)
             .putExtra(ModelPickerActivity.EXTRA_USE, dev.murmur.data.CloudCatalog.Use.STT.wire)
         val a = Robolectric.buildActivity(ModelPickerActivity::class.java, picker).setup().visible().get()
-        walk(a.window.decorView).first { it.contentDescription == "Filters" }.performClick(); idle()
         assertChipsFit(a, "model picker")
         draw(a.window.decorView, "model-picker-font-2.0")
     }
@@ -118,8 +117,6 @@ class PluginsLayoutTest {
         val save = walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         assertFalse("Save sits outside the scrolling form", walk(scroll).contains(save))
-        val back = walk(a.window.decorView).first { it.contentDescription == "Back" }
-        assertEquals("in the title bar", back.parent, save.parent)
         assertTrue("Test run stays in the form", walk(scroll).any { it is android.widget.Button && it.text == "Test run" })
         assertFalse("Delete" in texts(a) || PluginEditorActivity.ADD_TO_HOME in texts(a))
         draw(a.window.decorView, "plugin-editor")
@@ -144,22 +141,25 @@ class PluginsLayoutTest {
         fake.rows = rows()
         MurmurApp.of(ctx).dev.tilePlugin = "va_0002" // Reply politely: off
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginsActivity.TILE)
+        val row = UiTestKit.rowTitled(a, PluginsActivity.TILE)
+        assertTrue(walk(row).any { it is android.widget.TextView && it.text == PluginsActivity.TILE_GONE })
+        row.performClick(); idle()
         assertEquals("nothing checked", -1, (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.checkedItemPosition)
     }
 
-    // "Add a plugin" scrolls to its last template, whole and tappable, at any font scale.
+    // The New plugin sheet scrolls to its last template, whole and tappable, at any font scale.
     private fun lastTemplateIsReachable(name: String) {
-        val list = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        walk(list.window.decorView).first { it.contentDescription == PluginsActivity.NEW }.performClick(); idle()
-        val a = Robolectric.buildActivity(PluginsActivity::class.java, org.robolectric.Shadows.shadowOf(list).nextStartedActivity).setup().get()
-        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        walk(a.window.decorView).first { it.contentDescription == PluginsActivity.NEW }.performClick(); idle()
+        val sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val scroll = walk(sheet).filterIsInstance<ScrollView>().first()
         scroll.fullScroll(View.FOCUS_DOWN); idle()
-        val tpl = Plugins.picker(false).last()
-        val row = walk(a.window.decorView).first { it is android.widget.TextView && it.text == tpl.title }
+        val tpl = Plugins.TEMPLATES.last()
+        val row = walk(sheet).first { it is android.widget.TextView && it.text == tpl.title }
         val inView = android.graphics.Rect()
         assertTrue("${tpl.title} is on screen", row.getGlobalVisibleRect(inView) && inView.height() == row.height)
-        draw(a.window.decorView, name)
+        assertTrue("sheet fits the screen", sheet.height <= a.resources.displayMetrics.heightPixels)
+        draw(sheet, name)
         generateSequence(row) { it.parent as? View }.first { it.isClickable }.performClick(); idle()
         val started = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
         assertEquals(tpl.id, started.getStringExtra(PluginEditorActivity.EXTRA_TEMPLATE))

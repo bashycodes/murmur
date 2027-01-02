@@ -2,7 +2,6 @@ package dev.murmur.data
 
 import android.content.Context
 import dev.murmur.MurmurApp
-import dev.murmur.TestMurmurApp
 import dev.murmur.data.FirstRun.Step
 import dev.murmur.data.FirstRun.Step.ACCESSIBILITY
 import dev.murmur.data.FirstRun.Step.BATTERY
@@ -23,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /** D239: who gets the first-run setup, and its way from step to step. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = TestMurmurApp::class)
+@Config(sdk = [34], application = MurmurApp::class)
 class FirstRunTest {
     private val app get() = RuntimeEnvironment.getApplication() as MurmurApp
     private fun prefs(n: String) = app.getSharedPreferences(n, Context.MODE_PRIVATE)
